@@ -73,6 +73,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Legacy mobile/web callers posting review-reply prompts to /api/social/ai-caption
+    // must route through the dedicated industry-grounded review generator instead of social copywriter prompts.
+    const isReviewReplyTopic =
+      /google\s*(?:business\s*)?review\s+reply|review\s+reply|reply to (?:an unhappy )?customer|reply to this \d★ review/i.test(
+        body.topic,
+      );
+    if (isReviewReplyTopic) {
+      const ratingMatch = body.topic.match(/(\d)\s*(?:★|-?star|stars?)/i);
+      const parsedRating = ratingMatch ? Math.max(1, Math.min(5, Number(ratingMatch[1]) || 5)) : 5;
+      const authorMatch =
+        body.topic.match(/(?:to (?:an unhappy )?customer|from)\s+([^:(.\n]+?)(?=\s+(?:who left|\(\d|[:.]|\n|$))/i) ||
+        body.topic.match(/customer\s+([^:(.\n]+?)(?=\s+(?:who left|\(|[:.\n]|$))/i);
+      const parsedAuthor = authorMatch ? authorMatch[1].trim() : 'Valued Customer';
+      const commentMatch = body.topic.match(/"([^"]*)"/);
+      const parsedComment = commentMatch ? commentMatch[1].trim() : '';
+
+      const { generateReviewReplyDraft } = await import('@/lib/reviews/generate-reply');
+      const generated = await generateReviewReplyDraft({
+        tenantId,
+        author: parsedAuthor,
+        rating: parsedRating,
+        comment: parsedComment,
+      });
+      return NextResponse.json({
+        caption: generated.replyText,
+        keywords: generated.keywords,
+      });
+    }
+
     // Load brand context (fail-open: returns a generic context if no BrandProfile).
     const brandContext = await getBrandContext(tenantId);
 

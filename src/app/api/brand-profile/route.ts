@@ -562,6 +562,9 @@ export async function PUT(request: NextRequest) {
       }
     }
 
+    import('@/lib/business-intelligence/service')
+      .then(({ invalidateBusinessIntelligence }) => invalidateBusinessIntelligence(tenantId))
+      .catch(() => {});
     import('@/lib/bgos-business-chatbot')
       .then(({ ensureAndSyncBusinessChatbot }) =>
         ensureAndSyncBusinessChatbot(tenantId, { triggerSource: 'brand_profile_update' }),

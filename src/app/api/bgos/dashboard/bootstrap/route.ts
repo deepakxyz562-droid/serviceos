@@ -127,6 +127,7 @@ export async function GET(request: NextRequest) {
       sentInvites,
       unreadMessagesCount,
       tenantDetails,
+      draftPostsCount,
     ] = await Promise.all([
       rpcSummary && !Object.keys(reviewScope || {}).length
         ? Promise.resolve(rpcSummary.reviews || [])
@@ -190,6 +191,7 @@ export async function GET(request: NextRequest) {
           },
         },
       }).catch(() => null),
+      db.socialPost.count({ where: { tenantId, status: 'draft' } }).catch(() => 0),
     ]);
 
     let tenantSettings: Record<string, any> = {};
@@ -387,13 +389,22 @@ export async function GET(request: NextRequest) {
         !dismissedIds.includes(c.id) &&
         !(c.id === 'optimized_description' && (dismissedIds.includes('business_description') || dismissedIds.includes('optimized_description'))),
     );
+    const unrepliedReviewsCount = (Array.isArray(reviews) ? reviews : []).filter((r: any) => {
+      try {
+        const parsed = JSON.parse(r?.responseJson || '{}');
+        return !parsed?.text && !parsed?.replyText;
+      } catch {
+        return true;
+      }
+    }).length;
+    const realPendingCount = unrepliedReviewsCount + (Number(draftPostsCount) || 0) + missingChecks.length;
     const growthActions = {
       readinessScore: auditResult?.score ?? 0,
       readinessGrade: auditResult?.grade ?? 'C',
       totalDone: checks.filter((c) => c.passed).length,
       totalTarget: checks.length,
       leftCount: missingChecks.length,
-      pendingApprovalCount: 0,
+      pendingApprovalCount: realPendingCount,
       targets: {
         weeklyPosts: 5,
         weeklyPhotos: 5,

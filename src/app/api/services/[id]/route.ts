@@ -2,6 +2,7 @@ import { serviceInputError } from '../../../../../shared/service-input';
 import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
 import { deriveServiceSlug, syncServiceCatalogAndGbp } from '@/lib/gbp/service-sync';
+import { summarizeServiceDescription } from '@/lib/gbp/seo-context';
 import { NextRequest, NextResponse } from 'next/server';
 
 // GET /api/services/[id] — Get single service
@@ -80,11 +81,25 @@ export async function PUT(
           updateData.name = cleanName;
           const nextSlug = deriveServiceSlug(cleanName);
           if (nextSlug) updateData.slug = nextSlug;
-        } else if (field === 'longDescription' && typeof body[field] === 'string') {
-          const cleanLong = body[field].trim().slice(0, 500);
+        } else if (field === 'longDescription') {
+          const cleanLong =
+            typeof body.longDescription === 'string'
+              ? body.longDescription.trim().slice(0, 500)
+              : '';
           updateData.longDescription = cleanLong || null;
-          if (body.description === undefined && cleanLong) {
-            updateData.description = cleanLong.slice(0, 220);
+          if (body.description === undefined) {
+            updateData.description = summarizeServiceDescription(cleanLong);
+          }
+        } else if (field === 'description') {
+          const cleanDesc =
+            typeof body.description === 'string'
+              ? body.description.trim().slice(0, 500)
+              : '';
+          updateData.description = summarizeServiceDescription(cleanDesc);
+          // Keep longDescription aligned when callers edit `description` alone
+          // so stale `longDescription` never shadows the edited service detail.
+          if (body.longDescription === undefined) {
+            updateData.longDescription = cleanDesc || null;
           }
         } else {
           updateData[field] = body[field];

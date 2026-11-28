@@ -3,11 +3,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
 import { requireBgosEntitled } from '@/lib/bgos-entitlement';
-import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { replyToGoogleBusinessReview } from '@/lib/social/adapters/googlebusiness';
-import { buildReviewReplyPrompt } from '@/lib/reviews/reply-prompt';
-import { callAI } from '@/lib/ai-client';
-import { getTenantSeoContext } from '@/lib/gbp/seo-context';
+import {
+  generateReviewReplyDraft,
+  resolveReviewBusinessContext,
+} from '@/lib/reviews/generate-reply';
+import { mergeReplyIntoResponseJson } from '@/lib/reviews/report-review-shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -156,12 +157,7 @@ export async function POST(request: NextRequest) {
     const tenant = await db.tenant.findUnique({
       where: { id: user.tenantId },
       select: {
-        name: true,
-        phone: true,
         settingsJson: true,
-        brandProfile: {
-          select: { businessName: true, industry: true, location: true },
-        },
       },
     });
 
@@ -179,24 +175,6 @@ export async function POST(request: NextRequest) {
         : 4;
 
     const replyLanguage = body.language || settings.replySettings?.replyLanguage || 'English';
-    const googleAccount = await prepareGoogleAccount(user.tenantId);
-    let gbpMeta: Record<string, any> = {};
-    if (googleAccount?.metadata) {
-      try {
-        gbpMeta = typeof googleAccount.metadata === 'string' ? JSON.parse(googleAccount.metadata) : googleAccount.metadata;
-      } catch {}
-    }
-    const businessName =
-      settings.activeGbpTitle ||
-      gbpMeta.locationTitle ||
-      googleAccount?.accountName ||
-      tenant?.brandProfile?.businessName ||
-      tenant?.name ||
-      'our business';
-    const salutation = settings.aiReplySalutation || settings.replySettings?.salutation || undefined;
-    const phone = gbpMeta.phoneNumbers?.primaryPhone || gbpMeta.phone || (tenant as any)?.phone || undefined;
-    const address = gbpMeta.storefrontAddress?.addressLines?.join(', ') || gbpMeta.address || (tenant as any)?.address || undefined;
-    const category = gbpMeta.primaryCategory?.displayName || gbpMeta.category || (tenant as any)?.category || undefined;
 
     const whereClause: Record<string, any> = {
       tenantId: user.tenantId,
@@ -243,8 +221,11 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const seoCtx = await getTenantSeoContext(user.tenantId);
-    const reviewSeoKeywords = seoCtx?.priorityKeywords?.slice(0, 6) || [];
+    const reviewCtx = await resolveReviewBusinessContext(user.tenantId, {
+      languageOverride: replyLanguage,
+    });
+    const googleAccount = reviewCtx.googleAccount;
+    const reviewSeoKeywords = reviewCtx.seoKeywords;
 
     let processedCount = 0;
     const processedReviews: Array<{ id: string; replyText: string; publishedToGoogle: boolean }> = [];
@@ -253,42 +234,18 @@ export async function POST(request: NextRequest) {
       try {
         const author = review.authorName || 'Valued Customer';
         const rating = review.rating || 5;
-        const comment = review.comment || 'Great experience!';
+        const comment = review.comment || '';
 
-        const promptConfig = buildReviewReplyPrompt({
+        const generated = await generateReviewReplyDraft({
+          tenantId: user.tenantId!,
           author,
           rating,
           comment,
-          businessName,
-          category,
-          address,
-          phone,
-          salutation,
           language: replyLanguage,
-          seoKeywords: reviewSeoKeywords,
+          timeoutMs: 7000,
+          context: reviewCtx,
         });
-
-        let aiRes: any = null;
-        try {
-          aiRes = await callAI({
-            messages: [
-              { role: 'system', content: promptConfig.systemPrompt },
-              { role: 'user', content: promptConfig.userPrompt },
-            ],
-            timeoutMs: 7000,
-          });
-        } catch {
-          aiRes = null;
-        }
-
-        let replyText = (typeof aiRes === 'string' ? aiRes : (aiRes as any)?.content || (aiRes as any)?.text || '').trim();
-        // Remove any quotes added by AI
-        if ((replyText.startsWith('"') && replyText.endsWith('"')) || (replyText.startsWith("'") && replyText.endsWith("'"))) {
-          replyText = replyText.slice(1, -1).trim();
-        }
-        if (!replyText) {
-          replyText = promptConfig.fallbackText;
-        }
+        const replyText = generated.replyText;
 
         let publishedToGoogle = false;
         let moderationState: string | undefined;
@@ -329,7 +286,7 @@ export async function POST(request: NextRequest) {
         await db.review.update({
           where: { id: review.id },
           data: {
-            responseJson: JSON.stringify(replyPayload),
+            responseJson: mergeReplyIntoResponseJson(review.responseJson, replyPayload),
             status: googleReplyState(moderationState).status,
           },
         });

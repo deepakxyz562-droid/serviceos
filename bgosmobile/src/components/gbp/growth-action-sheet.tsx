@@ -251,7 +251,7 @@ export function GrowthActionSheet({
       itemsCount: 5,
       completedCount: 2,
       tasks: [
-        { id: 't_svc', label: '300-500 char localized service descriptions', done: !autopilotActions.some((a) => a.id === 'categories_and_services'), cta: 'Auto-Write', actionType: 'add_services' },
+        { id: 't_svc', label: '140–280 char localized service descriptions', done: !autopilotActions.some((a) => a.id === 'categories_and_services'), cta: 'Auto-Write', actionType: 'add_services' },
         { id: 't_kw', label: 'Target top nearby search queries in profile', done: !autopilotActions.some((a) => a.id === 'local_keywords'), cta: 'Optimize', actionType: 'add_services' },
         { id: 't_grid', label: '5km Geo-Grid rank & competitor spy scan', done: false, cta: 'Scan Grid', actionType: 'scan_grid' },
         { id: 't_desc', label: '750-char SEO description with city name', done: !autopilotActions.some((a) => a.id === 'business_description'), cta: 'AI Description', actionType: 'auto_optimize_seo' },
@@ -376,7 +376,7 @@ export function GrowthActionSheet({
           serviceName: term.suggestedServiceName,
         },
       });
-      showNotice('✓ Service Created', res.message || `Added "${term.suggestedServiceName}" with 300-500 char SEO copy.`, 'success');
+      showNotice('✓ Service Created', res.message || `Added "${term.suggestedServiceName}" with 140–280 char SEO copy.`, 'success');
       await onRefresh();
     } catch (e: any) {
       showNotice('Creation Issue', e?.message || 'Could not create localized service.', 'error');
@@ -464,7 +464,7 @@ export function GrowthActionSheet({
         method: 'POST',
         body: { action: 'auto_write_all_services', pushToGoogle: true },
       });
-      showNotice('✓ Services Optimized', res.message || 'Generated 300-500 char localized SEO copy and synced to Google.', 'success');
+      showNotice('✓ Services Optimized', res.message || 'Generated 140–280 char localized SEO copy and synced to Google.', 'success');
       await onRefresh();
     } catch (e: any) {
       showNotice('Service Optimization Issue', e?.message || 'Could not auto-write service copy.', 'error');

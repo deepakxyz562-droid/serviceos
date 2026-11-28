@@ -462,7 +462,7 @@ export default function BusinessPageSettingsScreen() {
           name: form.name.trim(),
           basePrice: price,
           duration,
-          description: cleanDesc ? cleanDesc.slice(0, 220) : null,
+          description: cleanDesc ? cleanDesc.slice(0, 500) : null,
           longDescription: cleanDesc ? cleanDesc.slice(0, 500) : null,
           isActive: form.isActive,
           isPublic: form.isActive,
@@ -470,15 +470,18 @@ export default function BusinessPageSettingsScreen() {
         },
       });
       setEditor(false);
+      invalidateResourceScope();
       await Promise.all([services.refresh(), workspace.refresh()]);
+      const warnSuffix =
+        !res.googleSync?.synced && res.googleSync?.warnings?.[0]
+          ? ` (${res.googleSync.warnings[0]})`
+          : '';
       showToast(
         res.googleSync?.synced
           ? editingId
             ? 'Service updated & synced to Google Business'
             : 'Service added & synced to Google Business'
-          : editingId
-            ? 'Service updated'
-            : 'Service added',
+          : `${editingId ? 'Service updated' : 'Service added'}${warnSuffix}`,
       );
     } catch (e) {
       setModalError((e as Error).message);
@@ -501,6 +504,7 @@ export default function BusinessPageSettingsScreen() {
             setError(null);
             try {
               await apiRequest(`/api/services/${svc.id}?syncToGoogle=true`, { method: 'DELETE' });
+              invalidateResourceScope();
               await Promise.all([services.refresh(), workspace.refresh()]);
               showToast('Service removed & catalog synced');
             } catch (e) {

@@ -36,6 +36,12 @@
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="bgos"/>
       </intent-filter>
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="bgos.site" android:pathPrefix="/open"/>
+      </intent-filter>
     </activity>
   </application>
 </manifest>

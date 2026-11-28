@@ -9,7 +9,11 @@ import { useFonts } from 'expo-font';
 import { MaterialIcons } from '@expo/vector-icons';
 import type { NotificationResponse } from 'expo-notifications';
 import { getNotificationsModule, isExpoGoRuntime } from '../src/lib/notifications-runtime';
-import { notificationDestination, resolveBgosDeepLink } from '../src/lib/notification-routing';
+import {
+  isBgosOpenRouteUrl,
+  notificationDestination,
+  resolveBgosDeepLink,
+} from '../src/lib/notification-routing';
 import { apiRequest } from '../src/lib/api';
 import { autoSyncPushToken, enablePush, isPushPermissionGranted } from '../src/lib/push';
 import { useAuthStore } from '../src/stores/auth-store';
@@ -55,10 +59,11 @@ export default function RootLayout() {
     checkAuth();
   }, [checkAuth]);
 
-  // Listen for Universal / App Links (`https://bgos.site/open?...`) and `bgos://open?...`
+  // Listen for non-`/open` Universal / App Links (e.g. `bgos://reviews`).
+  // Links targeting `bgos://open` or `https://bgos.site/open` mount `app/open.tsx` directly.
   useEffect(() => {
     const handleIncomingUrl = (rawUrl?: string | null) => {
-      if (!rawUrl || rawUrl === lastHandledUrlRef.current) return;
+      if (!rawUrl || rawUrl === lastHandledUrlRef.current || isBgosOpenRouteUrl(rawUrl)) return;
       const target = resolveBgosDeepLink(rawUrl);
       if (!target) return;
       lastHandledUrlRef.current = rawUrl;

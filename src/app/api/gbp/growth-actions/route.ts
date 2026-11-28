@@ -9,9 +9,12 @@ import {
   type AutoOptimizeStepId,
 } from '@/lib/gbp/auto-optimizer';
 import { generateLocalizedServiceDescriptions } from '@/lib/gbp/service-optimizer';
-import { callAI } from '@/lib/ai-client';
 import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { replyToGoogleBusinessReview } from '@/lib/social/adapters/googlebusiness';
+import {
+  generateReviewReplyDraft,
+  resolveReviewBusinessContext,
+} from '@/lib/reviews/generate-reply';
 import {
   syncGooglePlaceActionsForTenant,
   resolveTenantPublicUrls,
@@ -485,7 +488,7 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // 7. Complete Service Details (300-500 char localized descriptions)
+    // 7. Complete Service Details (140–280 char localized descriptions)
     const servicesStep = seoActions.find((a) => a.id === 'services');
     const servicesNeedingCount =
       typeof (servicesStep?.previewData as any)?.needingUpgradeCount === 'number'
@@ -504,8 +507,8 @@ export async function GET(request: NextRequest) {
         impact: 4,
         confidence: 5,
         effort: 2,
-        title: 'Auto-Write 300–500 Char Localized Service Descriptions',
-        finding: `${servicesNeedingCount || 2} services need 300-500 char localized SEO descriptions.`,
+        title: 'Auto-Write 140–280 Char Localized Service Descriptions',
+        finding: `${servicesNeedingCount || 2} services need 140–280 char localized SEO details or Google sync.`,
         evidence: 'Targeted service descriptions with your city name index your profile for high-intent local customer searches.',
         status: 'ready_for_review',
         executionMode: 'automatic_preparation',
@@ -673,7 +676,7 @@ export async function GET(request: NextRequest) {
         itemsCount: 5,
         completedCount: (hasServices ? 2 : 1) + (uncoveredSearchTerms.length === 0 ? 1 : 0),
         tasks: [
-          { id: 't_svc', label: '300-500 char localized service descriptions', done: !autopilotActions.some((a) => a.id === 'categories_and_services'), cta: 'Auto-Write', actionType: 'add_services' },
+          { id: 't_svc', label: '140–280 char localized service descriptions', done: !autopilotActions.some((a) => a.id === 'categories_and_services'), cta: 'Auto-Write', actionType: 'add_services' },
           { id: 't_kw', label: 'Target top nearby search queries in profile', done: !autopilotActions.some((a) => a.id === 'local_keywords'), cta: 'Optimize', actionType: 'add_services' },
           { id: 't_grid', label: '5km Geo-Grid rank & competitor spy scan', done: false, cta: 'Scan Grid', actionType: 'scan_grid' },
           { id: 't_desc', label: '750-char SEO description with city name', done: hasDesc || state.dismissed.includes('business_description') || state.dismissed.includes('optimized_description'), cta: 'AI Description', actionType: 'auto_optimize_seo' },
@@ -862,18 +865,6 @@ export async function POST(request: NextRequest) {
       }
 
       if (segment === 'reviews') {
-        const tenant = await db.tenant.findUnique({
-          where: { id: user.tenantId },
-          select: {
-            name: true,
-            settingsJson: true,
-            brandProfile: {
-              select: { businessName: true },
-            },
-          },
-        });
-        const businessName = tenant?.brandProfile?.businessName || tenant?.name || 'our business';
-
         const reviews = await db.review.findMany({
           where: { tenantId: user.tenantId, source: 'google' },
           orderBy: { createdAt: 'desc' },
@@ -890,26 +881,23 @@ export async function POST(request: NextRequest) {
         });
 
         let approvedCount = 0;
-        const googleAccount = await prepareGoogleAccount(user.tenantId).catch(() => null);
+        const reviewCtx = await resolveReviewBusinessContext(user.tenantId);
+        const googleAccount = reviewCtx.googleAccount;
 
         for (const review of unreplied) {
           try {
             const author = review.authorName || 'Valued Customer';
             const rating = review.rating || 5;
-            const comment = review.comment || 'Great experience!';
+            const comment = review.comment || '';
 
-            const aiRes = await callAI([
-              { role: 'system', content: 'You are an authentic, professional local business owner responding to customer reviews.' },
-              {
-                role: 'user',
-                content: `Write a warm, 2-sentence response from the owner of "${businessName}" thanking ${author} for their ${rating}-star review ("${comment}"). Keep it polite, sincere, and mention our dedication to quality service. No quotes around the response.`,
-              },
-            ]);
-
-            let replyText = (typeof aiRes === 'string' ? aiRes : (aiRes as any)?.content || (aiRes as any)?.text || '').trim();
-            if (!replyText) {
-              replyText = `Thank you so much ${author}! We truly appreciate your ${rating}-star review and look forward to serving you again at ${businessName}.`;
-            }
+            const generated = await generateReviewReplyDraft({
+              tenantId: user.tenantId,
+              author,
+              rating,
+              comment,
+              context: reviewCtx,
+            });
+            const replyText = generated.replyText;
 
             let publishedToGoogle = false;
             let googleError: string | null = null;
@@ -1364,7 +1352,7 @@ export async function POST(request: NextRequest) {
         services: svcRes.services,
         syncedToGoogle: svcRes.syncedToGoogle,
         googleWarnings: svcRes.googleWarnings,
-        message: `Generated 300-500 char localized SEO descriptions for ${svcRes.services.length} services${svcRes.syncedToGoogle ? ' and synced to Google' : ''}.`,
+        message: `Generated 140–280 char localized SEO descriptions for ${svcRes.services.length} services${svcRes.syncedToGoogle ? ' and synced to Google' : ''}.`,
       });
     }
 

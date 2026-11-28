@@ -992,24 +992,7 @@ function StarRow({ rating, className = 'size-3' }: { rating: number; className?:
   );
 }
 
-// ─── Review-reply AI helpers (pattern from gbp-ai-hub / reviews-workstation) ──
-
-function reviewReplyPrompt(params: {
-  businessName: string;
-  category?: string;
-  address?: string;
-  author?: string;
-  rating?: number | null;
-  comment?: string | null;
-}): string {
-  return [
-    `Write a warm, professional Google Business review reply from ${params.businessName}`,
-    `(${params.category || 'local business'}${params.address ? `, ${params.address}` : ''}) to customer ${params.author || 'a customer'}`,
-    `who left a ${params.rating ?? 5}-star review: "${params.comment || 'Great service!'}".`,
-    'Thank them by name, mention the service quality, and naturally include local SEO keywords',
-    'for the business and city. Keep it 1-3 sentences, sincere, no quotes around the reply.',
-  ].join(' ');
-}
+// ─── Review-reply SEO helpers (aligned with gbp-ai-hub) ──────────────────────
 
 /** Extract honest SEO keyword candidates from the business profile. */
 function extractSeoKeywords(businessName: string, category: string, address: string): string[] {
@@ -3042,26 +3025,21 @@ export function SocialMediaView({
   const handleGenerateReviewReply = async (review: ReviewDto) => {
     setGeneratingReplyId(review.id);
     try {
-      const res = await authFetch('/api/social/ai-caption', {
+      const res = await authFetch('/api/reviews/draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          topic: reviewReplyPrompt({
-            businessName,
-            category: placeData?.place?.category || placeData?.tenantFallback?.category,
-            address: placeData?.place?.address || placeData?.tenantFallback?.address,
-            author: review.authorName || 'a customer',
-            rating: review.rating,
-            comment: review.comment,
-          }),
-          platforms: ['googlebusiness'],
-          tone: 'friendly, appreciative',
+          reviewId: review.id,
+          authorName: review.authorName || 'Valued Customer',
+          rating: review.rating,
+          comment: review.comment || '',
         }),
       });
       if (res.ok) {
         const data = await res.json();
-        if (data?.caption) {
-          setReplyDrafts((prev) => ({ ...prev, [review.id]: data.caption }));
+        const draftText = data?.replyText || data?.draft || data?.caption;
+        if (draftText) {
+          setReplyDrafts((prev) => ({ ...prev, [review.id]: draftText }));
           toast.success('AI drafted a reply — review the SEO keywords and publish.');
           return;
         }

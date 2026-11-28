@@ -11,6 +11,7 @@ import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
 import { invalidatePlacePayloadCache } from '@/app/api/gbp/place/route';
 import { normalizeRegionState } from '@/lib/bgos-business-sanitizers';
+import { invalidateBusinessIntelligence } from '@/lib/business-intelligence/service';
 
 export const dynamic = 'force-dynamic';
 
@@ -449,8 +450,12 @@ export async function POST(request: NextRequest) {
     tenantSettings.activeGbpLocationId = profileId;
     tenantSettings.boundGbpLocationId = tenantSettings.boundGbpLocationId || profileId;
     tenantSettings.boundAt = tenantSettings.boundAt || new Date().toISOString();
+    const prevActiveCategory = String(tenantSettings.activeGbpCategory || '').trim();
     tenantSettings.activeGbpTitle = finalName;
     tenantSettings.activeGbpCategory = finalCategory;
+    if (prevActiveCategory && prevActiveCategory.toLowerCase() !== finalCategory.toLowerCase()) {
+      delete tenantSettings.businessIntelligence;
+    }
     if (gbpAddress) tenantSettings.activeGbpAddress = gbpAddress;
     if (gbpCity) tenantSettings.activeGbpCity = gbpCity;
     if (gbpPlaceId) tenantSettings.activeGbpPlaceId = gbpPlaceId;
@@ -540,6 +545,7 @@ export async function POST(request: NextRequest) {
     ]);
 
     invalidatePlacePayloadCache(user.tenantId);
+    invalidateBusinessIntelligence(user.tenantId);
     await ensureAndSyncBusinessChatbot(user.tenantId, {
       triggerSource: 'gbp_profile_bound',
     }).catch(() => {});

@@ -25,7 +25,14 @@ import {
   ThumbsUp,
   Star,
   HelpCircle,
+  Flag,
+  ExternalLink,
+  ShieldAlert,
 } from 'lucide-react';
+import {
+  GOOGLE_HELP_COMMUNITY_URL,
+  GOOGLE_REVIEW_REMOVAL_TOOL_URL,
+} from '@/lib/reviews/report-review-shared';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -209,7 +216,7 @@ function formatRelative(dateStr: string) {
 // ─── Main Component ─────────────────────────────────────────────────────────
 
 export function HelpCenterView() {
-  const { auth } = useAppStore();
+  const { auth, setActiveView } = useAppStore();
   const isSuperAdmin = !!(auth.user?.isSuperAdmin || auth.user?.role === 'superadmin' || auth.user?.role === 'super_admin');
 
   const [activeTab, setActiveTab] = useState('overview');
@@ -792,6 +799,14 @@ export function HelpCenterView() {
                 <Button
                   variant="outline"
                   className="w-full justify-start gap-3 h-11"
+                  onClick={() => setActiveTab('knowledge')}
+                >
+                  <Flag className="size-4 text-rose-500" />
+                  Remove a Fake 1★ Google Review (Playbook)
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full justify-start gap-3 h-11"
                   onClick={() => setActiveTab('tickets')}
                 >
                   <Ticket className="size-4 text-purple-500" />
@@ -957,6 +972,110 @@ export function HelpCenterView() {
               <Input placeholder="Search articles..." className="pl-9" />
             </div>
           </div>
+
+          {/* Pinned Reputation Playbook Guide */}
+          <Card className="border-rose-200/70 dark:border-rose-900/50 bg-rose-50/30 dark:bg-rose-950/10">
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-3">
+                  <div className="size-10 rounded-lg bg-rose-100 dark:bg-rose-900/40 flex items-center justify-center shrink-0">
+                    <Flag className="size-5 text-rose-600" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <CardTitle className="text-base">
+                        How to Report &amp; Escalate Fake 1★ Google Reviews
+                      </CardTitle>
+                      <Badge variant="outline" className="text-[10px] border-rose-200 text-rose-700 bg-rose-50">
+                        GBP Reputation Guide
+                      </Badge>
+                    </div>
+                    <CardDescription className="text-xs mt-1">
+                      Step-by-step official removal workflow when competitors or non-customers leave policy-violating ratings.
+                    </CardDescription>
+                  </div>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              <div className="flex items-start gap-2 rounded-lg border border-amber-200/80 bg-amber-50/80 dark:border-amber-900/50 dark:bg-amber-950/30 p-2.5 text-amber-900 dark:text-amber-200">
+                <ShieldAlert className="size-4 shrink-0 text-amber-600 mt-0.5" />
+                <p>
+                  Google does not let any third-party tool delete reviews via API, and does not
+                  remove genuine negative feedback. Follow these steps when a review violates
+                  Google&apos;s Fake Engagement, Spam, or Conflict of Interest policies:
+                </p>
+              </div>
+
+              <ol className="grid sm:grid-cols-2 gap-2.5">
+                <li className="rounded-lg bg-background border p-3 space-y-1">
+                  <p className="font-bold text-foreground">1. Flag inside BGOS &amp; Google Maps</p>
+                  <p className="text-muted-foreground leading-relaxed">
+                    Open Reviews in BGOS → select the review → <strong>Report / Dispute</strong> to
+                    hide it on your public <code>/b/</code> page, check CRM records, and draft your appeal. Then open Google Maps →{' '}
+                    <strong>⋮ → Report review</strong> (pick Spam, Fake engagement, or Conflict of interest).
+                  </p>
+                </li>
+                <li className="rounded-lg bg-background border p-3 space-y-1">
+                  <p className="font-bold text-foreground">2. Submit Google&apos;s Removal Workflow</p>
+                  <p className="text-muted-foreground leading-relaxed">
+                    If still visible, open Google&apos;s official{' '}
+                    <strong>Reviews Management Tool</strong>, submit your appeal with no-record proof,
+                    and save the <strong>Google Case ID</strong> inside BGOS.
+                  </p>
+                </li>
+                <li className="rounded-lg bg-background border p-3 space-y-1">
+                  <p className="font-bold text-foreground">3. Wait up to 7 Days &amp; Escalate</p>
+                  <p className="text-muted-foreground leading-relaxed">
+                    If rejected after 7 days: open Google Business Profile Help → click{' '}
+                    <strong>Post to Help Community</strong> → describe your issue as{' '}
+                    <code>Report fake review</code> → click <strong>Contact Us</strong> → select{' '}
+                    <strong>Remove review</strong> and paste your Case ID + BGOS escalation draft.
+                  </p>
+                </li>
+                <li className="rounded-lg bg-background border p-3 space-y-1">
+                  <p className="font-bold text-foreground">4. Protect Rating While Pending</p>
+                  <p className="text-muted-foreground leading-relaxed">
+                    Post BGOS&apos;s diplomatic <em>&quot;no matching booking/invoice&quot;</em>{' '}
+                    reply so prospective customers see your side, and send 1-tap review invites to happy customers.
+                  </p>
+                </li>
+              </ol>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  size="sm"
+                  onClick={() => setActiveView('reviews')}
+                  className="h-8 text-xs bg-[#009F50] hover:bg-[#008A45] text-white font-semibold gap-1.5"
+                >
+                  <Flag className="size-3.5" />
+                  Go to Reviews &amp; Flag Review
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    window.open(GOOGLE_REVIEW_REMOVAL_TOOL_URL, '_blank', 'noopener,noreferrer')
+                  }
+                  className="h-8 text-xs gap-1.5"
+                >
+                  <ExternalLink className="size-3.5" />
+                  Open Google Removal Tool
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    window.open(GOOGLE_HELP_COMMUNITY_URL, '_blank', 'noopener,noreferrer')
+                  }
+                  className="h-8 text-xs gap-1.5"
+                >
+                  <ExternalLink className="size-3.5" />
+                  GBP Help Community
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
 
           {kbArticles.length === 0 ? (
             <Card>

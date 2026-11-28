@@ -1,4 +1,10 @@
 import { db } from '@/lib/db';
+import {
+  NOISY_FALLBACK_CATEGORY_RE,
+  hasLegacyAreaOrServiceBoilerplate,
+  isSeededDummyService,
+  isSeededDummyText,
+} from '@/lib/bgos-business-sanitizers';
 import type { BusinessIntelligenceRawEvidence } from './types';
 
 /**
@@ -22,6 +28,7 @@ export async function gatherBusinessEvidence(tenantId: string): Promise<Business
       id: true,
       name: true,
       industry: true,
+      city: true,
       address: true,
       settingsJson: true,
       brandProfile: {
@@ -32,6 +39,18 @@ export async function gatherBusinessEvidence(tenantId: string): Promise<Business
           services: true,
           products: true,
           tone: true,
+        },
+      },
+      services: {
+        where: { isActive: true },
+        take: 25,
+        select: {
+          slug: true,
+          name: true,
+          description: true,
+          longDescription: true,
+          basePrice: true,
+          duration: true,
         },
       },
       socialAccounts: {
@@ -69,8 +88,11 @@ export async function gatherBusinessEvidence(tenantId: string): Promise<Business
     if (sa.metadata) {
       try {
         const meta = JSON.parse(sa.metadata);
-        if (meta.primaryCategory || meta.category || meta.categoryName) {
-          gbpPrimaryCategory = meta.primaryCategory || meta.category || meta.categoryName;
+        const metaCat = meta.primaryCategory?.displayName || meta.primaryCategory || meta.category || meta.categoryName;
+        if (typeof metaCat === 'string' && metaCat.trim()) {
+          if (!gbpPrimaryCategory || (!NOISY_FALLBACK_CATEGORY_RE.test(metaCat.trim()) && NOISY_FALLBACK_CATEGORY_RE.test(gbpPrimaryCategory))) {
+            gbpPrimaryCategory = metaCat.trim();
+          }
         }
         if (Array.isArray(meta.additionalCategories)) {
           gbpAdditionalCategories.push(...meta.additionalCategories);
@@ -123,10 +145,42 @@ export async function gatherBusinessEvidence(tenantId: string): Promise<Business
     ? gbpLocationName || rawBusinessName
     : rawBusinessName;
 
-  // Extract offerings
-  const offerings: string[] = Array.isArray(settings.offerings)
-    ? settings.offerings.filter((o: any) => typeof o === 'string' && o.trim().length > 0)
-    : [];
+  // Extract real verified offerings (settings.offerings, structured seoServices, active DB services, settings.services)
+  const offeringsSet = new Set<string>();
+  const addOffering = (val: unknown) => {
+    const clean = typeof val === 'string' ? val.trim() : '';
+    if (clean) offeringsSet.add(clean);
+  };
+  if (Array.isArray(settings.offerings)) {
+    for (const o of settings.offerings) addOffering(o);
+  }
+  if (Array.isArray(settings.seoServices)) {
+    for (const s of settings.seoServices) {
+      if (s && typeof s.name === 'string' && !isSeededDummyService({ name: s.name, description: s.description })) {
+        addOffering(s.name);
+      }
+    }
+  }
+  for (const svc of tenant.services || []) {
+    if (!isSeededDummyService(svc)) {
+      addOffering(svc.name);
+    }
+  }
+  if (Array.isArray(settings.activeGbpServices)) {
+    for (const s of settings.activeGbpServices) addOffering(s);
+  }
+  if (Array.isArray(settings.services)) {
+    for (const s of settings.services) {
+      if (typeof s === 'string' && !isSeededDummyService({ name: s })) addOffering(s);
+    }
+  }
+  const offerings = Array.from(offeringsSet).slice(0, 15);
+
+  const rawAbout = typeof settings.aboutBusiness === 'string' ? settings.aboutBusiness.trim() : '';
+  const cleanAbout =
+    rawAbout && !isSeededDummyText(rawAbout) && !hasLegacyAreaOrServiceBoilerplate(rawAbout)
+      ? [rawAbout]
+      : [];
 
   const websiteUrl = gbpWebsiteUrl || tenant.brandProfile?.website || null;
 
@@ -135,13 +189,13 @@ export async function gatherBusinessEvidence(tenantId: string): Promise<Business
     businessName: cleanBusinessName || 'Local Business',
     industryFromDb: tenant.industry,
     addressFromDb: tenant.address,
-    cityFromDb: settings.city || null,
+    cityFromDb: settings.activeGbpCity || tenant.city || settings.city || null,
     gbpPrimaryCategory,
     gbpAdditionalCategories: Array.from(new Set(gbpAdditionalCategories)),
     gbpLocationName,
     gbpAttributes,
     offeringsFromSettings: offerings,
-    aboutBusinessFromSettings: settings.aboutBusiness ? [String(settings.aboutBusiness)] : [],
+    aboutBusinessFromSettings: cleanAbout,
     recentReviews,
     websiteUrl: websiteUrl && !websiteUrl.includes('localhost') && !websiteUrl.includes('fieseros.com') ? websiteUrl : null,
     websiteSnippet: null,

@@ -1,5 +1,4 @@
 import { db } from '@/lib/db';
-import { callAI } from '@/lib/ai-client';
 import { isBgosContext } from '@/lib/emails/bgos/sender';
 import { createNotification, shouldDeliverNotification } from '@/lib/notifications';
 import { getTimeSafe, toValidDate } from '@/lib/safe-date';
@@ -8,8 +7,18 @@ import {
   replyToGoogleBusinessReview,
 } from '@/lib/social/adapters/googlebusiness';
 import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
+import {
+  generateReviewReplyDraft,
+  resolveReviewBusinessContext,
+  type ResolvedReviewBusinessContext,
+} from '@/lib/reviews/generate-reply';
 import { googleReplyState } from '@/lib/social/review-state';
+import { reviewLocationId } from '@/lib/social/google-review-scope';
 import { sendWebPushToUser } from '@/lib/web-push-send';
+import {
+  parseReviewFlagReport,
+  mergeReviewFlagReport,
+} from '@/lib/reviews/report-review-shared';
 
 const BACKFILL_RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const REVIEW_NOTIF_DEDUP_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -37,6 +46,7 @@ export interface SyncGoogleReviewsResult {
   totalReviewCount: number;
   notificationsCreated: number;
   pushesDelivered: number;
+  resolvedFlaggedCount: number;
 }
 
 interface ImportedReviewCandidate {
@@ -126,6 +136,7 @@ export async function syncGoogleReviewsForTenant(
   let updatedReviewsCount = 0;
   let autoRepliesCount = 0;
   const newlyImported: ImportedReviewCandidate[] = [];
+  let cachedReviewCtx: ResolvedReviewBusinessContext | null = null;
 
   for (const gRev of allGoogleReviews) {
     if (!gRev.reviewId) continue;
@@ -269,35 +280,21 @@ export async function syncGoogleReviewsForTenant(
     let autoRepliedThisRun = false;
     if (autoReplySettings.enabled && !hasPublishedReply && !hasExistingDraft) {
       try {
-        const businessName = tenant?.name || 'our company';
         const isHighRating = gRev.rating >= autoReplySettings.minRating;
         const shouldAutoPublish = isHighRating && autoReplySettings.autoPublish !== false;
 
-        let aiPrompt = '';
-        if (gRev.rating <= 2) {
-          aiPrompt = `You are the owner of ${businessName}. A customer named ${gRev.authorName || 'a customer'} left a ${gRev.rating}-star review on Google:
-"${gRev.comment || 'Needs improvement'}"
-Write a sincere, professional apology reply (1-3 sentences) acknowledging their concern without being defensive, and invite them to contact management directly to resolve this. Do not thank them for a great review.`;
-        } else if (gRev.rating === 3) {
-          aiPrompt = `You are the owner of ${businessName}. A customer named ${gRev.authorName || 'a customer'} left a 3-star review on Google:
-"${gRev.comment || 'Average experience'}"
-Write a balanced, polite reply (1-2 sentences) thanking them for their feedback and committing to better service.`;
-        } else {
-          aiPrompt = `You are the owner of ${businessName}. A customer named ${gRev.authorName || 'a customer'} left a ${gRev.rating}-star review on Google:
-"${gRev.comment || 'Great service!'}"
-Write a warm, authentic, professional reply (1-3 sentences) thanking them by name, naturally mentioning the quality service, and inviting them back. Include natural local SEO keywords for the business. Keep it concise, friendly, and sincere. Do not include quotes around the reply.`;
+        if (!cachedReviewCtx) {
+          cachedReviewCtx = await resolveReviewBusinessContext(tenantId, { googleAccount });
         }
 
-        const aiReply = await callAI([
-          { role: 'system', content: 'You are an expert local business reputation manager.' },
-          { role: 'user', content: aiPrompt },
-        ]);
-
-        const replyText = (
-          typeof aiReply === 'string'
-            ? aiReply
-            : (aiReply as any)?.content || (aiReply as any)?.text || ''
-        ).trim();
+        const generated = await generateReviewReplyDraft({
+          tenantId,
+          author: gRev.authorName,
+          rating: gRev.rating,
+          comment: gRev.comment,
+          context: cachedReviewCtx,
+        });
+        const replyText = generated.replyText;
 
         if (replyText) {
           let publishedToGoogle = false;
@@ -359,6 +356,66 @@ Write a warm, authentic, professional reply (1-3 sentences) thanking them by nam
 
   let notificationsCreated = 0;
   let pushesDelivered = 0;
+  let resolvedFlaggedCount = 0;
+
+  // Auto-resolve flagged reviews that have disappeared from Google (removed by Google).
+  // If a review had a flagReport with status !== 'resolved' and is no longer returned
+  // in the full GBP sync for the SAME location, mark it resolved and hide locally.
+  try {
+    if (typeof (db as any).review?.findMany === 'function') {
+      const googleReviewIdSet = new Set(allGoogleReviews.map((r) => r.reviewId).filter(Boolean));
+      const fetchedLocationIds = new Set(
+        allGoogleReviews.map((r) => reviewLocationId(r.reviewId)).filter((v): v is string => Boolean(v)),
+      );
+      const normalizedPreferredLoc = preferredLocationId
+        ? preferredLocationId.replace(/^locations\//, '').split('/').pop()?.trim()
+        : undefined;
+
+      const flaggedReviews = await db.review.findMany({
+        where: {
+          tenantId,
+          source: 'google',
+          responseJson: { contains: '"flagReport"' },
+          googleReviewId: { not: null },
+        },
+        select: { id: true, googleReviewId: true, responseJson: true, status: true },
+      });
+
+      for (const r of Array.isArray(flaggedReviews) ? flaggedReviews : []) {
+        const flagReport = parseReviewFlagReport(r.responseJson);
+        if (!flagReport || flagReport.flagStatus === 'resolved') continue;
+        if (!r.googleReviewId || googleReviewIdSet.has(r.googleReviewId)) continue;
+
+        const revLoc = reviewLocationId(r.googleReviewId);
+        // Never mark another location's flagged review as resolved during a single-location sync.
+        if (normalizedPreferredLoc && revLoc && revLoc !== normalizedPreferredLoc) continue;
+        if (fetchedLocationIds.size > 0 && revLoc && !fetchedLocationIds.has(revLoc)) continue;
+        // If Google returned 0 reviews and totalReviewCount > 0, treat snapshot as incomplete and skip.
+        if (allGoogleReviews.length === 0 && typeof totalReviewCount === 'number' && totalReviewCount > 0) {
+          continue;
+        }
+
+        // This review was flagged and is no longer on Google — it was removed.
+        const resolvedFlag = {
+          ...flagReport,
+          flagStatus: 'resolved' as const,
+          resolvedAt: now.toISOString(),
+          resolutionNote: 'Review removed from Google — no longer returned in GBP review sync.',
+          updatedAt: now.toISOString(),
+        };
+        await db.review.update({
+          where: { id: r.id },
+          data: {
+            responseJson: mergeReviewFlagReport(r.responseJson, resolvedFlag),
+            ...(r.status !== 'hidden' ? { status: 'hidden' } : {}),
+          },
+        });
+        resolvedFlaggedCount++;
+      }
+    }
+  } catch (autoResolveErr) {
+    console.warn('[reviews/sync-google] Auto-resolve flagged check notice:', autoResolveErr);
+  }
 
   // Sort newest first so copy references the most recent review received.
   newlyImported.sort((a, b) => b.effectiveTime.getTime() - a.effectiveTime.getTime());
@@ -538,5 +595,6 @@ Write a warm, authentic, professional reply (1-3 sentences) thanking them by nam
     totalReviewCount: totalReviewCount ?? allGoogleReviews.length,
     notificationsCreated,
     pushesDelivered,
+    resolvedFlaggedCount,
   };
 }

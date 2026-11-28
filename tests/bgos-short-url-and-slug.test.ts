@@ -66,6 +66,7 @@ describe('BGOS Short URL & Slug Service', () => {
         'login',
         'api',
         'app',
+        'open',
         'b',
         'book',
         'checkout',
@@ -185,6 +186,16 @@ describe('BGOS Short URL & Slug Service', () => {
       });
       const resPay = await proxy(reqPay);
       expect(resPay.headers.get('x-middleware-rewrite') || '').not.toContain('/b/pay');
+    });
+
+    it('does not rewrite /open deep-link handoff route to /b/open on bgos.site', async () => {
+      const reqOpen = new NextRequest(
+        'https://bgos.site/open?view=socialMedia&socialTab=ai-content&ct=tok_123',
+        { headers: { host: 'bgos.site' } },
+      );
+      const resOpen = await proxy(reqOpen);
+      const rewritten = resOpen.headers.get('x-middleware-rewrite') || '';
+      expect(rewritten).not.toContain('/b/open');
     });
   });
 });

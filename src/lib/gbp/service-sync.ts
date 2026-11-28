@@ -3,6 +3,7 @@ import { isSeededDummyService } from '@/lib/bgos-business-sanitizers';
 import { safeParseJsonObject, type StructuredSeoService } from '@/lib/gbp/seo-context';
 import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { invalidatePlacePayloadCacheForTenant } from '@/lib/social/google-connection-state';
+import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
 import { updateGoogleBusinessProfile } from '@/lib/social/adapters/googlebusiness';
 
 export interface GoogleServiceSyncResult {
@@ -94,16 +95,17 @@ export async function syncServiceCatalogAndGbp(
 
   const nextSeoServices: StructuredSeoService[] = activeServices.map((svc) => {
     const prev = existingSeoByName.get(svc.name.trim().toLowerCase());
-    const cleanDesc = (svc.longDescription || svc.description || prev?.description || '')
-      .trim()
-      .slice(0, 500);
+    const dbDesc = (svc.longDescription || svc.description || '').trim();
+    const cleanDesc = dbDesc.slice(0, 500);
     return {
       id: svc.id,
       name: svc.name.trim(),
       description: cleanDesc,
       targetKeyword: prev?.targetKeyword,
       category: svc.category || prev?.category,
-      syncedToGoogle: Boolean(prev?.syncedToGoogle),
+      syncedToGoogle:
+        Boolean(prev?.syncedToGoogle) &&
+        cleanDesc === (prev?.description || '').trim().slice(0, 500),
     };
   });
 
@@ -162,6 +164,7 @@ export async function syncServiceCatalogAndGbp(
   }
 
   invalidatePlacePayloadCacheForTenant(tenantId);
+  invalidateBootstrapCache(tenantId);
 
   const { ensureAndSyncBusinessChatbot } = await import('@/lib/bgos-business-chatbot');
   await ensureAndSyncBusinessChatbot(tenantId, {

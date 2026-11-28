@@ -40,9 +40,20 @@ export default async function OpenBgosAppPage({
   const userAgent = hdrs.get('user-agent') || '';
 
   if (clickToken) {
-    const rawHost = (hdrs.get('x-forwarded-host') || hdrs.get('host') || 'bgos.site').trim();
-    const proto = (hdrs.get('x-forwarded-proto') || 'https').trim();
-    const baseUrl = rawHost.includes('://') ? rawHost : `${proto}://${rawHost}`;
+    const rawHost = (hdrs.get('x-forwarded-host') || hdrs.get('host') || 'bgos.site')
+      .split(',')[0]
+      .trim();
+    const proto = (hdrs.get('x-forwarded-proto') || 'https').split(',')[0].trim();
+    let baseUrl = 'https://bgos.site';
+    try {
+      const candidate = rawHost.includes('://') ? rawHost : `${proto}://${rawHost}`;
+      const parsed = new URL(candidate);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        baseUrl = parsed.origin;
+      }
+    } catch {
+      baseUrl = 'https://bgos.site';
+    }
     await recordTokenClickEvent({
       token: clickToken,
       destination: buildCleanBgosOpenDestination({ baseUrl, view, socialTab, tab, mode }),

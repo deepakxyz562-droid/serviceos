@@ -141,6 +141,36 @@ const DEEP_LINK_VIEW_ROUTES: Record<string, string> = {
 };
 
 /**
+ * Returns true when a deep-link targets Expo Router's dedicated `/open` screen
+ * (`bgos://open?...` or `https://bgos.site/open?...`) so root listeners avoid
+ * double-navigating alongside `app/open.tsx`.
+ */
+export function isBgosOpenRouteUrl(rawUrl?: string | null): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === 'bgos:') {
+      const routeToken = [parsed.hostname, parsed.pathname]
+        .filter(Boolean)
+        .join('/')
+        .replace(/^\/+|\/+$/g, '')
+        .toLowerCase();
+      return routeToken === 'open' || routeToken.startsWith('open/');
+    }
+    if (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      /(?:^|\.)bgos\.site$/i.test(parsed.hostname)
+    ) {
+      const routeToken = parsed.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+      return routeToken === 'open' || routeToken.startsWith('open/');
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Resolves incoming Universal / App Links (`https://bgos.site/open?view=...`)
  * or custom-scheme links (`bgos://open?view=...`, `bgos://reviews`) into an Expo Router path.
  * Ignores OAuth/auth callback URLs handled by their dedicated screens.

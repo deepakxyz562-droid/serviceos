@@ -2,8 +2,7 @@ import { db } from '@/lib/db';
 import { resolveBusinessPresenceMode, type BusinessPresenceMode } from '@/lib/seo/presence-mode';
 import {
   mergeStructuredServices,
-  finalizeLocalizedServiceDescription,
-  upsertTenantStructuredServices,
+  isServiceSeoDescriptionOptimal,
 } from '@/lib/gbp/seo-context';
 import {
   analyzeGbpSuspensionRisks,
@@ -110,42 +109,21 @@ export async function computeGbpAudit(tenantId: string): Promise<GbpAuditResult>
   const legacyServices = safeParseArray(brand?.services);
   const effectiveSecondaryCount = additionalCats.length > 0 ? additionalCats.length : legacyServices.length;
 
-  const seoServicesArr = Array.isArray(settings.seoServices) ? settings.seoServices : [];
   const mergedServices = mergeStructuredServices(settings, dbServices);
-  let optimizedServiceDescCount = mergedServices.filter(
-    (s: any) => typeof s?.description === 'string' && s.description.trim().length >= 300,
+  const optimizedServiceDescCount = mergedServices.filter((s) =>
+    isServiceSeoDescriptionOptimal(s?.description),
   ).length;
+  const incompleteServiceDescCount = mergedServices.filter(
+    (s) => !isServiceSeoDescriptionOptimal(s?.description),
+  ).length;
+  const unsyncedServiceCount = googleAccount
+    ? mergedServices.filter((s) => !s?.syncedToGoogle).length
+    : 0;
   const effectiveServicesCount = Math.max(
     servicesCount,
     Array.isArray(settings.services) ? settings.services.length : 0,
     mergedServices.length,
   );
-
-  if (effectiveServicesCount >= 3 && optimizedServiceDescCount < 2 && mergedServices.length > 0) {
-    const tenantCity =
-      tenant.city ||
-      (brand as any)?.location ||
-      (tenant.address ? tenant.address.split(',')[0].trim() : '') ||
-      'Patna';
-    const tenantBizName = (brand as any)?.businessName || tenant.name || 'our business';
-    const tenantAreas = safeParseArray(tenant.serviceAreasJson);
-
-    const healed = mergedServices.map((s) => ({
-      ...s,
-      description:
-        s.description && s.description.trim().length >= 300
-          ? s.description.trim().slice(0, 500)
-          : finalizeLocalizedServiceDescription(s.description || '', {
-              serviceName: s.name,
-              targetKeyword: s.targetKeyword,
-              city: tenantCity,
-              businessName: tenantBizName,
-              serviceAreas: tenantAreas,
-            }),
-    }));
-    optimizedServiceDescCount = healed.filter((s) => s.description.length >= 300).length;
-    void upsertTenantStructuredServices(tenantId, healed).catch(() => {});
-  }
   const descCandidates = [
     typeof tenant.description === 'string' ? tenant.description.trim() : '',
     brand?.aiGeneratedSummary && typeof brand.aiGeneratedSummary === 'string' ? brand.aiGeneratedSummary.trim() : '',
@@ -326,12 +304,23 @@ export async function computeGbpAudit(tenantId: string): Promise<GbpAuditResult>
     {
       id: 'services_catalog',
       category: 'Catalog',
-      label: 'Services with 300-500 Char Localized SEO Descriptions',
-      passed: effectiveServicesCount >= 3 && optimizedServiceDescCount >= 2,
+      label: 'Services with 140–280 Char Localized SEO Descriptions',
+      passed:
+        effectiveServicesCount >= 3 &&
+        incompleteServiceDescCount === 0 &&
+        unsyncedServiceCount === 0,
       scoreWeight: 10,
-      currentValue: `${effectiveServicesCount} service(s) (${optimizedServiceDescCount} with 300-500 char SEO copy)`,
-      recommendation: 'Write a 300-500 character description containing your target Search Term + city for each core service.',
-      actionRequired: 'Open Services & Local SEO Studio to auto-write 300-500 char descriptions.',
+      currentValue:
+        effectiveServicesCount === 0
+          ? 'No services added yet'
+          : incompleteServiceDescCount > 0
+            ? `${effectiveServicesCount} service(s) — ${incompleteServiceDescCount} missing 140–280 char details`
+            : unsyncedServiceCount > 0
+              ? `${effectiveServicesCount} service(s) — ${unsyncedServiceCount} pending Google sync`
+              : `${effectiveServicesCount} service(s) (${optimizedServiceDescCount} optimized & synced)`,
+      recommendation:
+        'Add at least 3 services, each with a 140–280 character localized description synced to Google Business Profile.',
+      actionRequired: 'Auto-write missing service details & sync to Google',
     },
     {
       id: 'fresh_photos',

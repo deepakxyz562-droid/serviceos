@@ -462,6 +462,7 @@ export default function HomeScreen() {
   const [logoLoadError, setLogoLoadError] = useState(false);
   // ── Consolidated Dashboard Bootstrap (1 single network call replacing 14 waterfalls) ──
   const bootstrap = useResource<HomeBootstrapResponse>('/api/bgos/dashboard/bootstrap');
+  const detailedGrowthActions = useResource<GrowthActionsResponse>('/api/gbp/growth-actions', 0, growthModalOpen);
   const competitors = useResource<CompetitorsResponse>('/api/gbp/competitors');
 
   useEffect(() => {
@@ -2001,10 +2002,15 @@ export default function HomeScreen() {
       <GrowthActionSheet
         visible={growthModalOpen}
         onClose={() => setGrowthModalOpen(false)}
-        growthData={growthActions.data}
+        growthData={detailedGrowthActions.data || growthActions.data}
         pendingUpdate={gbpPlace.data?.place?.pendingGoogleUpdate}
         onRefresh={async () => {
-          await Promise.allSettled([growthActions.refresh(), gbpPlace.refresh(), workspace.refresh()]);
+          await Promise.allSettled([
+            detailedGrowthActions.refresh(),
+            growthActions.refresh(),
+            gbpPlace.refresh(),
+            workspace.refresh(),
+          ]);
         }}
       />
 

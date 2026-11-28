@@ -10,6 +10,7 @@ vi.mock('@/lib/db', () => ({
     review: {
       count: vi.fn(),
       findFirst: vi.fn(),
+      findMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
     },
@@ -583,5 +584,100 @@ describe('Deep-Link, Mobile Notification Routing & Legacy Click Redirects', () =
     const badReq = new NextRequest('https://bgos.fieseros.com/api/email/click/tok-legacy?u=javascript%3Aalert(1)');
     const badRes = await handleEmailClick(badReq, { params: Promise.resolve({ token: 'tok-legacy' }) });
     expect(badRes.status).toBe(400);
+
+    vi.mocked(db.emailUnsubscribeToken.findUnique).mockResolvedValueOnce({
+      token: 'tok-beacon',
+      campaignId: null,
+      recipientEmail: 'deepak@example.in',
+      tenantId: 'tenant-bgos-1',
+    } as any);
+    vi.mocked(db.emailEvent.create).mockResolvedValueOnce({} as any);
+
+    const beaconReq = new NextRequest(
+      `https://bgos.site/api/email/click/tok-beacon?u=${encodeURIComponent('https://bgos.site/open')}&beacon=1`,
+    );
+    const beaconRes = await handleEmailClick(beaconReq, { params: Promise.resolve({ token: 'tok-beacon' }) });
+    expect(beaconRes.status).toBe(200);
+    expect(await beaconRes.json()).toEqual({ ok: true });
+  });
+
+  it('auto-resolves flagged reviews missing from Google sync while skipping other locations', async () => {
+    vi.mocked(prepareGoogleAccount).mockResolvedValueOnce({ id: 'acc-1' } as any);
+    vi.mocked(fetchGoogleBusinessReviews).mockResolvedValueOnce({
+      reviews: [
+        {
+          reviewId: 'locations/loc1/reviews/still_live',
+          authorName: 'Happy Customer',
+          rating: 5,
+          comment: 'Great service',
+          createTime: '2026-11-05T10:00:00Z',
+        },
+      ],
+      averageRating: 4.8,
+      totalReviewCount: 1,
+    } as any);
+
+    vi.mocked(db.review.findFirst).mockResolvedValue({
+      id: 'rev_live',
+      tenantId: 'tenant-bgos-1',
+      source: 'google',
+      googleReviewId: 'locations/loc1/reviews/still_live',
+      authorName: 'Happy Customer',
+      rating: 5,
+      comment: 'Great service',
+      status: 'pending',
+      responseJson: '{}',
+      createdAt: new Date('2026-11-05T10:00:00Z'),
+    } as any);
+    vi.mocked(db.review.update).mockResolvedValue({} as any);
+    vi.mocked(db.review.findMany).mockResolvedValueOnce([
+      {
+        id: 'rev_removed_same_loc',
+        googleReviewId: 'locations/loc1/reviews/fake_removed',
+        status: 'published',
+        responseJson: JSON.stringify({
+          flagReport: {
+            reason: 'fake_never_visited',
+            flagStatus: 'appealed_on_google',
+            hideOnPublicPage: true,
+            appealText: 'Appeal',
+            disputeReplyDraft: 'Reply',
+            reportedAt: '2026-11-01T10:00:00Z',
+          },
+        }),
+      },
+      {
+        id: 'rev_other_loc',
+        googleReviewId: 'locations/loc2/reviews/other_loc_rev',
+        status: 'published',
+        responseJson: JSON.stringify({
+          flagReport: {
+            reason: 'spam_off_topic',
+            flagStatus: 'flagged',
+            hideOnPublicPage: true,
+            appealText: 'Appeal',
+            disputeReplyDraft: 'Reply',
+            reportedAt: '2026-11-01T10:00:00Z',
+          },
+        }),
+      },
+    ] as any);
+
+    const res = await syncGoogleReviewsForTenant({
+      tenantId: 'tenant-bgos-1',
+      now: NOW,
+    });
+
+    expect(res.resolvedFlaggedCount).toBe(1);
+    const updateCalls = vi.mocked(db.review.update).mock.calls;
+    const resolvedCall = updateCalls.find((c) => c[0].where.id === 'rev_removed_same_loc');
+    const skippedOtherLocCall = updateCalls.find((c) => c[0].where.id === 'rev_other_loc');
+
+    expect(resolvedCall).toBeTruthy();
+    expect(skippedOtherLocCall).toBeUndefined();
+    const savedResolvedJson = JSON.parse(String(resolvedCall?.[0].data.responseJson));
+    expect(savedResolvedJson.flagReport.flagStatus).toBe('resolved');
+    expect(savedResolvedJson.flagReport.resolvedAt).toBe(NOW.toISOString());
+    expect(resolvedCall?.[0].data.status).toBe('hidden');
   });
 });

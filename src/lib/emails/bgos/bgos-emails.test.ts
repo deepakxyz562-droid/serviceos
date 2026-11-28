@@ -269,7 +269,7 @@ describe('BGOS Email Templates & Helpers', () => {
       businessName: 'Abc kirana',
       pendingCount: 2,
     });
-    expect(unrepliedRendered.html).toContain('bgos.site/app?product=bgos&amp;view=reviews');
+    expect(unrepliedRendered.html).toContain('bgos.site/open?view=reviews');
     expect(unrepliedRendered.html).toContain('{{unsubscribe_url}}');
 
     const promo = renderBgosPromoEmail({
@@ -668,6 +668,21 @@ describe('BGOS Sender Guardrails, Idempotency & Context Detection', () => {
     expect(tracked).not.toContain('%26amp%3B');
     expect(tracked).toContain(`href="${uUrl}"`);
     expect(tracked).toContain('https://bgos.fieseros.com/api/email/open/tok123/pixel.png');
+
+    // BGOS /open mailer CTAs keep the direct /open path with ct=<token> so OS App Links / Universal Links can fire,
+    // while third-party /open URLs still route through /api/email/click.
+    const trackedOpen = injectTracking(
+      `<a href="https://bgos.site/open?view=socialMedia&amp;socialTab=ai-content">Publish</a>` +
+        `<a href="https://example.com/open?foo=bar">External</a></body>`,
+      'tok_open_1',
+      'https://bgos.site',
+    );
+    expect(trackedOpen).toContain(
+      'href="https://bgos.site/open?view=socialMedia&socialTab=ai-content&ct=tok_open_1"',
+    );
+    expect(trackedOpen).toContain(
+      `https://bgos.site/api/email/click/tok_open_1?u=${encodeURIComponent('https://example.com/open?foo=bar')}`,
+    );
 
     expect(
       decodeHtmlUrlEntities('https://bgos.fieseros.com/app?product=bgos&amp;view=reviews&#x26;tab=pending'),

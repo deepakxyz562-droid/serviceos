@@ -1,4 +1,10 @@
 import { db } from '@/lib/db';
+import {
+  NOISY_FALLBACK_CATEGORY_RE,
+  hasLegacyAreaOrServiceBoilerplate,
+  hasNonCommunityVenueBoilerplate,
+  isPlaceholderBusinessCategory,
+} from '@/lib/bgos-business-sanitizers';
 import { gatherBusinessEvidence } from './source-gatherer';
 import { conductAiBusinessResearch } from './research-agent';
 import type { StructuredBusinessIntelligence } from './types';
@@ -66,12 +72,13 @@ export async function getBusinessIntelligence(
     return cachedMem.data;
   }
 
-  // 2. Check DB settingsJson persistence (unless forced)
+  // 2. Check DB settingsJson persistence (unless forced) and detect stale/mismatched category cache
+  let staleStoredFallback: StructuredBusinessIntelligence | null = null;
   if (!options?.forceRefresh) {
     try {
       const tenant = await db.tenant.findUnique({
         where: { id: tenantId },
-        select: { settingsJson: true },
+        select: { settingsJson: true, industry: true },
       });
 
       if (tenant?.settingsJson) {
@@ -86,12 +93,33 @@ export async function getBusinessIntelligence(
           Array.isArray(stored.marketingContentPillars) &&
           Array.isArray(stored.negativeBoundaries)
         ) {
-          // Check age (valid for 14 days)
+          const liveCat = String(parsed?.activeGbpCategory || tenant.industry || '').trim();
+          const storedCat = String(stored.businessCategory?.value || stored.industry?.value || '').trim();
+          const categoryMismatch =
+            Boolean(liveCat) &&
+            !isPlaceholderBusinessCategory(liveCat) &&
+            !NOISY_FALLBACK_CATEGORY_RE.test(liveCat) &&
+            Boolean(storedCat) &&
+            NOISY_FALLBACK_CATEGORY_RE.test(storedCat);
+          const hasVenueBoilerplate = hasNonCommunityVenueBoilerplate(stored.description?.value, liveCat);
+          const hasMissingServices =
+            Array.isArray(parsed?.seoServices) &&
+            parsed.seoServices.length > 0 &&
+            stored.verifiedServices.length === 0;
+
+          // Check age (valid for 14 days) and freshness against GBP category/services
           const ageMs = Date.now() - Date.parse(stored.analyzedAt || '2000-01-01');
-          if (Number.isFinite(ageMs) && ageMs < 14 * 24 * 60 * 60 * 1000) {
+          if (
+            !categoryMismatch &&
+            !hasVenueBoilerplate &&
+            !hasMissingServices &&
+            Number.isFinite(ageMs) &&
+            ageMs < 14 * 24 * 60 * 60 * 1000
+          ) {
             MEMORY_CACHE.set(tenantId, { data: stored, expiresAt: Date.now() + CACHE_TTL_MS });
             return stored;
           }
+          staleStoredFallback = stored;
         }
       }
     } catch (err) {
@@ -101,13 +129,33 @@ export async function getBusinessIntelligence(
 
   // 3. Perform fresh AI business research
   const evidence = await gatherBusinessEvidence(tenantId);
-  const intelligence = await conductAiBusinessResearch(evidence);
+  let intelligence: StructuredBusinessIntelligence;
+  try {
+    intelligence = await conductAiBusinessResearch(evidence);
+  } catch (err) {
+    if (
+      staleStoredFallback &&
+      !hasLegacyAreaOrServiceBoilerplate(staleStoredFallback.description?.value) &&
+      !hasNonCommunityVenueBoilerplate(
+        staleStoredFallback.description?.value,
+        evidence.gbpPrimaryCategory || evidence.industryFromDb,
+      )
+    ) {
+      console.warn(`[business-intelligence] AI refresh failed for ${tenantId}, returning sanitized fallback:`, err);
+      return staleStoredFallback;
+    }
+    throw err;
+  }
 
   // 4. Persist to DB settingsJson
   try {
     const tenant = await db.tenant.findUnique({
       where: { id: tenantId },
-      select: { settingsJson: true, brandProfile: { select: { id: true } } },
+      select: {
+        industry: true,
+        settingsJson: true,
+        brandProfile: { select: { id: true, industry: true, services: true } },
+      },
     });
 
     let currentSettings: Record<string, any> = {};
@@ -117,17 +165,10 @@ export async function getBusinessIntelligence(
       } catch {}
     }
 
-    const tenantWithIndustry = await db.tenant.findUnique({
-      where: { id: tenantId },
-      select: { industry: true, settingsJson: true, brandProfile: { select: { id: true, industry: true, services: true } } },
-    });
-    const isPlaceholderCat = (val?: string | null) =>
-      !val || /^(business|local business|local service pro|professional services|general|services)$/i.test(val.trim());
-
     currentSettings.businessIntelligence = intelligence;
     currentSettings.locationCategory = intelligence.businessCategory.value;
 
-    const shouldUpdateTenantIndustry = isPlaceholderCat(tenantWithIndustry?.industry);
+    const shouldUpdateTenantIndustry = isPlaceholderBusinessCategory(tenant?.industry);
     await db.tenant.update({
       where: { id: tenantId },
       data: {
@@ -147,7 +188,12 @@ export async function getBusinessIntelligence(
     });
 
     if (existingBrandProfile) {
-      const bpHasRealIndustry = !isPlaceholderCat(existingBrandProfile.industry);
+      const bpHasRealIndustry =
+        !isPlaceholderBusinessCategory(existingBrandProfile.industry) &&
+        !(
+          NOISY_FALLBACK_CATEGORY_RE.test((existingBrandProfile.industry || '').trim()) &&
+          !NOISY_FALLBACK_CATEGORY_RE.test(intelligence.businessCategory.value)
+        );
       const bpHasServices =
         typeof existingBrandProfile.services === 'string' &&
         existingBrandProfile.services.trim() !== '' &&

@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
 import { isSeededDummyService } from '@/lib/bgos-business-sanitizers';
 import { deriveServiceSlug, syncServiceCatalogAndGbp } from '@/lib/gbp/service-sync';
+import { summarizeServiceDescription } from '@/lib/gbp/seo-context';
 
 // ─── GET /api/services ─────────────────────────────────────────────────────
 // List non-dummy services for a tenant
@@ -106,16 +107,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Service name is required' }, { status: 400 });
     }
 
-    const cleanLongDesc =
-      typeof longDescription === 'string' && longDescription.trim()
-        ? longDescription.trim().slice(0, 500)
-        : null;
-    const cleanShortDesc =
-      typeof description === 'string' && description.trim()
-        ? description.trim()
-        : cleanLongDesc
-          ? cleanLongDesc.slice(0, 220)
-          : null;
+    const rawLong = typeof longDescription === 'string' ? longDescription.trim().slice(0, 500) : '';
+    const rawDesc = typeof description === 'string' ? description.trim().slice(0, 500) : '';
+    const cleanLongDesc = rawLong || rawDesc || null;
+    const cleanShortDesc = summarizeServiceDescription(rawDesc || rawLong);
 
     const service = await db.service.create({
       data: {

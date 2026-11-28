@@ -11,6 +11,10 @@ import {
 } from '@/lib/social/adapters/googlebusiness';
 import { encryptToken } from '@/lib/social/crypto';
 import type { SocialAccountData } from '@/lib/social/types';
+import {
+  clearReplyKeepMetaResponseJson,
+  mergeReplyIntoResponseJson,
+} from '@/lib/reviews/report-review-shared';
 
 async function forceRefreshGoogleAccount(account: SocialAccountData): Promise<SocialAccountData | null> {
   if (!account.refreshToken) return null;
@@ -178,7 +182,7 @@ export async function POST(
     const updatedReview = await db.review.update({
       where: { id },
       data: {
-        responseJson: JSON.stringify(replyPayload),
+        responseJson: mergeReplyIntoResponseJson(review.responseJson, replyPayload),
         status: review.googleReviewId ? googleReplyState(moderationState).status : 'published',
       },
     });
@@ -359,18 +363,10 @@ export async function DELETE(
       );
     }
 
-    const clearedPayload: Record<string, unknown> = {};
-    if (typeof existingReply.googleCreateTime === 'string' && existingReply.googleCreateTime) {
-      clearedPayload.googleCreateTime = existingReply.googleCreateTime;
-    }
-    if (typeof existingReply.googleUpdateTime === 'string' && existingReply.googleUpdateTime) {
-      clearedPayload.googleUpdateTime = existingReply.googleUpdateTime;
-    }
-
     const updatedReview = await db.review.update({
       where: { id },
       data: {
-        responseJson: Object.keys(clearedPayload).length > 0 ? JSON.stringify(clearedPayload) : '{}',
+        responseJson: clearReplyKeepMetaResponseJson(review.responseJson),
         ...(review.status === 'hidden' ? { status: 'published' } : {}),
       },
     });

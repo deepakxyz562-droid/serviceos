@@ -1,5 +1,13 @@
 /** Shared GBP data contracts (verified against /api route implementations). */
 
+import type {
+  ReviewFlagReport,
+  ReviewFlagStatus,
+  ReviewReportReason,
+} from '../../../../shared/review-report';
+
+export type { ReviewFlagReport, ReviewFlagStatus, ReviewReportReason };
+
 export type StructuredSeoService = {
   id?: string;
   name: string;
@@ -7,29 +15,6 @@ export type StructuredSeoService = {
   targetKeyword?: string;
   category?: string;
   syncedToGoogle?: boolean;
-};
-
-export type ReviewReportReason =
-  | 'conflict_of_interest'
-  | 'fake_never_visited'
-  | 'spam_off_topic'
-  | 'harassment_profanity'
-  | 'other';
-
-export type ReviewFlagStatus = 'flagged' | 'appealed_on_google' | 'resolved';
-
-export type ReviewFlagReport = {
-  reason: ReviewReportReason;
-  reasonLabel: string;
-  details: string;
-  flagStatus: ReviewFlagStatus;
-  hideOnPublicPage: boolean;
-  appealText: string;
-  disputeReplyDraft: string;
-  reportedAt: string;
-  reportedBy?: string | null;
-  updatedAt?: string;
-  googleRemovalToolUrl?: string;
 };
 
 export type Review = {
@@ -41,6 +26,7 @@ export type Review = {
   status?: string;
   responseJson?: string;
   googleReviewId?: string;
+  reviewUrl?: string | null;
   createdAt?: string;
   createTime?: string;
   publishedAt?: string;

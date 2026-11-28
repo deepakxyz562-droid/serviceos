@@ -125,14 +125,25 @@ export function clickRedirectUrl(token: string, destination: string, baseUrl?: s
 }
 
 /**
- * Append `ct=<token>` to `/open` mobile app handoff URLs so Android App Links
+ * Append `ct=<token>` to BGOS `/open` mobile app handoff URLs so Android App Links
  * and iOS Universal Links match `/open` directly without a browser tracking hop,
  * while `/open` (or the app) still records the click against the token.
  */
-function appendOpenClickToken(cleanUrl: string, token: string): string | null {
+function appendOpenClickToken(cleanUrl: string, token: string, baseUrl?: string | null): string | null {
   try {
     const parsed = new URL(cleanUrl)
     if (parsed.pathname.replace(/\/+$/, '') !== '/open') {
+      return null
+    }
+    const lowerHost = parsed.hostname.toLowerCase()
+    const baseHost = new URL(publicBaseUrl(baseUrl)).hostname.toLowerCase()
+    const isBgosHost =
+      lowerHost === 'bgos.site' ||
+      lowerHost.endsWith('.bgos.site') ||
+      lowerHost === 'bgos.fieseros.com' ||
+      lowerHost === 'bgos.app' ||
+      lowerHost === baseHost
+    if (!isBgosHost) {
       return null
     }
     if (!parsed.searchParams.has('ct')) {
@@ -163,7 +174,7 @@ export function injectTracking(html: string, token: string, baseUrl?: string | n
       if (cleanUrl.includes('/api/public/unsubscribe') || cleanUrl.includes('/api/public/preferences')) {
         return match
       }
-      const directOpenUrl = appendOpenClickToken(cleanUrl, token)
+      const directOpenUrl = appendOpenClickToken(cleanUrl, token, baseUrl)
       if (directOpenUrl) {
         return `${prefix}${directOpenUrl}`
       }

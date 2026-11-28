@@ -1574,6 +1574,12 @@ export function invalidateGooglePlaceCache(locationIdOrResource?: string) {
  * Returns title, real Google category (e.g. Steel Fabricator), storefront address,
  * place ID, and direct Google Maps place link.
  */
+export interface GbpServiceItemSnapshot {
+  name: string;
+  description: string;
+  category?: string;
+}
+
 export async function fetchGoogleBusinessPlaceDetails(
   account: SocialAccountData,
 ): Promise<{
@@ -1590,6 +1596,7 @@ export async function fetchGoogleBusinessPlaceDetails(
   mapsUri?: string;
   metadata?: Record<string, any>;
   regularHours?: Record<string, { open: boolean; openTime: string; closeTime: string }>;
+  serviceItems?: GbpServiceItemSnapshot[];
 }> {
   const { accountName, locationId } = await extractLocationRef(account);
   const meta = (account.metadata || {}) as Record<string, any>;
@@ -1619,6 +1626,7 @@ export async function fetchGoogleBusinessPlaceDetails(
   let metadata: Record<string, any> | undefined = undefined;
   let regularHours: Record<string, { open: boolean; openTime: string; closeTime: string }> | undefined =
     undefined;
+  let serviceItems: GbpServiceItemSnapshot[] | undefined = undefined;
 
   try {
     const detailUrl = new URL(
@@ -1626,7 +1634,7 @@ export async function fetchGoogleBusinessPlaceDetails(
     );
     detailUrl.searchParams.set(
       'readMask',
-      'name,title,phoneNumbers,websiteUri,storefrontAddress,serviceArea,categories,metadata,regularHours',
+      'name,title,phoneNumbers,websiteUri,storefrontAddress,serviceArea,categories,metadata,regularHours,serviceItems',
     );
     const detailRes = await fetch(detailUrl.toString(), {
       method: 'GET',
@@ -1752,6 +1760,40 @@ export async function fetchGoogleBusinessPlaceDetails(
         }
         regularHours = parsedHours;
       }
+      if (Array.isArray(detail.serviceItems)) {
+        const parsedItems: GbpServiceItemSnapshot[] = [];
+        for (const item of detail.serviceItems) {
+          if (item?.isOffered === false) continue;
+          const freeLabel = item?.freeFormServiceItem?.label;
+          const structItem = item?.structuredServiceItem;
+          const rawName =
+            (typeof freeLabel?.displayName === 'string' && freeLabel.displayName.trim()) ||
+            (typeof structItem?.description === 'string' && structItem.description.trim()) ||
+            (typeof structItem?.serviceTypeId === 'string'
+              ? structItem.serviceTypeId
+                  .replace(/^job_type_id:/i, '')
+                  .replace(/_/g, ' ')
+                  .replace(/\b\w/g, (ch: string) => ch.toUpperCase())
+              : '');
+          if (!rawName) continue;
+          parsedItems.push({
+            name: rawName.trim(),
+            description:
+              typeof freeLabel?.description === 'string'
+                ? freeLabel.description.trim()
+                : typeof structItem?.description === 'string'
+                  ? structItem.description.trim()
+                  : '',
+            category:
+              typeof item?.freeFormServiceItem?.category === 'string'
+                ? item.freeFormServiceItem.category
+                : undefined,
+          });
+        }
+        if (parsedItems.length > 0) {
+          serviceItems = parsedItems;
+        }
+      }
     }
   } catch (err) {
     console.warn('[googlebusiness] Failed to fetch live place details, falling back to account metadata:', err);
@@ -1777,6 +1819,7 @@ export async function fetchGoogleBusinessPlaceDetails(
     mapsUri,
     metadata,
     regularHours,
+    ...(serviceItems ? { serviceItems } : {}),
   };
   PLACE_DETAILS_CACHE.set(cacheKey, { data: placeResult, expiresAt: Date.now() + CACHE_TTL_MS });
   return placeResult;
@@ -1871,6 +1914,7 @@ export interface GbpProfileUpdateInput {
   websiteUri?: string;
   primaryPhone?: string;
   regularHours?: RegularHoursInput;
+  primaryCategory?: string;
   additionalCategories?: string[]; // display names or 'categories/gcid:...' / 'gcid:...'
   serviceItems?: Array<{ name: string; description?: string; categoryName?: string }>;
   attributes?: Record<string, boolean | string | string[]>;
@@ -1952,25 +1996,32 @@ async function resolveGoogleCategoryRefs(
   return { resolved, unmatched };
 }
 
-async function fetchLocationPrimaryCategoryResource(
+async function fetchLocationCategoryAndServiceEligibility(
   accessToken: string,
   locationId: string,
-): Promise<string | null> {
+): Promise<{ primaryCategoryName: string | null; canModifyServiceList: boolean | null }> {
   try {
     const res = await fetch(
-      `${GBP_API_BASE}/locations/${encodeURIComponent(locationId)}?readMask=categories`,
+      `${GBP_API_BASE}/locations/${encodeURIComponent(locationId)}?readMask=categories,metadata`,
       {
         headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
         signal: AbortSignal.timeout(10000),
       },
     );
-    if (!res.ok) return null;
+    if (!res.ok) return { primaryCategoryName: null, canModifyServiceList: null };
     const data = (await res.json().catch(() => ({}))) as {
       categories?: { primaryCategory?: { name?: string } };
+      metadata?: { canModifyServiceList?: boolean };
     };
-    return data.categories?.primaryCategory?.name || null;
+    return {
+      primaryCategoryName: data.categories?.primaryCategory?.name || null,
+      canModifyServiceList:
+        typeof data.metadata?.canModifyServiceList === 'boolean'
+          ? data.metadata.canModifyServiceList
+          : null,
+    };
   } catch {
-    return null;
+    return { primaryCategoryName: null, canModifyServiceList: null };
   }
 }
 
@@ -2074,57 +2125,62 @@ export async function updateGoogleBusinessProfile(
 
   // 3. Service items with localized descriptions (clamped strictly under Google's 300-char limit)
   if (Array.isArray(updates.serviceItems) && updates.serviceItems.length > 0) {
-    const primaryCat = await fetchLocationPrimaryCategoryResource(account.accessToken, locationId);
-    let resolvedCategoryResource: string | null = primaryCat || null;
-    let resolvedCategoryId: string | null = null;
+    const { primaryCategoryName: primaryCat, canModifyServiceList } =
+      await fetchLocationCategoryAndServiceEligibility(account.accessToken, locationId);
 
-    if (resolvedCategoryResource) {
-      resolvedCategoryId = resolvedCategoryResource.replace(/^categories\//, '');
-    } else if (updates.primaryCategory && updates.primaryCategory.trim()) {
-      const { resolved } = await resolveGoogleCategoryRefs(
-        account.accessToken,
-        [updates.primaryCategory.trim()],
-        updates.regionCode || 'IN',
+    if (canModifyServiceList === false) {
+      warnings.push(
+        'Services catalog: Google Business Profile restricts editing service items for this category or listing state.',
       );
-      if (resolved[0]?.name) {
-        resolvedCategoryResource = resolved[0].name;
-        resolvedCategoryId = resolved[0].name.replace(/^categories\//, '');
+    } else {
+      let resolvedCategoryId: string | null = null;
+
+      if (primaryCat) {
+        resolvedCategoryId = primaryCat.replace(/^categories\//, '');
+      } else if (updates.primaryCategory && updates.primaryCategory.trim()) {
+        const { resolved } = await resolveGoogleCategoryRefs(
+          account.accessToken,
+          [updates.primaryCategory.trim()],
+          updates.regionCode || 'IN',
+        );
+        if (resolved[0]?.name) {
+          resolvedCategoryId = resolved[0].name.replace(/^categories\//, '');
+        }
       }
-    }
 
-    if (!resolvedCategoryId) {
-      resolvedCategoryId = 'gcid:software_company';
-      resolvedCategoryResource = 'categories/gcid:software_company';
-    }
+      if (!resolvedCategoryId) {
+        resolvedCategoryId = 'gcid:software_company';
+      }
 
-    const formattedItems = updates.serviceItems
-      .filter((s) => s.name && s.name.trim())
-      .slice(0, 40)
-      .map((s) => {
-        const desc = s.description ? formatGoogleServiceDescription(s.description) : '';
-        const itemCatId = s.categoryName
-          ? s.categoryName.replace(/^categories\//, '')
-          : resolvedCategoryId;
-        const itemCatResource = s.categoryName
-          ? (s.categoryName.startsWith('categories/') ? s.categoryName : `categories/${s.categoryName}`)
-          : resolvedCategoryResource;
+      const formattedItems = updates.serviceItems
+        .filter((s) => s.name && s.name.trim())
+        .slice(0, 40)
+        .map((s) => {
+          const desc = s.description ? formatGoogleServiceDescription(s.description) : '';
+          const rawCat = s.categoryName?.trim();
+          const itemCatId = rawCat
+            ? rawCat.startsWith('categories/') || rawCat.startsWith('gcid:')
+              ? rawCat.replace(/^categories\//, '')
+              : resolvedCategoryId
+            : resolvedCategoryId;
 
-        return {
-          isOffered: true,
-          freeFormServiceItem: {
-            categoryId: itemCatId,
-            category: itemCatResource,
-            label: {
-              displayName: s.name.trim().slice(0, 100),
-              ...(desc ? { description: desc } : {}),
-              languageCode: 'en',
+          // Business Information API v1 FreeFormServiceItem expects `category` (`gcid:...`), not v4 `categoryId`.
+          return {
+            isOffered: true,
+            freeFormServiceItem: {
+              category: itemCatId,
+              label: {
+                displayName: s.name.trim().slice(0, 100),
+                ...(desc ? { description: desc } : {}),
+                languageCode: 'en',
+              },
             },
-          },
-        };
-      });
+          };
+        });
 
-    if (formattedItems.length > 0) {
-      await patchGroup('serviceItems', { serviceItems: formattedItems }, 'Services catalog');
+      if (formattedItems.length > 0) {
+        await patchGroup('serviceItems', { serviceItems: formattedItems }, 'Services catalog');
+      }
     }
   }
 

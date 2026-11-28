@@ -19,7 +19,16 @@ import { db } from '@/lib/db';
 // so this file stays free of side-effects and is safe to import from both
 // server routes and (via the type only) any shared module.
 import type { BrandProfile } from '@prisma/client';
+import {
+  NOISY_FALLBACK_CATEGORY_RE,
+  hasLegacyAreaOrServiceBoilerplate,
+  hasNonCommunityVenueBoilerplate,
+  isPlaceholderBusinessCategory,
+  isSeededDummyText,
+  stripPlaceholderServiceAreas,
+} from '@/lib/bgos-business-sanitizers';
 import { formatSeoKeywordsPromptSection, getTenantSeoContext } from '@/lib/gbp/seo-context';
+import { extractCleanCity } from '@/lib/reviews/reply-prompt';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -104,24 +113,42 @@ export async function getBrandContextRaw(
  * on-brand-ish than to throw a 500.
  */
 export async function getBrandContext(tenantId: string | null | undefined): Promise<string> {
-  // Attempt to load authoritative Business Intelligence profile (single source of truth)
+  // Load authoritative SEO + Business Intelligence profiles cleanly
   let intelligence: any = null;
+  let seoCtx: Awaited<ReturnType<typeof getTenantSeoContext>> = null;
   if (tenantId) {
-    try {
-      const { getBusinessIntelligence } = await import('@/lib/business-intelligence/service');
-      intelligence = await getBusinessIntelligence(tenantId);
-    } catch (err) {
-      console.warn('[brand-context] Failed to load business intelligence:', err);
-    }
+    const [intelRes, seoRes] = await Promise.all([
+      (async () => {
+        try {
+          const { getBusinessIntelligence } = await import('@/lib/business-intelligence/service');
+          return await getBusinessIntelligence(tenantId);
+        } catch (err) {
+          console.warn('[brand-context] Failed to load business intelligence:', err);
+          return null;
+        }
+      })(),
+      getTenantSeoContext(tenantId).catch(() => null),
+    ]);
+    intelligence = intelRes;
+    seoCtx = seoRes;
   }
 
   const profile = await getBrandContextRaw(tenantId);
 
-  if (!profile && !intelligence) {
-    const seoCtx = await getTenantSeoContext(tenantId);
-    const seoSection = formatSeoKeywordsPromptSection(seoCtx);
-    const base =
+  if (!profile && !intelligence && !seoCtx) {
+    return (
       'You are writing content for a small service business. ' +
+      'Keep the tone professional, friendly, and concise. ' +
+      'Do not invent prices, dates, or guarantees. ' +
+      'Prefer clear calls-to-action that drive the reader to book or contact the business.'
+    );
+  }
+  if (!profile && !intelligence && seoCtx) {
+    const seoSection = formatSeoKeywordsPromptSection(seoCtx);
+    const cat = seoCtx.category || 'service business';
+    const citySuffix = seoCtx.city ? ` in ${seoCtx.city}` : '';
+    const base =
+      `You are writing content for ${seoCtx.businessName}, a ${cat}${citySuffix}. ` +
       'Keep the tone professional, friendly, and concise. ' +
       'Do not invent prices, dates, or guarantees. ' +
       'Prefer clear calls-to-action that drive the reader to book or contact the business.';
@@ -133,18 +160,32 @@ export async function getBrandContext(tenantId: string | null | undefined): Prom
   const forbidden = parseJsonArray(profile?.forbiddenPhrases);
   const competitors = parseJsonArray(profile?.competitors);
 
-  // Use intelligence values when profile has placeholder defaults
+  // Use authoritative live GBP/SEO business name & industry over stale placeholder/noisy values
   const rawBizName = profile?.businessName || '';
   const isPlaceholderName = !rawBizName || /^(owner\s+\d+|my business|test business|default business)$/i.test(rawBizName.trim());
-  const businessName = isPlaceholderName && intelligence?.businessName?.value ? intelligence.businessName.value : rawBizName || 'Our Business';
+  const businessName =
+    seoCtx?.businessName ||
+    (isPlaceholderName && intelligence?.businessName?.value ? intelligence.businessName.value : rawBizName) ||
+    'Our Business';
 
-  const rawIndustry = profile?.industry?.trim() || '';
-  const isPlaceholderIndustry = !rawIndustry || /^(services|service|other|general)$/i.test(rawIndustry);
-  const industry = isPlaceholderIndustry && intelligence?.businessCategory?.value ? intelligence.businessCategory.value : rawIndustry || 'Local Service';
+  const seoCategory = (seoCtx?.category || '').trim();
+  const intelCategory = (intelligence?.businessCategory?.value || '').trim();
+  const rawIndustry = (profile?.industry || '').trim();
+  const industryCandidates = [seoCategory, intelCategory, rawIndustry].filter(Boolean);
+  const industry =
+    industryCandidates.find(
+      (c) => !isPlaceholderBusinessCategory(c) && !NOISY_FALLBACK_CATEGORY_RE.test(c),
+    ) ||
+    industryCandidates.find((c) => !isPlaceholderBusinessCategory(c)) ||
+    'Local Service';
 
+  const cleanCity = extractCleanCity(
+    seoCtx?.city || intelligence?.location?.value?.city || '',
+    intelligence?.location?.value?.formattedAddress || profile?.location || '',
+  );
   const location =
+    cleanCity ||
     intelligence?.location?.value?.formattedAddress ||
-    intelligence?.location?.value?.city ||
     profile?.location?.trim();
 
   const lines: string[] = [];
@@ -155,12 +196,21 @@ export async function getBrandContext(tenantId: string | null | undefined): Prom
     : `You are writing content for ${businessName}, a ${industry} business.`;
   lines.push(opener);
 
-  if (intelligence?.description?.value) {
-    lines.push(`Business Description: ${intelligence.description.value}`);
+  const rawDesc = typeof intelligence?.description?.value === 'string' ? intelligence.description.value.trim() : '';
+  if (
+    rawDesc &&
+    !hasNonCommunityVenueBoilerplate(rawDesc, industry) &&
+    !isSeededDummyText(rawDesc) &&
+    !hasLegacyAreaOrServiceBoilerplate(rawDesc)
+  ) {
+    lines.push(`Business Description: ${rawDesc}`);
   }
 
-  if (profile?.serviceArea?.trim()) {
-    lines.push(`Service area: ${profile.serviceArea.trim()}`);
+  const cleanServiceAreas = stripPlaceholderServiceAreas(
+    profile?.serviceArea ? profile.serviceArea.split(',') : seoCtx?.serviceAreas || [],
+  );
+  if (cleanServiceAreas.length > 0) {
+    lines.push(`Service area: ${cleanServiceAreas.join(', ')}`);
   }
   if (profile?.website?.trim()) {
     const rawSite = profile.website.trim();
@@ -187,11 +237,14 @@ export async function getBrandContext(tenantId: string | null | undefined): Prom
     lines.push(`Brand voice: ${voiceParts.join(' — ')}`);
   }
 
-  // Key services: combine profile services and intelligence verified services
+  // Key services: combine verified SEO services, intelligence verified services, and profile services
+  const seoServiceNames = Array.isArray(seoCtx?.seoServices)
+    ? seoCtx.seoServices.map((s) => s.name.trim()).filter(Boolean)
+    : [];
   const verifiedServices = Array.isArray(intelligence?.verifiedServices)
     ? intelligence.verifiedServices.map((s: any) => s.name)
     : [];
-  const combinedServices = Array.from(new Set([...rawServices, ...verifiedServices])).filter(Boolean);
+  const combinedServices = Array.from(new Set([...seoServiceNames, ...rawServices, ...verifiedServices])).filter(Boolean);
   if (combinedServices.length > 0) {
     lines.push(`Key services: ${combinedServices.join(', ')}`);
   }
@@ -234,7 +287,11 @@ export async function getBrandContext(tenantId: string | null | undefined): Prom
         if (bb.brandDetails?.founder?.name) {
           lines.push(`Founder: ${bb.brandDetails.founder.name}${bb.brandDetails.founder.bio ? ` (${bb.brandDetails.founder.bio})` : ''}`);
         }
-        if (bb.brandDetails?.businessStory) {
+        if (
+          bb.brandDetails?.businessStory &&
+          !isSeededDummyText(bb.brandDetails.businessStory) &&
+          !hasLegacyAreaOrServiceBoilerplate(bb.brandDetails.businessStory)
+        ) {
           lines.push(`Business story & background: ${bb.brandDetails.businessStory}`);
         }
         if (bb.brandDetails?.phoneOnPoster || bb.brandDetails?.addressOnPoster) {
@@ -256,8 +313,8 @@ export async function getBrandContext(tenantId: string | null | undefined): Prom
   }
 
   // Real Google Business Search Terms & Tracked Local SEO Keywords
-  const seoCtx = await getTenantSeoContext(tenantId);
-  const seoSection = formatSeoKeywordsPromptSection(seoCtx);
+  const resolvedSeoCtx = seoCtx ?? (await getTenantSeoContext(tenantId));
+  const seoSection = formatSeoKeywordsPromptSection(resolvedSeoCtx);
   if (seoSection) {
     lines.push(seoSection);
   }

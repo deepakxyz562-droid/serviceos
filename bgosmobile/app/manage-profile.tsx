@@ -20,6 +20,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Screen, Card, Action, Badge, BottomSheetModal, colors, ui } from '../src/components/ui';
 import { useResource } from '../src/hooks/use-resource';
 import { apiRequest } from '../src/lib/api';
+import { invalidateResourceScope } from '../src/lib/resource-cache';
 import { normalizePendingUpload, type PendingUpload } from '../src/lib/upload';
 import { extractCityOrLocality } from '../src/lib/address';
 import { MediaMetadataSheet } from '../src/components/gbp/media-metadata-sheet';
@@ -270,6 +271,7 @@ export default function ManageGoogleProfileScreen() {
     }
     setSavingSvc(true);
     try {
+      const cleanDesc = svcDesc.trim();
       const res = await apiRequest<{
         googleSync?: { attempted?: boolean; synced?: boolean; warnings?: string[] };
       }>(editingSvcId ? `/api/services/${editingSvcId}` : '/api/services', {
@@ -278,18 +280,23 @@ export default function ManageGoogleProfileScreen() {
           name: cleanName,
           basePrice: priceNum,
           duration: durationNum,
-          description: svcDesc.trim() ? svcDesc.trim().slice(0, 220) : null,
-          longDescription: svcDesc.trim() ? svcDesc.trim().slice(0, 500) : null,
+          description: cleanDesc ? cleanDesc.slice(0, 500) : null,
+          longDescription: cleanDesc ? cleanDesc.slice(0, 500) : null,
           isActive: true,
           isPublic: true,
           syncToGoogle: isConnected && svcSyncGoogle,
         },
       });
       setSvcModalOpen(false);
+      invalidateResourceScope();
       await Promise.all([servicesRes.refresh(), placeRes.refresh(), workspaceRes.refresh()]);
+      const warnNote =
+        res.googleSync?.warnings && res.googleSync.warnings.length > 0
+          ? `\n\nGoogle notice: ${res.googleSync.warnings[0]}`
+          : '';
       const syncMsg = res.googleSync?.synced
         ? 'Updated in BGOS, AI chatbot, and Google Business Profile.'
-        : 'Updated in BGOS public page and AI chatbot.';
+        : `Updated in BGOS public page and AI chatbot.${warnNote}`;
       Alert.alert(editingSvcId ? 'Service Updated' : 'Service Added', syncMsg);
     } catch (err: unknown) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Failed to save service.');
@@ -309,6 +316,7 @@ export default function ManageGoogleProfileScreen() {
             await apiRequest(`/api/services/${svc.id}?syncToGoogle=${isConnected ? 'true' : 'false'}`, {
               method: 'DELETE',
             });
+            invalidateResourceScope();
             await Promise.all([servicesRes.refresh(), placeRes.refresh(), workspaceRes.refresh()]);
           } catch (err: unknown) {
             Alert.alert('Error', err instanceof Error ? err.message : 'Could not delete service.');

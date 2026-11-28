@@ -60,7 +60,18 @@ import {
   Trash2,
   Film,
   Tag,
+  Flag,
 } from 'lucide-react';
+import {
+  mergeReplyIntoResponseJson,
+  mergeReviewFlagReport,
+  parseReviewFlagReport,
+  type ReviewFlagReport,
+} from '@/lib/reviews/report-review-shared';
+import {
+  ReviewReportDialog,
+  ReviewReportStatusBadge,
+} from '@/components/bgos/review-report-dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -316,46 +327,6 @@ function splitPostTitle(content: string): { title: string; excerpt: string } {
   const title = firstSentence.slice(0, 90) || 'Google Business Post';
   const excerpt = firstBreak >= 0 ? text.slice(firstBreak + 1).trim() : '';
   return { title, excerpt };
-}
-
-function buildReplyTopic(params: {
-  author: string;
-  rating: number;
-  comment: string;
-  businessName: string;
-  category: string;
-  address: string;
-}): string {
-  const rating = Math.round(params.rating || 5);
-  const author = params.author || 'a customer';
-  const comment = params.comment ? `"${params.comment}"` : 'Rating only';
-
-  if (rating <= 2) {
-    return [
-      `Write a sincere, professional apology reply from ${params.businessName}`,
-      `to customer ${author} who left a ${rating}-star review: ${comment}.`,
-      'Acknowledge their frustration without making excuses, apologize sincerely on behalf of management,',
-      'and invite them to reach out privately to our management team to make it right.',
-      'NEVER thank them for a great review, no cheerful emojis, and no SEO keyword stuffing. 2-3 sentences.',
-    ].join(' ');
-  }
-
-  if (rating === 3) {
-    return [
-      `Write a polite, balanced Google review reply from ${params.businessName}`,
-      `to customer ${author} who left a 3-star review: ${comment}.`,
-      'Thank them for their honest constructive feedback, note dedication to continuous improvement,',
-      'and invite them back to experience 5-star service. 2-3 sentences, sincere.',
-    ].join(' ');
-  }
-
-  return [
-    `Write a warm, professional Google Business review reply from ${params.businessName}`,
-    `(${params.category}${params.address ? `, ${params.address}` : ''}) to customer ${author}`,
-    `who left a ${params.rating}-star review: ${comment}.`,
-    'Thank them by name, mention the service quality, and naturally include local SEO keywords',
-    'for the business and city. Keep it 1-3 sentences, sincere, no quotes around the reply.',
-  ].join(' ');
 }
 
 /**
@@ -1041,7 +1012,9 @@ function ReviewsTab({
   address,
   isConnected,
   connectUrl,
+  averageRating,
   onReplySaved,
+  onReportUpdated,
   loading,
 }: {
   reviews: GbpReview[];
@@ -1051,13 +1024,25 @@ function ReviewsTab({
   address: string;
   isConnected: boolean;
   connectUrl: string;
+  averageRating?: number | null;
   onReplySaved: (reviewId: string, reply: ReviewReply) => void;
+  onReportUpdated: (reviewId: string, flagReport: ReviewFlagReport | null) => void;
   loading: boolean;
 }) {
   const replied = reviews.filter((r) => parseReply(r.responseJson));
   const pending = reviews.filter((r) => !parseReply(r.responseJson));
-  const [filter, setFilter] = useState<'all' | 'replied' | 'pending'>('all');
-  const visible = filter === 'all' ? reviews : filter === 'replied' ? replied : pending;
+  const flagged = reviews.filter((r) => Boolean(parseReviewFlagReport(r.responseJson)));
+  const [filter, setFilter] = useState<'all' | 'replied' | 'pending' | 'flagged'>('all');
+  const [reportTarget, setReportTarget] = useState<GbpReview | null>(null);
+  const [externalDraft, setExternalDraft] = useState<{ reviewId: string; text: string } | null>(null);
+  const visible =
+    filter === 'all'
+      ? reviews
+      : filter === 'replied'
+        ? replied
+        : filter === 'flagged'
+          ? flagged
+          : pending;
 
   if (!isConnected) {
     return (
@@ -1089,6 +1074,7 @@ function ReviewsTab({
             { key: 'all' as const, label: `All (${reviews.length})`, tone: false },
             { key: 'replied' as const, label: `Replied (${replied.length})`, tone: false },
             { key: 'pending' as const, label: `Pending (${pending.length})`, tone: true },
+            { key: 'flagged' as const, label: `Flagged (${flagged.length})`, tone: false },
           ]
         ).map((chip) => (
           <button
@@ -1135,11 +1121,47 @@ function ReviewsTab({
               businessName={businessName}
               category={category}
               address={address}
+              externalDraft={externalDraft?.reviewId === review.id ? externalDraft.text : undefined}
               onReplySaved={onReplySaved}
+              onReportReview={setReportTarget}
             />
           ))}
         </div>
       )}
+
+      <ReviewReportDialog
+        open={Boolean(reportTarget)}
+        onOpenChange={(v) => {
+          if (!v) setReportTarget(null);
+        }}
+        review={
+          reportTarget
+            ? {
+                id: reportTarget.id,
+                authorName: reportTarget.authorName || 'Google user',
+                rating: reportTarget.rating,
+                comment: reportTarget.comment || '',
+                flagReport: parseReviewFlagReport(reportTarget.responseJson),
+                responseJson: reportTarget.responseJson,
+                mapsUrl: reportTarget.reviewUrl,
+              }
+            : null
+        }
+        businessName={businessName}
+        averageRating={averageRating}
+        totalReviews={reviews.length}
+        onSaved={(reviewId, flagReport) => {
+          onReportUpdated(reviewId, flagReport);
+          setReportTarget((curr) =>
+            curr && curr.id === reviewId
+              ? { ...curr, responseJson: mergeReviewFlagReport(curr.responseJson, flagReport) }
+              : curr,
+          );
+        }}
+        onUseDisputeReply={(reviewId, replyText) => {
+          setExternalDraft({ reviewId, text: replyText });
+        }}
+      />
     </div>
   );
 }
@@ -1150,16 +1172,21 @@ function ReviewCard({
   businessName,
   category,
   address,
+  externalDraft,
   onReplySaved,
+  onReportReview,
 }: {
   review: GbpReview;
   keywords: string[];
   businessName: string;
   category: string;
   address: string;
+  externalDraft?: string;
   onReplySaved: (reviewId: string, reply: ReviewReply) => void;
+  onReportReview: (review: GbpReview) => void;
 }) {
   const reply = parseReply(review.responseJson);
+  const flagReport = parseReviewFlagReport(review.responseJson);
   const isAiReply = Boolean(reply?.repliedBy && /ai|agent/i.test(reply.repliedBy));
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -1168,6 +1195,14 @@ function ReviewCard({
   const [draft, setDraft] = useState(reply?.text || '');
   const [showFull, setShowFull] = useState(false);
 
+  useEffect(() => {
+    if (externalDraft && externalDraft.trim()) {
+      setDraft(externalDraft);
+      setEditing(true);
+      setExpanded(true);
+    }
+  }, [externalDraft]);
+
   const comment = review.comment || '';
   const isLong = comment.length > 220;
   const displayedComment = showFull || !isLong ? comment : `${comment.slice(0, 220)}…`;
@@ -1175,26 +1210,21 @@ function ReviewCard({
   const generateAiReply = async () => {
     setGenerating(true);
     try {
-      const res = await authFetch('/api/social/ai-caption', {
+      const res = await authFetch('/api/reviews/draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          topic: buildReplyTopic({
-            author: review.authorName || 'a customer',
-            rating: review.rating,
-            comment,
-            businessName,
-            category,
-            address,
-          }),
-          platforms: ['googlebusiness'],
-          tone: 'friendly, professional, SEO-rich',
+          reviewId: review.id,
+          authorName: review.authorName || 'Valued Customer',
+          rating: review.rating,
+          comment,
         }),
       });
       if (!res.ok) throw new Error('AI reply generation failed');
-      const data = (await res.json()) as { caption?: string };
-      if (!data.caption) throw new Error('Empty AI reply');
-      setDraft(data.caption);
+      const data = (await res.json()) as { replyText?: string; draft?: string; caption?: string };
+      const draftText = data.replyText || data.draft || data.caption;
+      if (!draftText) throw new Error('Empty AI reply');
+      setDraft(draftText);
       setEditing(true);
       setExpanded(true);
       toast.success('AI drafted a personalized reply — review and send it.');
@@ -1256,6 +1286,7 @@ function ReviewCard({
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm font-semibold text-foreground">{review.authorName || 'Google user'}</p>
               <RatingPill rating={review.rating} />
+              <ReviewReportStatusBadge flagReport={flagReport} />
             </div>
             <p className="text-[11px] text-muted-foreground">
               {formatDate(review.createTime || review.publishedAt || review.createdAt)}
@@ -1282,15 +1313,31 @@ function ReviewCard({
         {/* Reply area */}
         {reply ? (
           <div>
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              aria-expanded={expanded}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-purple-600"
-            >
-              <Sparkles className="size-3.5" aria-hidden="true" />
-              {isAiReply ? 'Auto-replied by AI' : 'Replied'} {expanded ? '⌃' : '⌄'}
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                aria-expanded={expanded}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-purple-600"
+              >
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                {isAiReply ? 'Auto-replied by AI' : 'Replied'} {expanded ? '⌃' : '⌄'}
+              </button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onReportReview(review)}
+                className={cn(
+                  'h-7 rounded-lg text-[11px] gap-1 px-2.5',
+                  flagReport || review.rating <= 2
+                    ? 'border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100'
+                    : 'border-slate-200 text-slate-600 hover:bg-slate-50',
+                )}
+              >
+                <Flag className="size-3" aria-hidden="true" />
+                {flagReport ? 'Manage Flag' : 'Report Review'}
+              </Button>
+            </div>
             {expanded && (
               <div className="mt-2 rounded-xl bg-slate-50 p-3">
                 {editing ? (
@@ -1347,15 +1394,31 @@ function ReviewCard({
                 Generating AI reply…
               </Button>
             ) : (
-              <Button
-                size="sm"
-                onClick={generateAiReply}
-                className="rounded-lg border border-purple-200 bg-purple-50 text-purple-600 hover:bg-purple-100"
-                aria-label={`Generate AI reply for review by ${review.authorName || 'Google user'}`}
-              >
-                <Sparkles className="size-3.5" aria-hidden="true" />
-                Generate AI Reply
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={generateAiReply}
+                  className="rounded-lg border border-purple-200 bg-purple-50 text-purple-600 hover:bg-purple-100"
+                  aria-label={`Generate AI reply for review by ${review.authorName || 'Google user'}`}
+                >
+                  <Sparkles className="size-3.5" aria-hidden="true" />
+                  Generate AI Reply
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onReportReview(review)}
+                  className={cn(
+                    'rounded-lg text-xs gap-1.5',
+                    flagReport || review.rating <= 2
+                      ? 'border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50',
+                  )}
+                >
+                  <Flag className="size-3.5" aria-hidden="true" />
+                  {flagReport ? 'Manage Flag' : 'Report Review'}
+                </Button>
+              </div>
             )}
             {editing && draft && (
               <div className="mt-2 rounded-xl border border-purple-100 bg-purple-50/60 p-3">
@@ -2412,12 +2475,35 @@ export function GbpAiHub() {
   const handleReplySaved = useCallback(
     (reviewId: string, reply: ReviewReply) => {
       setReviews((prev) =>
-        prev.map((r) => (r.id === reviewId ? { ...r, responseJson: JSON.stringify(reply) } : r)),
+        prev.map((r) =>
+          r.id === reviewId
+            ? {
+                ...r,
+                responseJson: mergeReplyIntoResponseJson(
+                  r.responseJson,
+                  reply as unknown as Record<string, unknown>,
+                ),
+              }
+            : r,
+        ),
       );
       // Refresh both overview feed + audit (response rate may change)
       loadPosts();
     },
     [loadPosts],
+  );
+
+  const handleReportUpdated = useCallback(
+    (reviewId: string, flagReport: ReviewFlagReport | null) => {
+      setReviews((prev) =>
+        prev.map((r) =>
+          r.id === reviewId
+            ? { ...r, responseJson: mergeReviewFlagReport(r.responseJson, flagReport) }
+            : r,
+        ),
+      );
+    },
+    [],
   );
 
   const handleSaveSummary = useCallback(
@@ -2575,7 +2661,9 @@ export function GbpAiHub() {
             address={address}
             isConnected={isConnected}
             connectUrl={connectUrl}
+            averageRating={analyticsData?.metrics?.avgRating ?? placeData?.metrics?.avgRating ?? null}
             onReplySaved={handleReplySaved}
+            onReportUpdated={handleReportUpdated}
             loading={reviewsLoading}
           />
         </TabsContent>

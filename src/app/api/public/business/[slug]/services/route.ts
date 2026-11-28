@@ -87,6 +87,7 @@ export async function GET(
         slug: true,
         name: true,
         description: true,
+        longDescription: true,
         duration: true,
         basePrice: true,
         category: true,
@@ -95,8 +96,11 @@ export async function GET(
     });
 
     let services = dbServices
-      .filter((s) => !isSeededDummyService({ slug: s.slug, name: s.name, description: s.description }))
-      .map(({ slug: _slug, ...rest }) => rest);
+      .filter((s) => !isSeededDummyService({ slug: s.slug, name: s.name, description: s.longDescription || s.description }))
+      .map(({ slug: _slug, longDescription, ...rest }) => ({
+        ...rest,
+        description: (longDescription || rest.description || '').trim() || null,
+      }));
 
     // Fallback to synced GBP/SEO services before showing a neutral free consultation
     if (services.length === 0) {

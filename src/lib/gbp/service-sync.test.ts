@@ -7,6 +7,7 @@ const {
   mockPrepareGoogleAccount,
   mockUpdateGoogleBusinessProfile,
   mockInvalidateCache,
+  mockInvalidateBootstrap,
   mockEnsureChatbot,
 } = vi.hoisted(() => ({
   mockDb: {
@@ -32,6 +33,7 @@ const {
   mockPrepareGoogleAccount: vi.fn(),
   mockUpdateGoogleBusinessProfile: vi.fn(),
   mockInvalidateCache: vi.fn(),
+  mockInvalidateBootstrap: vi.fn(),
   mockEnsureChatbot: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -46,12 +48,15 @@ vi.mock('@/lib/social/adapters/googlebusiness', () => ({
 vi.mock('@/lib/social/google-connection-state', () => ({
   invalidatePlacePayloadCacheForTenant: mockInvalidateCache,
 }));
+vi.mock('@/lib/bgos/bootstrap-cache', () => ({
+  invalidateBootstrapCache: mockInvalidateBootstrap,
+}));
 vi.mock('@/lib/bgos-business-chatbot', () => ({
   ensureAndSyncBusinessChatbot: mockEnsureChatbot,
 }));
 
 import { GET as getServices, POST as createService } from '@/app/api/services/route';
-import { DELETE as deleteService } from '@/app/api/services/[id]/route';
+import { PUT as updateService, DELETE as deleteService } from '@/app/api/services/[id]/route';
 import { mergeStructuredServices } from '@/lib/gbp/seo-context';
 
 describe('unified service sync & dummy filtering', () => {
@@ -238,5 +243,69 @@ describe('unified service sync & dummy filtering', () => {
     );
 
     expect(merged.map((s) => s.name)).toEqual(['SEO Growth', 'Custom App Dev']);
+  });
+
+  it('PUT /api/services/[id] keeps longDescription aligned with description edits and invalidates caches', async () => {
+    const newDescription =
+      'FieserOS builds scalable AI automation and custom SaaS software in Patna, tailored to streamline workflows, accelerate delivery, and improve daily customer conversion across your entire business operations.';
+    mockDb.service.findFirst.mockResolvedValue({
+      id: 'svc_edit',
+      tenantId: 't1',
+      name: 'AI & Automation',
+      description: 'Old short text',
+      longDescription: 'Old stale longDescription that previously shadowed edits',
+    });
+    mockDb.service.update.mockResolvedValue({
+      id: 'svc_edit',
+      name: 'AI & Automation',
+      description: newDescription.slice(0, 180),
+      longDescription: newDescription,
+    });
+    mockDb.service.findMany.mockResolvedValue([
+      {
+        id: 'svc_edit',
+        slug: 'ai-automation',
+        name: 'AI & Automation',
+        description: newDescription.slice(0, 180),
+        longDescription: newDescription,
+        category: 'Software company',
+        basePrice: 15000,
+        duration: 60,
+      },
+    ]);
+    mockDb.tenant.findUnique.mockResolvedValue({
+      settingsJson: JSON.stringify({
+        seoServices: [
+          {
+            id: 'svc_edit',
+            name: 'AI & Automation',
+            description: 'Old stale longDescription',
+            syncedToGoogle: true,
+          },
+        ],
+      }),
+    });
+    mockPrepareGoogleAccount.mockResolvedValue(null);
+
+    const req = new NextRequest('http://localhost/api/services/svc_edit', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ description: newDescription }),
+    });
+    const res = await updateService(req, { params: Promise.resolve({ id: 'svc_edit' }) });
+
+    expect(res.status).toBe(200);
+    expect(mockDb.service.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'svc_edit' },
+        data: expect.objectContaining({
+          longDescription: newDescription,
+        }),
+      }),
+    );
+    expect(mockDb.service.update.mock.calls[0][0].data.description.length).toBeLessThanOrEqual(220);
+    expect(mockDb.service.update.mock.calls[0][0].data.description.endsWith('.')).toBe(true);
+    expect(mockInvalidateCache).toHaveBeenCalledWith('t1');
+    expect(mockInvalidateBootstrap).toHaveBeenCalledWith('t1');
   });
 });

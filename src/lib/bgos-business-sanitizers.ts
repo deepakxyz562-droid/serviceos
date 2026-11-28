@@ -290,7 +290,89 @@ const DUMMY_AREA_SET = new Set([
   'east side',
   'west side',
   'suburbs',
+  'surrounding suburbs',
 ]);
+
+const SEEDED_AREA_BOILERPLATE_RE =
+  /\b(across\s+(the\s+)?(downtown|north side|south side|east side|west side)(\s*(,|and)\s*(north side|south side|east side|west side|suburbs))*|professional installation,?\s+a\s+routine inspection and maintenance check,?\s+or\s+a\s+complex repair and replacement|critical emergency service to minimize downtime)\b/i;
+
+export const NOISY_FALLBACK_CATEGORY_RE = /^(corporate office|holding company|community cent(?:re|er))$/i;
+
+export const DUMMY_AREA_MENTION_RE = /\b(downtown|north side|south side|east side|west side)\b/i;
+
+export const VENUE_BOILERPLATE_RE = /\b(versatile\s+(spaces?|halls?|facilities|rooms?|venues?)|community\s+cent(?:re|er)|event\s+halls?)\b/i;
+
+export function isPlaceholderBusinessCategory(value?: string | null): boolean {
+  const clean = typeof value === 'string' ? value.trim() : '';
+  return (
+    !clean ||
+    /^(business|local business|local service|local service pro|professional services|general|services?|service|other)$/i.test(
+      clean,
+    )
+  );
+}
+
+export function isDummyServiceAreaToken(value?: string | null): boolean {
+  const clean = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!clean) return true;
+  if (DUMMY_AREA_SET.has(clean)) return true;
+  return /^(downtown|north side|south side|east side|west side|suburbs)$/i.test(clean);
+}
+
+/**
+ * Returns true if a keyword or phrase is empty or polluted with seeded dummy
+ * neighborhood tokens (e.g. `"Downtown"`, `"North Side SaaS"`).
+ */
+export function isPollutedSeoKeyword(value?: string | null): boolean {
+  const clean = typeof value === 'string' ? value.trim() : '';
+  if (!clean) return true;
+  return isDummyServiceAreaToken(clean) || DUMMY_AREA_MENTION_RE.test(clean);
+}
+
+/**
+ * Returns true if descriptive text promotes physical venue/community spaces when
+ * the tenant's verified category is not a community centre or venue.
+ */
+export function hasNonCommunityVenueBoilerplate(
+  text?: string | null,
+  category?: string | null,
+): boolean {
+  if (!text || typeof text !== 'string') return false;
+  return VENUE_BOILERPLATE_RE.test(text) && !/community\s+cent/i.test(category || '');
+}
+
+/**
+ * Strip individual placeholder service-area names ("Downtown", "North Side", etc.)
+ * while preserving any genuine city/locality names in mixed arrays.
+ */
+export function stripPlaceholderServiceAreas(areas: unknown[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of areas) {
+    const name =
+      typeof item === 'string'
+        ? item.trim()
+        : typeof (item as any)?.name === 'string'
+          ? String((item as any).name).trim()
+          : '';
+    if (!name || isDummyServiceAreaToken(name)) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
+/**
+ * Returns true if a business description contains untouched legacy home-service
+ * boilerplate (e.g. "across Downtown, North Side, and South Side" / "routine
+ * inspection and maintenance check").
+ */
+export function hasLegacyAreaOrServiceBoilerplate(text?: string | null): boolean {
+  if (!text || typeof text !== 'string') return false;
+  return SEEDED_AREA_BOILERPLATE_RE.test(text);
+}
 
 export function filterSeededServiceAreas(areas: unknown[]): string[] {
   const cleaned = areas

@@ -70,7 +70,18 @@ import {
   Lock,
   User,
   Users,
+  Flag,
 } from 'lucide-react';
+import {
+  mergeReplyIntoResponseJson,
+  mergeReviewFlagReport,
+  parseReviewFlagReport,
+  type ReviewFlagReport,
+} from '@/lib/reviews/report-review-shared';
+import {
+  ReviewReportDialog,
+  ReviewReportStatusBadge,
+} from '@/components/bgos/review-report-dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -132,6 +143,9 @@ export interface ReviewItem {
   location?: string;
   reviewCount: number;
   photos?: string[];
+  flagReport?: ReviewFlagReport | null;
+  responseJson?: string | null;
+  mapsUrl?: string | null;
 }
 
 export const INITIAL_REVIEWS: ReviewItem[] = [
@@ -463,6 +477,7 @@ export function ReviewsView({
   const [quickReplyId, setQuickReplyId] = useState<string | null>(null);
   const [quickReplyText, setQuickReplyText] = useState('');
   const [createPageOpen, setCreatePageOpen] = useState(false);
+  const [reportDialogReview, setReportDialogReview] = useState<ReviewItem | null>(null);
 
   // Active Review
   const selectedReview = reviewsList.find((r) => r.id === selectedReviewId) || reviewsList[0];
@@ -770,6 +785,9 @@ export function ReviewsView({
             replyKeywords: parsedResp?.keywords || undefined,
             location: r.location || r.city || undefined,
             reviewCount: r.reviewCount || 1,
+            flagReport: r.flagReport ?? parseReviewFlagReport(r.responseJson),
+            responseJson: typeof r.responseJson === 'string' ? r.responseJson : null,
+            mapsUrl: r.reviewUrl || parsedResp?.mapsUrl || null,
           };
         });
         setReviewsList(mapped);
@@ -847,6 +865,9 @@ export function ReviewsView({
                 replyEdited: r.updatedAt ? new Date(r.updatedAt).toLocaleDateString() : undefined,
                 location: r.location || r.city || undefined,
                 reviewCount: r.reviewCount || 1,
+                flagReport: r.flagReport ?? parseReviewFlagReport(r.responseJson),
+                responseJson: typeof r.responseJson === 'string' ? r.responseJson : null,
+                mapsUrl: r.reviewUrl || parsedResp?.mapsUrl || null,
               };
             });
             setReviewsList(mapped);
@@ -941,6 +962,9 @@ export function ReviewsView({
               replyEdited: parsedResp?.repliedAt ? 'Published' : undefined,
               location: r.location || r.city || undefined,
               reviewCount: r.reviewCount || 1,
+              flagReport: r.flagReport ?? parseReviewFlagReport(r.responseJson),
+              responseJson: typeof r.responseJson === 'string' ? r.responseJson : null,
+              mapsUrl: r.reviewUrl || parsedResp?.mapsUrl || null,
             };
           });
           setReviewsList(mapped);
@@ -1370,23 +1394,25 @@ export function ReviewsView({
     const firstName = rev.name.split(' ')[0] || 'valued customer';
     const fallbackReply =
       rev.rating >= 5
-        ? `Thank you so much for the glowing 5-star review, ${firstName}! We're thrilled that our team delivered outstanding results for you. We truly appreciate your support of ${profileTitle || businessName} and look forward to serving you again!`
-        : `Thank you for sharing your feedback, ${firstName}! We appreciate your support of ${profileTitle || businessName}. We're committed to high standards and always strive to exceed expectations. We look forward to serving you again soon!`;
+        ? `Thank you so much for the ${rev.rating}-star review, ${firstName}! We're thrilled that our team delivered outstanding results for you. We truly appreciate your trust in ${profileTitle || businessName} and look forward to working together again!`
+        : `Thank you for sharing your feedback, ${firstName}! We appreciate your support of ${profileTitle || businessName}. We are always committed to high standards and exceeding expectations.`;
 
     try {
-      const res = await authFetch('/api/social/ai-caption', {
+      const res = await authFetch('/api/reviews/draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          topic: `Write a warm, professional Google Business review reply from ${profileTitle || businessName} to customer ${rev.name} (${rev.rating} stars) who wrote: "${rev.text}"`,
-          platforms: ['googlebusiness'],
-          tone: 'friendly, appreciative',
+          reviewId: rev.id,
+          authorName: rev.name,
+          rating: rev.rating,
+          comment: rev.text || '',
         }),
       });
       if (res.ok) {
         const data = await res.json();
-        if (data?.caption) {
-          setReplyDraft(data.caption);
+        const draftText = data?.replyText || data?.draft || data?.caption;
+        if (draftText) {
+          setReplyDraft(draftText);
           setIsEditingReply(true);
           toast.success('AI crafted a personalized response!');
           return;
@@ -1436,7 +1462,7 @@ export function ReviewsView({
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            responseJson: JSON.stringify({
+            responseJson: mergeReplyIntoResponseJson(currentRev?.responseJson, {
               text: textToSave.trim(),
               repliedAt: new Date().toISOString(),
             }),
@@ -1462,6 +1488,10 @@ export function ReviewsView({
                 replied: true,
                 replyText: textToSave.trim(),
                 replyEdited: 'Just now',
+                responseJson: mergeReplyIntoResponseJson(r.responseJson, {
+                  text: textToSave.trim(),
+                  repliedAt: new Date().toISOString(),
+                }),
               }
             : r
         )
@@ -3590,31 +3620,34 @@ export function ReviewsView({
                           </div>
                         </div>
 
-                        <Badge
-                          variant="secondary"
-                          className={cn(
-                            'text-[10px] px-1.5 py-0.2 shrink-0 font-semibold',
-                            item.status === 'pending'
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <Badge
+                            variant="secondary"
+                            className={cn(
+                              'text-[10px] px-1.5 py-0.2 shrink-0 font-semibold',
+                              item.status === 'pending'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
+                                : item.status === 'hidden'
+                                  ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                                  : item.replied
+                                    ? 'bg-[#E8F8EF] text-[#009F50] dark:bg-emerald-950 dark:text-emerald-300'
+                                    : item.failedSync
+                                      ? 'bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                                      : 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
+                            )}
+                          >
+                            {item.status === 'pending'
+                              ? 'Pending Review'
                               : item.status === 'hidden'
-                                ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                                ? 'Hidden'
                                 : item.replied
-                                  ? 'bg-[#E8F8EF] text-[#009F50] dark:bg-emerald-950 dark:text-emerald-300'
+                                  ? 'Live on Google'
                                   : item.failedSync
-                                    ? 'bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-                                    : 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
-                          )}
-                        >
-                          {item.status === 'pending'
-                            ? 'Pending Review'
-                            : item.status === 'hidden'
-                              ? 'Hidden'
-                              : item.replied
-                                ? 'Live on Google'
-                                : item.failedSync
-                                  ? 'Sync Failed'
-                                  : 'Unreplied'}
-                        </Badge>
+                                    ? 'Sync Failed'
+                                    : 'Unreplied'}
+                          </Badge>
+                          <ReviewReportStatusBadge flagReport={item.flagReport} />
+                        </div>
                       </div>
 
                       <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
@@ -3654,7 +3687,7 @@ export function ReviewsView({
                         {selectedReview.initials || 'CU'}
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <h3 className="text-sm font-bold">{selectedReview.name}</h3>
                           <Badge
                             variant="secondary"
@@ -3681,6 +3714,7 @@ export function ReviewsView({
                                     ? 'Sync Failed'
                                     : 'Unreplied'}
                           </Badge>
+                          <ReviewReportStatusBadge flagReport={selectedReview.flagReport} />
                         </div>
                         <div className="flex items-center gap-2 mt-0.5">
                           <div className="flex text-amber-400">
@@ -3887,22 +3921,43 @@ export function ReviewsView({
                       </div>
                     </div>
 
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        window.open(
-                          `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                            profileTitle || businessName
-                          )}`,
-                          '_blank'
-                        )
-                      }
-                      className="w-full h-8 text-xs gap-1.5 bg-slate-50 dark:bg-slate-800 text-[#009F50] font-semibold"
-                    >
-                      <span>View in Google Maps</span>
-                      <ExternalLink className="size-3.5" />
-                    </Button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          window.open(
+                            `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                              profileTitle || businessName
+                            )}`,
+                            '_blank'
+                          )
+                        }
+                        className="w-full h-8 text-xs gap-1.5 bg-slate-50 dark:bg-slate-800 text-[#009F50] font-semibold"
+                      >
+                        <span>View in Google Maps</span>
+                        <ExternalLink className="size-3.5" />
+                      </Button>
+
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setReportDialogReview(selectedReview)}
+                        className={cn(
+                          'w-full h-8 text-xs gap-1.5 font-semibold',
+                          selectedReview.flagReport
+                            ? 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/40 dark:border-rose-900 dark:text-rose-300'
+                            : selectedReview.rating <= 2
+                              ? 'bg-rose-50/70 border-rose-200/80 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/30 dark:text-rose-300'
+                              : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        )}
+                      >
+                        <Flag className="size-3.5" />
+                        <span>
+                          {selectedReview.flagReport ? 'Manage Flag / Appeal' : 'Report / Dispute'}
+                        </span>
+                      </Button>
+                    </div>
                   </div>
                 </>
               )}
@@ -3987,6 +4042,23 @@ export function ReviewsView({
                   <div>
                     <p className="font-semibold text-slate-800 dark:text-slate-200">Set Auto-Reply Rules</p>
                     <p className="text-[10px] text-slate-400">AI-powered review responses</p>
+                  </div>
+                </button>
+
+                <button
+                  onClick={() => {
+                    if (selectedReview) {
+                      setReportDialogReview(selectedReview);
+                    } else {
+                      toast.info('Select a review from the list first to report or escalate it.');
+                    }
+                  }}
+                  className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-rose-50/70 dark:hover:bg-rose-950/30 text-left text-xs transition-colors"
+                >
+                  <Flag className="size-4 text-rose-600 shrink-0" />
+                  <div>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">Report Fake Review</p>
+                    <p className="text-[10px] text-slate-400">Draft appeal, Case ID &amp; Google escalation</p>
                   </div>
                 </button>
               </div>
@@ -5529,6 +5601,57 @@ export function ReviewsView({
           setEditingMediaItem(item);
           setMediaModalMode('upload');
           setMediaModalOpen(true);
+        }}
+      />
+
+      {/* 10. Report / Escalate Fake Google Review Dialog */}
+      <ReviewReportDialog
+        open={Boolean(reportDialogReview)}
+        onOpenChange={(v) => {
+          if (!v) setReportDialogReview(null);
+        }}
+        review={
+          reportDialogReview
+            ? {
+                id: reportDialogReview.id,
+                authorName: reportDialogReview.name,
+                rating: reportDialogReview.rating,
+                comment: reportDialogReview.text,
+                flagReport: reportDialogReview.flagReport,
+                responseJson: reportDialogReview.responseJson,
+                mapsUrl: reportDialogReview.mapsUrl,
+              }
+            : null
+        }
+        businessName={profileTitle || businessName}
+        averageRating={averageRatingNum || null}
+        totalReviews={totalReviews}
+        onSaved={(reviewId, flagReport) => {
+          setReviewsList((prev) =>
+            prev.map((r) =>
+              r.id === reviewId
+                ? {
+                    ...r,
+                    flagReport,
+                    responseJson: mergeReviewFlagReport(r.responseJson, flagReport),
+                  }
+                : r,
+            ),
+          );
+          setReportDialogReview((curr) =>
+            curr && curr.id === reviewId
+              ? {
+                  ...curr,
+                  flagReport,
+                  responseJson: mergeReviewFlagReport(curr.responseJson, flagReport),
+                }
+              : curr,
+          );
+        }}
+        onUseDisputeReply={(reviewId, replyText) => {
+          setSelectedReviewId(reviewId);
+          setReplyDraft(replyText);
+          setIsEditingReply(true);
         }}
       />
     </div>

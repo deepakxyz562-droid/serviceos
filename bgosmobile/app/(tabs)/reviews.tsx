@@ -610,50 +610,59 @@ export default function ReviewRepliesScreen() {
   }
 
   async function generateDraftText(review: Review): Promise<{ text: string; keywords?: KeywordUsage[] }> {
-    const rating = Math.max(1, Math.min(5, Math.round(review.rating || 0)));
+    const rating = Math.max(1, Math.min(5, Math.round(review.rating || 5)));
     const businessTitle = activeProfile?.name || gbpPlace.data?.place?.title || 'our business';
+    const category = gbpPlace.data?.place?.category || '';
     const author = review.authorName || 'valued customer';
-    const comment = review.comment ? `"${review.comment}"` : 'Rating only';
     const phone = gbpPlace.data?.place?.phone || '';
+    const isSoftwareOrB2b =
+      /\b(software|it company|it service|web\s*(dev|design)|saas|cloud|automation|tech|digital|consult|agency|accounting|legal|engineering)\b/i.test(
+        category,
+      );
 
-    let topic = '';
-    let tone = 'Friendly and professional';
     let fallbackText = '';
-
     if (rating <= 2) {
-      topic = `Write a sincere, professional apology reply to an unhappy customer ${author} who left a ${rating}★ review: ${comment}. Sincerely apologize on behalf of ${businessTitle}, acknowledge the issue without being defensive, and provide direct contact ${phone || 'our management team'} so management can resolve it privately. NEVER thank them for a great review and do not use cheerful emojis. 2-3 sentences.`;
-      tone = 'Empathetic, apologetic, and de-escalating';
-      fallbackText = `Dear ${author}, we sincerely apologize that your experience with ${businessTitle} did not meet expectations. We take your feedback seriously and want to make it right. Please reach out to us directly at ${phone || 'our office'} so we can address your concerns.`;
+      fallbackText = `Dear ${author}, we sincerely apologize that your experience with ${businessTitle} did not meet expectations. We take your feedback seriously and want to make it right. Please reach out to us directly at ${phone || 'our team'} so we can address your concerns.`;
     } else if (rating === 3) {
-      topic = `Write a polite, balanced Google review reply to customer ${author} who left a 3★ review: ${comment}. Thank them for honest feedback on behalf of ${businessTitle}, note dedication to improving, and invite them back to experience 5-star service. 2-3 sentences.`;
-      tone = 'Professional, constructive, and respectful';
-      fallbackText = `Thank you for sharing your feedback, ${author}. We appreciate your honest thoughts and are continuously working to refine our service at ${businessTitle}. We hope to welcome you back soon and deliver a true 5-star experience!`;
+      fallbackText = isSoftwareOrB2b
+        ? `Thank you for sharing your feedback, ${author}. We are always improving our work at ${businessTitle} and appreciate the opportunity to deliver a 5-star experience on future projects.`
+        : `Thank you for sharing your feedback, ${author}. We appreciate your honest thoughts and are continuously working to refine our service at ${businessTitle}.`;
     } else {
-      topic = `Write an enthusiastic, grateful Google review reply (2-3 sentences) to customer ${author} for their ${rating}★ review: ${comment}. Thank them warmly on behalf of ${businessTitle}, highlight their compliments, and invite them back.`;
-      tone = 'Warm, enthusiastic, and appreciative';
-      fallbackText = `Thank you so much for the wonderful ${rating}-star review, ${author}! The entire team at ${businessTitle} is thrilled to hear about your great experience. We look forward to welcoming you back soon!`;
+      fallbackText = isSoftwareOrB2b
+        ? `Thank you so much for the ${rating}-star review, ${author}! The entire team at ${businessTitle} appreciates your trust and looks forward to supporting your upcoming projects.`
+        : `Thank you so much for the wonderful ${rating}-star review, ${author}! The entire team at ${businessTitle} is thrilled to hear about your great experience.`;
     }
 
-    let caption = '';
+    let replyText = '';
     let keywords: KeywordUsage[] = [];
     try {
-      const res = await apiRequest<{ caption: string; keywords?: KeywordUsage[] }>('/api/social/ai-caption', {
+      const res = await apiRequest<{
+        replyText?: string;
+        draft?: string;
+        caption?: string;
+        keywords?: KeywordUsage[];
+      }>('/api/reviews/draft', {
         method: 'POST',
-        body: { topic, platforms: ['googlebusiness'], tone },
+        body: {
+          reviewId: review.id,
+          authorName: author,
+          rating,
+          comment: review.comment || '',
+        },
       });
-      if (res.caption) {
-        caption = res.caption.trim();
-        if ((caption.startsWith('"') && caption.endsWith('"')) || (caption.startsWith("'") && caption.endsWith("'"))) {
-          caption = caption.slice(1, -1).trim();
+      const candidate = (res.replyText || res.draft || res.caption || '').trim();
+      if (candidate) {
+        replyText = candidate.replace(/^["']|["']$/g, '').trim();
+        if (Array.isArray(res.keywords) && res.keywords.length > 0) {
+          keywords = res.keywords;
         }
-        if (res.keywords && res.keywords.length > 0) keywords = res.keywords;
       }
     } catch {
       // Fallback gracefully on network/AI timeout
     }
 
-    if (!caption) caption = fallbackText;
-    return { text: caption, keywords };
+    if (!replyText) replyText = fallbackText;
+    return { text: replyText, keywords };
   }
 
   async function generateDraft(review: Review) {
@@ -2252,13 +2261,25 @@ export default function ReviewRepliesScreen() {
                               borderColor: '#FECACA',
                             }}
                           >
-                            <MaterialIcons name="flag" size={12} color="#DC2626" />
-                            <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#B91C1C' }}>
-                              {flag.flagStatus === 'appealed_on_google'
-                                ? 'Appealed'
-                                : flag.hideOnPublicPage
-                                  ? 'Flagged · Hidden'
-                                  : 'Flagged'}
+                            <MaterialIcons
+                              name="flag"
+                              size={12}
+                              color={flag.flagStatus === 'resolved' ? '#059669' : '#DC2626'}
+                            />
+                            <Text
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: '800',
+                                color: flag.flagStatus === 'resolved' ? '#047857' : '#B91C1C',
+                              }}
+                            >
+                              {flag.flagStatus === 'resolved'
+                                ? 'Resolved'
+                                : flag.flagStatus === 'appealed_on_google'
+                                  ? 'Appealed'
+                                  : flag.hideOnPublicPage
+                                    ? 'Flagged · Hidden'
+                                    : 'Flagged'}
                             </Text>
                           </Pressable>
                         );
@@ -2666,6 +2687,13 @@ export default function ReviewRepliesScreen() {
         visible={Boolean(reportTargetReview)}
         review={reportTargetReview}
         businessName={activeProfile?.name || gbpPlace.data?.place?.title || 'Our Business'}
+        mapsUrl={
+          gbpPlace.data?.place?.mapsUrl ||
+          gbpPlace.data?.place?.reviewUrl ||
+          null
+        }
+        averageRating={Number(averageRating) || null}
+        totalReviews={totalRatings}
         onClose={() => setReportTargetReview(null)}
         onSaved={async () => {
           await Promise.all([reviews.refresh(), pendingFeed.refresh()]);

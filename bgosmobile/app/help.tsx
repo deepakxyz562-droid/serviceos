@@ -92,6 +92,16 @@ const SUGGESTION_PROMPTS = [
     actionRoute: '/marketing',
     actionIcon: 'campaign' as const,
   },
+  {
+    id: 'remove_fake_review',
+    title: 'Remove a fake 1-star review',
+    route: '/(tabs)/reviews',
+    reply:
+      'Google does not allow any app to auto-delete reviews via API, but here is the exact playbook to get a fake or policy-violating 1★ review removed:\n\n1. Open the review in Google Maps (tap ⋮ → Report review) and pick the right policy category (Spam, Fake engagement, or Conflict of interest).\n2. Submit a formal removal appeal via Google’s Reviews Management Tool (support.google.com/business/workflow/9945796) and save your Case ID in BGOS.\n3. Wait up to 7 days. If denied, click Post to Help Community, enter "Report fake review" → Contact Us → Remove review with your Case ID for Product Expert review.\n\nMeanwhile, BGOS hides the review from your public Business Page and drafts a calm, factual "no record" public reply.\n\nTap below to open your Reviews and flag the review.',
+    actionLabel: 'Open Reviews & Flag',
+    actionRoute: '/(tabs)/reviews',
+    actionIcon: 'flag' as const,
+  },
 ];
 
 export default function HelpScreen() {

@@ -29,6 +29,8 @@ import {
 } from '@/lib/gbp/pending-update';
 import { sendBgosGbpUpdatePendingEmail } from '@/lib/emails/bgos/sender';
 import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
+import { invalidateBusinessIntelligence } from '@/lib/business-intelligence/service';
+import { stripPlaceholderServiceAreas } from '@/lib/bgos-business-sanitizers';
 
 export const dynamic = 'force-dynamic';
 
@@ -483,6 +485,7 @@ export async function GET(request: NextRequest) {
       mapsUri?: string;
       metadata?: Record<string, any>;
       regularHours?: Record<string, { open: boolean; openTime: string; closeTime: string }>;
+      serviceItems?: Array<{ name: string; description: string; category?: string }>;
     } = placeDetailsResult.status === 'fulfilled'
       ? placeDetailsResult.value
       : {
@@ -574,6 +577,13 @@ export async function GET(request: NextRequest) {
       const nextSettings = { ...tenantSettings };
       if (resolvedCity) nextSettings.activeGbpCity = resolvedCity;
       if (resolvedCategory && resolvedCategory !== 'Professional Services') {
+        if (
+          typeof nextSettings.activeGbpCategory === 'string' &&
+          nextSettings.activeGbpCategory.trim().toLowerCase() !== resolvedCategory.toLowerCase()
+        ) {
+          delete nextSettings.businessIntelligence;
+          invalidateBusinessIntelligence(user.tenantId);
+        }
         nextSettings.activeGbpCategory = resolvedCategory;
       }
       if (resolvedAddress) nextSettings.activeGbpAddress = resolvedAddress;
@@ -664,6 +674,33 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const googleServiceItems = Array.isArray(placeDetails.serviceItems) ? placeDetails.serviceItems : [];
+    const connectedSeoServices: StructuredSeoService[] = (() => {
+      if (googleServiceItems.length === 0) return mergedSeoServices;
+      const byName = new Map(mergedSeoServices.map((s) => [s.name.trim().toLowerCase(), { ...s }]));
+      for (const gSvc of googleServiceItems) {
+        const key = gSvc.name.trim().toLowerCase();
+        if (!key) continue;
+        const existing = byName.get(key);
+        if (!existing) {
+          byName.set(key, {
+            name: gSvc.name.trim(),
+            description: gSvc.description || '',
+            category: gSvc.category,
+            syncedToGoogle: true,
+          });
+        } else {
+          if (!existing.description.trim() && gSvc.description.trim()) {
+            existing.description = gSvc.description.trim();
+          }
+          existing.syncedToGoogle = true;
+          byName.set(key, existing);
+        }
+      }
+      return Array.from(byName.values());
+    })();
+    const connectedServicesList = connectedSeoServices.map((s) => s.name);
+
     const connectedPayload = {
       isConnected: true,
       connectionState,
@@ -708,8 +745,8 @@ export async function GET(request: NextRequest) {
         supportBranding: tenantSettings.supportBranding ?? true,
         additionalCategories: tenantSettings.additionalCategories || [],
         openingDate: tenantSettings.openingDate || null,
-        services: effectiveServicesList,
-        seoServices: mergedSeoServices,
+        services: connectedServicesList,
+        seoServices: connectedSeoServices,
         attributes: tenantSettings.attributes || {},
         specialHours: tenantSettings.specialHours || [],
         moreHours: tenantSettings.moreHours || {},
@@ -810,13 +847,7 @@ export async function PATCH(request: NextRequest) {
     }
     let cleanedServiceAreas: string[] | null = null;
     if (Array.isArray(body.serviceAreas)) {
-      cleanedServiceAreas = Array.from(
-        new Set(
-          body.serviceAreas
-            .filter((s: unknown): s is string => typeof s === 'string' && s.trim().length > 0)
-            .map((s: string) => s.trim()),
-        ),
-      ).slice(0, 20);
+      cleanedServiceAreas = stripPlaceholderServiceAreas(body.serviceAreas).slice(0, 20);
       updateData.serviceAreasJson = JSON.stringify(cleanedServiceAreas);
     }
 
@@ -896,18 +927,23 @@ export async function PATCH(request: NextRequest) {
         currentTenantForGeo?.name ||
         'our business';
 
-      resolvedSeoServices = resolvedSeoServices.map((s) => ({
-        ...s,
-        description:
-          s.description && s.description.trim().length >= 300
-            ? s.description.trim().slice(0, 500)
-            : finalizeLocalizedServiceDescription(s.description || '', {
-                serviceName: s.name,
-                targetKeyword: s.targetKeyword,
-                city: tCity,
-                businessName: tName,
-              }),
-      }));
+      resolvedSeoServices = resolvedSeoServices.map((s) => {
+        const cleanDesc = (s.description || '').trim();
+        return {
+          ...s,
+          // Preserve custom user descriptions as typed; auto-generate only when left blank on explicit request
+          description: cleanDesc
+            ? cleanDesc.slice(0, 500)
+            : body.autoFillDescriptions === true
+              ? finalizeLocalizedServiceDescription('', {
+                  serviceName: s.name,
+                  targetKeyword: s.targetKeyword,
+                  city: tCity,
+                  businessName: tName,
+                })
+              : '',
+        };
+      });
     }
 
     let currentSettings: Record<string, any> = {};
@@ -956,6 +992,9 @@ export async function PATCH(request: NextRequest) {
       if (typeof body.moreHours !== 'undefined') {
         currentSettings.moreHours = typeof body.moreHours === 'object' && body.moreHours !== null ? body.moreHours : {};
       }
+      if (typeof body.category === 'string' || resolvedSeoServices || typeof body.description === 'string') {
+        delete currentSettings.businessIntelligence;
+      }
       updateData.settingsJson = JSON.stringify(currentSettings);
     }
 
@@ -964,6 +1003,7 @@ export async function PATCH(request: NextRequest) {
         where: { id: user.tenantId },
         data: updateData,
       });
+      invalidateBusinessIntelligence(user.tenantId);
 
       if (resolvedSeoServices) {
         await upsertTenantStructuredServices(user.tenantId, resolvedSeoServices, {

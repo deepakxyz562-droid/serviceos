@@ -6,7 +6,7 @@ import {
   isSyntheticPlaceholderEmail,
   renderBgosDailyActionChecklistEmail,
 } from '@/lib/emails/bgos/templates';
-import { resolveBgosDeepLink } from '../bgosmobile/src/lib/notification-routing';
+import { isBgosOpenRouteUrl, resolveBgosDeepLink } from '../bgosmobile/src/lib/notification-routing';
 
 describe('BGOS Email Deliverability & Performance Guardrails', () => {
   it('correctly identifies synthetic phone placeholder emails and marks them undeliverable', () => {
@@ -160,6 +160,12 @@ describe('BGOS Email Deliverability & Performance Guardrails', () => {
     // Preserve OAuth callback flows
     expect(resolveBgosDeepLink('bgos://gbp-callback?google=connected')).toBeNull();
     expect(resolveBgosDeepLink('bgos://auth-callback?token=abc')).toBeNull();
+
+    // Identify dedicated /open routes so RootLayout skips duplicate pushes
+    expect(isBgosOpenRouteUrl('bgos://open?view=reviews')).toBe(true);
+    expect(isBgosOpenRouteUrl('https://bgos.site/open?view=photos&ct=tok_abc')).toBe(true);
+    expect(isBgosOpenRouteUrl('bgos://reviews')).toBe(false);
+    expect(isBgosOpenRouteUrl('bgos://gbp-callback?whatsapp=connected')).toBe(false);
   });
 
   it('serves valid .well-known Universal Links & Android Asset Links JSON manifests', async () => {
@@ -178,7 +184,15 @@ describe('BGOS Email Deliverability & Performance Guardrails', () => {
   });
 
   it('builds Android intent:// + Google Play fallback on /open while keeping iOS and Desktop safe', async () => {
-    const { buildBgosOpenHandoffConfig } = await import('@/lib/bgos/open-handoff');
+    const { buildBgosOpenHandoffConfig, buildCleanBgosOpenDestination } = await import('@/lib/bgos/open-handoff');
+
+    expect(
+      buildCleanBgosOpenDestination({
+        baseUrl: 'https://bgos.site',
+        view: 'socialMedia',
+        socialTab: 'ai-content',
+      }),
+    ).toBe('https://bgos.site/open?view=socialMedia&socialTab=ai-content');
 
     const android = buildBgosOpenHandoffConfig({
       view: 'reviews',

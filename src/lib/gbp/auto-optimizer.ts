@@ -1,7 +1,11 @@
 import { db } from '@/lib/db';
 import { callAI } from '@/lib/ai-client';
 import { computeGbpAudit } from '@/lib/gbp/audit';
-import { getTenantSeoContext, safeParseJsonObject } from '@/lib/gbp/seo-context';
+import {
+  getTenantSeoContext,
+  isServiceSeoDescriptionOptimal,
+  safeParseJsonObject,
+} from '@/lib/gbp/seo-context';
 import { generateLocalizedServiceDescriptions } from '@/lib/gbp/service-optimizer';
 import { buildCompetitorGapSummary, type CompetitorSpyProfile } from '@/lib/gbp/competitor-spy';
 import { ensureFreshCompetitorIntelligence } from '@/lib/gbp/competitor-intelligence';
@@ -382,9 +386,9 @@ export async function buildAutoOptimizePlan(
 
   const servicesNeedingSeo = services.filter(
     (s) =>
-      s.description.trim().length < 300 ||
-      s.description.trim().length > 500 ||
-      (city && !s.description.toLowerCase().includes(city.toLowerCase())),
+      !isServiceSeoDescriptionOptimal(s.description) ||
+      (city && !s.description.toLowerCase().includes(city.toLowerCase())) ||
+      !s.syncedToGoogle,
   );
 
   const uncoveredSearchTerms = findUncoveredSearchDemands({
@@ -452,19 +456,19 @@ export async function buildAutoOptimizePlan(
     },
     {
       id: 'services',
-      title: 'Write 300-500 Char Localized Service Descriptions',
+      title: 'Localized Service Descriptions (140–280 Chars)',
       subtitle:
-        servicesNeedingSeo.length > 0
-          ? `Upgrade ${servicesNeedingSeo.length} service(s) with Search Term + ${city || 'city'} descriptions`
-          : services.length > 0
-            ? `All ${services.length} services already have 300-500 char localized copy`
-            : 'Add services first to generate 300-500 char SEO copy',
-      ready: servicesNeedingSeo.length > 0,
+        services.length === 0
+          ? `Generate core ${category} services with localized descriptions and sync to Google`
+          : servicesNeedingSeo.length > 0
+            ? `Upgrade & sync ${servicesNeedingSeo.length} service(s) with Search Term + ${city || 'city'} descriptions`
+            : `All ${services.length} services have 140–280 char localized copy`,
+      ready: services.length === 0 || servicesNeedingSeo.length > 0,
       alreadyOptimal: services.length >= 3 && servicesNeedingSeo.length === 0,
       impact: 'high',
       previewData: {
         servicesCount: services.length,
-        needingUpgradeCount: servicesNeedingSeo.length,
+        needingUpgradeCount: services.length === 0 ? 3 : servicesNeedingSeo.length,
         sampleServices: servicesNeedingSeo.slice(0, 4).map((s) => s.name),
       },
     },
@@ -704,9 +708,9 @@ export async function executeAutoOptimize(
       .catch(() => {});
   }
 
-  // 4. Batch 300-500 char Localized Services
+  // 4. Batch 140–280 char Localized Services (also seeds core services when empty)
   let upgradedServicesCount = 0;
-  if (selectedSteps.has('services') && plan.servicesNeedingSeo.length > 0) {
+  if (selectedSteps.has('services') && (plan.services.length === 0 || plan.servicesNeedingSeo.length > 0)) {
     const svcResult = await generateLocalizedServiceDescriptions({
       tenantId,
       services: plan.servicesNeedingSeo.map((s) => ({
@@ -746,6 +750,21 @@ export async function executeAutoOptimize(
         appliedMasks.push(...patchRes.appliedMasks);
         googleWarnings.push(...patchRes.warnings);
         syncedToGoogle = patchRes.appliedMasks.length > 0;
+        if (patchRes.appliedMasks.includes('serviceItems')) {
+          const currentTenantAfter = await db.tenant
+            .findUnique({ where: { id: tenantId }, select: { settingsJson: true } })
+            .catch(() => null);
+          const sJson = safeParseJsonObject(currentTenantAfter?.settingsJson);
+          if (Array.isArray(sJson.seoServices)) {
+            sJson.seoServices = sJson.seoServices.map((item: any) => ({
+              ...item,
+              syncedToGoogle: true,
+            }));
+            await db.tenant
+              .update({ where: { id: tenantId }, data: { settingsJson: JSON.stringify(sJson) } })
+              .catch(() => {});
+          }
+        }
       } else {
         googleWarnings.push('Google Business account not connected; changes saved to BGOS.');
       }

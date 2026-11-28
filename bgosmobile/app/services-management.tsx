@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Screen, Action, colors } from '../src/components/ui';
 import { useResource } from '../src/hooks/use-resource';
 import { apiRequest } from '../src/lib/api';
+import { invalidateResourceScope } from '../src/lib/resource-cache';
 import { PendingUpdateBanner } from '../src/components/gbp/pending-update-banner';
 import type { GbpPlaceResult, StructuredSeoService } from '../src/components/gbp/types';
 
@@ -275,6 +276,7 @@ export default function ServicesManagementScreen() {
       setDescriptionsByName(nextDesc);
       setKeywordsByName(nextKw);
 
+      invalidateResourceScope();
       await placeRes.refresh();
       const warnNote =
         res.googleWarnings && res.googleWarnings.length > 0
@@ -319,6 +321,7 @@ export default function ServicesManagementScreen() {
           forceOverride: true,
         },
       });
+      invalidateResourceScope();
       await placeRes.refresh();
       const warningMsg =
         res.googleWarnings && res.googleWarnings.length > 0
