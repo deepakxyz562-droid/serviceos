@@ -284,9 +284,18 @@ export async function proxy(request: NextRequest) {
     ['GET', 'HEAD'].includes(request.method) &&
     pathname !== '/'
   ) {
-    // Never rewrite static assets (files with extensions) or framework chunks
+    // Never rewrite static assets (files with extensions) or framework chunks —
+    // BUT check favicon/icon paths FIRST so bgos.site/favicon.ico routes to
+    // /bgos/favicon.ico (the BGOS mascot) rather than falling through to the
+    // default Next.js src/app/favicon.ico (the Fieseros favicon).
     if (isBgosStaticAssetPath(pathname)) {
-      // Allow Next.js static asset handler to serve the file directly
+      const iconDest = bgosIconRedirect('bgos', pathname);
+      if (iconDest && ['GET', 'HEAD'].includes(request.method)) {
+        const iconResponse = NextResponse.redirect(new URL(iconDest, request.url), 307);
+        iconResponse.headers.set('Cache-Control', 'no-store');
+        return iconResponse;
+      }
+      // Allow Next.js static asset handler to serve all other static files directly
       return NextResponse.next();
     }
 

@@ -428,6 +428,14 @@ export async function getBgosPublicBusinessProfileUncached(
     if (!isBgosMerchant && isExplicitCrmOrBos) {
       return null;
     }
+
+    // Defence-in-depth: if the merchant hasn't enabled their public profile,
+    // return null so the 3-segment page redirector never sends visitors to a
+    // bgos.site page that would itself 404.
+    if (!tenant.publicProfileEnabled) {
+      return null;
+    }
+
     const bookingConfig = safeJsonObject(
       settings.bookingPageConfig ? JSON.stringify(settings.bookingPageConfig) : null,
     );

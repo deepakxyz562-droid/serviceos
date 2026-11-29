@@ -135,24 +135,32 @@ export async function generateMetadata({
     }
   }
   const { business } = await getPublicBusinessByUrl(industry, city, slug)
+  // Resolve industry once for use in both the BGOS-redirect guard and the
+  // "not found" metadata below (avoids duplicate resolveIndustryFromAnySlug call).
+  const resolvedIndustryInMeta = resolveIndustryFromAnySlug(industry)
 
   if (!business) {
-    // Check if this slug is actually a BGOS business profile:
-    const bgosProfile = await getBgosPublicBusinessProfile(slug);
-    if (bgosProfile) {
-      return {
-        robots: { index: false, follow: true },
-        alternates: { canonical: getBgosPublicCanonicalUrl(bgosProfile.slug) },
-      };
+    // Only attempt the BGOS redirect when the first URL segment is NOT a known
+    // Fieseros industry. If it IS a known industry (e.g. /cake-shops/patna/…)
+    // the visitor is definitely on a marketplace URL — we must 404, not send
+    // them to bgos.site. The BGOS redirect is intended only for misrouted
+    // 3-segment paths where the first segment is an arbitrary BGOS slug.
+    if (!resolvedIndustryInMeta) {
+      const bgosProfile = await getBgosPublicBusinessProfile(slug);
+      if (bgosProfile) {
+        return {
+          robots: { index: false, follow: true },
+          alternates: { canonical: getBgosPublicCanonicalUrl(bgosProfile.slug) },
+        };
+      }
     }
 
     // No business found — render a friendly in-page message instead of the
     // generic 404. Mark as noindex so Google doesn't index dead listings,
     // and give the page a useful title that reflects what the visitor was
     // looking for (industry + city).
-    const resolved = resolveIndustryFromAnySlug(industry)
-    const industryLabel = resolved
-      ? (getIndustryDisplayName(resolved) || prettifySlug(industry))
+    const industryLabel = resolvedIndustryInMeta
+      ? (getIndustryDisplayName(resolvedIndustryInMeta) || prettifySlug(industry))
       : prettifySlug(industry)
     const cityLabel = prettifySlug(city)
     return {
@@ -268,10 +276,16 @@ export default async function PublicBusinessHubPage({
   }
 
   if (!business) {
-    // Check if this slug belongs to a BGOS business (e.g. visited via legacy or misrouted 3-segment URL):
-    const bgosProfile = await getBgosPublicBusinessProfile(slug);
-    if (bgosProfile) {
-      permanentRedirect(getBgosPublicCanonicalUrl(bgosProfile.slug));
+    // Only attempt the BGOS redirect when the first URL segment is NOT a known
+    // Fieseros industry. If it IS a known industry (e.g. /cake-shops/patna/…)
+    // the visitor is definitely on a marketplace URL — we must 404, not send
+    // them to bgos.site. The BGOS redirect is intended only for misrouted
+    // 3-segment paths where the first segment is an arbitrary BGOS slug.
+    if (!resolvedIndustryId) {
+      const bgosProfile = await getBgosPublicBusinessProfile(slug);
+      if (bgosProfile) {
+        permanentRedirect(getBgosPublicCanonicalUrl(bgosProfile.slug));
+      }
     }
 
     // HTTP 404 (not a soft 200/noindex) so Google de-indexes cleaned-out

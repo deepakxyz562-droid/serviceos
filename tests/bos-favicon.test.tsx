@@ -53,10 +53,19 @@ describe('BOS favicon isolation', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
-  it.each(['fieseros.com', 'bgos.fieseros.com', 'quoteflow.fieseros.com'])('preserves %s favicon routing', async (host) => {
+  it.each(['fieseros.com', 'quoteflow.fieseros.com'])('preserves %s favicon routing (no redirect)', async (host) => {
     const response = await proxy(new NextRequest(`https://${host}/favicon.ico`, { headers: { host } }));
     expect(response.headers.get('location')).toBeNull();
     expect(response.headers.get('x-middleware-next')).toBe('1');
+  });
+
+  it('routes bgos.fieseros.com/favicon.ico to BGOS mascot artwork', async () => {
+    // bgos.fieseros.com is a BGOS product subdomain — favicon should redirect
+    // to /bgos/favicon.ico (the BGOS mascot icon), not serve the Fieseros default.
+    const response = await proxy(new NextRequest('https://bgos.fieseros.com/favicon.ico', { headers: { host: 'bgos.fieseros.com' } }));
+    expect(response.status).toBe(307);
+    expect(response.headers.get('location')).toContain('/bgos/favicon.ico');
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
   it('ships the same valid ICO with BOS PNG artwork in both apps', () => {

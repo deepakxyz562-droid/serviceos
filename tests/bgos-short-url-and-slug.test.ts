@@ -199,3 +199,27 @@ describe('BGOS Short URL & Slug Service', () => {
     });
   });
 });
+
+// ── Redirect Guard: BGOS redirect must NOT fire for known Fieseros industries ──────────────────
+describe('BGOS redirect guard (MKT-9: fieseros.com marketplace → bgos.site false redirect)', () => {
+  it('resolveIndustryFromAnySlug returns non-null for known Fieseros industry slugs', async () => {
+    // This is the runtime condition used to gate the BGOS permanentRedirect in
+    // src/app/[companySlug]/[city]/[slug]/page.tsx. If it returns a truthy value,
+    // the redirect is suppressed and the visitor gets a 404 instead of being sent to bgos.site.
+    const { resolveIndustryFromAnySlug } = await import('@/lib/seo/plural-industry-slugs');
+    // These are verified plural slugs from PLURAL_SLUG_TO_INDUSTRY — BGOS redirect must be suppressed
+    const knownIndustries = ['plumbers', 'electricians', 'cleaners', 'salons', 'painters'];
+    for (const seg of knownIndustries) {
+      expect(resolveIndustryFromAnySlug(seg), `expected "${seg}" to resolve to a known industry`).toBeTruthy();
+    }
+  });
+
+  it('resolveIndustryFromAnySlug returns null for arbitrary BGOS slugs (redirect allowed)', async () => {
+    const { resolveIndustryFromAnySlug } = await import('@/lib/seo/plural-industry-slugs');
+    // Arbitrary BGOS slugs that are NOT Fieseros industry slugs → redirect to bgos.site is correct
+    const notIndustries = ['caken-crusts', 'my-shop', 'kanvi-fresh', 'bgos'];
+    for (const seg of notIndustries) {
+      expect(resolveIndustryFromAnySlug(seg), `expected "${seg}" to NOT resolve to a known industry`).toBeFalsy();
+    }
+  });
+});
