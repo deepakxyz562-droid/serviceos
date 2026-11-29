@@ -25,6 +25,7 @@ interface BgosBusinessChatWidgetProps {
   externalOpen?: boolean;
   onExternalOpenChange?: (open: boolean) => void;
   onRequestBook?: () => void;
+  hideMobileFloatingLauncher?: boolean;
 }
 
 interface WidgetMessage {
@@ -70,6 +71,7 @@ export function BgosBusinessChatWidget({
   externalOpen,
   onExternalOpenChange,
   onRequestBook,
+  hideMobileFloatingLauncher = false,
 }: BgosBusinessChatWidgetProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const isOpen = externalOpen !== undefined ? externalOpen : internalOpen;
@@ -494,13 +496,15 @@ export function BgosBusinessChatWidget({
 
   return (
     <>
-      {/* Floating launcher above the mobile sticky CTA dock */}
+      {/* Floating launcher above the mobile sticky CTA dock (hidden on mobile when docked) */}
       {!isOpen && (
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label={`Chat with ${profile.businessName}`}
-          className="fixed bottom-20 right-4 z-40 inline-flex items-center gap-2.5 rounded-full px-4 py-3 text-sm font-semibold text-white shadow-xl transition hover:scale-[1.02] active:scale-[0.98] sm:bottom-6 sm:right-6"
+          className={`${
+            hideMobileFloatingLauncher ? 'hidden sm:inline-flex' : 'inline-flex'
+          } fixed bottom-20 right-4 z-40 items-center gap-2.5 rounded-full px-4 py-3 text-sm font-semibold text-white shadow-xl transition hover:scale-[1.02] active:scale-[0.98] sm:bottom-6 sm:right-6`}
           style={{ backgroundColor: accent }}
         >
           <span className="relative flex h-6 w-6 items-center justify-center rounded-full bg-white/15">
@@ -520,7 +524,7 @@ export function BgosBusinessChatWidget({
         <div
           role="dialog"
           aria-label={`Chat with ${profile.businessName}`}
-          className="fixed bottom-0 right-0 z-50 flex h-[85dvh] w-full flex-col overflow-hidden bg-white shadow-2xl ring-1 ring-slate-200 sm:bottom-6 sm:right-6 sm:h-[600px] sm:max-h-[82vh] sm:w-[400px] sm:rounded-2xl"
+          className="fixed bottom-0 right-0 z-50 flex h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl ring-1 ring-slate-200 sm:bottom-6 sm:right-6 sm:h-[600px] sm:max-h-[82vh] sm:w-[400px] sm:rounded-2xl"
         >
           {/* Business-branded Header */}
           <div
@@ -667,14 +671,14 @@ export function BgosBusinessChatWidget({
                     value={visitorName}
                     onChange={(e) => setVisitorName(e.target.value)}
                     placeholder="Your name"
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-slate-400"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-base text-slate-900 outline-none focus:border-slate-400 sm:text-xs"
                   />
                   <input
                     type="tel"
                     value={visitorPhone}
                     onChange={(e) => setVisitorPhone(e.target.value)}
                     placeholder="Phone / WhatsApp"
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-slate-400"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-base text-slate-900 outline-none focus:border-slate-400 sm:text-xs"
                   />
                 </div>
                 <button
@@ -888,13 +892,13 @@ export function BgosBusinessChatWidget({
                   : `Ask ${profile.businessName} anything...`
               }
               maxLength={2000}
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-slate-400 focus:bg-white"
+              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 outline-none focus:border-slate-400 focus:bg-white sm:text-sm"
             />
             <button
               type="submit"
               disabled={sending || !input.trim()}
               aria-label="Send message"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white transition hover:opacity-95 disabled:opacity-40"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white transition hover:opacity-95 disabled:opacity-40"
               style={{ backgroundColor: accent }}
             >
               <Send className="h-4 w-4" />
@@ -902,7 +906,7 @@ export function BgosBusinessChatWidget({
           </form>
 
           {/* White-label Footer */}
-          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-3.5 py-1.5 text-[10px] text-slate-500">
+          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-3.5 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[10px] text-slate-500">
             <span className="inline-flex items-center gap-1 truncate">
               <Sparkles className="h-3 w-3 shrink-0" />
               <span className="truncate">Official {profile.businessName} Assistant</span>

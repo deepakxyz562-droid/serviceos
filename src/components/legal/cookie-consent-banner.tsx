@@ -2,10 +2,12 @@
 
 import { useState, useEffect, useSyncExternalStore, useRef } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Cookie } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { updateAnalyticsConsent } from "@/lib/analytics/consent";
+import { shouldSuppressCookieConsent } from "../../../shared/bgos-public-routes";
 
 /**
  * CookieConsentBanner
@@ -108,18 +110,17 @@ const subscribeConsent = (callback: () => void): (() => void) => {
 
 const getClientSnapshot = (): boolean => {
   if (typeof window === "undefined") return false;
-  const path = window.location.pathname.toLowerCase();
-  const search = window.location.search.toLowerCase();
+  const hasSubscriberDomMarker =
+    typeof document !== "undefined" &&
+    Boolean(document.querySelector('[data-subscriber-business-page="true"]'));
 
-  // Hide on the cookie policy page itself — the user is already reading it.
-  if (path === "/cookie-policy") return false;
-
-  // Never show on checkout, payment, or mobile app checkout flows
   if (
-    path.startsWith("/checkout") ||
-    path.startsWith("/b/") ||
-    search.includes("product=bgos") ||
-    search.includes("from=mobile")
+    shouldSuppressCookieConsent({
+      host: window.location.host,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hasSubscriberDomMarker,
+    })
   ) {
     return false;
   }
@@ -135,11 +136,17 @@ const getClientSnapshot = (): boolean => {
 const getServerSnapshot = (): boolean => false;
 
 export function CookieConsentBanner() {
-  const shouldShow = useSyncExternalStore(
+  const pathname = usePathname() || "";
+  const storeShouldShow = useSyncExternalStore(
     subscribeConsent,
     getClientSnapshot,
     getServerSnapshot,
   );
+  const shouldShow =
+    storeShouldShow &&
+    !shouldSuppressCookieConsent({
+      pathname,
+    });
   const [dismissed, setDismissed] = useState(false);
   // `leaving` keeps the element mounted during the CSS exit transition so
   // it animates out instead of vanishing instantly (replicates AnimatePresence).

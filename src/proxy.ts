@@ -3,6 +3,12 @@ import { apiLimiter, getClientIp } from '@/lib/rate-limit';
 import { generateRequestId } from '@/lib/logger';
 import { BRAND } from '@/lib/brand';
 import { productForHostname } from '../shared/product-context';
+import {
+  extractBgosShortPathSlug,
+  isBgosBusinessSubdomainHost,
+  isBgosRootHost,
+  isBgosStaticAssetPath,
+} from '../shared/bgos-public-routes';
 import { marketplaceRedirect } from '../shared/products';
 import { bosIconRedirect, bgosIconRedirect } from '@/lib/bos-icons';
 
@@ -240,28 +246,16 @@ export async function proxy(request: NextRequest) {
   const appProduct = productForHostname(lowerHost);
 
   // ── BGOS Clean Subdomain Routing: https://<slug>.bgos.site -> /b/<slug> ────
-  const isBgosSubdomain =
-    lowerHost.endsWith('.bgos.site') &&
-    lowerHost !== 'bgos.site' &&
-    lowerHost !== 'www.bgos.site' &&
-    !lowerHost.startsWith('api.') &&
-    !lowerHost.startsWith('admin.') &&
-    !lowerHost.startsWith('app.') &&
-    !lowerHost.startsWith('checkout.') &&
-    !lowerHost.startsWith('billing.') &&
-    !lowerHost.startsWith('pay.');
+  const isBgosSubdomain = isBgosBusinessSubdomainHost(lowerHost);
 
   if (isBgosSubdomain && ['GET', 'HEAD'].includes(request.method)) {
     const slug = lowerHost.replace(/\.bgos\.site$/, '').replace(/^www\./, '');
     if (
       slug &&
-      !pathname.startsWith('/_next/') &&
-      !pathname.startsWith('/api/') &&
       !pathname.startsWith('/bgos/') &&
       !pathname.startsWith('/bos/') &&
       !pathname.startsWith('/images/') &&
-      !pathname.includes('.') &&
-      !/\.[a-zA-Z0-9]+$/.test(pathname)
+      !isBgosStaticAssetPath(pathname)
     ) {
       const url = request.nextUrl.clone();
       url.pathname = pathname === '/' || pathname === '' ? `/b/${slug}` : (pathname.startsWith('/b/') ? pathname : `/b/${slug}${pathname}`);
@@ -274,57 +268,37 @@ export async function proxy(request: NextRequest) {
 
   // ── BGOS Clean Short Path Routing: https://bgos.site/<slug>[/subpath] -> /b/<slug>[/subpath] ────
   if (
-    (lowerHost === 'bgos.site' || lowerHost === 'www.bgos.site') &&
+    isBgosRootHost(lowerHost) &&
     ['GET', 'HEAD'].includes(request.method) &&
     pathname !== '/'
   ) {
     // Never rewrite static assets (files with extensions) or framework chunks
-    if (
-      pathname.startsWith('/_next/') ||
-      pathname.startsWith('/api/') ||
-      pathname.includes('.') ||
-      /\.[a-zA-Z0-9]+$/.test(pathname)
-    ) {
+    if (isBgosStaticAssetPath(pathname)) {
       // Allow Next.js static asset handler to serve the file directly
       return NextResponse.next();
     }
 
-    const match = pathname.match(/^\/([a-zA-Z0-9_-]+)(\/.*)?$/);
-    if (match) {
-      const slugCandidate = match[1].toLowerCase();
-      const BGOS_RESERVED = new Set([
-        'api', '_next', 'b', 'app', 'open', 'login', 'recover', 'setup', 'terms', 'privacy',
-        'terms-of-service', 'privacy-policy', 'data-deletion', 'auth', 'auth-callback',
-        'gbp-callback', 'whatsapp-connect', 'inbox', 'bgos-home', 'bos-home', 'quote-flow', 'marketplace',
-        'favicon.ico', 'robots.txt', 'sitemap.xml', 'images', 'uploads', 'assets', 'static',
-        'admin', 'dashboard', 'settings', 'help', 'pricing', 'manifest.json', 'report',
-        'bgos', 'bos', 'brand', 'icons', 'fonts', 'intake', 'agent', 'chatbot', 'form',
-        'forms', 'request', 'requests', 'bookings', 'tools', 'ai-agent', 'ai-employee',
-        'checkout', 'pay', 'payment', 'payments', 'billing', 'my-plan', 'orders', 'cart',
-        'subscribe', 'subscription', 'subscriptions', 'plan', 'plans', 'verify-payment',
-        'create-order', 'razorpay-demo', 'book', 'signup', 'register', 'logout', 'verify',
-        'customer', 'employee', 'pro', 'superadmin', 'health', 'healthz', 'ping', 'docs',
-        'portal', 'store', 'not-found'
-      ]);
-      if (!BGOS_RESERVED.has(slugCandidate)) {
-        const subPath = match[2] || '';
-        const url = request.nextUrl.clone();
-        if (subPath === '/book' || subPath.startsWith('/book/')) {
-          url.pathname = `/b/${slugCandidate}/book${subPath.replace(/^\/book/, '')}`;
-        } else {
-          url.pathname = `/b/${slugCandidate}${subPath}`;
-        }
-        const response = NextResponse.rewrite(url);
-        response.headers.set('x-app-product', 'bgos');
-        response.headers.set('X-Request-Id', generateRequestId());
-        return response;
+    // Keep critical OAuth/WhatsApp bridge routes explicitly listed here alongside BGOS_RESERVED_SLUGS
+    const BGOS_PROXY_RESERVED = new Set(['whatsapp-connect']);
+    const shortMatch = extractBgosShortPathSlug(pathname, BGOS_PROXY_RESERVED);
+    if (shortMatch) {
+      const { slug: slugCandidate, subPath } = shortMatch;
+      const url = request.nextUrl.clone();
+      if (subPath === '/book' || subPath.startsWith('/book/')) {
+        url.pathname = `/b/${slugCandidate}/book${subPath.replace(/^\/book/, '')}`;
+      } else {
+        url.pathname = `/b/${slugCandidate}${subPath}`;
       }
+      const response = NextResponse.rewrite(url);
+      response.headers.set('x-app-product', 'bgos');
+      response.headers.set('X-Request-Id', generateRequestId());
+      return response;
     }
   }
 
   // Serve the same BGOS entry in the core production build and standalone app.
   // Its page preserves authentication query parameters by forwarding them to /app.
-  if ((lowerHost === 'bgos.site' || lowerHost === 'www.bgos.site') && pathname === '/' && ['GET', 'HEAD'].includes(request.method)) {
+  if (isBgosRootHost(lowerHost) && pathname === '/' && ['GET', 'HEAD'].includes(request.method)) {
     const url = request.nextUrl.clone();
     url.pathname = '/bgos-home';
     const response = NextResponse.rewrite(url);

@@ -1,0 +1,248 @@
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { BgosPublicBusinessProfile } from '@/lib/bgos-public-business';
+import { BgosPublicBusinessPage } from '@/components/bgos/bgos-public-business-page';
+import {
+  computeProductBagSummary,
+  getAccentContrastColor,
+  getTodayHoursSummary,
+  resolveHeroBannerImage,
+} from '@/components/bgos/public-page/profile-helpers';
+
+const baseProfile: BgosPublicBusinessProfile = {
+  tenantId: 'ten_fieseros_1',
+  slug: 'fieseros',
+  canonicalUrl: 'https://bgos.site/fieseros',
+  businessName: 'Fieseros Home Services',
+  tagline: 'Fast residential & commercial repairs across Brisbane.',
+  description: 'Trusted licensed technicians with transparent upfront pricing.',
+  category: 'Home Services',
+  additionalCategories: ['Electrical', 'Plumbing'],
+  logoUrl: null,
+  coverImage: null,
+  accentColor: '#009F50',
+  phone: '+61 400 111 222',
+  whatsappPhone: '+61 400 111 222',
+  whatsappDigits: '61400111222',
+  email: 'hello@fieseros.com',
+  website: 'https://fieseros.com',
+  address: '1/7 Macbarry Pl, Rocklea',
+  city: 'Brisbane',
+  state: 'QLD',
+  postalCode: '4106',
+  country: 'AU',
+  currency: 'AUD',
+  timeZone: 'UTC',
+  latitude: -27.54,
+  longitude: 153.01,
+  googlePlaceId: 'ChIJ123',
+  mapsUrl: 'https://maps.google.com/?cid=123',
+  reviewUrl: 'https://g.page/r/123/review',
+  rating: 4.9,
+  reviewCount: 42,
+  openNow: true,
+  hours: [
+    { day: 'Sunday', shortDay: 'Sun', open: true, openTime: '09:00', closeTime: '17:00' },
+    { day: 'Monday', shortDay: 'Mon', open: true, openTime: '08:00', closeTime: '20:00' },
+    { day: 'Tuesday', shortDay: 'Tue', open: true, openTime: '08:00', closeTime: '20:00' },
+    { day: 'Wednesday', shortDay: 'Wed', open: true, openTime: '08:00', closeTime: '20:00' },
+    { day: 'Thursday', shortDay: 'Thu', open: true, openTime: '08:00', closeTime: '20:00' },
+    { day: 'Friday', shortDay: 'Fri', open: true, openTime: '08:00', closeTime: '20:00' },
+    { day: 'Saturday', shortDay: 'Sat', open: false, openTime: '09:00', closeTime: '17:00' },
+  ],
+  services: [
+    {
+      id: 'svc_1',
+      name: 'Emergency Callout Inspection',
+      description:
+        'Complete diagnostic inspection with full safety testing, thermal scan, and itemized repair quote prepared onsite by our licensed senior technician team.',
+      duration: 60,
+      price: 120,
+      category: 'Inspection',
+      isInquiryOnly: false,
+    },
+  ],
+  products: [
+    {
+      id: 'prod_1',
+      name: 'Annual Maintenance Plan',
+      description: 'Two scheduled preventative visits each year.',
+      price: 249,
+      category: 'Membership',
+      imageUrl: 'https://example.com/plan.jpg',
+      inStock: true,
+    },
+  ],
+  activities: [
+    {
+      id: 'act_1',
+      type: 'offer',
+      title: '15% Off Spring Tune-Up',
+      summary: 'Valid for bookings made this month.',
+      imageUrl: null,
+      startDate: null,
+      endDate: null,
+      couponCode: 'SPRING15',
+      actionType: 'BOOK',
+      actionUrl: null,
+      searchUrl: null,
+      publishedAt: '2026-11-01T00:00:00Z',
+    },
+  ],
+  storeSettings: {
+    pickupEnabled: true,
+    deliveryEnabled: true,
+    foodOrderingEnabled: false,
+    inStoreShoppingEnabled: true,
+  },
+  gallery: [
+    { url: 'https://example.com/photo-1.jpg', caption: 'Service van' },
+    { url: 'https://example.com/photo-2.jpg', caption: 'Team at work' },
+  ],
+  reviews: [
+    {
+      id: 'rev_1',
+      rating: 5,
+      comment: 'Arrived within 30 minutes and solved the issue cleanly.',
+      authorName: 'Sarah M.',
+      source: 'google',
+      createdAt: '2026-10-15T10:00:00Z',
+      replyText: 'Thank you Sarah!',
+    },
+  ],
+  faqs: [
+    {
+      question: 'Do you offer same-day service?',
+      answer: 'Yes, same-day dispatch is available across metro Brisbane.',
+    },
+  ],
+  serviceAreas: ['Rocklea', 'Brisbane South'],
+  socialLinks: { facebook: 'https://facebook.com/fieseros' },
+  bookingEnabled: true,
+  pageVisibility: {
+    published: true,
+    showServices: true,
+    showProducts: true,
+    showPhotos: true,
+    showReviews: true,
+    showFaqs: true,
+    showInquiryForm: true,
+    showHours: true,
+    showChatbot: true,
+  },
+  intakeFormSlug: 'fast-quote',
+  hideFieserosBranding: true,
+  marketplaceOptIn: false,
+  isGoogleVerified: true,
+  seoTitle: 'Fieseros Home Services',
+  seoDescription: 'Trusted Brisbane home services.',
+};
+
+describe('BGOS Public Business Page (Mobile-First UI/UX)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ slots: [] }),
+    }) as any;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('computes today opening/closing summary and accent contrast cleanly', () => {
+    // 2026-11-29 is Sunday in UTC -> Sunday is 09:00-17:00
+    const sundayNoon = new Date('2026-11-29T12:00:00Z');
+    const openSummary = getTodayHoursSummary(baseProfile.hours, true, 'UTC', sundayNoon);
+    expect(openSummary).toEqual({
+      isOpen: true,
+      statusLabel: 'Open Now',
+      detailLabel: 'Closes 5:00 PM',
+      todayRangeLabel: '9:00 AM – 5:00 PM',
+    });
+
+    const sundayEvening = new Date('2026-11-29T19:00:00Z');
+    const closedSummary = getTodayHoursSummary(baseProfile.hours, false, 'UTC', sundayEvening);
+    expect(closedSummary).toEqual({
+      isOpen: false,
+      statusLabel: 'Closed',
+      detailLabel: 'Opens tomorrow 8:00 AM',
+      todayRangeLabel: '9:00 AM – 5:00 PM',
+    });
+
+    expect(getAccentContrastColor('#009F50')).toBe('#ffffff');
+    expect(getAccentContrastColor('#FACC15')).toBe('#0f172a');
+  });
+
+  it('promotes first gallery photo as hero banner fallback and summarizes product bag', () => {
+    expect(resolveHeroBannerImage(baseProfile)).toEqual({
+      url: 'https://example.com/photo-1.jpg',
+      isFromGallery: true,
+    });
+    expect(
+      resolveHeroBannerImage({ ...baseProfile, coverImage: 'https://example.com/cover.jpg' }),
+    ).toEqual({
+      url: 'https://example.com/cover.jpg',
+      isFromGallery: false,
+    });
+
+    const bag = computeProductBagSummary(baseProfile.products, { prod_1: 2 });
+    expect(bag.count).toBe(2);
+    expect(bag.subtotal).toBe(498);
+  });
+
+  it('renders sticky section nav, mobile dock, Quick Form link, bag bar, and swipeable photo lightbox', () => {
+    render(<BgosPublicBusinessPage profile={baseProfile} />);
+
+    // Sticky navigation pills
+    const nav = screen.getByRole('navigation', { name: /page sections/i });
+    expect(nav).toHaveTextContent('Overview');
+    expect(nav).toHaveTextContent('Services');
+    expect(nav).toHaveTextContent('Photos');
+    expect(nav).toHaveTextContent('Reviews');
+
+    // Quick Form link wired from intakeFormSlug
+    const quickFormLink = screen.getByRole('link', { name: /quick form/i });
+    expect(quickFormLink).toHaveAttribute('href', '/f/fast-quote');
+
+    // Mobile floating chat launcher hides on small screens to avoid bottom dock collision
+    const floatingChatBtn = screen.getByRole('button', {
+      name: /chat with fieseros home services/i,
+    });
+    expect(floatingChatBtn.className).toContain('hidden sm:inline-flex');
+
+    // Add product -> floating mobile Review Bag CTA appears
+    fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
+    expect(screen.getByText(/review bag \(1 item\)/i)).toBeInTheDocument();
+
+    // Open Photo Lightbox -> navigate to second photo
+    fireEvent.click(screen.getByRole('button', { name: /2 photos/i }));
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /next photo/i }));
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+  });
+
+  it('respects pageVisibility toggles cleanly', () => {
+    render(
+      <BgosPublicBusinessPage
+        profile={{
+          ...baseProfile,
+          pageVisibility: {
+            ...baseProfile.pageVisibility,
+            showServices: false,
+            showProducts: false,
+            showReviews: false,
+            showChatbot: false,
+          },
+        }}
+      />,
+    );
+
+    const nav = screen.getByRole('navigation', { name: /page sections/i });
+    expect(nav).not.toHaveTextContent('Services');
+    expect(nav).not.toHaveTextContent('Products');
+    expect(nav).not.toHaveTextContent('Reviews');
+  });
+});
