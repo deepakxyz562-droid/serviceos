@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Image,
   Linking,
   Modal,
@@ -13,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Screen, ErrorNotice, Loading } from '../src/components/ui';
 import { useResource } from '../src/hooks/use-resource';
@@ -146,6 +148,7 @@ const SUPPORTED_CHANNELS: ChannelDef[] = [
 ];
 
 function IntegrationsScreen() {
+  const routeParams = useLocalSearchParams<{ whatsapp?: string }>();
   const accountsRes = useResource<{ data: Account[] }>('/api/social/accounts?includeInactive=true');
   const waConfig = useResource<WhatsAppConfig>('/api/whatsapp/config', 0, true, 0);
   const [disconnectingAccount, setDisconnectingAccount] = useState<Account | null>(null);
@@ -165,13 +168,16 @@ function IntegrationsScreen() {
   const [waConnecting, setWaConnecting] = useState(false);
   const [waCheckingActivation, setWaCheckingActivation] = useState(false);
   const [waOptimisticPending, setWaOptimisticPending] = useState(false);
+  const waAwaitingSafariReturnRef = React.useRef(false);
+  const waWentBackgroundRef = React.useRef(false);
+  const handledWaRouteParamRef = React.useRef<string | null>(null);
 
-  const refreshWhatsAppConfigNow = async (): Promise<WhatsAppConfig | null> => {
+  const refreshWhatsAppConfigNow = async (preserveOptimisticPending = false): Promise<WhatsAppConfig | null> => {
     try {
       const fresh = await apiRequest<WhatsAppConfig>('/api/whatsapp/config?refresh=1');
       if (fresh) {
         waConfig.setData(fresh);
-        if (fresh.isConfigured || fresh.mode === 'not_connected') {
+        if (fresh.isConfigured || (!preserveOptimisticPending && fresh.mode === 'not_connected')) {
           setWaOptimisticPending(false);
         }
       }
@@ -273,10 +279,77 @@ function IntegrationsScreen() {
     setWaModalOpen(true);
   };
 
+  const reconcileWhatsAppReturnFromBrowser = async () => {
+    setWaConnecting(false);
+    const fresh = await refreshWhatsAppConfigNow();
+    if (fresh?.isConfigured) {
+      Alert.alert('WhatsApp Connected', 'Your WhatsApp Business account is now active and connected!');
+      return;
+    }
+    if (fresh?.pendingActivation || fresh?.mode === 'pending_activation') {
+      setWaOptimisticPending(true);
+      Alert.alert(
+        'Submitted — Waiting for Meta',
+        'Your WhatsApp Business account has been submitted to Meta for review & activation (up to 24h). Connect WhatsApp is paused until Meta completes activation.',
+      );
+      return;
+    }
+    Alert.alert(
+      'Finished Connecting in Meta?',
+      'If Meta already showed "Your account is connected" before switching back, tap Yes, Mark Waiting so BGOS pauses Connect WhatsApp while Meta activates your number.',
+      [
+        { text: 'No, Cancelled', style: 'cancel' },
+        {
+          text: 'Yes, Mark Waiting',
+          onPress: () => void markManualPendingWhatsAppSubmission(),
+        },
+      ],
+    );
+  };
+
+  React.useEffect(() => {
+    const waParam = typeof routeParams.whatsapp === 'string' ? routeParams.whatsapp : '';
+    if (!waParam || handledWaRouteParamRef.current === waParam) return;
+    handledWaRouteParamRef.current = waParam;
+    waAwaitingSafariReturnRef.current = false;
+    waWentBackgroundRef.current = false;
+    setWaConnecting(false);
+
+    if (waParam === 'pending') {
+      setWaOptimisticPending(true);
+      void refreshWhatsAppConfigNow(true);
+      Alert.alert(
+        'Submitted — Waiting for Meta',
+        'Your WhatsApp Business account has been submitted to Meta for review & activation (up to 24h). Connect WhatsApp is paused until Meta completes activation.',
+      );
+    } else if (waParam === 'connected') {
+      setWaOptimisticPending(false);
+      void refreshWhatsAppConfigNow();
+      Alert.alert('WhatsApp Connected', 'Your WhatsApp Business account is now active and connected!');
+    }
+  }, [routeParams.whatsapp]);
+
+  React.useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (!waAwaitingSafariReturnRef.current) return;
+      if (nextState === 'background' || nextState === 'inactive') {
+        waWentBackgroundRef.current = true;
+        return;
+      }
+      if (nextState === 'active' && waWentBackgroundRef.current) {
+        waAwaitingSafariReturnRef.current = false;
+        waWentBackgroundRef.current = false;
+        void reconcileWhatsAppReturnFromBrowser();
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
   const handleEmbeddedWhatsAppConnect = async (allowPendingResume = false) => {
     if (waConnecting || (waPending && !allowPendingResume)) return;
     setWaModalOpen(false);
     setWaConnecting(true);
+    let launchedExternal = false;
     try {
       const outcome = await connectSocialPlatform('whatsapp', {
         returnView: 'growth',
@@ -284,6 +357,10 @@ function IntegrationsScreen() {
       });
       if (outcome.error) {
         Alert.alert('WhatsApp Connection Notice', outcome.error);
+      } else if (outcome.status === 'launched_external') {
+        launchedExternal = true;
+        waAwaitingSafariReturnRef.current = true;
+        waWentBackgroundRef.current = false;
       } else if (outcome.status === 'pending') {
         setWaOptimisticPending(true);
         Alert.alert(
@@ -294,24 +371,13 @@ function IntegrationsScreen() {
         setWaOptimisticPending(false);
         Alert.alert('WhatsApp Connected', 'Your WhatsApp Business account is now active and connected!');
       } else if (outcome.status === 'cancelled') {
-        const fresh = await refreshWhatsAppConfigNow();
-        if (!fresh?.isConfigured && !fresh?.pendingActivation) {
-          Alert.alert(
-            'Finished Connecting in Meta?',
-            'If Meta already showed "Your account is connected" before you closed the window, mark this account as Waiting so BGOS pauses Connect WhatsApp while Meta activates your number.',
-            [
-              { text: 'No, Cancelled', style: 'cancel' },
-              {
-                text: 'Yes, Mark Waiting',
-                onPress: () => void markManualPendingWhatsAppSubmission(),
-              },
-            ],
-          );
-        }
+        await reconcileWhatsAppReturnFromBrowser();
       }
     } finally {
-      setWaConnecting(false);
-      await refreshAll();
+      if (!launchedExternal) {
+        setWaConnecting(false);
+        await refreshAll();
+      }
     }
   };
 

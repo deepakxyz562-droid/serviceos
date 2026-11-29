@@ -138,9 +138,7 @@ function WhatsAppConnectContent() {
       ? storedFlowCtx?.nextPath || decodedOAuthState?.nextPath
       : '') ||
     '/integrations';
-  const forceSdk = searchParams.get('sdk') === '1';
-  const preferRedirectFlow =
-    !forceSdk && (isMobileClient || searchParams.get('redirect') === '1');
+  const preferRedirectFlow = searchParams.get('redirect') === '1';
 
   const handoffTokenRef = useRef<string | null>(null);
   const [handoffToken, setHandoffToken] = useState<string | null>(null);
@@ -771,7 +769,7 @@ function WhatsAppConnectContent() {
             ) : null}
 
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11.5px] text-slate-600 leading-relaxed">
-              <strong className="text-slate-800">Just 1 popup step:</strong> On Meta&apos;s final &quot;Your account is connected&quot; screen, tap <em>Continue to feature setup</em> (skip <em>Add payment method</em>) — do not close early with <strong>X</strong>, and BGOS will automatically redirect back to your app and start tracking Meta activation.
+              <strong className="text-slate-800">Just 1 popup step:</strong> After connecting WhatsApp in the Facebook popup, tap <em>Continue to feature setup</em> (skip <em>Add payment method</em> — inbound AI chat is free) so confirmation finishes cleanly and returns you to BGOS.
             </div>
 
             <WhatsAppEmbeddedSignupButton

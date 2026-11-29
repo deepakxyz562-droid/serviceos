@@ -32,7 +32,8 @@ it('routes notification taps only to supported BGOS screens', () => {
   for (const url of ['https://attacker.example', '//attacker.example', '/?view=jobs', '/?view=store']) expect(notificationDestination({ url })).toBeNull();
 });
 
-it('parses whatsapp=pending, whatsapp=connected, and cancel outcomes from openAuthSessionAsync', async () => {
+it('launches WhatsApp Embedded Signup in external Safari via Linking.openURL and uses openAuthSessionAsync for other platforms', async () => {
+  const openURL = vi.fn().mockResolvedValue(undefined);
   const openAuthSessionAsync = vi.fn()
     .mockResolvedValueOnce({
       type: 'success',
@@ -48,7 +49,7 @@ it('parses whatsapp=pending, whatsapp=connected, and cancel outcomes from openAu
 
   vi.doMock('react-native', () => ({
     Alert: { alert: vi.fn() },
-    Linking: { openURL: vi.fn() },
+    Linking: { openURL },
   }));
   vi.doMock('expo-web-browser', () => ({
     openAuthSessionAsync,
@@ -59,13 +60,25 @@ it('parses whatsapp=pending, whatsapp=connected, and cancel outcomes from openAu
 
   const { connectSocialPlatform } = await import('../bgosmobile/src/lib/social-connect');
 
+  const waOutcome = await connectSocialPlatform('whatsapp', {
+    returnView: 'growth',
+    next: '/integrations',
+  });
+  expect(waOutcome.status).toBe('launched_external');
+  expect(waOutcome.url).toContain('/whatsapp-connect?');
+  expect(waOutcome.url).toContain('client=mobile');
+  expect(waOutcome.url).toContain('ticket=tkt_mob_wa_1');
+  expect(openURL).toHaveBeenCalledTimes(1);
+  expect(openURL).toHaveBeenCalledWith(waOutcome.url);
+  expect(openAuthSessionAsync).not.toHaveBeenCalled();
+
   await expect(
-    connectSocialPlatform('whatsapp', { returnView: 'growth', next: '/integrations' }),
+    connectSocialPlatform('facebook', { returnView: 'growth', next: '/integrations' }),
   ).resolves.toMatchObject({ status: 'pending' });
   await expect(
-    connectSocialPlatform('whatsapp', { returnView: 'growth', next: '/integrations' }),
+    connectSocialPlatform('facebook', { returnView: 'growth', next: '/integrations' }),
   ).resolves.toMatchObject({ status: 'connected' });
   await expect(
-    connectSocialPlatform('whatsapp', { returnView: 'growth', next: '/integrations' }),
+    connectSocialPlatform('facebook', { returnView: 'growth', next: '/integrations' }),
   ).resolves.toMatchObject({ status: 'cancelled' });
 });
