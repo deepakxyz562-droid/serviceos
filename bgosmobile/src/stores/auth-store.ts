@@ -54,6 +54,16 @@ async function acceptSession(session: SessionResponse, revision: number) {
 }
 
 async function resolveOnboardingRequirement(session: SessionResponse, user: User): Promise<boolean> {
+  // Invited team members / admins joining an existing workspace never undergo initial wizard
+  if (user.role === 'admin' || user.role === 'employee' || user.role === 'staff') {
+    return false;
+  }
+
+  // If server explicitly says onboarding is not required, respect it immediately
+  if (session.onboardingRequired === false) {
+    return false;
+  }
+
   // If server explicitly says onboarding is required, server truth takes precedence over local cache
   if (session.onboardingRequired === true) {
     return true;

@@ -235,12 +235,13 @@ export async function resolveBgosMobileAccount(userId: string, workspaceId?: str
   }
 
   let workspace: any = user.workspace;
-  if (workspaceId && (!workspace || workspace.id !== workspaceId)) {
+  const targetWsId = workspaceId || user.workspaceId;
+  if (targetWsId && (!workspace || workspace.id !== targetWsId)) {
     const ownedWorkspace =
       typeof (db as any).workspace?.findFirst === 'function'
         ? await db.workspace
             .findFirst({
-              where: { id: workspaceId, ownerId: userId },
+              where: { id: targetWsId, ownerId: userId },
               include: { tenant: true },
             })
             .catch(() => null)
@@ -250,13 +251,13 @@ export async function resolveBgosMobileAccount(userId: string, workspaceId?: str
     } else if (typeof (db as any).productMembership?.findFirst === 'function') {
       const membership = await db.productMembership
         .findFirst({
-          where: { workspaceId, userId, status: 'active' },
+          where: { workspaceId: targetWsId, userId, status: 'active' },
           select: { workspaceId: true },
         })
         .catch(() => null);
       if (membership && typeof (db as any).workspace?.findUnique === 'function') {
         workspace = await db.workspace
-          .findUnique({ where: { id: workspaceId }, include: { tenant: true } })
+          .findUnique({ where: { id: targetWsId }, include: { tenant: true } })
           .catch(() => null);
       }
     }
@@ -276,13 +277,24 @@ export async function resolveBgosMobileAccount(userId: string, workspaceId?: str
   }
 
   const effectiveProduct = workspace?.productType || 'bgos';
+
+  // 1. Team members and admins joining an established workspace should never be gated by onboarding wizard
+  const isTeamMember = user.role === 'admin' || user.role === 'employee' || user.role === 'staff';
+
+  // 2. Count Google accounts across this tenant, the workspace owner, or related tenant
   const gbpCount = await db.socialAccount.count({
     where: {
-      tenantId: effectiveTenantId,
       platform: 'googlebusiness',
       isActive: true,
+      OR: [
+        { tenantId: effectiveTenantId },
+        { connectedById: userId },
+        ...(workspace?.ownerId ? [{ connectedById: workspace.ownerId }] : []),
+        ...(user.tenantId && user.tenantId !== effectiveTenantId ? [{ tenantId: user.tenantId }] : []),
+      ],
     },
   });
+
   let settings: Record<string, any> = {};
   if (effectiveTenant?.settingsJson) {
     try {
@@ -291,8 +303,23 @@ export async function resolveBgosMobileAccount(userId: string, workspaceId?: str
         : (effectiveTenant.settingsJson as Record<string, any>);
     } catch {}
   }
-  const isBgosDone = Boolean(settings.bgosOnboardingCompleted || (effectiveTenant?.onboardingCompleted && gbpCount > 0));
-  const onboardingRequired = !isBgosDone && gbpCount === 0;
+
+  // A workspace is done if:
+  // - The user is an invited admin/employee, OR
+  // - The tenant explicitly completed onboarding, OR
+  // - The tenant has a connected Google Business Profile, OR
+  // - settings.bgosOnboardingCompleted is true, OR
+  // - tenant onboardingStep >= 3
+  const isBgosDone = Boolean(
+    isTeamMember ||
+    effectiveTenant?.onboardingCompleted ||
+    (typeof effectiveTenant?.onboardingStep === 'number' && effectiveTenant.onboardingStep >= 3) ||
+    Boolean(settings.bgosOnboardingCompleted) ||
+    Boolean(settings.boundGbpLocationId) ||
+    gbpCount > 0
+  );
+
+  const onboardingRequired = !isBgosDone;
   return {
     user: {
       ...user,
