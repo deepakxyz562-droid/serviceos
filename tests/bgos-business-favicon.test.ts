@@ -195,13 +195,18 @@ describe('Subscriber business white-label favicons', () => {
       }),
     ]);
 
+    const pageShortcut =
+      pageMeta.icons && typeof pageMeta.icons === 'object' && 'shortcut' in pageMeta.icons
+        ? pageMeta.icons.shortcut
+        : '';
+    const layoutShortcut =
+      layoutMeta.icons && typeof layoutMeta.icons === 'object' && 'shortcut' in layoutMeta.icons
+        ? layoutMeta.icons.shortcut
+        : '';
+
     expect(pageMeta.manifest).toBeNull();
-    expect(String(pageMeta.icons && 'shortcut' in pageMeta.icons ? pageMeta.icons.shortcut : '')).toContain(
-      '/api/bgos/favicon/fieseros',
-    );
-    expect(String(layoutMeta.icons && 'shortcut' in layoutMeta.icons ? layoutMeta.icons.shortcut : '')).toContain(
-      '/api/bgos/favicon/fieseros',
-    );
+    expect(String(pageShortcut)).toContain('/api/bgos/favicon/fieseros');
+    expect(String(layoutShortcut)).toContain('/api/bgos/favicon/fieseros');
   });
 
   it('rewrites subdomain root favicon requests to business favicon without disturbing bgos.site root', async () => {

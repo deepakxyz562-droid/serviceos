@@ -1,4 +1,3 @@
-import type { Metadata } from 'next';
 import {
   getAccentContrastColor,
   getInitials,
@@ -70,10 +69,16 @@ export function buildBusinessFaviconUrl(
   return `/api/bgos/favicon/${safeSlug}?${params.toString()}`;
 }
 
+export interface BusinessIconsMetadata {
+  icon: Array<{ url: string; sizes: string; type: string }>;
+  shortcut: string;
+  apple: Array<{ url: string; sizes: string; type: string }>;
+}
+
 /**
  * Build per-business Next.js `Metadata['icons']` entries pointing at `/api/bgos/favicon/[slug]`.
  */
-export function buildBgosBusinessIconsMetadata(seed: BusinessFaviconSeed): NonNullable<Metadata['icons']> {
+export function buildBgosBusinessIconsMetadata(seed: BusinessFaviconSeed): BusinessIconsMetadata {
   const url32 = buildBusinessFaviconUrl(seed, { size: 32 });
   const url48 = buildBusinessFaviconUrl(seed, { size: 48 });
   const url192 = buildBusinessFaviconUrl(seed, { size: 192 });
