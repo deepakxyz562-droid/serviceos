@@ -8,6 +8,8 @@ import { ProtectedRoute } from '../../src/components/navigation/protected-route'
 import { GlobalUploadBanner } from '../../src/components/gbp/global-upload-banner';
 import { resolveTabBarLayout } from '../../src/lib/safe-area';
 
+import { useAuthStore } from '../../src/stores/auth-store';
+
 /**
  * Bottom Navigation — BGOS Growth Employee bar (strictly 5 visible tabs;
  * secondary operational modules live on the Root Stack in app/).
@@ -28,10 +30,11 @@ const visible = [
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
   const tabLayout = resolveTabBarLayout(insets.bottom);
+  const tenantId = useAuthStore((s) => s.user?.tenantId || 'default');
 
   return (
     <ProtectedRoute>
-      <View style={{ flex: 1 }}>
+      <View key={tenantId} style={{ flex: 1 }}>
       <Tabs
         screenOptions={{
         headerShown: false,

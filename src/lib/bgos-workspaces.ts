@@ -270,6 +270,9 @@ export async function listUserBgosWorkspaces(
   for (const pw of bgosProductWsList) {
     candidateWorkspaceIds.add(pw.workspaceId);
   }
+  for (const mid of memberWsIds) {
+    candidateWorkspaceIds.add(mid);
+  }
   for (const w of ownedWorkspaces) {
     const settings = parseWorkspaceJson(w.tenant?.settingsJson);
     const isBgos =
@@ -340,13 +343,27 @@ export async function listUserBgosWorkspaces(
       }
     };
     await Promise.all([
-      collectActive(db.lead.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] })),
-      collectActive(db.customer.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] })),
-      collectActive(db.booking.findMany({ where: { tenantId: { in: allTenantIds }, deletedAt: null }, select: { tenantId: true }, distinct: ['tenantId'] })),
-      collectActive(db.conversation.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] })),
-      collectActive(db.publicChatSession.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] })),
-      collectActive(db.review.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] })),
-      collectActive(db.socialPost.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] })),
+      typeof db.lead?.findMany === 'function'
+        ? collectActive(db.lead.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] }))
+        : null,
+      typeof db.customer?.findMany === 'function'
+        ? collectActive(db.customer.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] }))
+        : null,
+      typeof db.booking?.findMany === 'function'
+        ? collectActive(db.booking.findMany({ where: { tenantId: { in: allTenantIds }, deletedAt: null }, select: { tenantId: true }, distinct: ['tenantId'] }))
+        : null,
+      typeof db.conversation?.findMany === 'function'
+        ? collectActive(db.conversation.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] }))
+        : null,
+      typeof db.publicChatSession?.findMany === 'function'
+        ? collectActive(db.publicChatSession.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] }))
+        : null,
+      typeof db.review?.findMany === 'function'
+        ? collectActive(db.review.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] }))
+        : null,
+      typeof db.socialPost?.findMany === 'function'
+        ? collectActive(db.socialPost.findMany({ where: { tenantId: { in: allTenantIds } }, select: { tenantId: true }, distinct: ['tenantId'] }))
+        : null,
     ]);
   }
 
@@ -403,7 +420,7 @@ export async function cloneGoogleAccountToTenant(
   targetTenantId: string,
   sourceTenantIds: string[],
 ): Promise<boolean> {
-  const source = await db.socialAccount.findFirst({
+  let source = await db.socialAccount.findFirst({
     where: {
       platform: 'googlebusiness',
       isActive: true,
@@ -416,6 +433,22 @@ export async function cloneGoogleAccountToTenant(
     orderBy: { updatedAt: 'desc' },
   });
 
+  // Fallback: if no socialAccount row exists specifically for profileId, find any active
+  // googlebusiness account connected by this user so its OAuth tokens can be reused.
+  if (!source) {
+    source = await db.socialAccount.findFirst({
+      where: {
+        platform: 'googlebusiness',
+        isActive: true,
+        OR: [
+          { connectedById: userId },
+          ...(sourceTenantIds.length > 0 ? [{ tenantId: { in: sourceTenantIds } }] : []),
+        ],
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+
   if (!source) return false;
 
   await db.socialAccount.upsert({
@@ -423,7 +456,7 @@ export async function cloneGoogleAccountToTenant(
       tenantId_platform_accountId: {
         tenantId: targetTenantId,
         platform: 'googlebusiness',
-        accountId: source.accountId,
+        accountId: profileId || source.accountId,
       },
     },
     update: {
@@ -439,7 +472,7 @@ export async function cloneGoogleAccountToTenant(
     create: {
       tenantId: targetTenantId,
       platform: 'googlebusiness',
-      accountId: source.accountId,
+      accountId: profileId || source.accountId,
       accountName: source.accountName,
       accessToken: source.accessToken,
       refreshToken: source.refreshToken,
@@ -579,31 +612,65 @@ export async function createBgosBusinessWorkspace(input: CreateBgosWorkspaceInpu
   };
 
   const created = await db.$transaction(async (tx) => {
-    const tenant = await tx.tenant.create({
-      data: {
-        name: cleanName,
-        slug: uniqueSlug,
-        publicSlug: uniqueSlug,
-        publicProfileEnabled: true,
-        industry: category,
-        tagline: defaultTagline,
-        description: defaultDescription,
-        googlePlaceId: resolvedPlaceId,
-        phone: resolvedPhone,
-        address: resolvedAddress,
-        city: resolvedCity,
-        state: input.state || null,
-        country,
-        currency,
-        website: resolvedWebsite,
-        plan: 'starter',
-        planStatus: 'trial',
-        trialEndsAt,
-        onboardingCompleted: Boolean(input.profileId),
-        onboardingStep: input.profileId ? 3 : 0,
-        settingsJson: JSON.stringify(initialSettings),
-      },
-    });
+    let tenant;
+    try {
+      tenant = await tx.tenant.create({
+        data: {
+          name: cleanName,
+          slug: uniqueSlug,
+          publicSlug: uniqueSlug,
+          publicProfileEnabled: true,
+          industry: category,
+          tagline: defaultTagline,
+          description: defaultDescription,
+          googlePlaceId: resolvedPlaceId,
+          phone: resolvedPhone,
+          address: resolvedAddress,
+          city: resolvedCity,
+          state: input.state || null,
+          country,
+          currency,
+          website: resolvedWebsite,
+          plan: 'starter',
+          planStatus: 'trial',
+          trialEndsAt,
+          onboardingCompleted: Boolean(input.profileId),
+          onboardingStep: input.profileId ? 3 : 0,
+          settingsJson: JSON.stringify(initialSettings),
+        },
+      });
+    } catch (err: any) {
+      if (err?.message?.includes('googlePlaceId') || err?.code === 'P2002' || err?.message?.includes('tenant_googleplaceid_key')) {
+        console.warn('[bgos-workspaces] Retrying tenant.create without googlePlaceId due to constraint:', err?.message);
+        tenant = await tx.tenant.create({
+          data: {
+            name: cleanName,
+            slug: uniqueSlug,
+            publicSlug: uniqueSlug,
+            publicProfileEnabled: true,
+            industry: category,
+            tagline: defaultTagline,
+            description: defaultDescription,
+            googlePlaceId: null,
+            phone: resolvedPhone,
+            address: resolvedAddress,
+            city: resolvedCity,
+            state: input.state || null,
+            country,
+            currency,
+            website: resolvedWebsite,
+            plan: 'starter',
+            planStatus: 'trial',
+            trialEndsAt,
+            onboardingCompleted: Boolean(input.profileId),
+            onboardingStep: input.profileId ? 3 : 0,
+            settingsJson: JSON.stringify(initialSettings),
+          },
+        });
+      } else {
+        throw err;
+      }
+    }
 
     const workspace = await tx.workspace.create({
       data: {
@@ -617,36 +684,49 @@ export async function createBgosBusinessWorkspace(input: CreateBgosWorkspaceInpu
       },
     });
 
-    const productWorkspace = await tx.productWorkspace.create({
-      data: {
-        workspaceId: workspace.id,
-        product: 'bgos',
-        tenantId: tenant.id,
-        status: 'active',
-        onboardingCompleted: Boolean(input.profileId),
-        onboardingStep: input.profileId ? 3 : 0,
-      },
-    });
+    let productWorkspace = null;
+    try {
+      productWorkspace = await tx.productWorkspace.create({
+        data: {
+          workspaceId: workspace.id,
+          product: 'bgos',
+          tenantId: tenant.id,
+          status: 'active',
+          onboardingCompleted: Boolean(input.profileId),
+          onboardingStep: input.profileId ? 3 : 0,
+        },
+      });
+    } catch (pwErr) {
+      console.warn('[bgos-workspaces] productWorkspace.create warning:', pwErr);
+    }
 
-    await tx.productMembership.create({
-      data: {
-        id: `pm_${randomBytes(8).toString('hex')}`,
-        workspaceId: workspace.id,
-        userId: input.userId,
-        role: 'owner',
-        status: 'active',
-      },
-    });
+    try {
+      await tx.productMembership.create({
+        data: {
+          id: `pm_${randomBytes(8).toString('hex')}`,
+          workspaceId: workspace.id,
+          userId: input.userId,
+          role: 'owner',
+          status: 'active',
+        },
+      });
+    } catch (pmErr) {
+      console.warn('[bgos-workspaces] productMembership.create warning:', pmErr);
+    }
 
-    await tx.productSubscription.create({
-      data: {
-        workspaceId: workspace.id,
-        plan: 'starter',
-        status: 'trial',
-        trialEndsAt,
-        billingSource: 'none',
-      },
-    });
+    try {
+      await tx.productSubscription.create({
+        data: {
+          workspaceId: workspace.id,
+          plan: 'starter',
+          status: 'trial',
+          trialEndsAt,
+          billingSource: 'none',
+        },
+      });
+    } catch (psErr) {
+      console.warn('[bgos-workspaces] productSubscription.create warning:', psErr);
+    }
 
     if (input.activateForUser !== false) {
       await tx.user.update({

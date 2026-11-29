@@ -45,17 +45,37 @@ export async function GET(request: NextRequest) {
       } catch {}
     }
 
+    const userWorkspaces = await listUserBgosWorkspaces(
+      user.id,
+      user.workspaceId,
+      user.tenantId,
+    ).catch(() => []);
+    const currentWorkspaceActivity = await hasWorkspaceLiveActivity(user.tenantId).catch(() => ({
+      hasActivity: false,
+      reason: null,
+      counts: { leads: 0, customers: 0, bookings: 0, conversations: 0, publicChats: 0, reviews: 0, posts: 0 },
+    }));
+
+    const allUserTenantIds = Array.from(
+      new Set([user.tenantId, ...userWorkspaces.map((w) => w.tenantId)].filter(Boolean))
+    );
+
+    // Query social accounts across the current tenant, the user's other workspaces, or user ID
     const socialAccounts = await db.socialAccount.findMany({
       where: {
-        tenantId: user.tenantId,
         platform: 'googlebusiness',
         isActive: true,
+        OR: [
+          { connectedById: user.id },
+          ...(allUserTenantIds.length > 0 ? [{ tenantId: { in: allUserTenantIds } }] : []),
+        ],
       },
       orderBy: { updatedAt: 'desc' },
     });
 
     let googleEmail = '';
     const profiles: GbpDiscoveredProfile[] = [];
+    const knownIds = new Set<string>();
 
     for (const sa of socialAccounts) {
       let meta: Record<string, any> = {};
@@ -67,6 +87,9 @@ export async function GET(request: NextRequest) {
       }
 
       const id = String(sa.accountId || meta.locationId || sa.id);
+      if (knownIds.has(id)) continue;
+      knownIds.add(id);
+
       const name = String(meta.locationTitle || sa.accountName || 'Google Business Profile')
         .replace(/\s*\([^)]*\)$/, '')
         .trim();
@@ -82,25 +105,14 @@ export async function GET(request: NextRequest) {
         shortId,
         initial,
         isPrimary,
-        category: meta.category,
-        address: meta.address,
+        category: typeof meta.category === 'string' ? meta.category : undefined,
+        address: typeof meta.address === 'string' ? meta.address : undefined,
       });
     }
 
     if (!googleEmail) {
       googleEmail = user.email || '';
     }
-
-    const userWorkspaces = await listUserBgosWorkspaces(
-      user.id,
-      user.workspaceId,
-      user.tenantId,
-    ).catch(() => []);
-    const currentWorkspaceActivity = await hasWorkspaceLiveActivity(user.tenantId).catch(() => ({
-      hasActivity: false,
-      reason: null,
-      counts: { leads: 0, customers: 0, bookings: 0, conversations: 0, publicChats: 0, reviews: 0, posts: 0 },
-    }));
 
     const boundProfileId =
       typeof tenantSettings.boundGbpLocationId === 'string' && tenantSettings.boundGbpLocationId
@@ -110,7 +122,7 @@ export async function GET(request: NextRequest) {
           : null;
 
     // Honest handling: if no genuine Google Business account is connected, still return user workspaces
-    if (profiles.length === 0 && userWorkspaces.length <= 1) {
+    if (profiles.length === 0) {
       return NextResponse.json({
         email: googleEmail,
         count: 0,
@@ -135,48 +147,6 @@ export async function GET(request: NextRequest) {
       if (!a.isPrimary && b.isPrimary) return 1;
       return a.name.localeCompare(b.name);
     });
-
-    // Include any Google Business profiles already connected under other workspaces owned by this user
-    const knownIds = new Set(profiles.map((p) => p.id));
-    if (userWorkspaces.length > 1 || user.id) {
-      const otherAccounts = await db.socialAccount
-        .findMany({
-          where: {
-            platform: 'googlebusiness',
-            isActive: true,
-            OR: [
-              { connectedById: user.id },
-              ...(userWorkspaces.length > 0
-                ? [{ tenantId: { in: userWorkspaces.map((w) => w.tenantId) } }]
-                : []),
-            ],
-          },
-          orderBy: { updatedAt: 'desc' },
-        })
-        .catch(() => []);
-
-      for (const sa of otherAccounts) {
-        let meta: Record<string, any> = {};
-        if (sa.metadata) {
-          try {
-            meta = typeof sa.metadata === 'string' ? JSON.parse(sa.metadata) : sa.metadata;
-          } catch {}
-        }
-        const id = String(sa.accountId || meta.locationId || sa.id);
-        if (knownIds.has(id)) continue;
-        knownIds.add(id);
-        const name = String(
-          meta.locationTitle || sa.accountName?.replace(/\s*\([^)]*\)$/, '').trim() || 'Business Profile',
-        );
-        profiles.push({
-          id,
-          name,
-          shortId: `#${id.slice(-4)}`,
-          initial: name.charAt(0).toUpperCase() || 'B',
-          category: typeof meta.category === 'string' ? meta.category : undefined,
-        });
-      }
-    }
 
     const enrichedProfiles = profiles.map((p) => {
       const boundWs = userWorkspaces.find((w) => w.boundGbpLocationId === p.id) || null;

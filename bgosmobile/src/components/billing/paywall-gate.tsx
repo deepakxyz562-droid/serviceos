@@ -296,6 +296,19 @@ export function PaywallGate({ children }: PaywallGateProps) {
           ) : null}
         </View>
 
+        {/* Switch to another Business Workspace or Add Business without signing out */}
+        <View style={styles.switcherCard}>
+          <WorkspaceSwitcherSection
+            title="SWITCH TO ANOTHER BUSINESS WORKSPACE"
+            showAddBusiness={true}
+            navigateHomeOnSwitch={true}
+            onSwitched={() => {
+              void billingRes.refresh();
+              void workspaceRes.refresh();
+            }}
+          />
+        </View>
+
         {/* Billing Cycle Toggle */}
         <View style={{ flexDirection: 'row', backgroundColor: '#F1F5F9', borderRadius: 12, padding: 4, gap: 4 }}>
           {(['monthly', 'yearly'] as const).map((cycle) => {
@@ -407,19 +420,6 @@ export function PaywallGate({ children }: PaywallGateProps) {
               </View>
             );
           })}
-        </View>
-
-        {/* Switch to another Business Workspace without signing out */}
-        <View style={styles.switcherCard}>
-          <WorkspaceSwitcherSection
-            title="SWITCH TO ANOTHER BUSINESS WORKSPACE"
-            showAddBusiness={false}
-            navigateHomeOnSwitch={false}
-            onSwitched={() => {
-              void billingRes.refresh();
-              void workspaceRes.refresh();
-            }}
-          />
         </View>
 
         {/* Security & Actions Footer */}
