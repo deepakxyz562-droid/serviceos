@@ -5,7 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Loader2, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { authHeaders } from '@/lib/client-auth';
-import { resolveWhatsappRedirectUri } from '@/lib/whatsapp/activation';
+import {
+  encodeWhatsappOAuthState,
+  resolveWhatsappRedirectUri,
+} from '@/lib/whatsapp/activation';
 import {
   getLoadedFbSdk,
   invokeFbLogin,
@@ -40,6 +43,10 @@ interface WhatsAppEmbeddedSignupButtonProps {
   preferRedirectFlow?: boolean;
   /** Explicit redirect_uri for dialog/oauth redirect mode */
   redirectUri?: string;
+  /** Mobile return metadata encoded into OAuth state for redirect survival */
+  isMobileClient?: boolean;
+  oauthReturnUrl?: string;
+  oauthNextPath?: string;
   /** Notifies parent while signup submission/navigation is in progress so external controls can disable */
   onSubmittingChange?: (submitting: boolean) => void;
   /** Disable triggering signup externally (e.g. while waiting for activation) */
@@ -66,6 +73,9 @@ export function WhatsAppEmbeddedSignupButton({
   authToken,
   preferRedirectFlow = false,
   redirectUri: redirectUriProp,
+  isMobileClient = false,
+  oauthReturnUrl,
+  oauthNextPath,
   onSubmittingChange,
   disabled: disabledProp = false,
   mode = 'coexistence',
@@ -312,10 +322,17 @@ export function WhatsAppEmbeddedSignupButton({
       if (typeof window === 'undefined') return;
       const targetRedirectUri =
         redirectUriProp || resolveWhatsappRedirectUri(window.location.origin);
-      const oauthState =
+      const nonce =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID()
           : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+      const oauthState = encodeWhatsappOAuthState({
+        nonce,
+        mobile: isMobileClient,
+        mode,
+        returnUrl: oauthReturnUrl || undefined,
+        nextPath: oauthNextPath || undefined,
+      });
 
       try {
         sessionStorage.setItem(
@@ -345,7 +362,15 @@ export function WhatsAppEmbeddedSignupButton({
 
       window.location.assign(oauthUrl.toString());
     },
-    [authToken, buildSignupExtras, mode, redirectUriProp],
+    [
+      authToken,
+      buildSignupExtras,
+      isMobileClient,
+      mode,
+      oauthNextPath,
+      oauthReturnUrl,
+      redirectUriProp,
+    ],
   );
 
   // Keep click handler synchronous when FB SDK is already loaded so iOS Safari / ASWebAuthenticationSession

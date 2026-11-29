@@ -23,7 +23,10 @@ import {
   type WhatsAppSignupSuccessMeta,
 } from '@/components/whatsapp/whatsapp-embedded-signup-button';
 import { authHeaders } from '@/lib/client-auth';
-import { resolveWhatsappRedirectUri } from '@/lib/whatsapp/activation';
+import {
+  decodeWhatsappOAuthState,
+  resolveWhatsappRedirectUri,
+} from '@/lib/whatsapp/activation';
 
 const WA_FLOW_CONTEXT_STORAGE_KEY = 'bgos_wa_flow_ctx';
 
@@ -111,22 +114,33 @@ function WhatsAppConnectContent() {
   const oauthErrorDesc = searchParams.get('error_description') || '';
 
   const storedFlowCtx = useMemo(() => readStoredJson<StoredFlowContext>(WA_FLOW_CONTEXT_STORAGE_KEY), []);
+  const decodedOAuthState = useMemo(
+    () => (oauthState ? decodeWhatsappOAuthState(oauthState) : null),
+    [oauthState],
+  );
   const clientParam = searchParams.get('client') || '';
-  const preferRedirectFlow = searchParams.get('redirect') === '1';
   const rawReturnUrl = searchParams.get('returnUrl') || '';
   const isMobileClient = Boolean(
     clientParam === 'mobile' ||
       rawReturnUrl.startsWith('bgos://') ||
-      ((oauthCode || oauthError) && storedFlowCtx?.isMobileClient),
+      ((oauthCode || oauthError) &&
+        (storedFlowCtx?.isMobileClient || decodedOAuthState?.mobile)),
   );
   const returnUrl =
     rawReturnUrl ||
-    ((oauthCode || oauthError) ? storedFlowCtx?.returnUrl : '') ||
+    ((oauthCode || oauthError)
+      ? storedFlowCtx?.returnUrl || decodedOAuthState?.returnUrl
+      : '') ||
     (isMobileClient ? 'bgos://gbp-callback' : '');
   const nextPath =
     searchParams.get('next') ||
-    ((oauthCode || oauthError) ? storedFlowCtx?.nextPath : '') ||
+    ((oauthCode || oauthError)
+      ? storedFlowCtx?.nextPath || decodedOAuthState?.nextPath
+      : '') ||
     '/integrations';
+  const forceSdk = searchParams.get('sdk') === '1';
+  const preferRedirectFlow =
+    !forceSdk && (isMobileClient || searchParams.get('redirect') === '1');
 
   const handoffTokenRef = useRef<string | null>(null);
   const [handoffToken, setHandoffToken] = useState<string | null>(null);
@@ -390,7 +404,8 @@ function WhatsAppConnectContent() {
                 throw new Error('Security check failed while returning from Meta. Please tap Connect again.');
               }
 
-              const chosenMode = pendingMeta?.mode || 'coexistence';
+              const chosenMode =
+                pendingMeta?.mode || decodedOAuthState?.mode || 'coexistence';
               const fallbackRedirectUri = resolveWhatsappRedirectUri(
                 typeof window !== 'undefined' ? window.location.origin : null,
               );
@@ -460,6 +475,7 @@ function WhatsAppConnectContent() {
     applyConfigPayload,
     applySubmissionOutcome,
     buildRequestHeaders,
+    decodedOAuthState?.mode,
     oauthCode,
     oauthError,
     oauthErrorDesc,
@@ -768,6 +784,9 @@ function WhatsAppConnectContent() {
               handoffTicket={ticket}
               authToken={handoffToken || undefined}
               preferRedirectFlow={preferRedirectFlow}
+              isMobileClient={isMobileClient}
+              oauthReturnUrl={returnUrl || undefined}
+              oauthNextPath={nextPath || undefined}
               onSubmittingChange={setConnectingInProgress}
               disabled={connectingInProgress || submittingCode}
               configId={configMeta.embeddedConfigId || undefined}

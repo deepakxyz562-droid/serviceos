@@ -2,6 +2,10 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import WhatsAppConnectPage from '@/app/whatsapp-connect/page';
+import {
+  decodeWhatsappOAuthState,
+  encodeWhatsappOAuthState,
+} from '@/lib/whatsapp/activation';
 
 let mockQueryString = '';
 
@@ -68,28 +72,9 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
     expect(screen.queryByRole('button', { name: /continue with facebook & whatsapp/i })).toBeNull();
   });
 
-  it('exchanges mobile ?ticket=, preserves bearer token in sessionStorage, invokes synchronous Meta FB.login() JS SDK by default, and renders pending activation', async () => {
+  it('exchanges mobile ?ticket=, preserves bearer token, and launches Meta dialog/oauth redirect with mobile return context in state', async () => {
     mockQueryString = 'product=bgos&client=mobile&returnUrl=bgos%3A%2F%2Fgbp-callback&ticket=tkt_fresh_1';
     window.history.replaceState(null, '', `/whatsapp-connect?${mockQueryString}`);
-
-    const fbLoginMock = vi.fn((cb: any, opts: any) => {
-      expect(Object.prototype.toString.call(cb)).toBe('[object Function]');
-      expect(opts).toMatchObject({
-        config_id: '1726144922272991',
-        response_type: 'code',
-        override_default_response_type: true,
-        extras: {
-          version: 'v4',
-          sessionInfoVersion: '3',
-          featureType: 'whatsapp_business_app_onboarding',
-        },
-      });
-      cb({ authResponse: { code: 'wa_code_mobile_1', state: 'st_m1' } });
-    });
-    (window as any).FB = {
-      init: vi.fn(),
-      login: fbLoginMock,
-    };
 
     const assignMock = vi.fn();
     const origLocation = window.location;
@@ -97,8 +82,8 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
       configurable: true,
       value: {
         ...origLocation,
-        origin: 'https://bgos.site',
-        href: `https://bgos.site/whatsapp-connect?${mockQueryString}`,
+        origin: 'https://www.bgos.site',
+        href: `https://www.bgos.site/whatsapp-connect?${mockQueryString}`,
         pathname: '/whatsapp-connect',
         search: `?${mockQueryString}`,
         assign: assignMock,
@@ -132,20 +117,6 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
           { status: 200 },
         );
       }
-      if (url.includes('/api/whatsapp/embedded-signup')) {
-        return new Response(
-          JSON.stringify({
-            success: true,
-            pendingActivation: true,
-            activationStatus: 'pending',
-            phoneNumberId: 'pn_mobile_1',
-            wabaId: 'waba_mobile_1',
-            displayPhoneNumber: '+91 82108 83772',
-            coexistenceMode: true,
-          }),
-          { status: 200 },
-        );
-      }
       return new Response('{}', { status: 200 });
     });
 
@@ -171,20 +142,23 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
 
       fireEvent.click(connectBtn);
 
-      expect(fbLoginMock).toHaveBeenCalledTimes(1);
-      expect(assignMock).not.toHaveBeenCalled();
-
       await waitFor(() => {
-        expect(screen.getByText('Submitted — Waiting for Meta Activation')).toBeTruthy();
+        expect(assignMock).toHaveBeenCalledTimes(1);
       });
-
-      const signupCall = calls.find((c) => c.url.includes('/api/whatsapp/embedded-signup'));
-      expect(signupCall?.authHeader).toBe('Bearer mobile_jwt_fallback_1');
-      expect(JSON.parse(signupCall?.body || '{}')).toMatchObject({
-        code: 'wa_code_mobile_1',
-        state: 'st_m1',
-        isCoexistence: true,
+      const redirectTarget = new URL(String(assignMock.mock.calls[0][0]));
+      expect(redirectTarget.origin + redirectTarget.pathname).toBe(
+        'https://www.facebook.com/v21.0/dialog/oauth',
+      );
+      expect(redirectTarget.searchParams.get('redirect_uri')).toBe(
+        'https://bgos.site/whatsapp-connect',
+      );
+      expect(decodeWhatsappOAuthState(redirectTarget.searchParams.get('state'))).toMatchObject({
+        mobile: true,
+        mode: 'coexistence',
+        returnUrl: 'bgos://gbp-callback',
+        nextPath: '/integrations',
       });
+      expect((connectBtn as HTMLButtonElement).disabled).toBe(true);
     } finally {
       Object.defineProperty(window, 'location', {
         configurable: true,
@@ -193,9 +167,19 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
     }
   });
 
-  it('uses Meta dialog/oauth redirect only when explicitly requested with ?redirect=1', async () => {
-    mockQueryString = 'product=bgos&client=mobile&redirect=1&returnUrl=bgos%3A%2F%2Fgbp-callback&ticket=tkt_fresh_2';
+  it('uses synchronous Meta FB.login() JS SDK on web (and when ?sdk=1 is set)', async () => {
+    mockQueryString = 'product=bgos&client=mobile&sdk=1&returnUrl=bgos%3A%2F%2Fgbp-callback&ticket=tkt_sdk_1';
     window.history.replaceState(null, '', `/whatsapp-connect?${mockQueryString}`);
+
+    const fbLoginMock = vi.fn((cb: any, opts: any) => {
+      expect(Object.prototype.toString.call(cb)).toBe('[object Function]');
+      expect(opts.config_id).toBe('1726144922272991');
+      cb({ authResponse: { code: 'wa_code_sdk_1', state: 'st_sdk_1' } });
+    });
+    (window as any).FB = {
+      init: vi.fn(),
+      login: fbLoginMock,
+    };
 
     const assignMock = vi.fn();
     const origLocation = window.location;
@@ -203,8 +187,8 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
       configurable: true,
       value: {
         ...origLocation,
-        origin: 'https://www.bgos.site',
-        href: `https://www.bgos.site/whatsapp-connect?${mockQueryString}`,
+        origin: 'https://bgos.site',
+        href: `https://bgos.site/whatsapp-connect?${mockQueryString}`,
         pathname: '/whatsapp-connect',
         search: `?${mockQueryString}`,
         assign: assignMock,
@@ -214,7 +198,7 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/api/bgos/mobile-auth/handoff')) {
-        return new Response(JSON.stringify({ ok: true, token: 'mobile_jwt_redir_1' }), { status: 200 });
+        return new Response(JSON.stringify({ ok: true, token: 'mobile_jwt_sdk_1' }), { status: 200 });
       }
       if (url.includes('/api/auth/me')) {
         return new Response(
@@ -228,29 +212,34 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
           { status: 200 },
         );
       }
+      if (url.includes('/api/whatsapp/embedded-signup')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            pendingActivation: true,
+            activationStatus: 'pending',
+            phoneNumberId: 'pn_sdk_1',
+            wabaId: 'waba_sdk_1',
+          }),
+          { status: 200 },
+        );
+      }
       return new Response('{}', { status: 200 });
     });
 
     try {
       render(<WhatsAppConnectPage />);
-
       const connectBtn = await waitFor(() =>
         screen.getByRole('button', { name: /continue with facebook & whatsapp/i }),
       );
-
       fireEvent.click(connectBtn);
 
+      expect(fbLoginMock).toHaveBeenCalledTimes(1);
+      expect(assignMock).not.toHaveBeenCalled();
+
       await waitFor(() => {
-        expect(assignMock).toHaveBeenCalledTimes(1);
+        expect(screen.getByText('Submitted — Waiting for Meta Activation')).toBeTruthy();
       });
-      const redirectTarget = new URL(String(assignMock.mock.calls[0][0]));
-      expect(redirectTarget.origin + redirectTarget.pathname).toBe(
-        'https://www.facebook.com/v21.0/dialog/oauth',
-      );
-      expect(redirectTarget.searchParams.get('redirect_uri')).toBe(
-        'https://bgos.site/whatsapp-connect',
-      );
-      expect((connectBtn as HTMLButtonElement).disabled).toBe(true);
     } finally {
       Object.defineProperty(window, 'location', {
         configurable: true,
@@ -259,20 +248,15 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
     }
   });
 
-  it('auto-submits Meta redirect ?code= with matching redirectUri, deactivates Connect while waiting, and transitions to Connected on refresh', async () => {
-    sessionStorage.setItem(
-      'bgos_wa_flow_ctx',
-      JSON.stringify({ isMobileClient: true, returnUrl: 'bgos://gbp-callback', nextPath: '/integrations' }),
-    );
-    sessionStorage.setItem(
-      'bgos_wa_oauth_pending',
-      JSON.stringify({
-        state: 'csrf_mobile_1',
-        mode: 'coexistence',
-        redirectUri: 'https://bgos.site/whatsapp-connect',
-      }),
-    );
-    mockQueryString = 'code=meta_redir_code_9&state=csrf_mobile_1';
+  it('auto-submits Meta redirect ?code= using encoded OAuth state even when sessionStorage is empty, recovers bgos:// deep link, and transitions to Connected on refresh', async () => {
+    const encodedState = encodeWhatsappOAuthState({
+      nonce: 'csrf_mobile_1',
+      mobile: true,
+      mode: 'coexistence',
+      returnUrl: 'bgos://gbp-callback',
+      nextPath: '/integrations',
+    });
+    mockQueryString = `code=meta_redir_code_9&state=${encodeURIComponent(encodedState)}`;
     window.history.replaceState(null, '', `/whatsapp-connect?${mockQueryString}`);
 
     let refreshCount = 0;
@@ -317,26 +301,51 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
       return new Response('{}', { status: 200 });
     });
 
-    render(<WhatsAppConnectPage />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Submitted — Waiting for Meta Activation')).toBeTruthy();
+    const origLocation = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: {
+        ...origLocation,
+        origin: 'https://bgos.site',
+        href: `https://bgos.site/whatsapp-connect?${mockQueryString}`,
+        pathname: '/whatsapp-connect',
+        search: `?${mockQueryString}`,
+      },
     });
 
-    expect(signupPayloads[0]).toMatchObject({
-      code: 'meta_redir_code_9',
-      state: 'csrf_mobile_1',
-      redirectUri: 'https://bgos.site/whatsapp-connect',
-      isCoexistence: true,
-    });
-    // Connect button is hidden/deactivated while awaiting Meta activation
-    expect(screen.queryByRole('button', { name: /continue with facebook & whatsapp/i })).toBeNull();
+    try {
+      render(<WhatsAppConnectPage />);
 
-    fireEvent.click(screen.getByRole('button', { name: /check activation status/i }));
+      await waitFor(() => {
+        expect(screen.getByText('Submitted — Waiting for Meta Activation')).toBeTruthy();
+      });
 
-    await waitFor(() => {
-      expect(screen.getByText('WhatsApp Connected!')).toBeTruthy();
-    });
-    expect(refreshCount).toBe(1);
+      expect(signupPayloads[0]).toMatchObject({
+        code: 'meta_redir_code_9',
+        redirectUri: 'https://bgos.site/whatsapp-connect',
+        isCoexistence: true,
+      });
+      expect(decodeWhatsappOAuthState(signupPayloads[0]?.state)).toMatchObject({
+        nonce: 'csrf_mobile_1',
+        mobile: true,
+        returnUrl: 'bgos://gbp-callback',
+      });
+      const returnLink = screen.getByRole('link', { name: /return to bgos app/i });
+      expect(returnLink.getAttribute('href')).toBe('bgos://gbp-callback?whatsapp=pending&next=%2Fintegrations');
+      // Connect button is hidden/deactivated while awaiting Meta activation
+      expect(screen.queryByRole('button', { name: /continue with facebook & whatsapp/i })).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /check activation status/i }));
+
+      await waitFor(() => {
+        expect(screen.getByText('WhatsApp Connected!')).toBeTruthy();
+      });
+      expect(refreshCount).toBe(1);
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: origLocation,
+      });
+    }
   });
 });

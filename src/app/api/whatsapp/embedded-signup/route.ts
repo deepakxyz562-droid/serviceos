@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
     } = body as {
       code?: string;
       state?: string;
-      phase?: 'finish_event' | 'complete';
+      phase?: 'finish_event' | 'manual_pending' | 'complete';
       redirectUri?: string;
       wabaId?: string;
       phoneNumberId?: string;
@@ -156,10 +156,10 @@ export async function POST(request: NextRequest) {
       Boolean(rawIsCoexistence) ||
       featureType === 'whatsapp_business_app_onboarding';
 
-    if (phase === 'finish_event' && !code) {
+    if ((phase === 'finish_event' || phase === 'manual_pending') && !code) {
       const checkpointWabaId = sessionWabaId?.trim() || '';
       const checkpointPhoneNumberId = sessionPhoneNumberId?.trim() || '';
-      if (!checkpointWabaId && !checkpointPhoneNumberId) {
+      if (phase === 'finish_event' && !checkpointWabaId && !checkpointPhoneNumberId) {
         return NextResponse.json(
           { error: 'Missing WhatsApp account identifier for finish checkpoint' },
           { status: 400 },
@@ -192,6 +192,15 @@ export async function POST(request: NextRequest) {
         } catch {}
       }
 
+      const checkpointSource =
+        phase === 'manual_pending'
+          ? isCoexistence
+            ? 'embedded_signup_coexistence_manual_pending'
+            : 'embedded_signup_manual_pending'
+          : isCoexistence
+            ? 'embedded_signup_coexistence_checkpoint'
+            : 'embedded_signup_checkpoint';
+
       const checkpointConfigJson = JSON.stringify({
         ...prevCfg,
         accessToken: typeof prevCfg.accessToken === 'string' ? prevCfg.accessToken : '',
@@ -200,9 +209,7 @@ export async function POST(request: NextRequest) {
         activationStatus: 'pending',
         coexistenceMode: isCoexistence,
         apiVersion: 'v21.0',
-        source: isCoexistence
-          ? 'embedded_signup_coexistence_checkpoint'
-          : 'embedded_signup_checkpoint',
+        source: checkpointSource,
         submittedAt: prevCfg.submittedAt || new Date().toISOString(),
         connectedBy: authUser.id,
       });
@@ -220,6 +227,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         checkpoint: true,
+        phase,
         wabaId: checkpointWabaId,
         phoneNumberId: checkpointPhoneNumberId,
         activationStatus: 'pending',

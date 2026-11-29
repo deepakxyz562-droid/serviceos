@@ -33,6 +33,7 @@ interface WhatsAppConfig {
   mode: string;
   activationStatus?: 'active' | 'pending' | 'none';
   pendingActivation?: boolean;
+  needsTokenFinalization?: boolean;
   phoneNumberId: string;
   source?: 'platform' | 'tenant-own' | 'tenant' | 'custom' | 'env' | 'none' | string;
   displayPhoneNumber?: string | null;
@@ -146,7 +147,7 @@ const SUPPORTED_CHANNELS: ChannelDef[] = [
 
 function IntegrationsScreen() {
   const accountsRes = useResource<{ data: Account[] }>('/api/social/accounts?includeInactive=true');
-  const waConfig = useResource<WhatsAppConfig>('/api/whatsapp/config');
+  const waConfig = useResource<WhatsAppConfig>('/api/whatsapp/config', 0, true, 0);
   const [disconnectingAccount, setDisconnectingAccount] = useState<Account | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -201,6 +202,24 @@ function IntegrationsScreen() {
   );
   const totalConnected = activeAccounts.length + (waActive ? 1 : 0);
 
+  const markManualPendingWhatsAppSubmission = async () => {
+    setWaOptimisticPending(true);
+    try {
+      await apiRequest('/api/whatsapp/embedded-signup', {
+        method: 'POST',
+        body: {
+          phase: 'manual_pending',
+          isCoexistence: true,
+          featureType: 'whatsapp_business_app_onboarding',
+        },
+      });
+    } catch {
+      // Keep local waiting feedback if offline; next refresh reconciles
+    } finally {
+      await refreshWhatsAppConfigNow();
+    }
+  };
+
   const handleCheckWhatsAppActivation = async (silent = false) => {
     if (!silent) setWaCheckingActivation(true);
     try {
@@ -208,6 +227,18 @@ function IntegrationsScreen() {
       if (!silent) {
         if (latest?.isConfigured) {
           Alert.alert('WhatsApp Activated', 'Your WhatsApp Business account is now active and connected!');
+        } else if (latest?.needsTokenFinalization) {
+          Alert.alert(
+            'Waiting for Meta Confirmation',
+            'Your WhatsApp onboarding is paused because the Meta window was closed before returning the final confirmation token. You can keep waiting or tap Finish Meta Handoff to complete the return step.',
+            [
+              { text: 'Keep Waiting', style: 'cancel' },
+              {
+                text: 'Finish Meta Handoff',
+                onPress: () => void handleEmbeddedWhatsAppConnect(true),
+              },
+            ],
+          );
         } else {
           Alert.alert(
             'Still Waiting for Activation',
@@ -230,7 +261,6 @@ function IntegrationsScreen() {
       void handleCheckWhatsAppActivation(true);
     }, 6000);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waPending]);
 
   const openWhatsAppSetup = () => {
@@ -243,8 +273,8 @@ function IntegrationsScreen() {
     setWaModalOpen(true);
   };
 
-  const handleEmbeddedWhatsAppConnect = async () => {
-    if (waConnecting || waPending) return;
+  const handleEmbeddedWhatsAppConnect = async (allowPendingResume = false) => {
+    if (waConnecting || (waPending && !allowPendingResume)) return;
     setWaModalOpen(false);
     setWaConnecting(true);
     try {
@@ -263,6 +293,21 @@ function IntegrationsScreen() {
       } else if (outcome.status === 'connected') {
         setWaOptimisticPending(false);
         Alert.alert('WhatsApp Connected', 'Your WhatsApp Business account is now active and connected!');
+      } else if (outcome.status === 'cancelled') {
+        const fresh = await refreshWhatsAppConfigNow();
+        if (!fresh?.isConfigured && !fresh?.pendingActivation) {
+          Alert.alert(
+            'Finished Connecting in Meta?',
+            'If Meta already showed "Your account is connected" before you closed the window, mark this account as Waiting so BGOS pauses Connect WhatsApp while Meta activates your number.',
+            [
+              { text: 'No, Cancelled', style: 'cancel' },
+              {
+                text: 'Yes, Mark Waiting',
+                onPress: () => void markManualPendingWhatsAppSubmission(),
+              },
+            ],
+          );
+        }
       }
     } finally {
       setWaConnecting(false);
@@ -728,7 +773,7 @@ function IntegrationsScreen() {
             <Pressable
               accessibilityRole="button"
               disabled={waPending || waConnecting}
-              onPress={handleEmbeddedWhatsAppConnect}
+              onPress={() => void handleEmbeddedWhatsAppConnect()}
               style={[
                 styles.connectBtn,
                 { flex: 0, width: '100%' },

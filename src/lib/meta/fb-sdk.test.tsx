@@ -6,6 +6,7 @@ import {
   WhatsAppEmbeddedSignupButton,
 } from '@/components/whatsapp/whatsapp-embedded-signup-button';
 import { MetaOAuthButton } from '@/components/meta/meta-oauth-button';
+import { decodeWhatsappOAuthState } from '@/lib/whatsapp/activation';
 
 vi.mock('sonner', () => ({
   toast: {
@@ -151,6 +152,9 @@ describe('Meta Facebook JS SDK callback validation', () => {
           label="Continue with Facebook & WhatsApp"
           mode="coexistence"
           preferRedirectFlow
+          isMobileClient
+          oauthReturnUrl="bgos://gbp-callback"
+          oauthNextPath="/integrations"
           metaAppId="2180370786060435"
           configId="1726144922272991"
         />,
@@ -167,6 +171,12 @@ describe('Meta Facebook JS SDK callback validation', () => {
       expect(JSON.parse(navUrl.searchParams.get('extras') || '{}')).toMatchObject({
         featureType: 'whatsapp_business_app_onboarding',
         version: 'v4',
+      });
+      expect(decodeWhatsappOAuthState(navUrl.searchParams.get('state'))).toMatchObject({
+        mobile: true,
+        mode: 'coexistence',
+        returnUrl: 'bgos://gbp-callback',
+        nextPath: '/integrations',
       });
       const stored = JSON.parse(sessionStorage.getItem(WA_OAUTH_PENDING_STORAGE_KEY) || '{}');
       expect(stored.state).toBe(navUrl.searchParams.get('state'));

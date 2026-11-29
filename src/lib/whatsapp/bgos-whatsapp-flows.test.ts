@@ -1035,5 +1035,28 @@ describe('BGOS WhatsApp AI, Lead Welcome & Brochure Campaign Flows', () => {
     expect(activeGuardJson.alreadyActive).toBe(true);
     expect(activeGuardJson.pendingActivation).toBe(false);
     expect(mockDb.communicationProvider.update).not.toHaveBeenCalled();
+
+    // 4. manual_pending phase (user closed mobile modal after connecting on Meta) persists pending without requiring wabaId
+    mockDb.communicationProvider.findFirst.mockResolvedValueOnce(null);
+    mockDb.communicationProvider.create.mockResolvedValueOnce({ id: 'prov_manual_pend_1', status: 'pending' });
+    const manualPendingRes = await embeddedPost(
+      new Request('https://bgos.site/api/whatsapp/embedded-signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phase: 'manual_pending',
+          isCoexistence: true,
+        }),
+      }) as any,
+    );
+    const manualPendingJson = await manualPendingRes.json();
+    expect(manualPendingRes.status).toBe(200);
+    expect(manualPendingJson).toMatchObject({
+      success: true,
+      checkpoint: true,
+      phase: 'manual_pending',
+      pendingActivation: true,
+      activationStatus: 'pending',
+    });
   });
 });

@@ -35,6 +35,77 @@ export function resolveWhatsappRedirectUri(origin?: string | null): string {
   return 'https://bgos.site/whatsapp-connect';
 }
 
+export interface WhatsappOAuthStateMeta {
+  nonce: string;
+  mobile?: boolean;
+  mode?: 'coexistence' | 'cloud_api';
+  returnUrl?: string;
+  nextPath?: string;
+}
+
+const OAUTH_STATE_PREFIX = 'bgos1.';
+
+function toBase64Url(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(encoded: string): string {
+  const padded = encoded.replace(/-/g, '+').replace(/_/g, '/') +
+    '='.repeat((4 - (encoded.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * Encode CSRF nonce and mobile handoff metadata inside OAuth `state` so
+ * `ASWebAuthenticationSession` full-page redirects retain return deep-link info
+ * even if `sessionStorage` is cleared across `facebook.com`.
+ */
+export function encodeWhatsappOAuthState(meta: WhatsappOAuthStateMeta): string {
+  const compact: Record<string, unknown> = { n: meta.nonce };
+  if (meta.mobile) compact.m = 1;
+  if (meta.mode) compact.md = meta.mode;
+  if (meta.returnUrl) compact.r = meta.returnUrl;
+  if (meta.nextPath) compact.nx = meta.nextPath;
+  return `${OAUTH_STATE_PREFIX}${toBase64Url(JSON.stringify(compact))}`;
+}
+
+/**
+ * Decode structured OAuth `state` payloads back into trusted return metadata.
+ */
+export function decodeWhatsappOAuthState(rawState?: string | null): WhatsappOAuthStateMeta | null {
+  if (!rawState || typeof rawState !== 'string' || !rawState.startsWith(OAUTH_STATE_PREFIX)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(fromBase64Url(rawState.slice(OAUTH_STATE_PREFIX.length))) as Record<string, unknown>;
+    if (typeof parsed.n !== 'string' || !parsed.n) return null;
+    const rawRet = typeof parsed.r === 'string' ? parsed.r : undefined;
+    const safeRet =
+      rawRet && (rawRet.startsWith('bgos://') || rawRet.startsWith('/')) ? rawRet : undefined;
+    const rawNext = typeof parsed.nx === 'string' ? parsed.nx : undefined;
+    const safeNext = rawNext && rawNext.startsWith('/') ? rawNext : undefined;
+    return {
+      nonce: parsed.n,
+      mobile: Boolean(parsed.m),
+      mode: parsed.md === 'cloud_api' ? 'cloud_api' : parsed.md === 'coexistence' ? 'coexistence' : undefined,
+      returnUrl: safeRet,
+      nextPath: safeNext,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export type WhatsAppActivationState = 'active' | 'pending';
 
 export interface MetaActivationSnapshot {
