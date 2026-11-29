@@ -144,11 +144,6 @@ export default function RootLayout({
           preconnect" because the browser set up DNS+TLS connections to Google
           that were never used, wasting ~100ms of connection setup.
         */}
-        <link rel="icon" href="/favicon.png" type="image/png" sizes="32x32" />
-        <link rel="icon" href="/favicon-16.png" type="image/png" sizes="16x16" />
-        <link rel="apple-touch-icon" href="/icon-180.png" />
-        <link rel="apple-touch-icon" sizes="167x167" href="/icon-167.png" />
-        <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png" />
         <link rel="apple-touch-startup-image" href="/icon-512.png" />
         {/*
           Synchronous service worker registration.

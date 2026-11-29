@@ -11,6 +11,7 @@ import {
 } from '../shared/bgos-public-routes';
 import { marketplaceRedirect } from '../shared/products';
 import { bosIconRedirect, bgosIconRedirect } from '@/lib/bos-icons';
+import { buildBgosSubdomainFaviconRewrite } from '@/lib/bgos/business-favicon-meta';
 
 /**
  * Trial-expiry paywall middleware (server-side layer) + global API rate limit
@@ -250,6 +251,17 @@ export async function proxy(request: NextRequest) {
 
   if (isBgosSubdomain && ['GET', 'HEAD'].includes(request.method)) {
     const slug = lowerHost.replace(/\.bgos\.site$/, '').replace(/^www\./, '');
+    const subdomainIconRewrite = slug ? buildBgosSubdomainFaviconRewrite(slug, pathname) : null;
+    if (subdomainIconRewrite) {
+      const url = request.nextUrl.clone();
+      const targetUrl = new URL(subdomainIconRewrite, request.url);
+      url.pathname = targetUrl.pathname;
+      url.search = targetUrl.search;
+      const response = NextResponse.rewrite(url);
+      response.headers.set('x-app-product', 'bgos');
+      response.headers.set('X-Request-Id', generateRequestId());
+      return response;
+    }
     if (
       slug &&
       !pathname.startsWith('/bgos/') &&

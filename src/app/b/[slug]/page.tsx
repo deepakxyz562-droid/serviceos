@@ -9,6 +9,7 @@ import {
   getBgosPublicBusinessProfile,
   getBgosPublicCanonicalUrl,
 } from '@/lib/bgos-public-business';
+import { buildBgosBusinessIconsMetadata } from '@/lib/bgos/business-favicon-meta';
 import { getCanonicalUrlBySlug } from '@/lib/public-business';
 import { getBusinessCatalogSchemas, getLocalBusinessSchema } from '@/lib/seo/schemas';
 
@@ -87,17 +88,30 @@ export async function generateMetadata({
 
   if (profile.pageVisibility.published === false) {
     return {
+      manifest: null,
       title: `${profile.businessName} — Page Paused`,
       robots: { index: false, follow: false },
+      icons: buildBgosBusinessIconsMetadata({
+        slug: profile.slug,
+        businessName: profile.businessName,
+        accentColor: profile.accentColor,
+      }),
     };
   }
 
   const ogImage = toAbsoluteAssetUrl(profile.coverImage || profile.logoUrl, profile.canonicalUrl);
+  const icons = buildBgosBusinessIconsMetadata({
+    slug: profile.slug,
+    businessName: profile.businessName,
+    logoUrl: profile.logoUrl,
+    accentColor: profile.accentColor,
+  });
 
   return {
     manifest: null, // Merchant landing pages are white-label standalone web pages; suppress Fieseros PWA manifest
     title: profile.seoTitle,
     description: profile.seoDescription,
+    icons,
     robots: { index: true, follow: true },
     alternates: { canonical: profile.canonicalUrl },
     openGraph: {

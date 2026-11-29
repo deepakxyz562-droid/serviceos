@@ -43,6 +43,7 @@ import type {
   BgosPublicService,
 } from '@/lib/bgos-public-business';
 import { BgosBusinessChatWidget } from '@/components/bgos/bgos-business-chat-widget';
+import { buildBusinessFaviconUrl } from '@/lib/bgos/business-favicon-meta';
 import {
   buildWhatsappBagText,
   computeProductBagSummary,
@@ -256,6 +257,75 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
   }, []);
+
+  // Ensure document head icons and theme-color stay white-labeled to this business
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const seed = {
+      slug: profile.slug,
+      businessName: profile.businessName,
+      logoUrl: profile.logoUrl,
+      accentColor: profile.accentColor,
+    };
+    const faviconHref = buildBusinessFaviconUrl(seed, { size: 32 });
+    const appleHref = buildBusinessFaviconUrl(seed, { size: 180, opaque: true });
+    const saved: Array<{ el: Element; attr: string; prev: string | null }> = [];
+    const created: Element[] = [];
+
+    const syncTag = (
+      selector: string,
+      attrs: Record<string, string>,
+      valueMap: Record<string, string>,
+    ) => {
+      let nodes = Array.from(document.head.querySelectorAll(selector));
+      if (!nodes.length) {
+        const el = document.createElement('link');
+        Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+        document.head.appendChild(el);
+        created.push(el);
+        nodes = [el];
+      }
+      nodes.forEach((el) => {
+        Object.entries(valueMap).forEach(([attr, val]) => {
+          saved.push({ el, attr, prev: el.getAttribute(attr) });
+          el.setAttribute(attr, val);
+        });
+      });
+    };
+
+    syncTag('link[rel="icon"], link[rel="shortcut icon"]', { rel: 'icon' }, {
+      href: faviconHref,
+      type: 'image/png',
+    });
+    syncTag('link[rel="apple-touch-icon"]', { rel: 'apple-touch-icon' }, {
+      href: appleHref,
+      sizes: '180x180',
+    });
+
+    let themeMeta = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    let createdTheme = false;
+    const prevTheme = themeMeta?.getAttribute('content') ?? null;
+    if (!themeMeta) {
+      themeMeta = document.createElement('meta');
+      themeMeta.name = 'theme-color';
+      document.head.appendChild(themeMeta);
+      createdTheme = true;
+    }
+    themeMeta.setAttribute('content', accent);
+
+    return () => {
+      saved.forEach(({ el, attr, prev }) => {
+        if (prev === null) el.removeAttribute(attr);
+        else el.setAttribute(attr, prev);
+      });
+      created.forEach((el) => el.remove());
+      if (createdTheme && themeMeta) themeMeta.remove();
+      else if (themeMeta) {
+        if (prevTheme === null) themeMeta.removeAttribute('content');
+        else themeMeta.setAttribute('content', prevTheme);
+      }
+    };
+  }, [profile.slug, profile.businessName, profile.logoUrl, profile.accentColor, accent]);
 
   // Track visible section in sticky jump nav
   useEffect(() => {
