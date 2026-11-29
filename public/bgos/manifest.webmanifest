@@ -6,23 +6,23 @@
   "start_url": "/app?product=bgos",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#F5FBF8",
-  "theme_color": "#0F2149",
+  "background_color": "#F7FAF8",
+  "theme_color": "#009F50",
   "icons": [
     {
-      "src": "/bgos/icon-192.png?v=20261129",
+      "src": "/bgos/icon-192.png?v=20261130",
       "type": "image/png",
       "sizes": "192x192",
       "purpose": "any"
     },
     {
-      "src": "/bgos/icon-512.png?v=20261129",
+      "src": "/bgos/icon-512.png?v=20261130",
       "type": "image/png",
       "sizes": "512x512",
       "purpose": "any"
     },
     {
-      "src": "/bgos/icon-maskable-512.png?v=20261129",
+      "src": "/bgos/icon-maskable-512.png?v=20261130",
       "type": "image/png",
       "sizes": "512x512",
       "purpose": "maskable"

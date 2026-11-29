@@ -185,7 +185,7 @@ async function handleDigest(request: NextRequest) {
 <body>
   <div class="card">
     <div class="header">
-      <img src="${escapeHtml(bgosUrl)}/bgos/icon-192.png?v=20261129" width="44" height="44" alt="BGOS Logo" style="display:block;margin:0 auto 10px;width:44px;height:44px;border-radius:10px;" />
+      <img src="${escapeHtml(bgosUrl)}/bgos/icon-192.png?v=20261130" width="44" height="44" alt="BGOS Logo" style="display:block;margin:0 auto 10px;width:44px;height:44px;border-radius:10px;" />
       <h1>Weekly Google Business Profile Digest</h1>
       <p>Performance report for ${safeName}</p>
     </div>

@@ -45,9 +45,7 @@ export const colors = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const brandMark = require('../../assets/brand-mark.png');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const brandMarkLight = require('../../assets/brand-mark-light.png');
+const iconSquircle = require('../../assets/icon-squircle.png');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const primaryLogo = require('../../assets/primary-logo.png');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -58,26 +56,26 @@ export function Brand({ large = false, light = false }: { large?: boolean; light
     return (
       <Image
         source={light ? primaryLogoLight : primaryLogo}
-        style={{ width: 215, height: 70, resizeMode: 'contain' }}
+        style={{ width: 154, height: 139, resizeMode: 'contain' }}
         accessibilityIgnoresInvertColors
-        alt="BGOS — Business Growth OS"
+        alt="BGOS — Grow your local business"
       />
     );
   }
 
   return (
-    <View style={[ui.row, { gap: 7 }]}>
+    <View style={[ui.row, { gap: 8 }]}>
       <Image
-        source={light ? brandMarkLight : brandMark}
-        style={{ width: 30, height: 30, resizeMode: 'contain' }}
+        source={iconSquircle}
+        style={{ width: 32, height: 32, borderRadius: 8, resizeMode: 'contain' }}
         accessibilityIgnoresInvertColors
-        alt="BGOS mark"
+        alt="BGOS icon"
       />
       <Text
         style={{
           fontSize: 19,
           fontWeight: '900',
-          color: light ? '#FFFFFF' : '#0F2149',
+          color: light ? '#FFFFFF' : '#132238',
           letterSpacing: -0.4,
         }}
       >

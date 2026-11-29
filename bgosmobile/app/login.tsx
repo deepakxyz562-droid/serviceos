@@ -176,7 +176,7 @@ export default function LoginScreen() {
     <View style={{ alignItems: 'center', paddingTop: 14, paddingBottom: 18 }}>
       <Image
         source={primaryLogo}
-        style={{ width: 176, height: 57, resizeMode: 'contain' }}
+        style={{ width: 158, height: 143, resizeMode: 'contain' }}
         accessibilityIgnoresInvertColors
         alt="BGOS — Grow your local business"
       />

@@ -650,10 +650,13 @@ export default function QrStandeeScreen() {
                 >
                   <Image
                     source={primaryLogo}
-                    alt="BGOS"
-                    style={{ width: 82, height: 27 }}
+                    alt="BGOS — Grow your local business"
+                    style={{ width: 38, height: 34 }}
                     resizeMode="contain"
                   />
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#132238', marginLeft: 5 }}>
+                    BGOS
+                  </Text>
                 </View>
               </View>
 

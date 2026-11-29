@@ -5,7 +5,7 @@ import Image from 'next/image';
 
 /**
  * Official BGOS App Icon Component
- * Deep navy (#0F2149) squircle enclosing the 3D BGOS mascot, storefront awning, and growth wordmark.
+ * Light mint-white (#F7FAF8) squircle enclosing the flat BGOS mascot, storefront awning, and growth wordmark.
  */
 export function BgosRibbonIcon({ size = 36, className = '' }: { size?: number; className?: string }) {
   return (
@@ -14,7 +14,7 @@ export function BgosRibbonIcon({ size = 36, className = '' }: { size?: number; c
       className={`relative shrink-0 flex items-center justify-center ${className}`}
     >
       <Image
-        src="/bgos/icon-squircle.png?v=20261129"
+        src="/bgos/icon-squircle.png?v=20261130"
         alt="BGOS Icon"
         width={size}
         height={size}
@@ -29,16 +29,16 @@ export function BgosRibbonIcon({ size = 36, className = '' }: { size?: number; c
 /**
  * BGOS Brand Identity Component
  * =============================
- * Renders the official BGOS horizontal logo lockup (/bgos/primary-logo.png)
- * with the mascot + awning emblem and BGOS growth-arrow wordmark,
- * or the compact 3D squircle icon when collapsed.
+ * Renders the unified BGOS logo lockup (/bgos/primary-logo.png)
+ * featuring the mascot + awning, BGOS growth-arrow wordmark, and tagline,
+ * or the compact squircle icon when collapsed.
  */
 export function BgosBrand({
   compact = false,
   className = '',
   inverted = false,
   themeAdaptive = false,
-  size = 40,
+  size = 52,
 }: {
   compact?: boolean;
   className?: string;
@@ -50,15 +50,15 @@ export function BgosBrand({
     return <BgosRibbonIcon size={size} className={className} />;
   }
 
-  // Primary horizontal lockup natural aspect ratio: 946 x 308
-  const width = Math.round((size * 946) / 308);
+  // Unified primary lockup natural aspect ratio: 960 x 867
+  const width = Math.round((size * 960) / 867);
 
   if (themeAdaptive && !inverted) {
     return (
       <span className={`bgos-logo inline-flex items-center shrink-0 ${className}`}>
         <Image
-          src="/bgos/primary-logo.png?v=20261129"
-          alt="BGOS — Grow Your Local Business"
+          src="/bgos/primary-logo.png?v=20261130"
+          alt="BGOS — Grow your local business"
           width={width}
           height={size}
           loading="eager"
@@ -67,8 +67,8 @@ export function BgosBrand({
           className="object-contain dark:hidden"
         />
         <Image
-          src="/bgos/primary-logo-dark.png?v=20261129"
-          alt="BGOS — Grow Your Local Business"
+          src="/bgos/primary-logo-dark.png?v=20261130"
+          alt="BGOS — Grow your local business"
           width={width}
           height={size}
           loading="eager"
@@ -83,8 +83,8 @@ export function BgosBrand({
   return (
     <span className={`bgos-logo inline-flex items-center shrink-0 ${className}`}>
       <Image
-        src={inverted ? '/bgos/primary-logo-dark.png?v=20261129' : '/bgos/primary-logo.png?v=20261129'}
-        alt="BGOS — Grow Your Local Business"
+        src={inverted ? '/bgos/primary-logo-dark.png?v=20261130' : '/bgos/primary-logo.png?v=20261130'}
+        alt="BGOS — Grow your local business"
         width={width}
         height={size}
         loading="eager"

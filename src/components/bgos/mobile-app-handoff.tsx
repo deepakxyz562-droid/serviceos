@@ -111,7 +111,7 @@ export function MobileAppHandoff({
         }}
       >
         <img
-          src="/bgos/icon-192.png?v=20261129"
+          src="/bgos/icon-192.png?v=20261130"
           width={64}
           height={64}
           alt="BGOS"

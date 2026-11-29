@@ -174,7 +174,7 @@ interface ShellOptions {
 function renderBgosEmailShell(opts: ShellOptions): string {
   const accent = opts.accentColor || '#009F50';
   const appUrl = opts.appUrl.replace(/\/+$/, '');
-  const logoUrl = `${appUrl}/bgos/icon-192.png?v=20261129`;
+  const logoUrl = `${appUrl}/bgos/icon-192.png?v=20261130`;
   const year = new Date().getFullYear();
   const dashboardOpenUrl = buildBgosAppOpenUrl(appUrl, { view: 'dashboard' });
   const supportUrl = buildBgosAppOpenUrl(appUrl, { view: 'helpCenter' });
