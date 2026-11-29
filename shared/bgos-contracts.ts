@@ -1,5 +1,6 @@
 export interface BgosPageVisibility {
   published: boolean;
+  showAbout?: boolean;
   showServices: boolean;
   showProducts?: boolean;
   showPhotos: boolean;

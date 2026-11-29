@@ -1,5 +1,39 @@
 import { getCountryLocaleMeta } from '@/lib/locale-timezone';
 import { productForHostname } from '../../shared/product-context';
+import type { BgosPageVisibility } from '../../shared/bgos-contracts';
+
+const CLINICAL_CATEGORY_RE =
+  /\b(clinic|medical|dental|dentist|doctor|hospital|health|therapy|dermat|physio|salon|spa|skin|hair|wellness)\b/i;
+
+/**
+ * Normalize section visibility flags consistently across mobile workspace API
+ * responses and public microsite rendering.
+ */
+export function resolveBgosPageVisibility(
+  rawVisibility?: Partial<BgosPageVisibility> | Record<string, unknown> | null,
+  options?: { tenantPublicProfileEnabled?: boolean | null },
+): BgosPageVisibility {
+  const raw = rawVisibility && typeof rawVisibility === 'object' ? (rawVisibility as Record<string, unknown>) : {};
+  return {
+    published: (options?.tenantPublicProfileEnabled ?? true) !== false && raw.published !== false,
+    showAbout: raw.showAbout !== false,
+    showServices: raw.showServices !== false,
+    showProducts: raw.showProducts !== false,
+    showPhotos: raw.showPhotos !== false,
+    showReviews: raw.showReviews !== false,
+    showFaqs: raw.showFaqs !== false,
+    showInquiryForm: raw.showInquiryForm !== false,
+    showHours: raw.showHours !== false,
+    showChatbot: raw.showChatbot !== false,
+  };
+}
+
+/**
+ * Collapse accidental duplicate words in generated copy such as `"services services"`.
+ */
+export function cleanRepeatedServiceWords(text: string): string {
+  return text.replace(/\bservices\s+services\b/gi, 'services');
+}
 
 export interface HostRoutingInput {
   host?: string | null;
@@ -129,10 +163,10 @@ export function isSeededDummyText(text?: string | null): boolean {
 
 export function sanitizeBusinessCopy(
   rawCopy?: string | null,
-  context?: { city?: string | null; country?: string | null; address?: string | null },
+  context?: { city?: string | null; country?: string | null; address?: string | null; category?: string | null },
 ): string {
   if (!rawCopy) return '';
-  let cleaned = rawCopy.trim();
+  let cleaned = cleanRepeatedServiceWords(rawCopy.trim());
   const combinedLocation = `${context?.address || ''} ${context?.city || ''} ${context?.country || ''}`.trim();
   const isIndianBusiness = INDIAN_HINT_RE.test(combinedLocation) || (context?.country || '').toUpperCase() === 'IN';
 
@@ -143,6 +177,16 @@ export function sanitizeBusinessCopy(
       .replace(/\bin Texas\b/gi, context?.city ? `in ${context.city}` : '')
       .replace(/\s{2,}/g, ' ')
       .trim();
+  }
+
+  if (
+    /consultations,\s*tailored treatments,\s*and ongoing support/i.test(cleaned) &&
+    !CLINICAL_CATEGORY_RE.test(context?.category || '')
+  ) {
+    cleaned = cleaned.replace(
+      /consultations,\s*tailored treatments,\s*and ongoing support/gi,
+      'custom offerings, personalized guidance, and attentive local support',
+    );
   }
 
   return cleaned;
@@ -397,8 +441,8 @@ export function filterSeededFaqs(
 ): Array<{ question: string; answer: string }> {
   const normalized = faqs
     .map((f) => ({
-      question: (f.question || '').trim(),
-      answer: (f.answer || '').trim(),
+      question: cleanRepeatedServiceWords((f.question || '').trim()),
+      answer: cleanRepeatedServiceWords((f.answer || '').trim()),
     }))
     .filter((f) => f.question && f.answer);
 

@@ -57,6 +57,7 @@ const ACCENT_PRESETS = [
 
 const DEFAULT_VISIBILITY: BgosPageVisibility = {
   published: true,
+  showAbout: true,
   showServices: true,
   showProducts: true,
   showPhotos: true,
@@ -1280,6 +1281,7 @@ export default function BusinessPageSettingsScreen() {
                 {(
                   [
                     ['published', 'Publish Public Business Page', 'When off, visitors see a temporary paused notice'],
+                    ['showAbout', 'About Us Section', 'Highlights your business story, specialties, and overview'],
                     ['showChatbot', 'AI Assistant & Owner Chat', 'Auto-trained floating chat widget on every page'],
                     ['showServices', 'Services Section', 'Displays your synced & bookable services menu'],
                     ['showProducts', 'Products & Storefront', 'Shows products catalog, pickup & delivery options'],

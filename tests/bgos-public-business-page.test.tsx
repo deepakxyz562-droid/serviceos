@@ -199,9 +199,29 @@ describe('BGOS Public Business Page (Mobile-First UI/UX)', () => {
     // Sticky navigation pills
     const nav = screen.getByRole('navigation', { name: /page sections/i });
     expect(nav).toHaveTextContent('Overview');
+    expect(nav).toHaveTextContent('About Us');
     expect(nav).toHaveTextContent('Services');
     expect(nav).toHaveTextContent('Photos');
     expect(nav).toHaveTextContent('Reviews');
+
+    // Hero title sits cleanly outside any negative-margin overlap wrapper
+    const heroHeading = screen.getByRole('heading', { level: 1, name: /fieseros home services/i });
+    expect(heroHeading.closest('.-mt-10, .-mt-12, .sm\\:-mt-12, .sm\\:-mt-14')).toBeNull();
+
+    // About Us appears before Photos and Customer Reviews in document order
+    const aboutHeading = screen.getByRole('heading', { level: 2, name: /about fieseros home services/i });
+    const photosHeading = screen.getByRole('heading', { level: 2, name: /photos/i });
+    const reviewsHeading = screen.getByRole('heading', { level: 2, name: /customer reviews/i });
+    expect(
+      Boolean(aboutHeading.compareDocumentPosition(photosHeading) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    expect(
+      Boolean(aboutHeading.compareDocumentPosition(reviewsHeading) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+
+    // Cover photo count button stays layered above gradient overlay
+    const coverPhotoBtn = screen.getByRole('button', { name: /2 photos/i });
+    expect(coverPhotoBtn.className).toContain('z-10');
 
     // Quick Form link wired from intakeFormSlug
     const quickFormLink = screen.getByRole('link', { name: /quick form/i });
@@ -231,6 +251,7 @@ describe('BGOS Public Business Page (Mobile-First UI/UX)', () => {
           ...baseProfile,
           pageVisibility: {
             ...baseProfile.pageVisibility,
+            showAbout: false,
             showServices: false,
             showProducts: false,
             showReviews: false,
@@ -241,8 +262,53 @@ describe('BGOS Public Business Page (Mobile-First UI/UX)', () => {
     );
 
     const nav = screen.getByRole('navigation', { name: /page sections/i });
+    expect(nav).not.toHaveTextContent('About Us');
     expect(nav).not.toHaveTextContent('Services');
     expect(nav).not.toHaveTextContent('Products');
     expect(nav).not.toHaveTextContent('Reviews');
+    expect(screen.queryByRole('heading', { level: 2, name: /about fieseros home services/i })).toBeNull();
+  });
+
+  it('renders a helpful About Us fallback when description is empty and cleans up duplicate/clinical boilerplate', async () => {
+    const { filterSeededFaqs, sanitizeBusinessCopy } = await import('@/lib/bgos-business-sanitizers');
+    expect(
+      sanitizeBusinessCopy(
+        'Caken Crust specializes in cake shop consultations, tailored treatments, and ongoing support in Patna.',
+        { city: 'Patna', country: 'IN', category: 'Cake shop' },
+      ),
+    ).toBe(
+      'Caken Crust specializes in cake shop custom offerings, personalized guidance, and attentive local support in Patna.',
+    );
+
+    expect(
+      filterSeededFaqs([
+        {
+          question: 'What services services does Caken Crust offer in Patna?',
+          answer: 'We provide custom cakes.',
+        },
+      ]),
+    ).toEqual([
+      {
+        question: 'What services does Caken Crust offer in Patna?',
+        answer: 'We provide custom cakes.',
+      },
+    ]);
+
+    render(
+      <BgosPublicBusinessPage
+        profile={{
+          ...baseProfile,
+          businessName: 'Caken Crust',
+          category: 'Cake shop',
+          city: 'Patna',
+          state: 'Bihar',
+          description: '',
+        }}
+      />,
+    );
+
+    expect(screen.getAllByText('About Us').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole('heading', { level: 2, name: /about caken crust/i })).toBeInTheDocument();
+    expect(screen.getByText(/caken crust is a trusted cake shop serving patna/i)).toBeInTheDocument();
   });
 });

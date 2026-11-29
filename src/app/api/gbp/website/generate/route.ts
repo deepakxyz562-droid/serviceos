@@ -4,6 +4,7 @@ import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { logActivity } from '@/lib/activity-log';
+import { cleanRepeatedServiceWords } from '@/lib/bgos-business-sanitizers';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,7 +101,9 @@ export async function POST(request: NextRequest) {
         ? existingFaqs
         : [
             {
-              question: `What ${category.toLowerCase()} services does ${businessName} provide in ${city}?`,
+              question: cleanRepeatedServiceWords(
+                `What ${category.toLowerCase()} services does ${businessName} provide in ${city}?`,
+              ),
               answer: `${businessName} offers ${topServices.join(', ') || category} across ${city} with fast local support.`,
             },
             {

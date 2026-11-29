@@ -95,6 +95,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   const [coverError, setCoverError] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('overview');
 
+  const showAbout = profile.pageVisibility?.showAbout !== false;
   const showServices = profile.pageVisibility?.showServices !== false;
   const showProducts = profile.pageVisibility?.showProducts !== false;
   const showPhotos = profile.pageVisibility?.showPhotos !== false;
@@ -168,12 +169,21 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
     () => [profile.city, profile.state].filter(Boolean).join(', '),
     [profile.city, profile.state],
   );
+  const aboutSummaryParagraphs = useMemo(() => {
+    if (descriptionParagraphs.length > 0) return descriptionParagraphs;
+    const categoryLabel = profile.category || 'local business';
+    const areaLabel = locationLabel || 'the local area';
+    return [
+      `${profile.businessName} is a trusted ${categoryLabel.toLowerCase()} serving ${areaLabel}. Contact us directly via phone, WhatsApp, or quick inquiry for bookings and product details.`,
+    ];
+  }, [descriptionParagraphs, locationLabel, profile.businessName, profile.category]);
 
   const sectionNavItems = useMemo(
     () =>
       getProfileSectionNavItems({
         profile,
-        hasDescription: descriptionParagraphs.length > 0,
+        showAbout,
+        hasDescription: aboutSummaryParagraphs.length > 0,
         showServices,
         showProducts,
         showPhotos,
@@ -183,7 +193,8 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
       }),
     [
       profile,
-      descriptionParagraphs.length,
+      showAbout,
+      aboutSummaryParagraphs.length,
       showServices,
       showProducts,
       showPhotos,
@@ -526,11 +537,11 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
     <div className={`min-h-screen bg-slate-50/90 text-slate-900 ${bottomPaddingClass}`}>
       {/* Sticky App Header + Quick Section Jump Bar */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2.5 px-3.5 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-2.5 sm:px-6">
           <button
             type="button"
             onClick={() => scrollToSection('overview')}
-            className="flex min-w-0 items-center gap-2.5 text-left"
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
           >
             {profile.logoUrl && !logoError ? (
               <img
@@ -609,7 +620,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         {sectionNavItems.length > 1 && (
           <nav
             aria-label="Page sections"
-            className="mx-auto flex max-w-5xl items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-3.5 py-2 sm:px-6"
+            className="mx-auto flex max-w-5xl items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-3.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-6"
           >
             {sectionNavItems.map((item) => {
               const isActive = activeSection === item.id;
@@ -662,13 +673,13 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                 className="h-full w-full object-cover"
               />
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-950/15 to-transparent" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-950/15 to-transparent" />
 
             {showPhotos && profile.gallery.length > 0 && (
               <button
                 type="button"
                 onClick={() => setLightboxIndex(0)}
-                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-slate-950/70 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-slate-950/85"
+                className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-slate-950/75 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-xs transition hover:bg-slate-950/90"
               >
                 <ImageIcon className="h-3.5 w-3.5" />
                 <span>
@@ -678,12 +689,12 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
             )}
           </div>
 
-          <div className="px-4 pb-5 pt-0 sm:px-7 sm:pb-6">
-            {/* Avatar + Name Row */}
-            <div className="relative -mt-10 flex flex-col gap-3 sm:-mt-12 sm:flex-row sm:items-end sm:justify-between">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-5">
+          <div className="px-4 pb-5 pt-3 sm:px-7 sm:pb-6 sm:pt-4">
+            {/* Avatar + Name Row (keep only avatar pulled up so title & badges always sit cleanly on white card) */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
+              <div className="flex flex-col gap-3 sm:min-w-0 sm:flex-1 sm:flex-row sm:items-start sm:gap-5">
                 {profile.logoUrl && !logoError ? (
-                  <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl border-4 border-white bg-white shadow-md sm:h-24 sm:w-24">
+                  <div className="relative z-10 -mt-12 h-20 w-20 shrink-0 overflow-hidden rounded-2xl border-4 border-white bg-white shadow-md sm:-mt-14 sm:h-24 sm:w-24">
                     <img
                       src={profile.logoUrl}
                       alt={`${profile.businessName} logo`}
@@ -693,14 +704,14 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                   </div>
                 ) : (
                   <div
-                    className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-4 border-white text-2xl font-bold shadow-md sm:h-24 sm:w-24 sm:text-3xl"
+                    className="relative z-10 -mt-12 flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border-4 border-white text-2xl font-bold shadow-md sm:-mt-14 sm:h-24 sm:w-24 sm:text-3xl"
                     style={{ backgroundColor: accent, color: accentText }}
                   >
                     {getInitials(profile.businessName)}
                   </div>
                 )}
 
-                <div className="sm:pb-1">
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h1 className="text-xl font-extrabold tracking-tight text-slate-950 sm:text-2xl">
                       {profile.businessName}
@@ -708,7 +719,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                     {profile.isGoogleVerified && (
                       <span
                         title="Google Verified Business"
-                        className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
                       >
                         <ShieldCheck className="h-3.5 w-3.5" />
                         Google Verified
@@ -723,7 +734,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
               </div>
 
               {/* Primary Desktop Hero CTAs */}
-              <div className="hidden sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+              <div className="hidden shrink-0 sm:flex sm:flex-wrap sm:items-center sm:gap-2 sm:pt-0.5">
                 {showChatbot && (
                   <button
                     type="button"
@@ -876,7 +887,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
             </div>
 
             {/* Single-Row Scrollable Quick Action Strip */}
-            <div className="mt-4 flex items-center gap-2 overflow-x-auto border-t border-slate-100 pt-3.5">
+            <div className="mt-4 flex items-center gap-2 overflow-x-auto border-t border-slate-100 pt-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {profile.phone && (
                 <a
                   href={`tel:${profile.phone}`}
@@ -1017,6 +1028,51 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         <div className="mt-5 grid grid-cols-1 gap-5 lg:mt-6 lg:grid-cols-12 lg:gap-6">
           {/* Primary Column */}
           <div className="space-y-5 lg:col-span-7 lg:space-y-6">
+            {/* About Us Section */}
+            {showAbout && (
+              <section
+                id="about"
+                className="scroll-mt-32 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-6"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p
+                      className="text-[11px] font-bold uppercase tracking-wider"
+                      style={{ color: accent }}
+                    >
+                      About Us
+                    </p>
+                    <h2 className="mt-0.5 text-base font-bold text-slate-900 sm:text-lg">
+                      About {profile.businessName}
+                    </h2>
+                  </div>
+                  {profile.isGoogleVerified && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Verified Profile
+                    </span>
+                  )}
+                </div>
+                <div className="mt-3 space-y-2.5 text-sm leading-relaxed text-slate-600">
+                  {aboutSummaryParagraphs.map((paragraph, idx) => (
+                    <p key={idx}>{paragraph}</p>
+                  ))}
+                </div>
+                {profile.additionalCategories.length > 0 && (
+                  <div className="mt-4 flex flex-wrap gap-1.5">
+                    {profile.additionalCategories.map((cat) => (
+                      <span
+                        key={cat}
+                        className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600"
+                      >
+                        {cat}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
             {/* Products, Pickup & Delivery Storefront Section */}
             {showProducts &&
               (profile.products?.length > 0 ||
@@ -1720,35 +1776,6 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                   <p className="mt-3 text-xs text-slate-500">
                     Share your experience with {profile.businessName} on Google.
                   </p>
-                )}
-              </section>
-            )}
-
-            {/* About Section */}
-            {descriptionParagraphs.length > 0 && (
-              <section
-                id="about"
-                className="scroll-mt-32 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-6"
-              >
-                <h2 className="text-base font-bold text-slate-900 sm:text-lg">
-                  About {profile.businessName}
-                </h2>
-                <div className="mt-3 space-y-2.5 text-sm leading-relaxed text-slate-600">
-                  {descriptionParagraphs.map((paragraph, idx) => (
-                    <p key={idx}>{paragraph}</p>
-                  ))}
-                </div>
-                {profile.additionalCategories.length > 0 && (
-                  <div className="mt-4 flex flex-wrap gap-1.5">
-                    {profile.additionalCategories.map((cat) => (
-                      <span
-                        key={cat}
-                        className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600"
-                      >
-                        {cat}
-                      </span>
-                    ))}
-                  </div>
                 )}
               </section>
             )}

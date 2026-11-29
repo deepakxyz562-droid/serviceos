@@ -252,7 +252,7 @@ export async function generateSearchTermBusinessDescription(opts: {
   const serviceText =
     svcList.length > 0
       ? svcList.slice(0, 4).join(', ')
-      : `${opts.category.toLowerCase()} consultations, tailored treatments, and ongoing support`;
+      : `custom ${opts.category.toLowerCase()} offerings, personalized guidance, and attentive local support`;
   const kwText =
     kwList.length > 0
       ? ` Customers searching in ${cityLabel} rely on our team for ${kwList.slice(0, 3).join(', ')}.`

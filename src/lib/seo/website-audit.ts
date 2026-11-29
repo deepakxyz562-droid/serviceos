@@ -16,6 +16,7 @@ import {
   type PresenceResolution,
 } from './presence-mode';
 import { safeFetchPublicText } from './safe-fetch';
+import { cleanRepeatedServiceWords } from '@/lib/bgos-business-sanitizers';
 
 export interface AuditCheckDetail {
   id: string;
@@ -530,7 +531,9 @@ function buildDefaultFaqs(params: {
   const topKeywords = (params.keywords || []).filter(Boolean).slice(0, 3);
   const faqs = [
     {
-      question: `What ${params.industry.toLowerCase()} services does ${params.businessName} offer in ${params.city}?`,
+      question: cleanRepeatedServiceWords(
+        `What ${params.industry.toLowerCase()} services does ${params.businessName} offer in ${params.city}?`,
+      ),
       answer: `${params.businessName} provides ${topServices} across ${params.city} with clear pricing and scheduled appointments.`,
     },
     {

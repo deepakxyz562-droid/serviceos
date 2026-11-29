@@ -318,6 +318,7 @@ export interface ProfileSectionNavItem {
 
 export function getProfileSectionNavItems(params: {
   profile: BgosPublicBusinessProfile;
+  showAbout?: boolean;
   hasDescription: boolean;
   showServices: boolean;
   showProducts: boolean;
@@ -328,6 +329,10 @@ export function getProfileSectionNavItems(params: {
 }): ProfileSectionNavItem[] {
   const { profile } = params;
   const items: ProfileSectionNavItem[] = [{ id: 'overview', label: 'Overview' }];
+
+  if (params.showAbout ?? true) {
+    items.push({ id: 'about', label: 'About Us' });
+  }
 
   if (
     params.showProducts &&
@@ -355,10 +360,6 @@ export function getProfileSectionNavItems(params: {
 
   if (params.showReviews && (profile.reviews.length > 0 || profile.reviewUrl)) {
     items.push({ id: 'reviews', label: 'Reviews' });
-  }
-
-  if (params.hasDescription) {
-    items.push({ id: 'about', label: 'About' });
   }
 
   if (params.showFaqs && profile.faqs.length > 0) {

@@ -18,6 +18,7 @@ import {
   normalizeHoursSchedule,
   normalizeRegionState,
   normalizeWhatsAppDigits,
+  resolveBgosPageVisibility,
   resolveBusinessCurrency,
   resolveCountryCode,
   sanitizeBusinessCopy,
@@ -786,6 +787,7 @@ export async function getBgosPublicBusinessProfileUncached(
       city,
       country: tenant.country,
       address: tenant.address,
+      category,
     });
     const tagline =
       candidateTagline && !isSeededDummyText(candidateTagline)
@@ -805,6 +807,7 @@ export async function getBgosPublicBusinessProfileUncached(
       city,
       country: tenant.country,
       address: tenant.address,
+      category,
     });
     const description =
       candidateDesc && !isSeededDummyText(candidateDesc)
@@ -945,21 +948,10 @@ export async function getBgosPublicBusinessProfileUncached(
       ? settings.additionalCategories.filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
       : [];
 
-    const rawVisibility =
-      bookingConfig?.pageVisibility && typeof bookingConfig.pageVisibility === 'object'
-        ? (bookingConfig.pageVisibility as Partial<BgosPageVisibility>)
-        : {};
-    const pageVisibility: BgosPageVisibility = {
-      published: tenant.publicProfileEnabled !== false && rawVisibility.published !== false,
-      showServices: rawVisibility.showServices !== false,
-      showProducts: rawVisibility.showProducts !== false,
-      showPhotos: rawVisibility.showPhotos !== false,
-      showReviews: rawVisibility.showReviews !== false,
-      showFaqs: rawVisibility.showFaqs !== false,
-      showInquiryForm: rawVisibility.showInquiryForm !== false,
-      showHours: rawVisibility.showHours !== false,
-      showChatbot: rawVisibility.showChatbot !== false,
-    };
+    const pageVisibility: BgosPageVisibility = resolveBgosPageVisibility(
+      bookingConfig?.pageVisibility,
+      { tenantPublicProfileEnabled: tenant.publicProfileEnabled },
+    );
 
     return {
       tenantId: tenant.id,

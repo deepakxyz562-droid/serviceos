@@ -4,7 +4,11 @@ import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
 import { resolveTenantLocale, getCountryLocaleMeta, isValidTimeZone } from '@/lib/locale-timezone';
 import { resolveInstallCountryAndBilling } from '@/lib/bgos-billing';
-import { isSeededDummyService, sanitizePublicImageUrl } from '@/lib/bgos-business-sanitizers';
+import {
+  isSeededDummyService,
+  resolveBgosPageVisibility,
+  sanitizePublicImageUrl,
+} from '@/lib/bgos-business-sanitizers';
 import {
   parseBgosProducts,
   parseBgosStoreSettings,
@@ -18,6 +22,7 @@ import type { BgosPageVisibility, BgosWorkspace } from '../../../../../shared/bg
 
 const pageVisibilityPatchSchema = z.object({
   published: z.boolean().optional(),
+  showAbout: z.boolean().optional(),
   showServices: z.boolean().optional(),
   showProducts: z.boolean().optional(),
   showPhotos: z.boolean().optional(),
@@ -208,18 +213,10 @@ export async function resolveWorkspaceData(
       sanitizePublicImageUrl(bookingPageConfig.coverImage) ||
       sanitizePublicImageUrl(tenant.coverImage) ||
       null;
-    const rawVisibility = bookingPageConfig.pageVisibility || {};
-    const pageVisibility: BgosPageVisibility = {
-      published: tenant.publicProfileEnabled !== false && rawVisibility.published !== false,
-      showServices: rawVisibility.showServices !== false,
-      showProducts: rawVisibility.showProducts !== false,
-      showPhotos: rawVisibility.showPhotos !== false,
-      showReviews: rawVisibility.showReviews !== false,
-      showFaqs: rawVisibility.showFaqs !== false,
-      showInquiryForm: rawVisibility.showInquiryForm !== false,
-      showHours: rawVisibility.showHours !== false,
-      showChatbot: rawVisibility.showChatbot !== false,
-    };
+    const pageVisibility: BgosPageVisibility = resolveBgosPageVisibility(
+      bookingPageConfig.pageVisibility,
+      { tenantPublicProfileEnabled: tenant.publicProfileEnabled },
+    );
     const products = parseBgosProducts(settings);
     const storeSettings = parseBgosStoreSettings(settings);
     const socialProfiles = parseSocialProfiles(tenant.socialLinksJson, settings);
