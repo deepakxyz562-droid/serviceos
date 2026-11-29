@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Loader2, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { authHeaders } from '@/lib/client-auth';
+import { resolveWhatsappRedirectUri } from '@/lib/whatsapp/activation';
 import {
   getLoadedFbSdk,
   invokeFbLogin,
@@ -12,9 +13,17 @@ import {
   type FbLoginResponse,
 } from '@/lib/meta/fb-sdk';
 
+export interface WhatsAppSignupSuccessMeta {
+  displayPhoneNumber?: string;
+  verifiedName?: string | null;
+  coexistenceMode?: boolean;
+  pendingActivation?: boolean;
+  activationStatus?: 'active' | 'pending' | 'none';
+}
+
 interface WhatsAppEmbeddedSignupButtonProps {
   /** Called after successful Embedded Signup + backend registration */
-  onSuccess?: (phoneNumberId: string, wabaId: string, meta?: { displayPhoneNumber?: string; coexistenceMode?: boolean }) => void;
+  onSuccess?: (phoneNumberId: string, wabaId: string, meta?: WhatsAppSignupSuccessMeta) => void;
   onError?: (message: string) => void;
   /** CSS class override */
   className?: string;
@@ -174,11 +183,24 @@ export function WhatsAppEmbeddedSignupButton({
           const data = await res.json();
 
           if (data.success) {
-            toast.success('WhatsApp connected successfully!');
-            onSuccess?.(data.phoneNumberId, data.wabaId, {
+            const isPending = Boolean(data.pendingActivation || data.activationStatus === 'pending');
+            toast.success(
+              isPending
+                ? 'Submitted to Meta — waiting for WhatsApp activation.'
+                : 'WhatsApp connected successfully!',
+            );
+            const meta: WhatsAppSignupSuccessMeta = {
               displayPhoneNumber: data.displayPhoneNumber,
               coexistenceMode: Boolean(data.coexistenceMode),
-            });
+            };
+            if (isPending) {
+              meta.pendingActivation = true;
+              meta.activationStatus = 'pending';
+              if (data.verifiedName !== undefined) {
+                meta.verifiedName = data.verifiedName;
+              }
+            }
+            onSuccess?.(data.phoneNumberId, data.wabaId, meta);
           } else {
             const msg = data.error || 'Failed to connect WhatsApp';
             toast.error(msg);
@@ -239,7 +261,7 @@ export function WhatsAppEmbeddedSignupButton({
     (resolvedAppId: string, resolvedConfigId: string) => {
       if (typeof window === 'undefined') return;
       const targetRedirectUri =
-        redirectUriProp || `${window.location.origin}/whatsapp-connect`;
+        redirectUriProp || resolveWhatsappRedirectUri(window.location.origin);
       const oauthState =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID()

@@ -21,6 +21,7 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
   beforeEach(() => {
     cleanup();
     sessionStorage.clear();
+    delete (window as any).FB;
     vi.restoreAllMocks();
     mockQueryString = '';
     window.history.replaceState(null, '', '/whatsapp-connect');
@@ -67,9 +68,28 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
     expect(screen.queryByRole('button', { name: /continue with facebook & whatsapp/i })).toBeNull();
   });
 
-  it('exchanges mobile ?ticket=, preserves bearer token in sessionStorage, disables button, and launches Meta dialog/oauth redirect on mobile', async () => {
+  it('exchanges mobile ?ticket=, preserves bearer token in sessionStorage, invokes synchronous Meta FB.login() JS SDK by default, and renders pending activation', async () => {
     mockQueryString = 'product=bgos&client=mobile&returnUrl=bgos%3A%2F%2Fgbp-callback&ticket=tkt_fresh_1';
     window.history.replaceState(null, '', `/whatsapp-connect?${mockQueryString}`);
+
+    const fbLoginMock = vi.fn((cb: any, opts: any) => {
+      expect(Object.prototype.toString.call(cb)).toBe('[object Function]');
+      expect(opts).toMatchObject({
+        config_id: '1726144922272991',
+        response_type: 'code',
+        override_default_response_type: true,
+        extras: {
+          version: 'v4',
+          sessionInfoVersion: '3',
+          featureType: 'whatsapp_business_app_onboarding',
+        },
+      });
+      cb({ authResponse: { code: 'wa_code_mobile_1', state: 'st_m1' } });
+    });
+    (window as any).FB = {
+      init: vi.fn(),
+      login: fbLoginMock,
+    };
 
     const assignMock = vi.fn();
     const origLocation = window.location;
@@ -112,6 +132,20 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
           { status: 200 },
         );
       }
+      if (url.includes('/api/whatsapp/embedded-signup')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            pendingActivation: true,
+            activationStatus: 'pending',
+            phoneNumberId: 'pn_mobile_1',
+            wabaId: 'waba_mobile_1',
+            displayPhoneNumber: '+91 82108 83772',
+            coexistenceMode: true,
+          }),
+          { status: 200 },
+        );
+      }
       return new Response('{}', { status: 200 });
     });
 
@@ -134,6 +168,75 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
       expect(meCall?.authHeader).toBe('Bearer mobile_jwt_fallback_1');
       expect(cfgCall?.authHeader).toBe('Bearer mobile_jwt_fallback_1');
       expect(sessionStorage.getItem('bgos_wa_handoff_token')).toBe('mobile_jwt_fallback_1');
+
+      fireEvent.click(connectBtn);
+
+      expect(fbLoginMock).toHaveBeenCalledTimes(1);
+      expect(assignMock).not.toHaveBeenCalled();
+
+      await waitFor(() => {
+        expect(screen.getByText('Submitted — Waiting for Meta Activation')).toBeTruthy();
+      });
+
+      const signupCall = calls.find((c) => c.url.includes('/api/whatsapp/embedded-signup'));
+      expect(signupCall?.authHeader).toBe('Bearer mobile_jwt_fallback_1');
+      expect(JSON.parse(signupCall?.body || '{}')).toMatchObject({
+        code: 'wa_code_mobile_1',
+        state: 'st_m1',
+        isCoexistence: true,
+      });
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: origLocation,
+      });
+    }
+  });
+
+  it('uses Meta dialog/oauth redirect only when explicitly requested with ?redirect=1', async () => {
+    mockQueryString = 'product=bgos&client=mobile&redirect=1&returnUrl=bgos%3A%2F%2Fgbp-callback&ticket=tkt_fresh_2';
+    window.history.replaceState(null, '', `/whatsapp-connect?${mockQueryString}`);
+
+    const assignMock = vi.fn();
+    const origLocation = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: {
+        ...origLocation,
+        origin: 'https://www.bgos.site',
+        href: `https://www.bgos.site/whatsapp-connect?${mockQueryString}`,
+        pathname: '/whatsapp-connect',
+        search: `?${mockQueryString}`,
+        assign: assignMock,
+      },
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/bgos/mobile-auth/handoff')) {
+        return new Response(JSON.stringify({ ok: true, token: 'mobile_jwt_redir_1' }), { status: 200 });
+      }
+      if (url.includes('/api/auth/me')) {
+        return new Response(
+          JSON.stringify({ user: { id: 'u_owner_1', tenantId: 'ten_1', role: 'owner' } }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/whatsapp/config')) {
+        return new Response(
+          JSON.stringify({ metaAppId: '2180370786060435', embeddedConfigId: '1726144922272991' }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 200 });
+    });
+
+    try {
+      render(<WhatsAppConnectPage />);
+
+      const connectBtn = await waitFor(() =>
+        screen.getByRole('button', { name: /continue with facebook & whatsapp/i }),
+      );
 
       fireEvent.click(connectBtn);
 

@@ -131,7 +131,7 @@ describe('Meta Facebook JS SDK callback validation', () => {
     fetchSpy.mockRestore();
   });
 
-  it('uses direct Meta dialog/oauth redirect with redirect_uri when preferRedirectFlow is true on mobile', () => {
+  it('normalizes www origin to canonical redirect_uri when opt-in preferRedirectFlow is enabled', () => {
     cleanup();
     sessionStorage.clear();
     const assignMock = vi.fn();
@@ -140,7 +140,7 @@ describe('Meta Facebook JS SDK callback validation', () => {
       configurable: true,
       value: {
         ...origLocation,
-        origin: 'https://bgos.site',
+        origin: 'https://www.bgos.site',
         assign: assignMock,
       },
     });

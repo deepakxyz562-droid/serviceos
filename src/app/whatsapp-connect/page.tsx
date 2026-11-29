@@ -20,8 +20,10 @@ import {
   WA_HANDOFF_TOKEN_STORAGE_KEY,
   WA_OAUTH_PENDING_STORAGE_KEY,
   WhatsAppEmbeddedSignupButton,
+  type WhatsAppSignupSuccessMeta,
 } from '@/components/whatsapp/whatsapp-embedded-signup-button';
 import { authHeaders } from '@/lib/client-auth';
+import { resolveWhatsappRedirectUri } from '@/lib/whatsapp/activation';
 
 const WA_FLOW_CONTEXT_STORAGE_KEY = 'bgos_wa_flow_ctx';
 
@@ -110,6 +112,7 @@ function WhatsAppConnectContent() {
 
   const storedFlowCtx = useMemo(() => readStoredJson<StoredFlowContext>(WA_FLOW_CONTEXT_STORAGE_KEY), []);
   const clientParam = searchParams.get('client') || '';
+  const preferRedirectFlow = searchParams.get('redirect') === '1';
   const rawReturnUrl = searchParams.get('returnUrl') || '';
   const isMobileClient = Boolean(
     clientParam === 'mobile' ||
@@ -253,6 +256,47 @@ function WhatsAppConnectContent() {
     [applyConfigPayload, buildDeepLink, buildRequestHeaders, returnUrl],
   );
 
+  const applySubmissionOutcome = useCallback(
+    (
+      phoneNumberId: string,
+      wabaId: string,
+      meta?: WhatsAppSignupSuccessMeta,
+    ) => {
+      setErrorMsg(null);
+      removeStoredKey(WA_OAUTH_PENDING_STORAGE_KEY);
+      removeStoredKey(WA_HANDOFF_TOKEN_STORAGE_KEY);
+
+      if (meta?.pendingActivation || meta?.activationStatus === 'pending') {
+        setPendingResult({
+          phoneNumberId: phoneNumberId || undefined,
+          wabaId: wabaId || undefined,
+          displayPhoneNumber: meta.displayPhoneNumber || null,
+          verifiedName: meta.verifiedName ?? null,
+          coexistenceMode: Boolean(meta.coexistenceMode),
+        });
+        if (returnUrl.startsWith('bgos://')) {
+          setTimeout(() => {
+            window.location.href = buildDeepLink('whatsapp=pending');
+          }, 1100);
+        }
+        return;
+      }
+
+      setConnectedResult({
+        phoneNumberId,
+        wabaId,
+        displayPhoneNumber: meta?.displayPhoneNumber,
+        coexistenceMode: meta?.coexistenceMode,
+      });
+      if (returnUrl.startsWith('bgos://')) {
+        setTimeout(() => {
+          window.location.href = buildDeepLink('whatsapp=connected');
+        }, 700);
+      }
+    },
+    [buildDeepLink, returnUrl],
+  );
+
   useEffect(() => {
     let cancelled = false;
 
@@ -347,10 +391,9 @@ function WhatsAppConnectContent() {
               }
 
               const chosenMode = pendingMeta?.mode || 'coexistence';
-              const fallbackRedirectUri =
-                typeof window !== 'undefined'
-                  ? `${window.location.origin}/whatsapp-connect`
-                  : 'https://bgos.site/whatsapp-connect';
+              const fallbackRedirectUri = resolveWhatsappRedirectUri(
+                typeof window !== 'undefined' ? window.location.origin : null,
+              );
 
               const signupRes = await fetch('/api/whatsapp/embedded-signup', {
                 method: 'POST',
@@ -372,35 +415,13 @@ function WhatsAppConnectContent() {
                 throw new Error(data?.error || 'Failed to finalize WhatsApp connection.');
               }
 
-              removeStoredKey(WA_OAUTH_PENDING_STORAGE_KEY);
-              removeStoredKey(WA_HANDOFF_TOKEN_STORAGE_KEY);
-
-              if (data.pendingActivation || data.activationStatus === 'pending') {
-                setPendingResult({
-                  phoneNumberId: data.phoneNumberId || undefined,
-                  wabaId: data.wabaId || undefined,
-                  displayPhoneNumber: data.displayPhoneNumber || null,
-                  verifiedName: data.verifiedName || null,
-                  coexistenceMode: Boolean(data.coexistenceMode),
-                });
-                if (returnUrl.startsWith('bgos://')) {
-                  setTimeout(() => {
-                    window.location.href = buildDeepLink('whatsapp=pending');
-                  }, 1100);
-                }
-              } else {
-                setConnectedResult({
-                  phoneNumberId: data.phoneNumberId || '',
-                  wabaId: data.wabaId || '',
-                  displayPhoneNumber: data.displayPhoneNumber,
-                  coexistenceMode: Boolean(data.coexistenceMode),
-                });
-                if (returnUrl.startsWith('bgos://')) {
-                  setTimeout(() => {
-                    window.location.href = buildDeepLink('whatsapp=connected');
-                  }, 700);
-                }
-              }
+              applySubmissionOutcome(data.phoneNumberId || '', data.wabaId || '', {
+                displayPhoneNumber: data.displayPhoneNumber,
+                verifiedName: data.verifiedName,
+                coexistenceMode: Boolean(data.coexistenceMode),
+                pendingActivation: Boolean(data.pendingActivation),
+                activationStatus: data.activationStatus,
+              });
             })();
             processedRedirectCodes.set(oauthCode, codeJob);
           }
@@ -437,13 +458,12 @@ function WhatsAppConnectContent() {
     };
   }, [
     applyConfigPayload,
-    buildDeepLink,
+    applySubmissionOutcome,
     buildRequestHeaders,
     oauthCode,
     oauthError,
     oauthErrorDesc,
     oauthState,
-    returnUrl,
     ticket,
   ]);
 
@@ -460,26 +480,16 @@ function WhatsAppConnectContent() {
 
   const safeWebNextPath = nextPath.startsWith('/') ? nextPath : '/integrations';
 
-  const handleSuccess = (
-    phoneNumberId: string,
-    wabaId: string,
-    meta?: { displayPhoneNumber?: string; coexistenceMode?: boolean },
-  ) => {
-    setErrorMsg(null);
-    removeStoredKey(WA_OAUTH_PENDING_STORAGE_KEY);
-    removeStoredKey(WA_HANDOFF_TOKEN_STORAGE_KEY);
-    setConnectedResult({
-      phoneNumberId,
-      wabaId,
-      displayPhoneNumber: meta?.displayPhoneNumber,
-      coexistenceMode: meta?.coexistenceMode,
-    });
-    if (returnUrl.startsWith('bgos://')) {
-      setTimeout(() => {
-        window.location.href = buildDeepLink('whatsapp=connected');
-      }, 900);
-    }
-  };
+  const handleSuccess = useCallback(
+    (
+      phoneNumberId: string,
+      wabaId: string,
+      meta?: WhatsAppSignupSuccessMeta,
+    ) => {
+      applySubmissionOutcome(phoneNumberId, wabaId, meta);
+    },
+    [applySubmissionOutcome],
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center p-4">
@@ -757,7 +767,7 @@ function WhatsAppConnectContent() {
               mode={mode}
               handoffTicket={ticket}
               authToken={handoffToken || undefined}
-              preferRedirectFlow={isMobileClient}
+              preferRedirectFlow={preferRedirectFlow}
               onSubmittingChange={setConnectingInProgress}
               disabled={connectingInProgress || submittingCode}
               configId={configMeta.embeddedConfigId || undefined}

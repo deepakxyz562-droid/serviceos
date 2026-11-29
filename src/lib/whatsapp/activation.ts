@@ -8,6 +8,33 @@ const ALLOWED_REDIRECT_HOSTS = new Set([
   'bgos.fieseros.com',
 ]);
 
+const WWW_CANONICAL_HOST_ALIASES: Record<string, string> = {
+  'www.bgos.site': 'bgos.site',
+  'www.fieseros.com': 'fieseros.com',
+};
+
+/**
+ * Resolve the canonical `/whatsapp-connect` URI matching Meta Valid OAuth Redirect URIs.
+ */
+export function resolveWhatsappRedirectUri(origin?: string | null): string {
+  if (origin) {
+    try {
+      const parsed = new URL(origin.trim());
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'localhost' || host === '127.0.0.1') {
+        return `${parsed.origin}/whatsapp-connect`;
+      }
+      const canonicalHost =
+        WWW_CANONICAL_HOST_ALIASES[host] ||
+        (ALLOWED_REDIRECT_HOSTS.has(host) ? host : 'bgos.site');
+      return `https://${canonicalHost}/whatsapp-connect`;
+    } catch {
+      // Fall back to primary BGOS domain
+    }
+  }
+  return 'https://bgos.site/whatsapp-connect';
+}
+
 export type WhatsAppActivationState = 'active' | 'pending';
 
 export interface MetaActivationSnapshot {
