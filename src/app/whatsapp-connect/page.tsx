@@ -755,7 +755,7 @@ function WhatsAppConnectContent() {
             ) : null}
 
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11.5px] text-slate-600 leading-relaxed">
-              <strong className="text-slate-800">Just 1 popup step:</strong> After approving with Facebook, tap <em>Continue to feature setup</em> (skip <em>Add payment method</em> — inbound AI chat is free). If Meta later shows a <em>&quot;Get started (8 tasks)&quot;</em> page on <code className="text-[11px]">business.facebook.com</code>, you can ignore it.
+              <strong className="text-slate-800">Just 1 popup step:</strong> On Meta&apos;s final &quot;Your account is connected&quot; screen, tap <em>Continue to feature setup</em> (skip <em>Add payment method</em>) — do not close early with <strong>X</strong>, and BGOS will automatically redirect back to your app and start tracking Meta activation.
             </div>
 
             <WhatsAppEmbeddedSignupButton

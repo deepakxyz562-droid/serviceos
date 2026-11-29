@@ -31,3 +31,41 @@ it('routes notification taps only to supported BGOS screens', () => {
   expect(notificationDestination({ url: '/?view=messages&conversation=123' })).toBe('/inbox');
   for (const url of ['https://attacker.example', '//attacker.example', '/?view=jobs', '/?view=store']) expect(notificationDestination({ url })).toBeNull();
 });
+
+it('parses whatsapp=pending, whatsapp=connected, and cancel outcomes from openAuthSessionAsync', async () => {
+  const openAuthSessionAsync = vi.fn()
+    .mockResolvedValueOnce({
+      type: 'success',
+      url: 'bgos://gbp-callback?whatsapp=pending&next=%2Fintegrations',
+    })
+    .mockResolvedValueOnce({
+      type: 'success',
+      url: 'bgos://gbp-callback?whatsapp=connected&next=%2Fintegrations',
+    })
+    .mockResolvedValueOnce({
+      type: 'dismiss',
+    });
+
+  vi.doMock('react-native', () => ({
+    Alert: { alert: vi.fn() },
+    Linking: { openURL: vi.fn() },
+  }));
+  vi.doMock('expo-web-browser', () => ({
+    openAuthSessionAsync,
+  }));
+  vi.doMock('../bgosmobile/src/lib/handoff', () => ({
+    getMobileHandoffTicket: vi.fn().mockResolvedValue('tkt_mob_wa_1'),
+  }));
+
+  const { connectSocialPlatform } = await import('../bgosmobile/src/lib/social-connect');
+
+  await expect(
+    connectSocialPlatform('whatsapp', { returnView: 'growth', next: '/integrations' }),
+  ).resolves.toMatchObject({ status: 'pending' });
+  await expect(
+    connectSocialPlatform('whatsapp', { returnView: 'growth', next: '/integrations' }),
+  ).resolves.toMatchObject({ status: 'connected' });
+  await expect(
+    connectSocialPlatform('whatsapp', { returnView: 'growth', next: '/integrations' }),
+  ).resolves.toMatchObject({ status: 'cancelled' });
+});

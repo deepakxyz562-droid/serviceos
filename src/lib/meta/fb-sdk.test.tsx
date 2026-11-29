@@ -178,4 +178,74 @@ describe('Meta Facebook JS SDK callback validation', () => {
       });
     }
   });
+
+  it('persists WA_EMBEDDED_SIGNUP FINISH checkpoint and falls back to pendingActivation when popup closes before code exchange', async () => {
+    cleanup();
+    const calls: Array<{ url: string; body: any }> = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      calls.push({ url, body });
+      return new Response(
+        JSON.stringify({
+          success: true,
+          checkpoint: true,
+          wabaId: body.wabaId,
+          activationStatus: 'pending',
+          pendingActivation: true,
+          coexistenceMode: true,
+        }),
+        { status: 200 },
+      );
+    });
+
+    (window as any).FB = {
+      init: vi.fn(),
+      login: vi.fn((cb: any) => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: 'https://www.facebook.com',
+            data: JSON.stringify({
+              type: 'WA_EMBEDDED_SIGNUP',
+              event: 'FINISH_ONLY_WABA',
+              data: { waba_id: 'waba_fin_chk_1' },
+            }),
+          }),
+        );
+        // Simulate closing popup early on Meta's "Your account is connected" screen without code
+        setTimeout(() => cb({ status: 'cancelled' }), 0);
+      }),
+    };
+
+    const onSuccess = vi.fn();
+    const onError = vi.fn();
+    try {
+      render(
+        <WhatsAppEmbeddedSignupButton
+          label="Continue with Facebook & WhatsApp"
+          mode="coexistence"
+          metaAppId="2180370786060435"
+          configId="1726144922272991"
+          onSuccess={onSuccess}
+          onError={onError}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /continue with facebook & whatsapp/i }));
+
+      await waitFor(() => {
+        expect(onSuccess).toHaveBeenCalledWith('', 'waba_fin_chk_1', {
+          coexistenceMode: true,
+          pendingActivation: true,
+          activationStatus: 'pending',
+        });
+      });
+      expect(onError).not.toHaveBeenCalled();
+      expect(calls.some((c) => c.body.phase === 'finish_event' && c.body.wabaId === 'waba_fin_chk_1')).toBe(
+        true,
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });

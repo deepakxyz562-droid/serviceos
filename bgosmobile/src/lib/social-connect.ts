@@ -12,6 +12,12 @@ export type SocialConnectPlatform =
   | 'threads'
   | 'whatsapp';
 
+export interface SocialConnectOutcome {
+  error?: string;
+  status?: 'pending' | 'connected' | 'cancelled';
+  url?: string;
+}
+
 /**
  * Shared mobile OAuth launcher matching the Channels screen (`app/integrations.tsx`).
  * Uses a short-lived single-use mobile handoff ticket (`?ticket=`) + `originHost`
@@ -20,7 +26,7 @@ export type SocialConnectPlatform =
 export async function connectSocialPlatform(
   platform: SocialConnectPlatform,
   options?: { returnView?: string; oauthPath?: string; next?: string },
-): Promise<{ error?: string }> {
+): Promise<SocialConnectOutcome> {
   const ticket = await getMobileHandoffTicket();
   if (platform === 'whatsapp' && !ticket) {
     return {
@@ -49,12 +55,20 @@ export async function connectSocialPlatform(
 
   try {
     const result = await WebBrowser.openAuthSessionAsync(targetUrl, returnUrl);
-    if (result.type === 'success' && result.url?.includes('error=')) {
+    if (result.type === 'cancel' || result.type === 'dismiss') {
+      return { status: 'cancelled' };
+    }
+    if (result.type === 'success' && result.url) {
       try {
         const parsed = new URL(result.url);
         const err = parsed.searchParams.get('error');
-        if (err) return { error: decodeURIComponent(err) };
+        if (err) return { error: decodeURIComponent(err), url: result.url };
+        const waStatus = parsed.searchParams.get('whatsapp');
+        if (waStatus === 'pending' || waStatus === 'connected') {
+          return { status: waStatus, url: result.url };
+        }
       } catch {}
+      return { url: result.url };
     }
     return {};
   } catch {

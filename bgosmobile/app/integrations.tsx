@@ -163,9 +163,26 @@ function IntegrationsScreen() {
   const [syncingGbpWa, setSyncingGbpWa] = useState(false);
   const [waConnecting, setWaConnecting] = useState(false);
   const [waCheckingActivation, setWaCheckingActivation] = useState(false);
+  const [waOptimisticPending, setWaOptimisticPending] = useState(false);
+
+  const refreshWhatsAppConfigNow = async (): Promise<WhatsAppConfig | null> => {
+    try {
+      const fresh = await apiRequest<WhatsAppConfig>('/api/whatsapp/config?refresh=1');
+      if (fresh) {
+        waConfig.setData(fresh);
+        if (fresh.isConfigured || fresh.mode === 'not_connected') {
+          setWaOptimisticPending(false);
+        }
+      }
+      return fresh;
+    } catch {
+      await waConfig.refresh().catch(() => {});
+      return null;
+    }
+  };
 
   const refreshAll = async () => {
-    await Promise.all([accountsRes.refresh(), waConfig.refresh()]).catch(() => {});
+    await Promise.all([accountsRes.refresh(), refreshWhatsAppConfigNow()]).catch(() => {});
   };
 
   const accounts = accountsRes.data?.data || [];
@@ -177,7 +194,8 @@ function IntegrationsScreen() {
   );
   const waPending = Boolean(
     !waActive &&
-    (waConfig.data?.mode === 'pending_activation' ||
+    (waOptimisticPending ||
+      waConfig.data?.mode === 'pending_activation' ||
       waConfig.data?.pendingActivation ||
       waConfig.data?.activationStatus === 'pending'),
   );
@@ -186,15 +204,14 @@ function IntegrationsScreen() {
   const handleCheckWhatsAppActivation = async (silent = false) => {
     if (!silent) setWaCheckingActivation(true);
     try {
-      const latest = await apiRequest<WhatsAppConfig>('/api/whatsapp/config?refresh=1');
-      await waConfig.refresh();
+      const latest = await refreshWhatsAppConfigNow();
       if (!silent) {
         if (latest?.isConfigured) {
           Alert.alert('WhatsApp Activated', 'Your WhatsApp Business account is now active and connected!');
         } else {
           Alert.alert(
             'Still Waiting for Activation',
-            'Your submission is still being activated by Meta. We will switch this card to Connected automatically once ready.',
+            'Your submission is still being reviewed/activated by Meta (up to 24 hours). We will switch this card to Connected automatically once ready.',
           );
         }
       }
@@ -217,13 +234,17 @@ function IntegrationsScreen() {
   }, [waPending]);
 
   const openWhatsAppSetup = () => {
+    if (waPending) {
+      void handleCheckWhatsAppActivation(false);
+      return;
+    }
     setWaTestResult(null);
     setShowManualWaFields(false);
     setWaModalOpen(true);
   };
 
   const handleEmbeddedWhatsAppConnect = async () => {
-    if (waConnecting) return;
+    if (waConnecting || waPending) return;
     setWaModalOpen(false);
     setWaConnecting(true);
     try {
@@ -233,6 +254,15 @@ function IntegrationsScreen() {
       });
       if (outcome.error) {
         Alert.alert('WhatsApp Connection Notice', outcome.error);
+      } else if (outcome.status === 'pending') {
+        setWaOptimisticPending(true);
+        Alert.alert(
+          'Submitted — Waiting for Meta',
+          'Your WhatsApp Business account has been submitted to Meta for review & activation (up to 24h). Connect WhatsApp is paused until Meta completes activation.',
+        );
+      } else if (outcome.status === 'connected') {
+        setWaOptimisticPending(false);
+        Alert.alert('WhatsApp Connected', 'Your WhatsApp Business account is now active and connected!');
       }
     } finally {
       setWaConnecting(false);
@@ -449,7 +479,7 @@ function IntegrationsScreen() {
                       ) : isPendingWa ? (
                         <View style={[styles.connectedBadge, { backgroundColor: '#FEF3C7' }]}>
                           <View style={[styles.greenDot, { backgroundColor: '#D97706' }]} />
-                          <Text style={[styles.connectedBadgeText, { color: '#92400E' }]}>Waiting</Text>
+                          <Text style={[styles.connectedBadgeText, { color: '#92400E' }]}>Waiting for Meta</Text>
                         </View>
                       ) : (
                         <View style={styles.notConnectedBadge}>
@@ -480,8 +510,8 @@ function IntegrationsScreen() {
                     </Text>
                     <Text style={{ fontSize: 11.5, color: '#B45309', lineHeight: 16 }}>
                       {waConfig.data?.displayPhoneNumber
-                        ? `${waConfig.data.displayPhoneNumber} is submitted and waiting for Meta to activate. Connect is paused so you don&apos;t re-submit.`
-                        : 'Your WhatsApp Business account has been submitted and is waiting for Meta activation. Once active, this card switches to Connected automatically.'}
+                        ? `${waConfig.data.displayPhoneNumber} has been submitted and is waiting for Meta review/activation (up to 24 hours). Connect WhatsApp is disabled while BGOS waits.`
+                        : 'Your WhatsApp Business account has been submitted to Meta for review & activation (up to 24 hours). Connect WhatsApp is disabled and switches to Connected automatically once ready.'}
                     </Text>
                   </View>
                 ) : null}
@@ -593,29 +623,46 @@ function IntegrationsScreen() {
                       ) : null}
                     </>
                   ) : isPendingWa ? (
-                    <View style={{ flex: 1, gap: 6 }}>
+                    <View style={{ flex: 1, gap: 8 }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Connect WhatsApp Disabled While Waiting for Meta"
+                        accessibilityState={{ disabled: true }}
+                        disabled={true}
+                        style={[
+                          styles.connectBtn,
+                          { backgroundColor: '#E2E8F0', opacity: 0.8 },
+                        ]}
+                      >
+                        <MaterialIcons name="hourglass-top" size={18} color="#475569" />
+                        <Text style={[styles.connectBtnText, { color: '#475569' }]}>
+                          Connect WhatsApp Disabled · Waiting for Meta
+                        </Text>
+                      </Pressable>
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="Check WhatsApp Activation Status"
                         disabled={waCheckingActivation}
                         onPress={() => void handleCheckWhatsAppActivation(false)}
                         style={[
-                          styles.connectBtn,
-                          { backgroundColor: '#D97706', opacity: waCheckingActivation ? 0.65 : 1 },
+                          styles.syncBtn,
+                          {
+                            flex: 0,
+                            width: '100%',
+                            backgroundColor: '#FEF3C7',
+                            borderWidth: 1,
+                            borderColor: '#FDE68A',
+                            opacity: waCheckingActivation ? 0.65 : 1,
+                          },
                         ]}
                       >
                         {waCheckingActivation ? (
-                          <ActivityIndicator size="small" color="#FFFFFF" />
+                          <ActivityIndicator size="small" color="#92400E" />
                         ) : (
-                          <MaterialIcons name="hourglass-top" size={18} color="#FFFFFF" />
+                          <MaterialIcons name="refresh" size={16} color="#92400E" />
                         )}
-                        <Text style={styles.connectBtnText}>
-                          {waCheckingActivation ? 'Checking Activation…' : 'Waiting · Check Status'}
-                        </Text>
-                      </Pressable>
-                      <Pressable onPress={openWhatsAppSetup} style={{ alignSelf: 'center', paddingVertical: 2 }}>
-                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
-                          Connect a Different Number Instead
+                        <Text style={[styles.syncBtnText, { color: '#92400E' }]}>
+                          {waCheckingActivation ? 'Checking Meta Activation…' : 'Check Activation Status'}
                         </Text>
                       </Pressable>
                     </View>
@@ -680,8 +727,13 @@ function IntegrationsScreen() {
 
             <Pressable
               accessibilityRole="button"
+              disabled={waPending || waConnecting}
               onPress={handleEmbeddedWhatsAppConnect}
-              style={[styles.connectBtn, { flex: 0, width: '100%' }]}
+              style={[
+                styles.connectBtn,
+                { flex: 0, width: '100%' },
+                waPending || waConnecting ? { opacity: 0.6 } : null,
+              ]}
             >
               <MaterialIcons name="verified-user" size={18} color="#FFFFFF" />
               <Text style={styles.connectBtnText}>

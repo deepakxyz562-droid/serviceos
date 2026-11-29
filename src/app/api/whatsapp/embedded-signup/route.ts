@@ -58,12 +58,52 @@ async function triggerCoexistenceInitialSync(
   return anyRequested;
 }
 
+async function upsertTenantWhatsAppProvider(params: {
+  tenantId: string;
+  name: string;
+  configJson: string;
+  status: 'active' | 'pending';
+  sendingEnabled: boolean;
+}): Promise<void> {
+  const existing = await db.communicationProvider.findFirst({
+    where: { tenantId: params.tenantId, type: 'whatsapp', isPlatform: false },
+    orderBy: { updatedAt: 'desc' },
+  });
+
+  if (existing) {
+    await db.communicationProvider.update({
+      where: { id: existing.id },
+      data: {
+        configJson: params.configJson,
+        status: params.status,
+        sendingEnabled: params.sendingEnabled,
+        isPlatform: false,
+      },
+    });
+    return;
+  }
+
+  await db.communicationProvider.create({
+    data: {
+      tenantId: params.tenantId,
+      type: 'whatsapp',
+      provider: 'meta_cloud_api',
+      name: params.name,
+      configJson: params.configJson,
+      status: params.status,
+      sendingEnabled: params.sendingEnabled,
+      isPlatform: false,
+    },
+  });
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
     const {
       code,
       state,
+      phase,
       redirectUri: rawRedirectUri,
       wabaId: sessionWabaId,
       phoneNumberId: sessionPhoneNumberId,
@@ -73,6 +113,7 @@ export async function POST(request: NextRequest) {
     } = body as {
       code?: string;
       state?: string;
+      phase?: 'finish_event' | 'complete';
       redirectUri?: string;
       wabaId?: string;
       phoneNumberId?: string;
@@ -109,6 +150,82 @@ export async function POST(request: NextRequest) {
     }
     if (authUser.role === 'customer') {
       return NextResponse.json({ error: 'Business account required' }, { status: 403 });
+    }
+
+    const isCoexistence =
+      Boolean(rawIsCoexistence) ||
+      featureType === 'whatsapp_business_app_onboarding';
+
+    if (phase === 'finish_event' && !code) {
+      const checkpointWabaId = sessionWabaId?.trim() || '';
+      const checkpointPhoneNumberId = sessionPhoneNumberId?.trim() || '';
+      if (!checkpointWabaId && !checkpointPhoneNumberId) {
+        return NextResponse.json(
+          { error: 'Missing WhatsApp account identifier for finish checkpoint' },
+          { status: 400 },
+        );
+      }
+
+      const existing = await db.communicationProvider.findFirst({
+        where: { tenantId: authUser.tenantId, type: 'whatsapp', isPlatform: false },
+        orderBy: { updatedAt: 'desc' },
+      });
+
+      // Never downgrade an already-active tenant WhatsApp number during an incomplete reconnect
+      if (existing?.status === 'active' && existing.sendingEnabled) {
+        return NextResponse.json({
+          success: true,
+          checkpoint: false,
+          alreadyActive: true,
+          activationStatus: 'active',
+          pendingActivation: false,
+          wabaId: checkpointWabaId,
+          phoneNumberId: checkpointPhoneNumberId,
+          coexistenceMode: isCoexistence,
+        });
+      }
+
+      let prevCfg: Record<string, any> = {};
+      if (existing?.configJson) {
+        try {
+          prevCfg = JSON.parse(existing.configJson) as Record<string, any>;
+        } catch {}
+      }
+
+      const checkpointConfigJson = JSON.stringify({
+        ...prevCfg,
+        accessToken: typeof prevCfg.accessToken === 'string' ? prevCfg.accessToken : '',
+        phoneNumberId: checkpointPhoneNumberId || prevCfg.phoneNumberId || '',
+        wabaId: checkpointWabaId || prevCfg.wabaId || '',
+        activationStatus: 'pending',
+        coexistenceMode: isCoexistence,
+        apiVersion: 'v21.0',
+        source: isCoexistence
+          ? 'embedded_signup_coexistence_checkpoint'
+          : 'embedded_signup_checkpoint',
+        submittedAt: prevCfg.submittedAt || new Date().toISOString(),
+        connectedBy: authUser.id,
+      });
+
+      await upsertTenantWhatsAppProvider({
+        tenantId: authUser.tenantId,
+        name: isCoexistence
+          ? 'WhatsApp Business App (Coexistence)'
+          : 'WhatsApp Business (Embedded Signup)',
+        configJson: checkpointConfigJson,
+        status: 'pending',
+        sendingEnabled: false,
+      });
+
+      return NextResponse.json({
+        success: true,
+        checkpoint: true,
+        wabaId: checkpointWabaId,
+        phoneNumberId: checkpointPhoneNumberId,
+        activationStatus: 'pending',
+        pendingActivation: true,
+        coexistenceMode: isCoexistence,
+      });
     }
 
     if (!code) {
@@ -196,10 +313,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const isCoexistence =
-      Boolean(rawIsCoexistence) ||
-      featureType === 'whatsapp_business_app_onboarding';
-
     let snapshot = await fetchMetaAccountActivationSnapshot({
       wabaId,
       phoneNumberId,
@@ -285,36 +398,15 @@ export async function POST(request: NextRequest) {
       state: state || undefined,
     });
 
-    const existing = await db.communicationProvider.findFirst({
-      where: { tenantId: authUser.tenantId, type: 'whatsapp', isPlatform: false },
+    await upsertTenantWhatsAppProvider({
+      tenantId: authUser.tenantId,
+      name: isCoexistence
+        ? 'WhatsApp Business App (Coexistence)'
+        : 'WhatsApp Business (Embedded Signup)',
+      configJson,
+      status: activationStatus === 'active' ? 'active' : 'pending',
+      sendingEnabled: activationStatus === 'active',
     });
-
-    if (existing) {
-      await db.communicationProvider.update({
-        where: { id: existing.id },
-        data: {
-          configJson,
-          status: activationStatus === 'active' ? 'active' : 'pending',
-          sendingEnabled: activationStatus === 'active',
-          isPlatform: false,
-        },
-      });
-    } else {
-      await db.communicationProvider.create({
-        data: {
-          tenantId: authUser.tenantId,
-          type: 'whatsapp',
-          provider: 'meta_cloud_api',
-          name: isCoexistence
-            ? 'WhatsApp Business App (Coexistence)'
-            : 'WhatsApp Business (Embedded Signup)',
-          configJson,
-          status: activationStatus === 'active' ? 'active' : 'pending',
-          sendingEnabled: activationStatus === 'active',
-          isPlatform: false,
-        },
-      });
-    }
 
     await db.tenant
       .update({

@@ -87,6 +87,8 @@ export function WhatsAppEmbeddedSignupButton({
     phoneNumberId?: string;
     isCoexistence?: boolean;
   }>({});
+  const checkpointPromiseRef = useRef<Promise<boolean> | null>(null);
+  const checkpointSavedRef = useRef<boolean>(false);
 
   const buildRequestHeaders = useCallback(
     (extra?: Record<string, string>) =>
@@ -132,7 +134,12 @@ export function WhatsAppEmbeddedSignupButton({
 
   useEffect(() => {
     const onWindowMessage = (event: MessageEvent) => {
-      if (!event.origin.endsWith('facebook.com')) return;
+      try {
+        const originHost = new URL(event.origin).hostname.toLowerCase();
+        if (originHost !== 'facebook.com' && !originHost.endsWith('.facebook.com')) return;
+      } catch {
+        return;
+      }
       try {
         const parsed =
           typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
@@ -143,13 +150,40 @@ export function WhatsAppEmbeddedSignupButton({
           parsed.event === 'FINISH_ONLY_WABA' ||
           parsed.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING'
         ) {
+          const wabaId = parsed.data?.waba_id;
+          const phoneNumberId = parsed.data?.phone_number_id;
+          const isCoexistence =
+            parsed.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' ||
+            mode === 'coexistence';
+
           sessionInfoRef.current = {
-            wabaId: parsed.data?.waba_id,
-            phoneNumberId: parsed.data?.phone_number_id,
-            isCoexistence:
-              parsed.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING' ||
-              mode === 'coexistence',
+            wabaId,
+            phoneNumberId,
+            isCoexistence,
           };
+
+          if ((wabaId || phoneNumberId) && !checkpointPromiseRef.current) {
+            checkpointPromiseRef.current = fetch('/api/whatsapp/embedded-signup', {
+              method: 'POST',
+              headers: buildRequestHeaders({ 'Content-Type': 'application/json' }),
+              credentials: 'include',
+              body: JSON.stringify({
+                phase: 'finish_event',
+                wabaId,
+                phoneNumberId,
+                isCoexistence,
+                featureType: isCoexistence ? 'whatsapp_business_app_onboarding' : undefined,
+                ticket: handoffTicket || undefined,
+              }),
+            })
+              .then(async (res) => {
+                const payload = await res.json().catch(() => ({}));
+                const ok = Boolean(res.ok && payload?.success);
+                if (ok) checkpointSavedRef.current = true;
+                return ok;
+              })
+              .catch(() => false);
+          }
         }
       } catch {
         // Ignore unrelated postMessage frames
@@ -158,11 +192,15 @@ export function WhatsAppEmbeddedSignupButton({
 
     window.addEventListener('message', onWindowMessage);
     return () => window.removeEventListener('message', onWindowMessage);
-  }, [mode]);
+  }, [buildRequestHeaders, handoffTicket, mode]);
 
   const processSignupResponse = useCallback(
     async (response: FbLoginResponse) => {
       try {
+        if (checkpointPromiseRef.current) {
+          await checkpointPromiseRef.current.catch(() => false);
+        }
+
         if (response.authResponse?.code) {
           const res = await fetch('/api/whatsapp/embedded-signup', {
             method: 'POST',
@@ -206,6 +244,18 @@ export function WhatsAppEmbeddedSignupButton({
             toast.error(msg);
             onError?.(msg);
           }
+        } else if (checkpointSavedRef.current) {
+          // Meta fired WA_EMBEDDED_SIGNUP FINISH before the user closed the final screen early
+          toast.success('Submitted to Meta — waiting for WhatsApp activation.');
+          onSuccess?.(
+            sessionInfoRef.current.phoneNumberId || '',
+            sessionInfoRef.current.wabaId || '',
+            {
+              coexistenceMode: sessionInfoRef.current.isCoexistence ?? mode === 'coexistence',
+              pendingActivation: true,
+              activationStatus: 'pending',
+            },
+          );
         } else if (response.status === 'cancelled') {
           const msg = 'WhatsApp connection cancelled';
           toast.info(msg);
@@ -304,6 +354,8 @@ export function WhatsAppEmbeddedSignupButton({
     setLoading(true);
     onSubmittingChange?.(true);
     sessionInfoRef.current = {};
+    checkpointPromiseRef.current = null;
+    checkpointSavedRef.current = false;
 
     const currentAppId =
       metaAppIdProp ||

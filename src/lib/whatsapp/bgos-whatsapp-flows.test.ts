@@ -943,4 +943,97 @@ describe('BGOS WhatsApp AI, Lead Welcome & Brochure Campaign Flows', () => {
       process.env = prevEnv;
     }
   });
+
+  it('persists WA_EMBEDDED_SIGNUP finish_event checkpoint as pending without downgrading active numbers', async () => {
+    const { POST: embeddedPost } = await import('@/app/api/whatsapp/embedded-signup/route');
+    const { GET: configGet } = await import('@/app/api/whatsapp/config/route');
+
+    mockGetAuthUser.mockResolvedValue({ id: 'u_chk_1', tenantId: 'ten_chk_1', role: 'owner' });
+
+    // 1. Fresh tenant receives finish_event checkpoint with wabaId only
+    mockDb.communicationProvider.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    mockDb.communicationProvider.create.mockResolvedValueOnce({ id: 'prov_chk_1', status: 'pending' });
+
+    const chkRes = await embeddedPost(
+      new Request('https://bgos.site/api/whatsapp/embedded-signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phase: 'finish_event',
+          wabaId: 'waba_chk_99',
+          isCoexistence: true,
+          featureType: 'whatsapp_business_app_onboarding',
+        }),
+      }) as any,
+    );
+    const chkJson = await chkRes.json();
+    expect(chkRes.status).toBe(200);
+    expect(chkJson).toMatchObject({
+      success: true,
+      checkpoint: true,
+      wabaId: 'waba_chk_99',
+      activationStatus: 'pending',
+      pendingActivation: true,
+    });
+    expect(mockDb.communicationProvider.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'pending',
+          sendingEnabled: false,
+        }),
+      }),
+    );
+
+    // 2. GET /api/whatsapp/config reports pending_activation + needsTokenFinalization
+    const chkConfigJson = JSON.stringify({
+      accessToken: '',
+      phoneNumberId: '',
+      wabaId: 'waba_chk_99',
+      activationStatus: 'pending',
+      coexistenceMode: true,
+    });
+    mockDb.communicationProvider.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'prov_chk_1',
+        status: 'pending',
+        sendingEnabled: false,
+        configJson: chkConfigJson,
+      });
+    mockDb.tenant.findUnique.mockResolvedValueOnce({ settingsJson: '{}', country: 'IN' });
+
+    const cfgRes = await configGet(
+      new Request('https://bgos.site/api/whatsapp/config?refresh=1') as any,
+    );
+    const cfgJson = await cfgRes.json();
+    expect(cfgJson.mode).toBe('pending_activation');
+    expect(cfgJson.pendingActivation).toBe(true);
+    expect(cfgJson.needsTokenFinalization).toBe(true);
+
+    // 3. Active tenant provider is NEVER downgraded by an aborted finish_event
+    mockDb.communicationProvider.findFirst.mockResolvedValueOnce({
+      id: 'prov_active_existing',
+      status: 'active',
+      sendingEnabled: true,
+      configJson: JSON.stringify({ accessToken: 'EAA_LIVE', phoneNumberId: 'pn_live_1' }),
+    });
+    mockDb.communicationProvider.update.mockClear();
+
+    const activeGuardRes = await embeddedPost(
+      new Request('https://bgos.site/api/whatsapp/embedded-signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phase: 'finish_event',
+          wabaId: 'waba_other',
+          isCoexistence: true,
+        }),
+      }) as any,
+    );
+    const activeGuardJson = await activeGuardRes.json();
+    expect(activeGuardRes.status).toBe(200);
+    expect(activeGuardJson.alreadyActive).toBe(true);
+    expect(activeGuardJson.pendingActivation).toBe(false);
+    expect(mockDb.communicationProvider.update).not.toHaveBeenCalled();
+  });
 });

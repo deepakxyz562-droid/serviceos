@@ -184,6 +184,7 @@ export async function GET(request: NextRequest) {
       mode: configured ? 'live' : pendingActivation ? 'pending_activation' : 'not_connected',
       activationStatus: configured ? 'active' : pendingActivation ? 'pending' : 'none',
       pendingActivation,
+      needsTokenFinalization: Boolean(pendingActivation && !config.pendingProvider?.accessToken),
       platformGatewayAvailable: config.source === 'platform' || config.source === 'env',
       phoneNumberId: configured
         ? maskString(config.phoneNumberId)
