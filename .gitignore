@@ -208,6 +208,8 @@ next-dev.pid
 # BGOS landing artwork must ship with both production entry points.
 !/public/bgos/landing/assistant-hd.png
 !/apps/bgos/public/bgos/landing/assistant-hd.png
+!/public/bgos/landing/*.webp
+!/apps/bgos/public/bgos/landing/*.webp
 
 # Local EAS signing credentials (never commit or upload in archives)
 bgosmobile/credentials.json

@@ -486,143 +486,6 @@
   color: var(--green);
 }
 
-/* ── Interactive Short URL Checker in Hero ─────────────────────────────── */
-.heroChecker {
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 12px;
-  padding: 14px 16px;
-  margin-top: 26px;
-  box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.04);
-}
-
-.heroCheckerLabel {
-  font-size: 12px;
-  font-weight: 700;
-  color: #334155;
-  margin-bottom: 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.checkerRow {
-  display: flex;
-  align-items: stretch;
-  background: #f8fafc;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  overflow: hidden;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.checkerRow:focus-within {
-  border-color: var(--green);
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(0, 159, 80, 0.14);
-}
-
-.checkerInputGroup {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-}
-
-.checkerPrefix {
-  padding: 0 4px 0 12px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #475569;
-  user-select: none;
-  white-space: nowrap;
-}
-
-.checkerInput {
-  flex: 1;
-  border: none;
-  background: transparent;
-  padding: 11px 8px 11px 2px;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--navy);
-  outline: none;
-  min-width: 0;
-}
-
-.checkerButton {
-  background: var(--green);
-  color: #ffffff;
-  border: none;
-  padding: 0 18px;
-  min-height: 44px;
-  font-size: 13.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.15s ease;
-  white-space: nowrap;
-}
-
-.checkerButton:hover {
-  background: var(--green-dark);
-}
-
-.checkerClaimLink {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--green-dark);
-  text-decoration: underline;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.checkerAvailableRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.checkerFeedback {
-  margin-top: 8px;
-  font-size: 12px;
-}
-
-.availableText {
-  color: #008040;
-  font-weight: 600;
-}
-
-.takenText {
-  color: #dc2626;
-  font-weight: 600;
-}
-
-.suggestionsRow {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 6px;
-}
-
-.suggestionChip {
-  background: #f1f5f9;
-  border: 1px dashed #94a3b8;
-  border-radius: 6px;
-  padding: 2px 8px;
-  font-size: 11px;
-  cursor: pointer;
-  color: #0f172a;
-}
-
-.suggestionChip:hover {
-  background: #e2e8f0;
-  border-color: #64748b;
-}
-
 /* ── Hero Dual-Device Mockup ────────────────────────────────────────────── */
 .heroVisual {
   position: relative;
@@ -2185,11 +2048,6 @@
   .heroTrustBadges {
     justify-content: center;
   }
-  .heroChecker {
-    max-width: 540px;
-    margin-left: auto;
-    margin-right: auto;
-  }
   .heroVisual {
     min-height: auto;
     margin-top: 20px;
@@ -2426,16 +2284,6 @@
 }
 
 @media (max-width: 560px) {
-  .checkerRow {
-    flex-direction: column;
-    align-items: stretch;
-    border-radius: 12px;
-  }
-  .checkerButton {
-    width: 100%;
-    border-top: 1px solid #cbd5e1;
-    min-height: 44px;
-  }
   .heroActions {
     flex-direction: column;
     align-items: stretch;

@@ -205,51 +205,7 @@ export default function Landing() {
     };
   }, []);
 
-  // ── 1. Hero Live Short URL Checker State ────────────────────────────────
-  const [handleInput, setHandleInput] = useState('kanvi');
-  const [checking, setChecking] = useState(false);
-  const [checkResult, setCheckResult] = useState<{
-    available: boolean;
-    slug: string;
-    url: string;
-    reason?: string;
-    error?: string;
-    suggestions: string[];
-  } | null>({
-    available: true,
-    slug: 'kanvi-farm',
-    url: 'https://bgos.site/kanvi-farm',
-    suggestions: ['kanvi-farm', 'kanvi-hub', 'the-kanvi', 'visit-kanvi'],
-  });
-
-  const checkSlugLive = async (slugToTest: string) => {
-    const clean = slugToTest.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-    if (!clean) return;
-    setChecking(true);
-    try {
-      const res = await fetch(`/api/bgos/slug/check?slug=${encodeURIComponent(clean)}`);
-      const data = await res.json();
-      setCheckResult({
-        available: Boolean(data?.available),
-        slug: data?.slug || clean,
-        url: data?.url || `https://bgos.site/${clean}`,
-        reason: data?.reason,
-        error: data?.error,
-        suggestions: Array.isArray(data?.suggestions) ? data.suggestions : [],
-      });
-    } catch {
-      setCheckResult({
-        available: true,
-        slug: clean,
-        url: `https://bgos.site/${clean}`,
-        suggestions: [],
-      });
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  // ── 2. Interactive 5-Pillar Tabs State ──────────────────────────────────
+  // ── 1. Interactive 5-Pillar Tabs State ──────────────────────────────────
   const [activePillar, setActivePillar] = useState<'gbp' | 'ai' | 'website' | 'standee' | 'studio'>('gbp');
 
   // ── 3. 15-Second Google Maps Growth Score Audit State ───────────────────
@@ -561,80 +517,6 @@ export default function Landing() {
                   <span>
                     <Check size={14} /> No credit card required
                   </span>
-                </div>
-
-                {/* Live Interactive Short URL Checker */}
-                <div className={s.heroChecker}>
-                  <div className={s.heroCheckerLabel}>
-                    <Globe size={14} color="#009f50" />
-                    <span>Claim Your Free Business Short URL:</span>
-                  </div>
-                  <div className={s.checkerRow}>
-                    <div className={s.checkerInputGroup}>
-                      <span className={s.checkerPrefix}>bgos.site/</span>
-                      <input
-                        type="text"
-                        className={s.checkerInput}
-                        value={handleInput}
-                        onChange={(e) => setHandleInput(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && checkSlugLive(handleInput)}
-                        placeholder="your-business-name"
-                        aria-label="Enter desired business handle"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className={s.checkerButton}
-                      onClick={() => checkSlugLive(handleInput)}
-                      disabled={checking}
-                    >
-                      {checking ? 'Checking...' : 'Check Handle'}
-                    </button>
-                  </div>
-
-                  {checkResult && (
-                    <div className={s.checkerFeedback}>
-                      {checkResult.available ? (
-                        <div className={s.checkerAvailableRow}>
-                          <span className={s.availableText}>
-                            ✓ <b>bgos.site/{checkResult.slug}</b> is available!
-                          </span>
-                          <a
-                            href={PLAY_STORE_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={s.checkerClaimLink}
-                          >
-                            Claim in BGOS App →
-                          </a>
-                        </div>
-                      ) : (
-                        <div style={{ width: '100%' }}>
-                          <span className={s.takenText}>
-                            ✗ {checkResult.reason || 'Handle already taken.'}
-                          </span>
-                          {checkResult.suggestions.length > 0 && (
-                            <div className={s.suggestionsRow}>
-                              <span style={{ fontSize: 11, color: '#64748b', alignSelf: 'center' }}>Available:</span>
-                              {checkResult.suggestions.map((sug) => (
-                                <button
-                                  key={sug}
-                                  type="button"
-                                  className={s.suggestionChip}
-                                  onClick={() => {
-                                    setHandleInput(sug);
-                                    checkSlugLive(sug);
-                                  }}
-                                >
-                                  + {sug}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
                 </div>
               </div>
 
