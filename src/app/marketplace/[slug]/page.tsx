@@ -20,16 +20,19 @@ export default async function MarketplaceSlugRedirect({ params }: PageProps) {
   const { slug } = await params;
   if (!slug) notFound();
 
-  // 1. Strict boundary check: If this slug is a BGOS merchant, redirect to their BGOS canonical URL!
-  const bgosProfile = await getBgosPublicBusinessProfile(slug);
-  if (bgosProfile) {
-    permanentRedirect(getBgosPublicCanonicalUrl(bgosProfile.slug));
-  }
-
-  // 2. If it is a canonical Fieseros trade contractor, redirect to their 3-segment URL
+  // 1. Check Fieseros Marketplace first (getCanonicalUrlBySlug already excludes
+  // BGOS tenants where signupMode === 'bgos' or productType === 'bgos').
+  // Checking marketplace before BGOS prevents Google-verified marketplace
+  // listings from being hijacked to bgos.site.
   const marketplaceCanonical = await getCanonicalUrlBySlug(slug);
   if (marketplaceCanonical) {
     permanentRedirect(marketplaceCanonical);
+  }
+
+  // 2. Otherwise, if this slug belongs to a BGOS merchant, redirect to their BGOS canonical URL
+  const bgosProfile = await getBgosPublicBusinessProfile(slug);
+  if (bgosProfile) {
+    permanentRedirect(getBgosPublicCanonicalUrl(bgosProfile.slug));
   }
 
   let tenant: {

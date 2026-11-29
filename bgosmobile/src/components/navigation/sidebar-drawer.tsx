@@ -326,9 +326,9 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
                 )}
                 {data.links.booking && (
                   <DrawerItem
-                    icon="event-available"
-                    title="Booking Page & Services"
-                    subtitle="Customize booking portal & menu"
+                    icon="language"
+                    title="My Website & Booking"
+                    subtitle="Customize website & services"
                     onPress={() => navigate('/booking-page')}
                   />
                 )}

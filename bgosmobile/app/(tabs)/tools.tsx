@@ -594,9 +594,9 @@ export default function ToolsScreen() {
                   opacity: pressed ? 0.9 : 1,
                 })}
               >
-                <MaterialIcons name="tune" size={18} color="#FFFFFF" />
+                <MaterialIcons name="language" size={18} color="#FFFFFF" />
                 <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
-                  Page Settings
+                  My Website
                 </Text>
               </Pressable>
 
@@ -728,9 +728,9 @@ export default function ToolsScreen() {
                 opacity: pressed ? 0.9 : 1,
               })}
             >
-              <MaterialIcons name="tune" size={18} color="#FFFFFF" />
+              <MaterialIcons name="language" size={18} color="#FFFFFF" />
               <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
-                Customize Page &amp; Services → Page Settings
+                Customize Website &amp; Services
               </Text>
             </Pressable>
 

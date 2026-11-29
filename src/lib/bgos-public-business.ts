@@ -412,20 +412,21 @@ export async function getBgosPublicBusinessProfileUncached(
           : [];
 
     // Strict product boundary:
-    // A tenant is a genuine BGOS merchant if:
-    // 1. Their signupMode is 'bgos' or they have a 'bgos' workspace, OR
-    // 2. They have connected a Google Business Profile or configured BGOS profile settings.
-    const isBgosMerchant =
+    // A tenant is an explicit BGOS merchant if their signupMode is 'bgos' or
+    // they have a 'bgos' product workspace. Explicit CRM/BOS/Marketplace
+    // tenants must NEVER be treated as BGOS merchants just because they
+    // linked a Google Place or Google Business Profile.
+    const isExplicitBgos =
       tenant.signupMode === 'bgos' ||
-      productWorkspaces?.some((w: any) => w.productType === 'bgos') ||
-      hasGbpLinked;
+      productWorkspaces?.some((w: any) => w.productType === 'bgos');
 
-    const isExplicitCrmOrBos =
+    const isExplicitNonBgos =
       (tenant.signupMode === 'crm_trial' ||
-      tenant.signupMode === 'standalone') &&
-      !isBgosMerchant;
+        tenant.signupMode === 'standalone' ||
+        tenant.signupMode === 'marketplace') &&
+      !isExplicitBgos;
 
-    if (!isBgosMerchant && isExplicitCrmOrBos) {
+    if (isExplicitNonBgos || (!isExplicitBgos && !hasGbpLinked)) {
       return null;
     }
 

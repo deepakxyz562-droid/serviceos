@@ -380,7 +380,7 @@ export default function BusinessPageSettingsScreen() {
       setDirty(false);
       invalidateResourceScope();
       await workspace.refresh();
-      showToast('Business Page settings saved live');
+      showToast('Website settings saved live');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -598,8 +598,8 @@ export default function BusinessPageSettingsScreen() {
 
   return (
     <Screen
-      title="Business Page Studio"
-      subtitle="Design, public link, synced services & page controls"
+      title="My Website"
+      subtitle="Design, public link, synced services & website controls"
       showBack
       onBack={leave}
       refreshing={workspace.loading}
@@ -1277,10 +1277,10 @@ export default function BusinessPageSettingsScreen() {
           {tab === 'controls' ? (
             <>
               <Card>
-                <Text style={ui.heading}>Page Status &amp; Section Visibility</Text>
+                <Text style={ui.heading}>Website Status &amp; Section Visibility</Text>
                 {(
                   [
-                    ['published', 'Publish Public Business Page', 'When off, visitors see a temporary paused notice'],
+                    ['published', 'Publish Public Website', 'When off, visitors see a temporary paused notice'],
                     ['showAbout', 'About Us Section', 'Highlights your business story, specialties, and overview'],
                     ['showChatbot', 'AI Assistant & Owner Chat', 'Auto-trained floating chat widget on every page'],
                     ['showServices', 'Services Section', 'Displays your synced & bookable services menu'],
