@@ -5,7 +5,7 @@ import Image from 'next/image';
 
 /**
  * Official BGOS App Icon Component
- * Emerald squircle (#0B9042) enclosing the stylized lowercase 'b' with upward growth arrow.
+ * Deep navy (#0F2149) squircle enclosing the 3D BGOS mascot, storefront awning, and growth wordmark.
  */
 export function BgosRibbonIcon({ size = 36, className = '' }: { size?: number; className?: string }) {
   return (
@@ -14,7 +14,7 @@ export function BgosRibbonIcon({ size = 36, className = '' }: { size?: number; c
       className={`relative shrink-0 flex items-center justify-center ${className}`}
     >
       <Image
-        src="/bgos/icon-squircle.png"
+        src="/bgos/icon-squircle.png?v=20261129"
         alt="BGOS Icon"
         width={size}
         height={size}
@@ -30,8 +30,8 @@ export function BgosRibbonIcon({ size = 36, className = '' }: { size?: number; c
  * BGOS Brand Identity Component
  * =============================
  * Renders the official BGOS horizontal logo lockup (/bgos/primary-logo.png)
- * with the emerald growth 'b' mark, bold BGOS wordmark, and "Business Growth OS" subtitle,
- * or the compact squircle icon when collapsed.
+ * with the mascot + awning emblem and BGOS growth-arrow wordmark,
+ * or the compact 3D squircle icon when collapsed.
  */
 export function BgosBrand({
   compact = false,
@@ -57,8 +57,8 @@ export function BgosBrand({
     return (
       <span className={`bgos-logo inline-flex items-center shrink-0 ${className}`}>
         <Image
-          src="/bgos/primary-logo.png?v=2"
-          alt="BGOS — Business Growth OS"
+          src="/bgos/primary-logo.png?v=20261129"
+          alt="BGOS — Grow Your Local Business"
           width={width}
           height={size}
           loading="eager"
@@ -67,8 +67,8 @@ export function BgosBrand({
           className="object-contain dark:hidden"
         />
         <Image
-          src="/bgos/primary-logo-dark.png?v=2"
-          alt="BGOS — Business Growth OS"
+          src="/bgos/primary-logo-dark.png?v=20261129"
+          alt="BGOS — Grow Your Local Business"
           width={width}
           height={size}
           loading="eager"
@@ -83,8 +83,8 @@ export function BgosBrand({
   return (
     <span className={`bgos-logo inline-flex items-center shrink-0 ${className}`}>
       <Image
-        src={inverted ? '/bgos/primary-logo-dark.png?v=2' : '/bgos/primary-logo.png?v=2'}
-        alt="BGOS — Business Growth OS"
+        src={inverted ? '/bgos/primary-logo-dark.png?v=20261129' : '/bgos/primary-logo.png?v=20261129'}
+        alt="BGOS — Grow Your Local Business"
         width={width}
         height={size}
         loading="eager"

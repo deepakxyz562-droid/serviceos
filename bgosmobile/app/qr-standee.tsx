@@ -22,6 +22,9 @@ import { apiRequest } from '../src/lib/api';
 import { getMobileHandoffTicket } from '../src/lib/handoff';
 import { WEB_URL } from '../src/lib/constants';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const primaryLogo = require('../assets/primary-logo.png');
+
 interface StandeeTemplate {
   id: string;
   name: string;
@@ -636,7 +639,7 @@ export default function QrStandeeScreen() {
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
-                    gap: 6,
+                    justifyContent: 'center',
                     backgroundColor: '#F8FAFC',
                     paddingHorizontal: 12,
                     paddingVertical: 5,
@@ -646,13 +649,11 @@ export default function QrStandeeScreen() {
                   }}
                 >
                   <Image
-                    source={require('../assets/brand-mark.png')}
-                    style={{ width: 18, height: 18, borderRadius: 4 }}
+                    source={primaryLogo}
+                    alt="BGOS"
+                    style={{ width: 82, height: 27 }}
                     resizeMode="contain"
                   />
-                  <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#0F172A', letterSpacing: -0.3 }}>
-                    BGOS
-                  </Text>
                 </View>
               </View>
 

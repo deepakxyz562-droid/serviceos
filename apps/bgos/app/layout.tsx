@@ -1,22 +1,46 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
+import { Poppins, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
+
+const poppins = Poppins({
+  variable: '--font-poppins',
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  display: 'swap',
+  adjustFontFallback: true,
+});
+
+const plusJakarta = Plus_Jakarta_Sans({
+  variable: '--font-jakarta',
+  subsets: ['latin'],
+  weight: ['500', '600', '700', '800'],
+  display: 'swap',
+  adjustFontFallback: true,
+});
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#0F2149',
+};
 
 export const metadata: Metadata = {
   icons: {
     icon: [
-      { url: '/bgos/favicon.ico?v=20261123', sizes: 'any' },
-      { url: '/bgos/icon.svg?v=20261123', type: 'image/svg+xml' },
-      { url: '/bgos/icon-192.png?v=20261123', sizes: '192x192', type: 'image/png' },
-      { url: '/bgos/icon-512.png?v=20261123', sizes: '512x512', type: 'image/png' },
+      { url: '/bgos/favicon.ico?v=20261129', sizes: 'any' },
+      { url: '/bgos/icon.svg?v=20261129', type: 'image/svg+xml' },
+      { url: '/bgos/icon-192.png?v=20261129', sizes: '192x192', type: 'image/png' },
+      { url: '/bgos/icon-512.png?v=20261129', sizes: '512x512', type: 'image/png' },
     ],
     apple: [
-      { url: '/bgos/apple-touch-icon.png?v=20261123', sizes: '180x180', type: 'image/png' },
+      { url: '/bgos/apple-touch-icon.png?v=20261129', sizes: '180x180', type: 'image/png' },
     ],
-    shortcut: '/bgos/favicon.ico?v=20261123',
+    shortcut: '/bgos/favicon.ico?v=20261129',
   },
-  manifest: '/bgos/manifest.webmanifest',
+  manifest: '/bgos/manifest.webmanifest?v=20261129',
   title: 'BGOS — Business Growth Operating System',
-  description: 'Find customers, engage with AI agents, capture leads with forms, and convert into revenue.',
+  description: 'Grow your local business with autonomous Google Maps SEO, 24/7 AI Receptionist, and an instant booking site.',
 };
 
 export default function RootLayout({
@@ -25,7 +49,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${poppins.variable} ${plusJakarta.variable}`}>
       <body className="min-h-screen bg-slate-50 font-sans antialiased text-slate-900">
         {children}
       </body>

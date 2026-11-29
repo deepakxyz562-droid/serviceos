@@ -24,6 +24,8 @@ import {
   Search,
   Users,
   Layers,
+  Menu,
+  Smartphone,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import s from './landing.module.css';
@@ -52,17 +54,23 @@ function Logo() {
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
       {!imgError ? (
         <img
-          src="/bgos/primary-logo.png?v=2"
-          alt="BGOS — Business Growth Operating System"
-          width={138}
-          height={42}
+          src="/bgos/primary-logo.png?v=20261129"
+          alt="BGOS — Grow Your Local Business"
+          width={132}
+          height={43}
           onError={() => setImgError(true)}
-          style={{ height: 38, width: 'auto', objectFit: 'contain', display: 'block' }}
+          style={{ height: 40, width: 'auto', objectFit: 'contain', display: 'block' }}
         />
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 900, fontSize: 22, color: '#009f50', letterSpacing: -0.5 }}>
-          <div style={{ width: 34, height: 34, borderRadius: 8, background: '#009f50', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 18, fontWeight: 900 }}>b</div>
-          <span style={{ color: '#0f172a' }}>BGOS</span>
+          <img
+            src="/bgos/brand-mark.png?v=20261129"
+            alt=""
+            width={34}
+            height={34}
+            style={{ width: 34, height: 34, objectFit: 'contain', display: 'block' }}
+          />
+          <span style={{ color: '#0f2149' }}>BGOS</span>
         </div>
       )}
     </div>
@@ -105,56 +113,90 @@ const QUICK_PILLARS = [
 const INDUSTRIES = [
   {
     name: 'Clinics & Dentists',
-    image: '/images/bgos/templates/dental.webp',
+    image: '/bgos/landing/dental.webp',
     badge: '+48% More Consultations',
     desc: 'Auto-reply to patient reviews, confirm appointment slots, and answer pricing inquiries without front-desk bottlenecks.',
+    sampleBusiness: 'Dr. Mehta Dental Clinic',
+    sampleCity: 'Mumbai',
   },
   {
     name: 'Salons & Spas',
-    image: '/images/bgos/templates/salon.webp',
+    image: '/bgos/landing/salon.webp',
     badge: 'Zero Unanswered Inquiries',
     desc: 'Send review requests after appointments, showcase styling photos, and auto-book appointments via WhatsApp chat.',
+    sampleBusiness: 'Aura Studio & Salon',
+    sampleCity: 'Delhi',
   },
   {
     name: 'Farmhouses & Resorts',
-    image: '/images/bgos/templates/property.webp',
+    image: '/bgos/landing/property.webp',
     badge: '0% Commission Direct Bookings',
     desc: 'Accept swimming pool access and stay reservations directly on bgos.site/your-resort without paying OTA commissions.',
+    sampleBusiness: 'Delhi Farm Kanvi',
+    sampleCity: 'New Delhi',
   },
   {
     name: 'Tradies & Home Services',
-    image: '/images/bgos/templates/plumbing.webp',
+    image: '/bgos/landing/plumbing.webp',
     badge: 'Top 3 Google Maps Ranking',
     desc: 'Boost local visibility for plumbers, electricians, painters, and HVAC technicians with automated job photo sync.',
+    sampleBusiness: 'ProFix Home Services',
+    sampleCity: 'Pune',
   },
   {
     name: 'Restaurants & Cafes',
-    image: '/images/bgos/templates/cafe.webp',
+    image: '/bgos/landing/cafe.webp',
     badge: '+3.4x Direction Inquiries',
     desc: 'Post mouth-watering weekly food specials, manage 5-star Google ratings, and guide customers with counter QR standees.',
+    sampleBusiness: 'The Roast Cafe & Bakery',
+    sampleCity: 'Bengaluru',
   },
   {
     name: 'Gyms & Fitness',
-    image: '/images/bgos/templates/fitness.webp',
+    image: '/bgos/landing/fitness.webp',
     badge: 'Instant Trial Class Signups',
     desc: 'Capture fitness leads on social media, follow up via automated WhatsApp templates, and boost membership renewals.',
+    sampleBusiness: 'Apex Fitness Club',
+    sampleCity: 'Hyderabad',
   },
 ];
 
 export default function Landing() {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [showStickyBar, setShowStickyBar] = useState(false);
 
   useEffect(() => {
     QRCode.toDataURL(PLAY_STORE_URL, {
-      width: 140,
+      width: 170,
       margin: 1,
       color: {
-        dark: '#0f172a',
+        dark: '#0f2149',
         light: '#ffffff',
       },
     })
       .then(setQrDataUrl)
       .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+        setQrModalOpen(false);
+      }
+    };
+    const onScroll = () => {
+      setShowStickyBar(window.scrollY > 420);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScroll);
+    };
   }, []);
 
   // ── 1. Hero Live Short URL Checker State ────────────────────────────────
@@ -330,57 +372,107 @@ export default function Landing() {
 
   return (
     <div className={s.site}>
-      {/* ── Sticky / Header ────────────────────────────────────────────── */}
-      <header className={s.header}>
-        <a href="/" aria-label="BGOS Home">
-          <Logo />
-        </a>
-        <nav aria-label="Main Navigation">
-          <a href="#features">Features</a>
-          <a href="#audit">Google Growth</a>
-          <a href="#industries">Industries</a>
-          <a href="#comparison">Why BGOS</a>
-          <a href="#pricing">Pricing</a>
-          <a href="#faq">FAQ</a>
-        </nav>
-        <div className={s.headerActions}>
-          <a
-            className={s.playStoreHeaderBtn}
-            href={PLAY_STORE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <GooglePlayIcon size={16} />
-            <span>Get BGOS on Google Play</span>
+      {/* ── Sticky Header & Controlled Mobile Drawer ────────────────────── */}
+      <div className={s.headerWrap}>
+        <header className={s.header}>
+          <a href="/" aria-label="BGOS Home">
+            <Logo />
           </a>
-        </div>
-        <details className={s.mobileMenu}>
-          <summary aria-label="Open mobile navigation">☰</summary>
-          <nav aria-label="Mobile Navigation">
+          <nav aria-label="Main Navigation">
             <a href="#features">Features</a>
             <a href="#audit">Google Growth</a>
             <a href="#industries">Industries</a>
             <a href="#comparison">Why BGOS</a>
             <a href="#pricing">Pricing</a>
             <a href="#faq">FAQ</a>
+          </nav>
+          <div className={s.headerActions}>
+            <button
+              type="button"
+              className={s.qrHeaderBtn}
+              onClick={() => setQrModalOpen(true)}
+            >
+              <QrCode size={15} />
+              <span>Scan QR</span>
+            </button>
             <a
+              className={s.playStoreHeaderBtn}
               href={PLAY_STORE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              style={{
-                color: '#009f50',
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
             >
               <GooglePlayIcon size={16} />
-              Install on Google Play →
+              <span className={s.playStoreHeaderFull}>Get BGOS App</span>
+              <span className={s.playStoreHeaderShort}>Get App</span>
             </a>
+            <button
+              type="button"
+              className={s.mobileMenuBtn}
+              aria-expanded={mobileNavOpen}
+              aria-label={mobileNavOpen ? 'Close mobile navigation' : 'Open mobile navigation'}
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+            >
+              {mobileNavOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+          </div>
+        </header>
+      </div>
+
+      {mobileNavOpen && (
+        <>
+          <div
+            className={s.mobileBackdrop}
+            aria-hidden="true"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <nav className={s.mobileDrawer} aria-label="Mobile Navigation">
+            <a className={s.mobileNavLink} href="#features" onClick={() => setMobileNavOpen(false)}>
+              <span>Features &amp; AI Agents</span>
+              <ArrowRight size={15} color="#64748b" />
+            </a>
+            <a className={s.mobileNavLink} href="#audit" onClick={() => setMobileNavOpen(false)}>
+              <span>15s Google Score Audit</span>
+              <ArrowRight size={15} color="#64748b" />
+            </a>
+            <a className={s.mobileNavLink} href="#industries" onClick={() => setMobileNavOpen(false)}>
+              <span>Industries</span>
+              <ArrowRight size={15} color="#64748b" />
+            </a>
+            <a className={s.mobileNavLink} href="#comparison" onClick={() => setMobileNavOpen(false)}>
+              <span>Why BGOS</span>
+              <ArrowRight size={15} color="#64748b" />
+            </a>
+            <a className={s.mobileNavLink} href="#pricing" onClick={() => setMobileNavOpen(false)}>
+              <span>Pricing Plans</span>
+              <ArrowRight size={15} color="#64748b" />
+            </a>
+            <a className={s.mobileNavLink} href="#faq" onClick={() => setMobileNavOpen(false)}>
+              <span>FAQ</span>
+              <ArrowRight size={15} color="#64748b" />
+            </a>
+            <div className={s.mobileDrawerCtaRow}>
+              <a
+                href={PLAY_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={s.mobileDrawerCta}
+                onClick={() => setMobileNavOpen(false)}
+              >
+                <GooglePlayIcon size={17} />
+                <span>Install BGOS on Google Play</span>
+              </a>
+              <a
+                href="/open?next=dashboard"
+                className={s.mobileDrawerSecondary}
+                onClick={() => setMobileNavOpen(false)}
+              >
+                <Smartphone size={16} />
+                <span>Already Installed? Open App</span>
+              </a>
+            </div>
           </nav>
-        </details>
-      </header>
+        </>
+      )}
 
       <main>
         {/* ── HERO SECTION ──────────────────────────────────────────────── */}
@@ -426,8 +518,16 @@ export default function Landing() {
                       <span style={{ fontSize: 15, fontWeight: 800 }}>Google Play</span>
                     </div>
                   </a>
-                  <a className={s.secondary} href="#features">
-                    Explore Features →
+                  <button
+                    type="button"
+                    className={s.qrDesktopBtn}
+                    onClick={() => setQrModalOpen(true)}
+                  >
+                    <QrCode size={17} />
+                    <span>Scan App QR</span>
+                  </button>
+                  <a className={s.secondary} href="#audit">
+                    Free Google Audit →
                   </a>
                 </div>
 
@@ -450,16 +550,18 @@ export default function Landing() {
                     <span>Claim Your Free Business Short URL:</span>
                   </div>
                   <div className={s.checkerRow}>
-                    <span className={s.checkerPrefix}>https://bgos.site/</span>
-                    <input
-                      type="text"
-                      className={s.checkerInput}
-                      value={handleInput}
-                      onChange={(e) => setHandleInput(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && checkSlugLive(handleInput)}
-                      placeholder="your-business-name"
-                      aria-label="Enter desired business handle"
-                    />
+                    <div className={s.checkerInputGroup}>
+                      <span className={s.checkerPrefix}>bgos.site/</span>
+                      <input
+                        type="text"
+                        className={s.checkerInput}
+                        value={handleInput}
+                        onChange={(e) => setHandleInput(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && checkSlugLive(handleInput)}
+                        placeholder="your-business-name"
+                        aria-label="Enter desired business handle"
+                      />
+                    </div>
                     <button
                       type="button"
                       className={s.checkerButton}
@@ -473,7 +575,7 @@ export default function Landing() {
                   {checkResult && (
                     <div className={s.checkerFeedback}>
                       {checkResult.available ? (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 6 }}>
+                        <div className={s.checkerAvailableRow}>
                           <span className={s.availableText}>
                             ✓ <b>bgos.site/{checkResult.slug}</b> is available!
                           </span>
@@ -481,15 +583,7 @@ export default function Landing() {
                             href={PLAY_STORE_URL}
                             target="_blank"
                             rel="noopener noreferrer"
-                            style={{
-                              fontSize: 11.5,
-                              fontWeight: 700,
-                              color: '#008040',
-                              textDecoration: 'underline',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                            }}
+                            className={s.checkerClaimLink}
                           >
                             Claim in BGOS App →
                           </a>
@@ -539,8 +633,14 @@ export default function Landing() {
                     <div className={s.laptopScreen}>
                       <div className={s.laptopScreenHeader}>
                         <div className={s.laptopBrandGroup}>
-                          <div style={{ width: 18, height: 18, borderRadius: 4, background: '#009f50', color: '#fff', fontSize: 11, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>b</div>
-                          <span style={{ fontWeight: 800, color: '#0f172a' }}>Google Growth Overview</span>
+                          <img
+                            src="/bgos/icon-192.png?v=20261129"
+                            alt="BGOS"
+                            width={20}
+                            height={20}
+                            className={s.laptopBrandIcon}
+                          />
+                          <span className={s.laptopBrandTitle}>Google Growth Overview</span>
                         </div>
                         <span className={s.laptopLiveBadge}>● Live Synced</span>
                       </div>
@@ -559,15 +659,21 @@ export default function Landing() {
                       <div className={s.laptopStatGrid}>
                         <div className={s.laptopStatBox}>
                           <div className={s.laptopStatNum}>148</div>
-                          <div className={s.laptopStatLabel}>★ Reviews Replied</div>
+                          <div className={s.laptopStatLabel}>
+                            <Star size={10} fill="#f59e0b" color="#f59e0b" /> Reviews Replied
+                          </div>
                         </div>
                         <div className={s.laptopStatBox}>
                           <div className={s.laptopStatNum}>2.4K</div>
-                          <div className={s.laptopStatLabel}>📞 Phone Calls</div>
+                          <div className={s.laptopStatLabel}>
+                            <Phone size={10} color="#009f50" /> Phone Calls
+                          </div>
                         </div>
                         <div className={s.laptopStatBox}>
                           <div className={s.laptopStatNum}>1.8K</div>
-                          <div className={s.laptopStatLabel}>📍 Directions</div>
+                          <div className={s.laptopStatLabel}>
+                            <MapPin size={10} color="#0284c7" /> Directions
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -589,8 +695,12 @@ export default function Landing() {
                           ★★★★★ <span>5.0 (148 Google Reviews)</span>
                         </div>
                         <div className={s.phoneActionRow}>
-                          <span className={s.phoneActionBtn}>📞 Call</span>
-                          <span className={s.phoneActionBtn}>📍 Directions</span>
+                          <span className={s.phoneActionBtn}>
+                            <Phone size={10} /> Call
+                          </span>
+                          <span className={s.phoneActionBtn}>
+                            <MapPin size={10} /> Directions
+                          </span>
                         </div>
                         <span className={s.phoneAutoReplyBadge}>
                           ✓ 30s AI Auto-Reply Active
@@ -714,7 +824,7 @@ export default function Landing() {
                     placeholder="e.g. ShieldHire SOS, Dr. Sharma Clinic"
                   />
                 </div>
-                <div className={s.auditInputWrap} style={{ maxWidth: 220 }}>
+                <div className={s.auditCityWrap}>
                   <label className={s.auditInputLabel}>City / Area</label>
                   <input
                     type="text"
@@ -739,10 +849,10 @@ export default function Landing() {
               <div className={s.auditPills}>
                 <span className={s.auditPillLabel}>Test with sample:</span>
                 {[
-                  { name: 'ShieldHire SOS App', city: 'Delhi', label: '🛡️ ShieldHire SOS (Delhi)' },
-                  { name: 'Dr. Mehta Dental Clinic', city: 'Mumbai', label: '🦷 Dr. Mehta Dental (Mumbai)' },
-                  { name: 'The Roast Cafe & Bakery', city: 'Bengaluru', label: '☕ The Roast Cafe (BLR)' },
-                  { name: 'SpeedX Auto Detailing', city: 'Pune', label: '🚗 SpeedX Auto (Pune)' },
+                  { name: 'ShieldHire SOS App', city: 'Delhi', label: 'ShieldHire SOS · Delhi' },
+                  { name: 'Dr. Mehta Dental Clinic', city: 'Mumbai', label: 'Dr. Mehta Dental · Mumbai' },
+                  { name: 'The Roast Cafe & Bakery', city: 'Bengaluru', label: 'The Roast Cafe · BLR' },
+                  { name: 'SpeedX Auto Detailing', city: 'Pune', label: 'SpeedX Auto · Pune' },
                 ].map((sample) => (
                   <button
                     key={sample.name}
@@ -933,24 +1043,24 @@ export default function Landing() {
                   </a>
                 </div>
                 <div className={s.pillarCardMock}>
-                  <div style={{ background: '#ffffff', borderRadius: 14, padding: 22, border: '1px solid #e2e8f0', boxShadow: '0 8px 24px rgba(0,0,0,0.06)', width: '100%', maxWidth: 380 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                      <span style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Google Business Autopilot</span>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: '#15803d', background: '#dcfce7', padding: '3px 8px', borderRadius: 10 }}>ACTIVE</span>
+                  <div className={s.mockCard}>
+                    <div className={s.mockCardHeader}>
+                      <span className={s.mockCardTitle}>Google Business Autopilot</span>
+                      <span className={s.mockBadgeGreen}>ACTIVE</span>
                     </div>
-                    <div style={{ fontSize: 12, color: '#64748b', marginBottom: 16 }}>Last 30 Days Performance:</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, textAlign: 'center' }}>
-                      <div style={{ background: '#f8fafc', padding: 12, borderRadius: 8 }}>
-                        <div style={{ fontSize: 18, fontWeight: 800, color: '#009f50' }}>148</div>
-                        <div style={{ fontSize: 10, color: '#64748b' }}>Reviews Replied</div>
+                    <div style={{ fontSize: 12, color: '#475569', marginBottom: 14 }}>Last 30 Days Performance:</div>
+                    <div className={s.mockMetricRow}>
+                      <div className={s.mockMetricBox}>
+                        <div className={s.mockMetricNum} style={{ color: '#009f50' }}>148</div>
+                        <div className={s.mockMetricSub}>Reviews Replied</div>
                       </div>
-                      <div style={{ background: '#f8fafc', padding: 12, borderRadius: 8 }}>
-                        <div style={{ fontSize: 18, fontWeight: 800, color: '#0284c7' }}>24</div>
-                        <div style={{ fontSize: 10, color: '#64748b' }}>Posts Published</div>
+                      <div className={s.mockMetricBox}>
+                        <div className={s.mockMetricNum} style={{ color: '#0284c7' }}>24</div>
+                        <div className={s.mockMetricSub}>Posts Published</div>
                       </div>
-                      <div style={{ background: '#f8fafc', padding: 12, borderRadius: 8 }}>
-                        <div style={{ fontSize: 18, fontWeight: 800, color: '#7c3aed' }}>#1</div>
-                        <div style={{ fontSize: 10, color: '#64748b' }}>Local Map Rank</div>
+                      <div className={s.mockMetricBox}>
+                        <div className={s.mockMetricNum} style={{ color: '#0f2149' }}>#1</div>
+                        <div className={s.mockMetricSub}>Local Map Rank</div>
                       </div>
                     </div>
                   </div>
@@ -985,22 +1095,22 @@ export default function Landing() {
                   </a>
                 </div>
                 <div className={s.pillarCardMock}>
-                  <div style={{ background: '#ffffff', borderRadius: 14, padding: 18, border: '1px solid #bbf7d0', boxShadow: '0 8px 24px rgba(0,0,0,0.06)', width: '100%', maxWidth: 380 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid #f1f5f9', paddingBottom: 10, marginBottom: 12 }}>
-                      <div style={{ width: 34, height: 34, borderRadius: '50%', background: '#009f50', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
+                  <div className={s.mockCard} style={{ borderColor: '#bbf7d0' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid #f1f5f9', paddingBottom: 12, marginBottom: 12 }}>
+                      <div style={{ width: 36, height: 36, borderRadius: '50%', background: '#0f2149', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#4ade80' }}>
                         <Bot size={18} />
                       </div>
                       <div>
-                        <div style={{ fontSize: 13, fontWeight: 750 }}>24/7 AI Business Assistant</div>
-                        <div style={{ fontSize: 10.5, color: '#15803d' }}>● Online &amp; Ready</div>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f2149' }}>24/7 AI Business Assistant</div>
+                        <div style={{ fontSize: 11, fontWeight: 600, color: '#15803d' }}>● Online &amp; Ready</div>
                       </div>
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12 }}>
-                      <div style={{ background: '#f1f5f9', padding: '9px 12px', borderRadius: '10px 10px 10px 2px', alignSelf: 'flex-start' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12.5 }}>
+                      <div style={{ background: '#f1f5f9', color: '#0f2149', padding: '10px 12px', borderRadius: '12px 12px 12px 2px', alignSelf: 'flex-start' }}>
                         Do you have availability for dental checkup tomorrow at 4 PM?
                       </div>
-                      <div style={{ background: '#009f50', color: '#fff', padding: '9px 12px', borderRadius: '10px 10px 2px 10px', alignSelf: 'flex-end', maxWidth: '85%' }}>
-                        Yes! Dr. Sharma has a slot open at 4:15 PM. May I have your name and contact number to confirm your appointment?
+                      <div style={{ background: '#009f50', color: '#fff', padding: '10px 12px', borderRadius: '12px 12px 2px 12px', alignSelf: 'flex-end', maxWidth: '86%' }}>
+                        Yes! Dr. Sharma has a slot open at 4:15 PM. May I have your name and contact number to confirm?
                       </div>
                     </div>
                   </div>
@@ -1035,21 +1145,21 @@ export default function Landing() {
                   </a>
                 </div>
                 <div className={s.pillarCardMock}>
-                  <div style={{ background: '#ffffff', borderRadius: 14, overflow: 'hidden', border: '1px solid #cbd5e1', width: '100%', maxWidth: 380, boxShadow: '0 8px 24px rgba(0,0,0,0.06)' }}>
-                    <div style={{ height: 100, background: 'linear-gradient(135deg, #009f50, #0284c7)', display: 'flex', alignItems: 'flex-end', padding: 14 }}>
-                      <span style={{ background: '#fff', padding: '4px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, color: '#009f50' }}>
+                  <div className={s.mockCard} style={{ overflow: 'hidden', padding: 0 }}>
+                    <div style={{ height: 100, background: 'linear-gradient(135deg, #0f2149, #009f50)', display: 'flex', alignItems: 'flex-end', padding: 14 }}>
+                      <span style={{ background: '#fff', padding: '4px 10px', borderRadius: 20, fontSize: 11.5, fontWeight: 700, color: '#0f2149' }}>
                         bgos.site/kanvi
                       </span>
                     </div>
                     <div style={{ padding: 16 }}>
-                      <div style={{ fontSize: 15, fontWeight: 800 }}>Delhi Farm Kanvi</div>
-                      <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>Holiday Stays &amp; Swimming Pool</div>
-                      <div style={{ display: 'flex', gap: 6, marginTop: 12 }}>
-                        <div style={{ flex: 1, padding: 8, background: '#f8fafc', borderRadius: 6, textAlign: 'center', fontSize: 11, fontWeight: 600 }}>
-                          🏊 Pool Access
+                      <div style={{ fontSize: 15, fontWeight: 800, color: '#0f2149' }}>Delhi Farm Kanvi</div>
+                      <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>Holiday Stays &amp; Swimming Pool</div>
+                      <div className={s.mockChipRow}>
+                        <div className={s.mockChip}>
+                          <CheckCircle2 size={13} color="#009f50" /> Pool Access
                         </div>
-                        <div style={{ flex: 1, padding: 8, background: '#f8fafc', borderRadius: 6, textAlign: 'center', fontSize: 11, fontWeight: 600 }}>
-                          🏡 Farmhouse Stay
+                        <div className={s.mockChip}>
+                          <Building2 size={13} color="#0f2149" /> Farmhouse Stay
                         </div>
                       </div>
                     </div>
@@ -1082,14 +1192,19 @@ export default function Landing() {
                   </a>
                 </div>
                 <div className={s.pillarCardMock}>
-                  <div style={{ background: '#ffffff', borderRadius: 16, padding: 24, textAlign: 'center', border: '2px solid #009f50', maxWidth: 280, margin: 'auto', boxShadow: '0 8px 24px rgba(0,0,0,0.06)' }}>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: '#009f50' }}>★ SCAN TO REVIEW ★</div>
-                    <div style={{ fontSize: 14, fontWeight: 750, margin: '8px 0 16px' }}>Delhi Farm Kanvi</div>
-                    <div style={{ width: 140, height: 140, background: '#f1f5f9', margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 10, border: '1px dashed #94a3b8' }}>
-                      <QrCode size={90} color="#0f172a" />
+                  <div className={s.mockCard} style={{ textAlign: 'center', border: '2px solid #009f50', maxWidth: 290 }}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: '#009f50', letterSpacing: 0.6 }}>★ SCAN TO REVIEW ★</div>
+                    <div style={{ fontSize: 15, fontWeight: 800, color: '#0f2149', margin: '8px 0 14px' }}>Delhi Farm Kanvi</div>
+                    <div style={{ width: 146, height: 146, background: '#ffffff', margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 12, border: '1px solid #cbd5e1', padding: 8 }}>
+                      {qrDataUrl ? (
+                        <img src={qrDataUrl} alt="Sample Review QR" width={128} height={128} style={{ width: 128, height: 128, display: 'block' }} />
+                      ) : (
+                        <QrCode size={90} color="#0f2149" />
+                      )}
                     </div>
-                    <div style={{ fontSize: 11, color: '#64748b', marginTop: 14 }}>
-                      Powered by <b>BGOS</b> • Verified Google Review
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 14, padding: '4px 10px', background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                      <img src="/bgos/primary-logo.png?v=20261129" alt="BGOS" width={62} height={20} style={{ height: 20, width: 'auto', objectFit: 'contain' }} />
+                      <span style={{ fontSize: 10.5, fontWeight: 600, color: '#475569' }}>Verified</span>
                     </div>
                   </div>
                 </div>
@@ -1120,15 +1235,15 @@ export default function Landing() {
                   </a>
                 </div>
                 <div className={s.pillarCardMock}>
-                  <div style={{ background: '#ffffff', borderRadius: 16, padding: 20, border: '1px solid #e2e8f0', boxShadow: '0 8px 24px rgba(0,0,0,0.06)', width: '100%', maxWidth: 360, textAlign: 'center' }}>
-                    <div style={{ width: '100%', height: 160, borderRadius: 10, background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#fff', padding: 16 }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}>FESTIVE SPECIAL</span>
-                      <span style={{ fontSize: 20, fontWeight: 900, marginTop: 4 }}>FLAT 25% OFF</span>
-                      <span style={{ fontSize: 11, marginTop: 4, opacity: 0.9 }}>Valid this weekend only</span>
+                  <div className={s.mockCard} style={{ textAlign: 'center' }}>
+                    <div style={{ width: '100%', height: 162, borderRadius: 12, background: 'linear-gradient(135deg, #0f2149 0%, #007d3e 100%)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#fff', padding: 16 }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1.2, textTransform: 'uppercase', color: '#4ade80' }}>FESTIVE SPECIAL</span>
+                      <span style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>FLAT 25% OFF</span>
+                      <span style={{ fontSize: 11.5, marginTop: 4, color: '#e2e8f0' }}>Valid this weekend only</span>
                     </div>
                     <div style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: '#0f172a' }}>Auto-synced to Google Maps</span>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: '#008040', background: '#dcfce7', padding: '3px 8px', borderRadius: 10 }}>PUBLISHED</span>
+                      <span style={{ fontSize: 12.5, fontWeight: 700, color: '#0f2149' }}>Auto-synced to Google Maps</span>
+                      <span className={s.mockBadgeGreen}>PUBLISHED</span>
                     </div>
                   </div>
                 </div>
@@ -1148,19 +1263,33 @@ export default function Landing() {
 
             <div className={s.industryGrid}>
               {INDUSTRIES.map((ind) => (
-                <div key={ind.name} className={s.industryPhotoCard}>
+                <button
+                  key={ind.name}
+                  type="button"
+                  className={s.industryPhotoCard}
+                  onClick={() => {
+                    runInstantAudit(ind.sampleBusiness, ind.sampleCity);
+                    document.getElementById('audit')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                >
                   <img
                     src={ind.image}
                     alt={ind.name}
+                    width={720}
+                    height={495}
                     className={s.industryPhotoImg}
                     loading="lazy"
+                    decoding="async"
                   />
                   <div className={s.industryOverlay}>
                     <span className={s.industryCardBadge}>{ind.badge}</span>
                     <h3 className={s.industryCardTitle}>{ind.name}</h3>
                     <p className={s.industryCardDesc}>{ind.desc}</p>
+                    <span className={s.industryCardHint}>
+                      Preview Google Score Audit →
+                    </span>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -1507,6 +1636,117 @@ export default function Landing() {
           </div>
         </div>
       </footer>
+
+      {showStickyBar && (
+        <div className={s.mobileStickyBar} role="region" aria-label="Quick app download">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <img
+              src="/bgos/icon-mark.png?v=20261129"
+              alt="BGOS"
+              width={32}
+              height={32}
+              style={{ width: 32, height: 32, borderRadius: 8, flexShrink: 0 }}
+            />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: '#ffffff', lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                BGOS App
+              </div>
+              <div style={{ fontSize: 10, color: '#94a3b8', lineHeight: 1.2 }}>
+                7-Day Free Trial
+              </div>
+            </div>
+          </div>
+          <a
+            href={PLAY_STORE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              background: '#009f50',
+              color: '#ffffff',
+              fontSize: 12,
+              fontWeight: 800,
+              padding: '8px 12px',
+              borderRadius: 10,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            Get Free →
+          </a>
+        </div>
+      )}
+
+      {qrModalOpen && (
+        <div
+          className={s.qrModalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bgos-qr-modal-title"
+          onClick={() => setQrModalOpen(false)}
+        >
+          <div className={s.qrModalCard} onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className={s.qrModalClose}
+              aria-label="Close QR dialog"
+              onClick={() => setQrModalOpen(false)}
+            >
+              <X size={17} />
+            </button>
+            <img
+              src="/bgos/icon-192.png?v=20261129"
+              alt="BGOS App Icon"
+              width={52}
+              height={52}
+              style={{ width: 52, height: 52, borderRadius: 13, margin: '0 auto 10px', display: 'block' }}
+            />
+            <h3 id="bgos-qr-modal-title" style={{ fontSize: 18, fontWeight: 800, color: '#0f2149' }}>
+              Scan to Install BGOS
+            </h3>
+            <p style={{ fontSize: 12.5, color: '#475569', marginTop: 4 }}>
+              Point your phone camera at the QR code to get BGOS on Google Play.
+            </p>
+            <div className={s.qrBoxFrame}>
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt="QR code for BGOS on Google Play"
+                  width={160}
+                  height={160}
+                  style={{ width: 160, height: 160, display: 'block' }}
+                />
+              ) : (
+                <QrCode size={120} color="#0f2149" />
+              )}
+            </div>
+            <a
+              href={PLAY_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={s.primary}
+              style={{ width: '100%' }}
+            >
+              <GooglePlayIcon size={18} />
+              <span>Open Google Play Store</span>
+            </a>
+            <a
+              href="/open?next=dashboard"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                marginTop: 12,
+                fontSize: 12.5,
+                fontWeight: 700,
+                color: '#0f2149',
+              }}
+            >
+              <Smartphone size={14} /> Already have the app? Open now →
+            </a>
+          </div>
+        </div>
+      )}
+
       <NativeAgentChatEmbed agentSlug="bgos-ai" />
     </div>
   );

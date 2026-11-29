@@ -22,7 +22,7 @@ import { WEB_URL } from '../src/lib/constants';
 import { Action, Card, Chip, ErrorNotice, Field, Screen, colors, ui } from '../src/components/ui';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const brandMark = require('../assets/brand-mark.png');
+const primaryLogo = require('../assets/primary-logo.png');
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -174,24 +174,12 @@ export default function LoginScreen() {
 
   const loginHeader = (
     <View style={{ alignItems: 'center', paddingTop: 14, paddingBottom: 18 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Image
-          source={brandMark}
-          style={{ width: 32, height: 32, resizeMode: 'contain' }}
-          accessibilityIgnoresInvertColors
-          alt="BGOS mark"
-        />
-        <Text
-          style={{
-            fontSize: 28,
-            fontWeight: '800',
-            color: '#0B9042',
-            letterSpacing: -0.9,
-          }}
-        >
-          bgos
-        </Text>
-      </View>
+      <Image
+        source={primaryLogo}
+        style={{ width: 176, height: 57, resizeMode: 'contain' }}
+        accessibilityIgnoresInvertColors
+        alt="BGOS — Grow your local business"
+      />
       <Text
         accessibilityRole="header"
         style={{

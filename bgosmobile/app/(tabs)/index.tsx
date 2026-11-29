@@ -7,9 +7,6 @@ import { Card, Screen, Action, ErrorNotice, MenuRow, Badge, MetricCard, ui, colo
 import { detectDeviceCountryAndTimezone, getGreetingForLocalTime } from '../../src/lib/country-codes';
 import { extractCityOrLocality, formatDisplayAddress } from '../../src/lib/address';
 import { BGOS_PUBLIC_WEB_URL } from '../../src/lib/constants';
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const brandMark = require('../../assets/brand-mark.png');
 import { useResource, seedResourceEntry } from '../../src/hooks/use-resource';
 import { apiRequest } from '../../src/lib/api';
 import { useAuthStore } from '../../src/stores/auth-store';

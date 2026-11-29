@@ -55,7 +55,7 @@ export default function Index() {
         <StatusBar style="dark" />
         <View style={styles.loadingWrap}>
           <Image source={squircleIcon} style={styles.icon} alt="BGOS icon" />
-          <Text style={styles.wordmark}>bgos</Text>
+          <Text style={styles.wordmark}>BGOS</Text>
           <ActivityIndicator accessibilityLabel="Checking your session" color="#0B9042" style={{ marginTop: 18 }} />
         </View>
       </SafeAreaView>
@@ -98,7 +98,7 @@ export default function Index() {
           />
         </View>
 
-        <Text style={styles.wordmark}>bgos</Text>
+        <Text style={styles.wordmark}>BGOS</Text>
 
         <View style={{ width: pageWidth, marginTop: 18 }}>
           <ScrollView
@@ -209,11 +209,11 @@ const styles = StyleSheet.create({
     resizeMode: 'contain',
   },
   wordmark: {
-    fontSize: 40,
-    fontWeight: '800',
-    color: '#0B9042',
-    letterSpacing: -1.3,
-    lineHeight: 46,
+    fontSize: 38,
+    fontWeight: '900',
+    color: '#0F2149',
+    letterSpacing: -1.1,
+    lineHeight: 44,
   },
   title: {
     fontSize: 28,

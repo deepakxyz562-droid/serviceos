@@ -216,8 +216,8 @@ export function AnimatedSplash({ ready }: AnimatedSplashProps) {
             transform: [{ translateY: textTranslateY }],
           }}
         >
-          <Text style={styles.wordmark}>bgos</Text>
-          <Text style={styles.tagline}>Your business. Automated.</Text>
+          <Text style={styles.wordmark}>BGOS</Text>
+          <Text style={styles.tagline}>Grow your local business.</Text>
         </Animated.View>
       </View>
 
@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
     width: 126,
     height: 126,
     borderRadius: 40,
-    backgroundColor: '#0B9042',
+    backgroundColor: '#009F50',
   },
   squircle: {
     width: 96,
@@ -283,11 +283,11 @@ const styles = StyleSheet.create({
     resizeMode: 'contain',
   },
   wordmark: {
-    fontSize: 40,
-    fontWeight: '800',
-    color: '#0B9042',
-    letterSpacing: -1.3,
-    lineHeight: 46,
+    fontSize: 38,
+    fontWeight: '900',
+    color: '#0F2149',
+    letterSpacing: -1.1,
+    lineHeight: 44,
   },
   tagline: {
     fontSize: 13.5,

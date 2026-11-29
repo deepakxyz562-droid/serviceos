@@ -21,7 +21,7 @@ export default ({ config, projectRoot }: ConfigContext): any => {
   owner: process.env.EXPO_PUBLIC_EAS_OWNER || 'deepakchandra076',
   version: '1.0.0',
   icon: './assets/icon.png',
-  splash: { image: './assets/icon-squircle.png', resizeMode: 'contain', backgroundColor: '#F5FBF8' },
+  splash: { image: './assets/brand-lockup-full.png', resizeMode: 'contain', backgroundColor: '#F5FBF8' },
   orientation: 'portrait',
   scheme: SCHEME,
   userInterfaceStyle: 'light',
@@ -40,7 +40,7 @@ export default ({ config, projectRoot }: ConfigContext): any => {
     package: 'com.fieseros.bgos',
     versionCode: 59,
     googleServicesFile: './google-services.json',
-    adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: '#0B9042' },
+    adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: '#0F2149' },
     compileSdkVersion: 37,
     targetSdkVersion: 36,
     intentFilters: [

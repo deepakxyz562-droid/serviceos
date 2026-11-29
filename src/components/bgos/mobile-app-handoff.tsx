@@ -111,14 +111,14 @@ export function MobileAppHandoff({
         }}
       >
         <img
-          src="/bgos/icon-192.png"
-          width={56}
-          height={56}
+          src="/bgos/icon-192.png?v=20261129"
+          width={64}
+          height={64}
           alt="BGOS"
           style={{
-            width: '56px',
-            height: '56px',
-            borderRadius: '14px',
+            width: '64px',
+            height: '64px',
+            borderRadius: '16px',
             margin: '0 auto 14px',
             display: 'block',
           }}

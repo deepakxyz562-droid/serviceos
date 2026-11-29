@@ -118,7 +118,7 @@ export default function InstallPrompt() {
   const [isBgos, setIsBgos] = useState(false);
 
   const brandName = isBgos ? 'BGOS' : 'Fieseros';
-  const brandIcon = isBgos ? '/bgos/icon-192.png' : '/icon-192.png';
+  const brandIcon = isBgos ? '/bgos/icon-192.png?v=20261129' : '/icon-192.png';
   const dismissKey = isBgos ? BGOS_DISMISS_KEY : DISMISS_KEY;
   const iosDismissKey = isBgos ? BGOS_IOS_DISMISS_KEY : IOS_DISMISS_KEY;
 

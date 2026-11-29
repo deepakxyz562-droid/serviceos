@@ -69,16 +69,16 @@ export function Brand({ large = false, light = false }: { large?: boolean; light
     <View style={[ui.row, { gap: 7 }]}>
       <Image
         source={light ? brandMarkLight : brandMark}
-        style={{ width: 28, height: 28, resizeMode: 'contain' }}
+        style={{ width: 30, height: 30, resizeMode: 'contain' }}
         accessibilityIgnoresInvertColors
         alt="BGOS mark"
       />
       <Text
         style={{
           fontSize: 19,
-          fontWeight: '800',
-          color: light ? '#FFFFFF' : '#0B9042',
-          letterSpacing: -0.3,
+          fontWeight: '900',
+          color: light ? '#FFFFFF' : '#0F2149',
+          letterSpacing: -0.4,
         }}
       >
         BGOS
