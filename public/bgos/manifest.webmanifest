@@ -10,19 +10,19 @@
   "theme_color": "#009F50",
   "icons": [
     {
-      "src": "/bgos/icon-192.png?v=20261130",
+      "src": "/bgos/icon-192.png?v=20261201",
       "type": "image/png",
       "sizes": "192x192",
       "purpose": "any"
     },
     {
-      "src": "/bgos/icon-512.png?v=20261130",
+      "src": "/bgos/icon-512.png?v=20261201",
       "type": "image/png",
       "sizes": "512x512",
       "purpose": "any"
     },
     {
-      "src": "/bgos/icon-maskable-512.png?v=20261130",
+      "src": "/bgos/icon-maskable-512.png?v=20261201",
       "type": "image/png",
       "sizes": "512x512",
       "purpose": "maskable"

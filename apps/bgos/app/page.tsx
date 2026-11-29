@@ -17,17 +17,17 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://bgos.site/' },
   icons: {
     icon: [
-      { url: '/bgos/favicon.ico?v=20261130', sizes: 'any' },
-      { url: '/bgos/icon.svg?v=20261130', type: 'image/svg+xml' },
-      { url: '/bgos/icon-192.png?v=20261130', sizes: '192x192', type: 'image/png' },
-      { url: '/bgos/icon-512.png?v=20261130', sizes: '512x512', type: 'image/png' },
+      { url: '/bgos/favicon.ico?v=20261201', sizes: 'any' },
+      { url: '/bgos/icon.svg?v=20261201', type: 'image/svg+xml' },
+      { url: '/bgos/icon-192.png?v=20261201', sizes: '192x192', type: 'image/png' },
+      { url: '/bgos/icon-512.png?v=20261201', sizes: '512x512', type: 'image/png' },
     ],
     apple: [
-      { url: '/bgos/apple-touch-icon.png?v=20261130', sizes: '180x180', type: 'image/png' },
+      { url: '/bgos/apple-touch-icon.png?v=20261201', sizes: '180x180', type: 'image/png' },
     ],
-    shortcut: '/bgos/favicon.ico?v=20261130',
+    shortcut: '/bgos/favicon.ico?v=20261201',
   },
-  manifest: '/bgos/manifest.webmanifest?v=20261130',
+  manifest: '/bgos/manifest.webmanifest?v=20261201',
   openGraph: {
     title: 'BGOS — Grow Your Local Business on Autopilot',
     description: 'Autonomous Google Maps SEO, 24/7 AI Receptionist, QR Review Standees, and Instant Booking Website.',
