@@ -143,6 +143,20 @@ export async function GET(request: NextRequest) {
           return false;
         }));
 
+    const cachedLocationUsed = String(parsedSettings?.competitorSpyCache?.locationUsed || '').trim().toLowerCase();
+    const effectiveCity = String(tenant?.city || parsedSettings.activeGbpCity || '').trim().toLowerCase();
+    const cityMismatched = Boolean(
+      cachedLocationUsed &&
+      effectiveCity &&
+      !cachedLocationUsed.includes(effectiveCity) &&
+      !effectiveCity.includes(cachedLocationUsed)
+    );
+    const selfRankMissing =
+      storedRows.length > 0 &&
+      (parsedSettings.competitorSpyCache?.selfMapsRank == null ||
+        parsedSettings.competitorSpyCache?.selfMapsRank === 0);
+    const isCacheStale = isLegacyCorrupt || cityMismatched || selfRankMissing;
+
     const combinedSelfRatings: number[] = [];
     for (const r of selfReviews) {
       if (typeof r?.rating === 'number' && r.rating > 0) combinedSelfRatings.push(r.rating);
@@ -282,7 +296,7 @@ export async function GET(request: NextRequest) {
       !cityParam &&
       !categoryParam &&
       !keywordParam &&
-      !isLegacyCorrupt
+      !isCacheStale
     ) {
       if (!hasCachedSpy) {
         const bgTenantId = user.tenantId;
@@ -321,8 +335,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // If refreshing or clearing corrupt cache (and not a custom keyword probe), delete stale competitor records
-    if ((refresh || isLegacyCorrupt) && !keywordParam) {
+    // If refreshing or clearing corrupt/stale cache (and not a custom keyword probe), delete stale competitor records
+    if ((refresh || isCacheStale) && !keywordParam) {
       try {
         await db.competitor.deleteMany({ where: { tenantId: user.tenantId } });
       } catch {}
@@ -420,7 +434,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Fallback to stored rows if keyword filter had no Google Places key/results
-    if (storedRows.length > 0 && !isLegacyCorrupt) {
+    if (storedRows.length > 0 && !isCacheStale) {
       const enriched = mergeCachedSpy(storedRows);
       const cachedSelfRank = parsedSettings.competitorSpyCache?.selfMapsRank ?? fallbackMeasuredSelfRank ?? null;
       const storedRanked = buildRankedList(enriched, cachedSelfRank);
