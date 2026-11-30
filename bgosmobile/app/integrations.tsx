@@ -72,6 +72,7 @@ interface ChannelDef {
   iconBg: string;
   desc: string;
   oauthPath: string;
+  comingSoon?: boolean;
 }
 
 const SUPPORTED_CHANNELS: ChannelDef[] = [
@@ -128,12 +129,13 @@ const SUPPORTED_CHANNELS: ChannelDef[] = [
   {
     key: 'pinterest',
     name: 'Pinterest Boards',
-    badge: 'Visual Pins & Inspiration',
+    badge: 'Coming Soon · Visual Pins',
     icon: 'push-pin',
     iconColor: '#E60023',
     iconBg: '#FEE2E2',
     desc: 'Publish high-resolution photo pins to relevant boards for long-term organic search discovery.',
     oauthPath: '/api/oauth/pinterest',
+    comingSoon: true,
   },
   {
     key: 'whatsapp',
@@ -151,6 +153,18 @@ function IntegrationsScreen() {
   const routeParams = useLocalSearchParams<{ whatsapp?: string }>();
   const accountsRes = useResource<{ data: Account[] }>('/api/social/accounts?includeInactive=true');
   const waConfig = useResource<WhatsAppConfig>('/api/whatsapp/config', 0, true, 0);
+  const billingRes = useResource<{
+    subscription?: { plan?: string; status?: string };
+    entitlement?: { plan?: string; entitled?: boolean; isPaid?: boolean };
+  }>('/api/bgos/billing', 0, true, 30000);
+
+  const currentPlan = (billingRes.data?.subscription?.plan || billingRes.data?.entitlement?.plan || '').toLowerCase();
+  const isBusinessUser = currentPlan.includes('business') || currentPlan.includes('enterprise');
+
+  const supportedChannels = React.useMemo(() => {
+    return SUPPORTED_CHANNELS.filter((ch) => ch.key !== 'whatsapp' || isBusinessUser);
+  }, [isBusinessUser]);
+
   const [disconnectingAccount, setDisconnectingAccount] = useState<Account | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -533,7 +547,7 @@ function IntegrationsScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <View style={styles.livePulseDot} />
               <Text style={styles.summaryTitle}>
-                {totalConnected} of {SUPPORTED_CHANNELS.length} Channels Connected
+                {totalConnected} of {supportedChannels.length} Channels Connected
               </Text>
             </View>
             <Text style={styles.summarySubtitle}>
@@ -542,7 +556,7 @@ function IntegrationsScreen() {
           </View>
           <View style={styles.summaryProgressBadge}>
             <Text style={styles.summaryProgressText}>
-              {Math.round((totalConnected / SUPPORTED_CHANNELS.length) * 100)}%
+              {Math.round((totalConnected / Math.max(1, supportedChannels.length)) * 100)}%
             </Text>
           </View>
         </View>
@@ -552,7 +566,7 @@ function IntegrationsScreen() {
           <View
             style={[
               styles.progressBarFill,
-              { width: `${Math.max(10, (totalConnected / SUPPORTED_CHANNELS.length) * 100)}%` },
+              { width: `${Math.max(10, (totalConnected / Math.max(1, supportedChannels.length)) * 100)}%` },
             ]}
           />
         </View>
@@ -563,7 +577,7 @@ function IntegrationsScreen() {
         <Loading />
       ) : (
         <View style={styles.channelsList}>
-          {SUPPORTED_CHANNELS.map((ch) => {
+          {supportedChannels.map((ch) => {
             const isWa = ch.key === 'whatsapp';
             const matchedAccount = isWa ? null : activeAccounts.find((a) => a.platform === ch.key);
             const isConnected = isWa ? waActive : Boolean(matchedAccount);
@@ -582,7 +596,11 @@ function IntegrationsScreen() {
                       <Text style={styles.channelName} numberOfLines={2}>
                         {ch.name}
                       </Text>
-                      {isConnected ? (
+                      {ch.comingSoon ? (
+                        <View style={[styles.notConnectedBadge, { backgroundColor: '#F3E8FF' }]}>
+                          <Text style={[styles.notConnectedBadgeText, { color: '#7E22CE', fontWeight: '800' }]}>Coming Soon</Text>
+                        </View>
+                      ) : isConnected ? (
                         <View style={styles.connectedBadge}>
                           <View style={styles.greenDot} />
                           <Text style={styles.connectedBadgeText}>Connected</Text>
@@ -774,6 +792,28 @@ function IntegrationsScreen() {
                         )}
                         <Text style={[styles.syncBtnText, { color: '#92400E' }]}>
                           {waCheckingActivation ? 'Checking Meta Activation…' : 'Check Activation Status'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : ch.comingSoon ? (
+                    <View style={{ flex: 1 }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${ch.name} Coming Soon`}
+                        onPress={() => {
+                          Alert.alert(
+                            'Coming Soon',
+                            'Pinterest Board Auto-Publishing is coming soon in Q1! You will be able to automatically pin your AI commercial posters, seasonal designs, and storefront showcases directly to Pinterest boards for long-term organic search discovery.'
+                          );
+                        }}
+                        style={[
+                          styles.connectBtn,
+                          { backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' },
+                        ]}
+                      >
+                        <MaterialIcons name="schedule" size={17} color="#64748B" />
+                        <Text style={[styles.connectBtnText, { color: '#64748B' }]}>
+                          Coming Soon · Visual Boards
                         </Text>
                       </Pressable>
                     </View>

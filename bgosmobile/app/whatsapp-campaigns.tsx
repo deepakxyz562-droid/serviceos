@@ -4,6 +4,7 @@ import {
   Alert,
   Image,
   Linking,
+  Modal,
   Pressable,
   ScrollView,
   Switch,
@@ -43,14 +44,21 @@ interface AudienceRecipient {
   waUrl?: string;
 }
 
+interface CustomerGroupItem {
+  key: string;
+  id: string;
+  name: string;
+  count: number;
+  color?: string;
+  icon?: string;
+  type?: string;
+}
+
 interface AudiencePreviewResponse {
   success: boolean;
-  audience: 'all_leads' | 'past_customers' | 'inactive_60_days';
-  counts: {
-    all_leads: number;
-    past_customers: number;
-    inactive_60_days: number;
-  };
+  audience: string;
+  counts: Record<string, number>;
+  groups?: CustomerGroupItem[];
   whatsappConnected: boolean;
   whatsappReason?: string | null;
   approvedTemplates: Array<{ id: string; name: string; bodyText?: string | null }>;
@@ -94,7 +102,10 @@ function WhatsAppCampaignsScreen() {
   const [customOffer, setCustomOffer] = useState('');
   const [brochureUrl, setBrochureUrl] = useState('');
   const [hasInitializedBrochure, setHasInitializedBrochure] = useState(false);
-  const [audience, setAudience] = useState<'all_leads' | 'past_customers' | 'inactive_60_days'>('inactive_60_days');
+  const [audience, setAudience] = useState<string>('inactive_60_days');
+  const [createGroupModalOpen, setCreateGroupModalOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [creatingGroup, setCreatingGroup] = useState(false);
 
   useEffect(() => {
     const savedBrochure = workspaceRes.data?.links?.brochure;
@@ -122,7 +133,7 @@ function WhatsAppCampaignsScreen() {
   const [preparedRecipients, setPreparedRecipients] = useState<AudienceRecipient[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const loadAudience = useCallback(async (seg: 'all_leads' | 'past_customers' | 'inactive_60_days') => {
+  const loadAudience = useCallback(async (seg: string) => {
     setLoadingAudience(true);
     try {
       const res = await apiRequest<AudiencePreviewResponse>(
@@ -138,6 +149,36 @@ function WhatsAppCampaignsScreen() {
       setLoadingAudience(false);
     }
   }, [selectedTemplateName]);
+
+  const handleCreateGroup = async () => {
+    const trimmed = newGroupName.trim();
+    if (!trimmed) {
+      Alert.alert('Group Name Required', 'Please enter a name for the new customer group.');
+      return;
+    }
+    setCreatingGroup(true);
+    try {
+      const res = await apiRequest<{ data?: { id: string; name: string } }>('/api/groups', {
+        method: 'POST',
+        body: { name: trimmed, type: 'manual' },
+      });
+      const newId = res?.data?.id;
+      setNewGroupName('');
+      setCreateGroupModalOpen(false);
+      if (newId) {
+        setAudience(`group:${newId}`);
+        setPreparedRecipients([]);
+        await loadAudience(`group:${newId}`);
+        Alert.alert('Group Created', `Customer Group "${trimmed}" created! You can now send campaigns to this group.`);
+      } else {
+        await loadAudience(audience);
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to create group');
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
 
   useEffect(() => {
     if (!canUseRepeatCampaigns) return;
@@ -598,9 +639,29 @@ function WhatsAppCampaignsScreen() {
 
       {/* 3. Customer Group & Send */}
       <Card style={{ gap: 10 }}>
-        <View style={[ui.row, { justifyContent: 'space-between' }]}>
-          <Text style={ui.heading}>3. Select Customer Group &amp; Send</Text>
-          {loadingAudience ? <ActivityIndicator size="small" color={colors.brand} /> : null}
+        <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+          <Text style={ui.heading}>3. Target Audience / Customer Group</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {loadingAudience ? <ActivityIndicator size="small" color={colors.brand} /> : null}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setCreateGroupModalOpen(true)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 8,
+                backgroundColor: '#ECFDF5',
+                borderWidth: 1,
+                borderColor: '#A7F3D0',
+              }}
+            >
+              <MaterialIcons name="add" size={14} color="#059669" />
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#059669' }}>+ New Group</Text>
+            </Pressable>
+          </View>
         </View>
 
         <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -634,6 +695,45 @@ function WhatsAppCampaignsScreen() {
             );
           })}
         </View>
+
+        {audienceData?.groups && audienceData.groups.length > 0 ? (
+          <View style={{ gap: 6, marginTop: 4 }}>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted }}>
+              Custom Enterprise Groups:
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {audienceData.groups.map((grp) => {
+                const active = audience === grp.key;
+                const grpCount = counts[grp.key] ?? grp.count ?? 0;
+                return (
+                  <Pressable
+                    key={grp.key}
+                    onPress={() => {
+                      setAudience(grp.key);
+                      setPreparedRecipients([]);
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      paddingHorizontal: 10,
+                      paddingVertical: 7,
+                      borderRadius: 12,
+                      borderWidth: 1.5,
+                      borderColor: active ? colors.brand : colors.line,
+                      backgroundColor: active ? colors.brandSoft : '#FFFFFF',
+                    }}
+                  >
+                    <MaterialIcons name="folder" size={14} color={active ? colors.brandDark : colors.muted} />
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? colors.brandDark : colors.ink }}>
+                      {grp.name} ({grpCount})
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
 
         {audienceData?.whatsappConnected ? (
           <View style={{ gap: 8 }}>
@@ -745,6 +845,85 @@ function WhatsAppCampaignsScreen() {
           </View>
         ) : null}
       </Card>
+
+      {/* Create Customer Group Modal */}
+      <Modal
+        visible={createGroupModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCreateGroupModalOpen(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.65)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20, gap: 14, maxWidth: 420, width: '100%', alignSelf: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: colors.ink }}>
+                Create Customer Group
+              </Text>
+              <Pressable onPress={() => setCreateGroupModalOpen(false)} hitSlop={8}>
+                <MaterialIcons name="close" size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <Text style={{ fontSize: 12, color: colors.muted, lineHeight: 17 }}>
+              Target specific groups of clients (e.g. VIP Repeat Buyers, Festival Inquiries, B2B Clients) with dedicated WhatsApp campaigns.
+            </Text>
+
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.ink }}>Group Name</Text>
+              <TextInput
+                value={newGroupName}
+                onChangeText={setNewGroupName}
+                placeholder="e.g. VIP Club, Festival Clients, B2B Accounts"
+                placeholderTextColor="#94A3B8"
+                style={{
+                  borderWidth: 1,
+                  borderColor: colors.line,
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  fontSize: 13,
+                  color: colors.ink,
+                  backgroundColor: '#F8FAFC',
+                }}
+              />
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+              <Pressable
+                onPress={() => setCreateGroupModalOpen(false)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: colors.line,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.muted }}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={creatingGroup}
+                onPress={() => void handleCreateGroup()}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 10,
+                  backgroundColor: colors.brand,
+                  alignItems: 'center',
+                  opacity: creatingGroup ? 0.6 : 1,
+                }}
+              >
+                {creatingGroup ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>Create Group</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }

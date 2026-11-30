@@ -9,7 +9,7 @@ import { recordWhatsAppOutboundInboxMessage } from '@/lib/whatsapp/inbox-sync';
 
 export const dynamic = 'force-dynamic';
 
-export type OccasionAudienceKey = 'all_leads' | 'past_customers' | 'inactive_60_days';
+export type OccasionAudienceKey = 'all_leads' | 'past_customers' | 'inactive_60_days' | string;
 
 interface ResolvedRecipient {
   id: string;
@@ -26,7 +26,9 @@ function normalizePhoneDigits(phone?: string | null): string {
   return clean;
 }
 
-function normalizeAudienceKey(raw?: string | null): OccasionAudienceKey {
+function normalizeAudienceKey(raw?: string | null): string {
+  if (!raw) return 'all_leads';
+  if (raw.startsWith('group:')) return raw;
   if (raw === 'past_customers' || raw === 'inactive_60_days') return raw;
   return 'all_leads';
 }
@@ -39,8 +41,44 @@ function personalizeText(template: string, firstName: string): string {
     .trim();
 }
 
-async function resolveOccasionRecipients(tenantId: string, audience: OccasionAudienceKey) {
+async function resolveOccasionRecipients(tenantId: string, audience: string) {
   const cutoff60d = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+
+  // ── Custom Customer Group Resolution ──
+  let groupRecipients: ResolvedRecipient[] = [];
+  if (audience.startsWith('group:')) {
+    const groupId = audience.replace(/^group:/, '');
+    const links = await db.contactGroup.findMany({
+      where: { groupId },
+      include: {
+        contact: {
+          select: { id: true, name: true, phone: true, email: true },
+        },
+      },
+      take: 500,
+    }).catch(() => []);
+
+    const seen = new Set<string>();
+    for (const link of links) {
+      const c = link.contact;
+      if (!c) continue;
+      const phone = normalizePhoneDigits(c.phone);
+      if (!phone) continue;
+      const key = phone.replace(/\D/g, '').slice(-10);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const displayName = (c.name || '').trim() || 'Customer';
+      const firstName = (displayName.split(/\s+/)[0] || 'there').trim();
+      groupRecipients.push({
+        id: c.id,
+        name: displayName,
+        firstName,
+        phone,
+        email: c.email || null,
+        source: 'customer',
+      });
+    }
+  }
 
   const [customers, leads] = await Promise.all([
     db.customer.findMany({
@@ -122,25 +160,30 @@ async function resolveOccasionRecipients(tenantId: string, audience: OccasionAud
     });
   }
 
-  const counts = {
+  const counts: Record<string, number> = {
     all_leads: leadRecipients.length,
     past_customers: pastCustomers.length,
     inactive_60_days: inactiveCustomers.length,
   };
+  if (audience.startsWith('group:')) {
+    counts[audience] = groupRecipients.length;
+  }
 
   const list =
-    audience === 'past_customers'
-      ? pastCustomers
-      : audience === 'inactive_60_days'
-        ? inactiveCustomers
-        : leadRecipients;
+    audience.startsWith('group:')
+      ? groupRecipients
+      : audience === 'past_customers'
+        ? pastCustomers
+        : audience === 'inactive_60_days'
+          ? inactiveCustomers
+          : leadRecipients;
 
   return { counts, recipients: list };
 }
 
 /**
- * GET /api/marketing/occasions/send?audience=all_leads|past_customers|inactive_60_days
- * Returns tenant audience counts, WhatsApp Business API connection readiness, and recipient preview.
+ * GET /api/marketing/occasions/send?audience=all_leads|past_customers|inactive_60_days|group:<id>
+ * Returns tenant audience counts, custom customer groups, WhatsApp Business API connection readiness, and recipient preview.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -152,7 +195,7 @@ export async function GET(request: NextRequest) {
     if (!planGate.ok) return planGate.response;
 
     const audience = normalizeAudienceKey(new URL(request.url).searchParams.get('audience'));
-    const [{ counts, recipients }, waStatus, templates] = await Promise.all([
+    const [{ counts, recipients }, waStatus, templates, tenantGroups] = await Promise.all([
       resolveOccasionRecipients(user.tenantId, audience),
       checkWhatsAppCredits(user.tenantId).catch(() => ({ allowed: false, reason: 'Unavailable' })),
       db.campaignTemplate
@@ -169,12 +212,30 @@ export async function GET(request: NextRequest) {
           rows.map((r) => ({ id: r.id, name: r.name, bodyText: r.content, status: 'approved' })),
         )
         .catch(() => []),
+      db.group
+        .findMany({
+          where: { tenantId: user.tenantId },
+          select: { id: true, name: true, color: true, icon: true, memberCount: true, type: true },
+          orderBy: { name: 'asc' },
+        })
+        .catch(() => []),
     ]);
+
+    const groups = (tenantGroups || []).map((g) => ({
+      key: `group:${g.id}`,
+      id: g.id,
+      name: g.name,
+      count: g.memberCount || 0,
+      color: g.color || '#10B981',
+      icon: g.icon || 'group',
+      type: g.type,
+    }));
 
     return NextResponse.json({
       success: true,
       audience,
       counts,
+      groups,
       whatsappConnected: Boolean(waStatus?.allowed),
       whatsappReason: waStatus?.allowed ? null : waStatus?.reason || null,
       approvedTemplates: templates,
@@ -494,8 +555,9 @@ export async function POST(request: NextRequest) {
             messageContent: rawMessage,
             mediaUrl: body.posterUrl || null,
             mediaType: body.posterUrl ? 'image' : null,
-            audienceType: 'segment',
-            audienceFiltersJson: JSON.stringify({ segment: audience }),
+            audienceType: audience.startsWith('group:') ? 'group' : 'segment',
+            audienceId: audience.startsWith('group:') ? audience.replace(/^group:/, '') : null,
+            audienceFiltersJson: JSON.stringify({ segment: audience, groupId: audience.startsWith('group:') ? audience.replace(/^group:/, '') : undefined }),
             totalRecipients: prepared.length,
             sentCount,
             failedCount,

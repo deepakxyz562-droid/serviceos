@@ -149,7 +149,7 @@ export async function GET(request: NextRequest) {
       if (cachedReport) {
         return NextResponse.json(cachedReport, {
           headers: {
-            'Cache-Control': 'private, max-age=120, stale-while-revalidate=300',
+            'Cache-Control': 'private, max-age=600, stale-while-revalidate=3600',
             'X-Cache': 'HIT',
           },
         });
@@ -194,6 +194,7 @@ export async function GET(request: NextRequest) {
         where: { tenantId },
         select: { rating: true, responseJson: true, createdAt: true, updatedAt: true, source: true },
         orderBy: { createdAt: 'desc' },
+        take: 250,
       }).catch(() => []),
       (db as any).gBPReview
         ?.findMany?.({
@@ -547,7 +548,11 @@ export async function GET(request: NextRequest) {
     }
 
     if (candidateKeywords.length === 0) {
-      const aiProfile = await getOrGenerateAiBusinessProfile(tenant).catch(() => null);
+      // Fast timeout (800ms) for AI semantic profiler to prevent blocking report response
+      const aiProfile = await Promise.race([
+        getOrGenerateAiBusinessProfile(tenant).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 800)),
+      ]);
       if (aiProfile && Array.isArray(aiProfile.highIntentKeywords) && aiProfile.highIntentKeywords.length > 0) {
         candidateKeywords = aiProfile.highIntentKeywords.map((k) => ({
           keyword: k.keyword,
@@ -663,10 +668,21 @@ export async function GET(request: NextRequest) {
     const repliedCount = normalizedReviews.filter((r) => r.replied).length;
     const responseRate = totalReviews > 0 ? Math.round((repliedCount / totalReviews) * 100) : 0;
 
-    // ── AI Executive Summary ──
-    let aiExecutiveSummary = `${businessName} recorded ${summary.leads.value} leads and ${summary.profileViews.value} profile views in ${boundaries.curLabel}. Regular keyword posting and review replies will continue compounding local Maps visibility.`;
+    // ── AI Executive Summary (Cached & Non-blocking) ──
+    const aiSummaryCacheKey = `report_ai_summary:${tenantId}:${periodParam}:${boundaries.curLabel}`;
+    const cachedAiSummary = cache.get<string>(aiSummaryCacheKey);
 
-    try {
+    const leadWin = summary.leads.value > 0
+      ? `${businessName} captured ${summary.leads.value} inbound customer leads${summary.leads.hasBaseline && summary.leads.deltaPct > 0 ? ` (+${summary.leads.deltaPct}%)` : ''} and generated ${summary.profileViews.value.toLocaleString()} Google profile views in ${boundaries.curLabel}.`
+      : `${businessName} generated ${summary.profileViews.value.toLocaleString()} local Google profile views and ${summary.calls.value + summary.directionRequests.value} direct customer interactions in ${boundaries.curLabel}.`;
+
+    const nextAction = totalReviews > 0 && responseRate < 80
+      ? `To boost Google Maps ranking, increase review response rate from ${responseRate}% toward 100% and post ${monthlyTarget} keyword updates.`
+      : `Consistent weekly photo updates and keyword posts will continue compounding your top local search ranking.`;
+
+    let aiExecutiveSummary = cachedAiSummary || `${leadWin} ${nextAction}`;
+
+    if (!cachedAiSummary) {
       const aiPrompt = `You are the AI Local Growth Officer for "${businessName}".
 Summary metrics for ${boundaries.curLabel} (vs ${boundaries.prevLabel}):
 - Profile Views: ${summary.profileViews.value} (${summary.profileViews.deltaPct}%)
@@ -678,13 +694,23 @@ Summary metrics for ${boundaries.curLabel} (vs ${boundaries.prevLabel}):
 
 Write exactly 2 concise, executive sentences for the owner. Highlight one growth win and one specific action for next month. No fluff.`;
 
-      const aiRes = await callAI([
-        { role: 'system', content: 'You are an executive local SEO analyst. Respond with 2 clear sentences.' },
-        { role: 'user', content: aiPrompt },
-      ]);
-      const content = typeof aiRes === 'string' ? aiRes : (aiRes as any)?.content || (aiRes as any)?.text || '';
-      if (content.trim()) aiExecutiveSummary = content.trim();
-    } catch {}
+      // Non-blocking capped fetch (max 1000ms): if AI responds fast, use it; otherwise fallback immediately and cache in background
+      Promise.race([
+        callAI([
+          { role: 'system', content: 'You are an executive local SEO analyst. Respond with 2 clear sentences.' },
+          { role: 'user', content: aiPrompt },
+        ]),
+        new Promise<null>((r) => setTimeout(() => r(null), 1000)),
+      ])
+        .then((aiRes) => {
+          const content = typeof aiRes === 'string' ? aiRes : (aiRes as any)?.content || (aiRes as any)?.text || '';
+          if (content.trim()) {
+            aiExecutiveSummary = content.trim();
+            cache.set(aiSummaryCacheKey, content.trim(), 24 * 60 * 60 * 1000);
+          }
+        })
+        .catch(() => {});
+    }
 
     // ── Backward-compatible Funnel and Compounding Curves ──
     const paidInvoices = invoices.filter((i) => i.status === 'paid');
@@ -1108,10 +1134,11 @@ Write exactly 2 concise, executive sentences for the owner. Highlight one growth
       },
       monthlyCurves,
     };
-    cache.set(reportCacheKey, reportJsonPayload, 10 * 60 * 1000);
+    const cacheTtlMs = periodParam === 'last_month' ? 24 * 60 * 60 * 1000 : 2 * 60 * 60 * 1000;
+    cache.set(reportCacheKey, reportJsonPayload, cacheTtlMs);
     return NextResponse.json(reportJsonPayload, {
       headers: {
-        'Cache-Control': 'private, max-age=120, stale-while-revalidate=300',
+        'Cache-Control': 'private, max-age=600, stale-while-revalidate=3600',
         'X-Cache': 'MISS',
       },
     });
