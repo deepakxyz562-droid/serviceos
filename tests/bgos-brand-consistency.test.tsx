@@ -66,20 +66,25 @@ describe('BGOS unified brand logo and website header', () => {
     expect(imgs[1]?.getAttribute('src')).toMatch(/\/bgos\/icon-squircle\.png\?v=/);
   });
 
-  it('renders the redesigned BGOS website header with unified logo, QR trigger, and mobile drawer CTAs', () => {
+  it('renders the redesigned BGOS website header with unified logo, web trial CTAs, and mobile drawer actions', () => {
     render(<Landing />);
 
     const headerLogo = screen.getAllByAltText(/bgos — grow your local business/i)[0];
     expect(headerLogo.getAttribute('src')).toMatch(/\/bgos\/brand-lockup-header\.png\?v=/);
 
     expect(screen.getByRole('navigation', { name: /main navigation/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /scan qr/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /get bgos app/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /log in/i })).toHaveAttribute('href', '/?auth=login');
+    expect(screen.getAllByRole('button', { name: /start free trial/i }).length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getByRole('button', { name: /open mobile navigation/i }));
     const mobileNav = screen.getByRole('navigation', { name: /mobile navigation/i });
-    expect(mobileNav).toHaveTextContent('Install BGOS on Google Play');
-    expect(mobileNav).toHaveTextContent('Scan QR');
-    expect(mobileNav).toHaveTextContent('Open App');
+    expect(mobileNav).toHaveTextContent('How It Works');
+    expect(mobileNav).toHaveTextContent('Start Free Trial');
+    expect(mobileNav).toHaveTextContent('Log In');
+    expect(mobileNav).toHaveTextContent('Scan App QR');
+
+    // Verify annual pricing toggle updates displayed INR prices cleanly
+    fireEvent.click(screen.getByRole('button', { name: /annual/i }));
+    expect(screen.getByText('₹1,199')).toBeInTheDocument();
   });
 });

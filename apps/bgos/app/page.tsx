@@ -62,8 +62,63 @@ export default async function Page({ searchParams }: {
     query.set('product', 'bgos');
     redirect(`/app?${query}`);
   }
+
+  const structuredData = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'BGOS — Business Growth OS',
+      applicationCategory: 'BusinessApplication',
+      operatingSystem: 'Web, Android',
+      url: 'https://bgos.site/',
+      offers: {
+        '@type': 'AggregateOffer',
+        priceCurrency: 'INR',
+        lowPrice: '0',
+        highPrice: '3999',
+        offerCount: '4',
+      },
+      description:
+        'Autonomous AI local growth OS for Google Business Profile SEO, 12-second AI review replies, 3x3 geo-grid tracking, missed-call WhatsApp rescue, and instant bgos.site storefront links.',
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Is BGOS 100% safe and compliant with Google Business Profile policies?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. BGOS connects strictly via official Google OAuth APIs and follows Google Business Profile guidelines.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Can I approve AI review replies and posts before they go live?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. Run Full Autopilot for 4 and 5 star reviews or Approval Mode where drafts wait for 1-tap review.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Can I manage BGOS from Android, web, and across multiple branches?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. Manage one storefront or multiple branches from Google Play Android and the web studio dashboard.',
+          },
+        },
+      ],
+    },
+  ];
+
   return (
     <div className={plusJakarta.variable}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
       <Landing />
     </div>
   );
