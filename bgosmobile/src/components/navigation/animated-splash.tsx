@@ -10,16 +10,21 @@ import {
 } from 'react-native';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const squircleIcon = require('../../../assets/icon-squircle.png');
+const mascotMark = require('../../../assets/brand-mark.png');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const primaryLogo = require('../../../assets/primary-logo.png');
 
 interface AnimatedSplashProps {
   ready: boolean;
 }
 
 /**
- * Light mint-white animated launch splash matching the BGOS mobile design kit.
- * Holds smoothly until fonts + session check settle (with a hard timeout cap),
- * then fades and scales out seamlessly over the active screen.
+ * Animated Launch Splash matching the official BGOS brand kit:
+ * - Robot mascot with energetic peek & subtle floating breathing animation
+ * - Bold BGOS growth lockup & "Grow Your Local Business." tagline
+ * - "BUSINESS GROWTH OS" tracking subtitle
+ * - Smooth rotating green circular progress spinner
+ * - Fluid entrance and seamless exit fade-out once session settles
  */
 export function AnimatedSplash({ ready }: AnimatedSplashProps) {
   const [dismissed, setDismissed] = useState(false);
@@ -27,18 +32,23 @@ export function AnimatedSplash({ ready }: AnimatedSplashProps) {
 
   const containerOpacity = useRef(new Animated.Value(1)).current;
   const containerScale = useRef(new Animated.Value(1)).current;
-  const logoScale = useRef(new Animated.Value(0.84)).current;
-  const logoOpacity = useRef(new Animated.Value(0)).current;
+  const mascotScale = useRef(new Animated.Value(0.72)).current;
+  const mascotOpacity = useRef(new Animated.Value(0)).current;
+  const mascotTranslateY = useRef(new Animated.Value(24)).current;
   const textOpacity = useRef(new Animated.Value(0)).current;
-  const textTranslateY = useRef(new Animated.Value(10)).current;
+  const textTranslateY = useRef(new Animated.Value(16)).current;
+  const spinnerOpacity = useRef(new Animated.Value(0)).current;
+  const spinValue = useRef(new Animated.Value(0)).current;
   const pulseScale = useRef(new Animated.Value(0.92)).current;
-  const pulseOpacity = useRef(new Animated.Value(0.22)).current;
+  const pulseOpacity = useRef(new Animated.Value(0.24)).current;
   const exitStarted = useRef(false);
 
-  // Entry choreography + minimum brand hold timer
+  // Entry choreography + spinner rotation + minimum brand hold timer
   useEffect(() => {
     let mounted = true;
     let pulseLoop: Animated.CompositeAnimation | null = null;
+    let spinLoop: Animated.CompositeAnimation | null = null;
+    let floatLoop: Animated.CompositeAnimation | null = null;
 
     const holdTimer = setTimeout(() => {
       if (mounted) setMinHoldDone(true);
@@ -49,61 +59,112 @@ export function AnimatedSplash({ ready }: AnimatedSplashProps) {
       if (mounted) setMinHoldDone(true);
     }, 2500);
 
+    // Spinner continuous 360-degree rotation
+    spinLoop = Animated.loop(
+      Animated.timing(spinValue, {
+        toValue: 1,
+        duration: 1000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    spinLoop.start();
+
     void AccessibilityInfo.isReduceMotionEnabled()
       .then((reduced) => {
         if (!mounted) return;
         if (reduced) {
-          logoScale.setValue(1);
-          logoOpacity.setValue(1);
+          mascotScale.setValue(1);
+          mascotOpacity.setValue(1);
+          mascotTranslateY.setValue(0);
           textOpacity.setValue(1);
           textTranslateY.setValue(0);
+          spinnerOpacity.setValue(1);
           return;
         }
 
+        // 1. Mascot spring entry
         Animated.parallel([
-          Animated.spring(logoScale, {
+          Animated.spring(mascotScale, {
             toValue: 1,
-            tension: 65,
+            tension: 60,
             friction: 7,
             useNativeDriver: true,
           }),
-          Animated.timing(logoOpacity, {
+          Animated.timing(mascotOpacity, {
             toValue: 1,
             duration: 420,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           }),
-        ]).start();
+          Animated.timing(mascotTranslateY, {
+            toValue: 0,
+            duration: 450,
+            easing: Easing.out(Easing.back(1.5)),
+            useNativeDriver: true,
+          }),
+        ]).start(() => {
+          if (!mounted) return;
+          // Idle floating peek animation on mascot
+          floatLoop = Animated.loop(
+            Animated.sequence([
+              Animated.timing(mascotTranslateY, {
+                toValue: -5,
+                duration: 1200,
+                easing: Easing.inOut(Easing.sin),
+                useNativeDriver: true,
+              }),
+              Animated.timing(mascotTranslateY, {
+                toValue: 0,
+                duration: 1200,
+                easing: Easing.inOut(Easing.sin),
+                useNativeDriver: true,
+              }),
+            ]),
+          );
+          floatLoop.start();
+        });
 
+        // 2. Brand lockup and tagline entrance
         Animated.parallel([
           Animated.timing(textOpacity, {
             toValue: 1,
             duration: 420,
-            delay: 140,
+            delay: 160,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           }),
           Animated.timing(textTranslateY, {
             toValue: 0,
             duration: 420,
-            delay: 140,
+            delay: 160,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           }),
         ]).start();
 
+        // 3. Spinner and footer entrance
+        Animated.timing(spinnerOpacity, {
+          toValue: 1,
+          duration: 380,
+          delay: 300,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }).start();
+
+        // Subtle background halo pulse
         pulseLoop = Animated.loop(
           Animated.sequence([
             Animated.parallel([
               Animated.timing(pulseScale, {
-                toValue: 1.18,
-                duration: 1100,
+                toValue: 1.22,
+                duration: 1200,
                 easing: Easing.out(Easing.sin),
                 useNativeDriver: true,
               }),
               Animated.timing(pulseOpacity, {
-                toValue: 0.06,
-                duration: 1100,
+                toValue: 0.05,
+                duration: 1200,
                 easing: Easing.out(Easing.sin),
                 useNativeDriver: true,
               }),
@@ -111,13 +172,13 @@ export function AnimatedSplash({ ready }: AnimatedSplashProps) {
             Animated.parallel([
               Animated.timing(pulseScale, {
                 toValue: 0.94,
-                duration: 900,
+                duration: 1000,
                 easing: Easing.inOut(Easing.sin),
                 useNativeDriver: true,
               }),
               Animated.timing(pulseOpacity, {
-                toValue: 0.22,
-                duration: 900,
+                toValue: 0.24,
+                duration: 1000,
                 easing: Easing.inOut(Easing.sin),
                 useNativeDriver: true,
               }),
@@ -127,10 +188,12 @@ export function AnimatedSplash({ ready }: AnimatedSplashProps) {
         pulseLoop.start();
       })
       .catch(() => {
-        logoScale.setValue(1);
-        logoOpacity.setValue(1);
+        mascotScale.setValue(1);
+        mascotOpacity.setValue(1);
+        mascotTranslateY.setValue(0);
         textOpacity.setValue(1);
         textTranslateY.setValue(0);
+        spinnerOpacity.setValue(1);
       });
 
     return () => {
@@ -138,8 +201,10 @@ export function AnimatedSplash({ ready }: AnimatedSplashProps) {
       clearTimeout(holdTimer);
       clearTimeout(maxTimer);
       pulseLoop?.stop();
+      spinLoop?.stop();
+      floatLoop?.stop();
     };
-  }, [logoOpacity, logoScale, pulseOpacity, pulseScale, textOpacity, textTranslateY]);
+  }, [mascotOpacity, mascotScale, mascotTranslateY, pulseOpacity, pulseScale, spinValue, spinnerOpacity, textOpacity, textTranslateY]);
 
   // Exit fade-out once both minHoldDone & ready are met
   useEffect(() => {
@@ -167,6 +232,11 @@ export function AnimatedSplash({ ready }: AnimatedSplashProps) {
 
   if (dismissed) return null;
 
+  const spin = spinValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+
   return (
     <Animated.View
       pointerEvents="auto"
@@ -179,12 +249,13 @@ export function AnimatedSplash({ ready }: AnimatedSplashProps) {
         },
       ]}
     >
-      {/* Subtle mint radial accent bands */}
+      {/* Mint & Emerald Ambient Glows */}
       <View style={styles.topGlow} />
       <View style={styles.bottomGlow} />
 
       <View style={styles.centerBlock}>
-        <View style={styles.haloWrap}>
+        {/* Animated Mascot with Glowing Halo Ring */}
+        <View style={styles.mascotWrap}>
           <Animated.View
             style={[
               styles.haloRing,
@@ -196,19 +267,23 @@ export function AnimatedSplash({ ready }: AnimatedSplashProps) {
           />
           <Animated.View
             style={{
-              opacity: logoOpacity,
-              transform: [{ scale: logoScale }],
+              opacity: mascotOpacity,
+              transform: [
+                { scale: mascotScale },
+                { translateY: mascotTranslateY },
+              ],
             }}
           >
             <Image
-              source={squircleIcon}
-              style={styles.squircle}
+              source={mascotMark}
+              style={styles.mascotImage}
               accessibilityIgnoresInvertColors
-              alt="BGOS logo"
+              alt="BGOS Mascot"
             />
           </Animated.View>
         </View>
 
+        {/* Wordmark & Tagline */}
         <Animated.View
           style={{
             alignItems: 'center',
@@ -216,13 +291,28 @@ export function AnimatedSplash({ ready }: AnimatedSplashProps) {
             transform: [{ translateY: textTranslateY }],
           }}
         >
-          <Text style={styles.wordmark}>BGOS</Text>
-          <Text style={styles.tagline}>Grow your local business.</Text>
+          <View style={styles.brandRow}>
+            <Text style={styles.wordmark}>BG</Text>
+            <View style={styles.arrowCircle}>
+              <Text style={styles.arrowIcon}>↗</Text>
+            </View>
+            <Text style={styles.wordmark}>S</Text>
+          </View>
+          <Text style={styles.tagline}>Grow Your Local Business.</Text>
         </Animated.View>
       </View>
 
-      <Animated.View style={[styles.footer, { opacity: textOpacity }]}>
-        <Text style={styles.footerText}>Business Growth OS</Text>
+      {/* Footer: BUSINESS GROWTH OS + Animated Circular Spinner */}
+      <Animated.View style={[styles.footer, { opacity: spinnerOpacity }]}>
+        <Text style={styles.footerText}>BUSINESS GROWTH OS</Text>
+        <Animated.View
+          style={[
+            styles.spinnerArc,
+            {
+              transform: [{ rotate: spin }],
+            },
+          ]}
+        />
       </Animated.View>
     </Animated.View>
   );
@@ -236,77 +326,107 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 9999,
-    backgroundColor: '#F5FBF8',
+    backgroundColor: '#F8FAF9',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   topGlow: {
     position: 'absolute',
-    top: -120,
-    right: -80,
+    top: -100,
+    right: -60,
     width: 320,
     height: 320,
     borderRadius: 160,
-    backgroundColor: 'rgba(11, 144, 66, 0.06)',
+    backgroundColor: 'rgba(0, 159, 80, 0.08)',
   },
   bottomGlow: {
     position: 'absolute',
-    bottom: -140,
-    left: -90,
-    width: 360,
-    height: 360,
-    borderRadius: 180,
-    backgroundColor: 'rgba(52, 211, 153, 0.08)',
+    bottom: -120,
+    left: -70,
+    width: 340,
+    height: 340,
+    borderRadius: 170,
+    backgroundColor: 'rgba(52, 211, 153, 0.09)',
   },
   centerBlock: {
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 40,
   },
-  haloWrap: {
-    width: 140,
-    height: 140,
+  mascotWrap: {
+    width: 170,
+    height: 160,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: 16,
   },
   haloRing: {
     position: 'absolute',
-    width: 126,
-    height: 126,
-    borderRadius: 40,
-    backgroundColor: '#009F50',
+    width: 154,
+    height: 154,
+    borderRadius: 50,
+    backgroundColor: 'rgba(0, 159, 80, 0.18)',
   },
-  squircle: {
-    width: 96,
-    height: 96,
+  mascotImage: {
+    width: 148,
+    height: 148,
     resizeMode: 'contain',
   },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
   wordmark: {
-    fontSize: 38,
+    fontSize: 42,
     fontWeight: '900',
-    color: '#0F2149',
-    letterSpacing: -1.1,
-    lineHeight: 44,
+    color: '#1E293B',
+    letterSpacing: -1,
+  },
+  arrowCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#009F50',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 3,
+  },
+  arrowIcon: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    lineHeight: 25,
+    textAlign: 'center',
   },
   tagline: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: '600',
-    color: '#4B6379',
-    marginTop: 4,
-    letterSpacing: -0.1,
+    color: '#475569',
+    letterSpacing: -0.2,
   },
   footer: {
     position: 'absolute',
-    bottom: 42,
+    bottom: 54,
     alignItems: 'center',
+    gap: 16,
   },
   footerText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#0B9042',
-    letterSpacing: 1.1,
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 2,
     textTransform: 'uppercase',
-    opacity: 0.75,
+  },
+  spinnerArc: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2.8,
+    borderColor: '#009F50',
+    borderTopColor: 'transparent',
+    borderRightColor: 'rgba(0, 159, 80, 0.3)',
   },
 });

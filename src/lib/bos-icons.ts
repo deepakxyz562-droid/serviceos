@@ -2,9 +2,9 @@
 export const BOS_FAVICON_SRC = '/bos/favicon-v2.ico';
 export const BOS_TOUCH_ICON_SRC = '/bos/logo-mark.png?v=20261013';
 
-export const BGOS_FAVICON_SRC = '/bgos/favicon.ico?v=20261201';
-export const BGOS_ICON_PNG_SRC = '/bgos/icon-192.png?v=20261201';
-export const BGOS_TOUCH_ICON_SRC = '/bgos/apple-touch-icon.png?v=20261201';
+export const BGOS_FAVICON_SRC = '/bgos/favicon.ico?v=20261202';
+export const BGOS_ICON_PNG_SRC = '/bgos/icon-192.png?v=20261202';
+export const BGOS_TOUCH_ICON_SRC = '/bgos/apple-touch-icon.png?v=20261202';
 
 /** Resolve legacy root-layout icons before hydration, only on the BOS host. */
 export function bosIconRedirect(product: string, pathname: string): string | null {

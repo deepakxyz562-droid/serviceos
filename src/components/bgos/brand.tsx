@@ -14,7 +14,7 @@ export function BgosRibbonIcon({ size = 36, className = '' }: { size?: number; c
       className={`relative shrink-0 flex items-center justify-center ${className}`}
     >
       <Image
-        src="/bgos/icon-squircle.png?v=20261130"
+        src="/bgos/icon-squircle.png?v=20261202"
         alt="BGOS Icon"
         width={size}
         height={size}
@@ -30,7 +30,7 @@ export function BgosRibbonIcon({ size = 36, className = '' }: { size?: number; c
  * BGOS Brand Identity Component
  * =============================
  * Renders the unified BGOS logo lockup (/bgos/primary-logo.png)
- * featuring the mascot + awning, BGOS growth-arrow wordmark, and tagline,
+ * featuring the mascot + swoosh, BGOS growth-arrow wordmark, and tagline,
  * or the compact squircle icon when collapsed.
  */
 export function BgosBrand({
@@ -50,14 +50,14 @@ export function BgosBrand({
     return <BgosRibbonIcon size={size} className={className} />;
   }
 
-  // Unified primary lockup natural aspect ratio: 960 x 867
-  const width = Math.round((size * 960) / 867);
+  // Unified primary lockup natural aspect ratio: 1020 x 454
+  const width = Math.round((size * 1020) / 454);
 
   if (themeAdaptive && !inverted) {
     return (
       <span className={`bgos-logo inline-flex items-center shrink-0 ${className}`}>
         <Image
-          src="/bgos/primary-logo.png?v=20261130"
+          src="/bgos/primary-logo.png?v=20261202"
           alt="BGOS — Grow your local business"
           width={width}
           height={size}
@@ -67,7 +67,7 @@ export function BgosBrand({
           className="object-contain dark:hidden"
         />
         <Image
-          src="/bgos/primary-logo-dark.png?v=20261130"
+          src="/bgos/primary-logo-dark.png?v=20261202"
           alt="BGOS — Grow your local business"
           width={width}
           height={size}
@@ -83,7 +83,7 @@ export function BgosBrand({
   return (
     <span className={`bgos-logo inline-flex items-center shrink-0 ${className}`}>
       <Image
-        src={inverted ? '/bgos/primary-logo-dark.png?v=20261130' : '/bgos/primary-logo.png?v=20261130'}
+        src={inverted ? '/bgos/primary-logo-dark.png?v=20261202' : '/bgos/primary-logo.png?v=20261202'}
         alt="BGOS — Grow your local business"
         width={width}
         height={size}

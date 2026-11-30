@@ -31,16 +31,16 @@ export async function generateMetadata({
         'Manage Google Business reviews, AI replies, local posts, leads, and appointments in one workspace.',
       icons: {
         icon: [
-          { url: '/bgos/favicon.ico?v=20261201', sizes: 'any' },
-          { url: '/bgos/icon.svg?v=20261201', type: 'image/svg+xml' },
-          { url: '/bgos/icon-192.png?v=20261201', sizes: '192x192', type: 'image/png' },
+          { url: '/bgos/favicon.ico?v=20261202', sizes: 'any' },
+          { url: '/bgos/icon.svg?v=20261202', type: 'image/svg+xml' },
+          { url: '/bgos/icon-192.png?v=20261202', sizes: '192x192', type: 'image/png' },
         ],
         apple: [
-          { url: '/bgos/apple-touch-icon.png?v=20261201', sizes: '180x180', type: 'image/png' },
+          { url: '/bgos/apple-touch-icon.png?v=20261202', sizes: '180x180', type: 'image/png' },
         ],
-        shortcut: '/bgos/favicon.ico?v=20261201',
+        shortcut: '/bgos/favicon.ico?v=20261202',
       },
-      manifest: '/bgos/manifest.webmanifest?v=20261201',
+      manifest: '/bgos/manifest.webmanifest?v=20261202',
     };
   }
   return {

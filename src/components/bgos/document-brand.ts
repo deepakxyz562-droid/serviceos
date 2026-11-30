@@ -21,10 +21,10 @@ export function useBgosDocumentBrand(active: boolean) {
       }
       elements.forEach(element => { saved.push({ element, attribute, value: element.getAttribute(attribute) }); element.setAttribute(attribute, value); });
     };
-    set('link[rel="icon"]', 'link', { rel: 'icon' }, 'href', '/bgos/icon-192.png?v=20261201');
-    set('link[rel="shortcut icon"]', 'link', { rel: 'shortcut icon' }, 'href', '/bgos/favicon.ico?v=20261201');
-    set('link[rel="apple-touch-icon"]', 'link', { rel: 'apple-touch-icon' }, 'href', '/bgos/apple-touch-icon.png?v=20261201');
-    set('link[rel="manifest"]', 'link', { rel: 'manifest' }, 'href', '/bgos/manifest.webmanifest?v=20261201');
+    set('link[rel="icon"]', 'link', { rel: 'icon' }, 'href', '/bgos/icon-192.png?v=20261202');
+    set('link[rel="shortcut icon"]', 'link', { rel: 'shortcut icon' }, 'href', '/bgos/favicon.ico?v=20261202');
+    set('link[rel="apple-touch-icon"]', 'link', { rel: 'apple-touch-icon' }, 'href', '/bgos/apple-touch-icon.png?v=20261202');
+    set('link[rel="manifest"]', 'link', { rel: 'manifest' }, 'href', '/bgos/manifest.webmanifest?v=20261202');
     set('meta[name="theme-color"]', 'meta', { name: 'theme-color' }, 'content', '#009F50');
     return () => {
       document.title = previousTitle;
