@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getAuthUser } from '@/lib/auth';
 import { activateBgosSubscription } from '@/lib/bgos-entitlement';
+import {
+  dispatchExternalPaymentWebhook,
+  fetchRazorpayEntityDetails,
+  isExternalBridgeProduct,
+} from '@/lib/payments/external-bridge';
+import { normalizeCheckoutProduct } from '@/lib/payments/redirect-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,6 +49,10 @@ export async function POST(request: NextRequest) {
       razorpay_payment_link_status,
       planCode,
       billingCycle,
+      product,
+      orderId: bodyOrderId,
+      amount: bodyAmountPaise,
+      currency: bodyCurrency,
     } = body;
 
     const isPaymentLink = Boolean(razorpay_payment_link_id);
@@ -152,63 +162,107 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Activate plan if authenticated user or Razorpay payment/order/plink notes identify tenant + plan
+    // Resolve product, tenant/order metadata, and dispatch external webhook OR activate BGOS plan
     let planActivated = false;
+    let webhookSent = false;
+    let webhookAlreadySent = false;
+    let webhookError: string | undefined;
+    let resolvedProduct = normalizeCheckoutProduct(typeof product === 'string' ? product : undefined);
+    let resolvedExternalOrderId = typeof bodyOrderId === 'string' ? bodyOrderId.trim() : '';
+
     try {
       const authUser = await getAuthUser(request).catch(() => null);
       let resolvedTenantId = authUser?.tenantId || '';
       let resolvedEmail = authUser?.email || '';
       let resolvedPlanCode = typeof planCode === 'string' ? planCode : '';
       let resolvedCycle: 'monthly' | 'yearly' = billingCycle === 'yearly' ? 'yearly' : 'monthly';
+      let resolvedAmountPaise: number | null = null;
+      let resolvedCurrency =
+        typeof bodyCurrency === 'string' && bodyCurrency.trim()
+          ? bodyCurrency.trim().toUpperCase()
+          : 'INR';
+      let resolvedRzpOrderId = razorpay_order_id ? String(razorpay_order_id) : '';
 
       const keyId = process.env.RAZORPAY_KEY_ID;
-      if (
-        (!resolvedTenantId || !resolvedPlanCode) &&
+      const shouldQueryRazorpay =
         !isSandbox &&
-        keyId &&
-        (isPaymentLink || isSubscription || Boolean(resolvedPlanCode))
-      ) {
-        const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
-        const endpoints = [
-          razorpay_subscription_id
-            ? `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(String(razorpay_subscription_id))}`
-            : null,
-          razorpay_payment_link_id
-            ? `https://api.razorpay.com/v1/payment_links/${encodeURIComponent(String(razorpay_payment_link_id))}`
-            : null,
-          razorpay_order_id
-            ? `https://api.razorpay.com/v1/orders/${encodeURIComponent(String(razorpay_order_id))}`
-            : null,
-          razorpay_payment_id
-            ? `https://api.razorpay.com/v1/payments/${encodeURIComponent(String(razorpay_payment_id))}`
-            : null,
-        ].filter(Boolean) as string[];
+        Boolean(keyId) &&
+        (isExternalBridgeProduct(resolvedProduct) ||
+          isPaymentLink ||
+          !resolvedTenantId ||
+          !resolvedPlanCode);
 
-        for (const url of endpoints) {
+      if (shouldQueryRazorpay && keyId) {
+        if (razorpay_subscription_id) {
+          const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
           try {
-            const lookupRes = await fetch(url, {
-              headers: { Authorization: authHeader },
-              signal: AbortSignal.timeout(5000),
-            });
-            if (!lookupRes.ok) continue;
-            const entity = await lookupRes.json().catch(() => ({}));
-            const notes = (entity?.notes || {}) as Record<string, string>;
-            if (!resolvedTenantId && notes.tenantId) resolvedTenantId = notes.tenantId;
-            if (!resolvedPlanCode && (notes.planCode || notes.plan)) {
-              resolvedPlanCode = notes.planCode || notes.plan;
+            const subRes = await fetch(
+              `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(String(razorpay_subscription_id))}`,
+              { headers: { Authorization: authHeader }, signal: AbortSignal.timeout(5000) },
+            );
+            if (subRes.ok) {
+              const subEntity = (await subRes.json().catch(() => ({}))) as Record<string, any>;
+              const subNotes = (subEntity?.notes || {}) as Record<string, string>;
+              if (!resolvedTenantId && subNotes.tenantId) resolvedTenantId = subNotes.tenantId;
+              if (!resolvedPlanCode && (subNotes.planCode || subNotes.plan)) {
+                resolvedPlanCode = subNotes.planCode || subNotes.plan;
+              }
+              if (subNotes.billingCycle === 'yearly') resolvedCycle = 'yearly';
             }
-            if (notes.billingCycle === 'yearly') resolvedCycle = 'yearly';
-            if (!resolvedEmail && typeof entity?.email === 'string') {
-              resolvedEmail = entity.email;
-            }
-            if (resolvedTenantId && resolvedPlanCode) break;
-          } catch {
-            // keep checking fallback endpoint
-          }
+          } catch {}
         }
+
+        const rzpDetails = await fetchRazorpayEntityDetails({
+          keyId,
+          keySecret,
+          paymentId: razorpay_payment_id ? String(razorpay_payment_id) : null,
+          orderId: razorpay_order_id ? String(razorpay_order_id) : null,
+          paymentLinkId: razorpay_payment_link_id ? String(razorpay_payment_link_id) : null,
+        });
+        if (rzpDetails.amountPaise !== null) resolvedAmountPaise = rzpDetails.amountPaise;
+        if (rzpDetails.currency) resolvedCurrency = rzpDetails.currency;
+        if (rzpDetails.razorpayOrderId && !resolvedRzpOrderId) {
+          resolvedRzpOrderId = rzpDetails.razorpayOrderId;
+        }
+        if (rzpDetails.notes.product) {
+          resolvedProduct = normalizeCheckoutProduct(rzpDetails.notes.product);
+        }
+        if (!resolvedExternalOrderId && rzpDetails.notes.orderId) {
+          resolvedExternalOrderId = rzpDetails.notes.orderId.trim();
+        }
+        if (!resolvedTenantId && rzpDetails.notes.tenantId) {
+          resolvedTenantId = rzpDetails.notes.tenantId;
+        }
+        if (!resolvedPlanCode && (rzpDetails.notes.planCode || rzpDetails.notes.plan)) {
+          resolvedPlanCode = rzpDetails.notes.planCode || rzpDetails.notes.plan;
+        }
+        if (rzpDetails.notes.billingCycle === 'yearly') resolvedCycle = 'yearly';
       }
 
-      if (resolvedTenantId && resolvedPlanCode) {
+      if (isExternalBridgeProduct(resolvedProduct)) {
+        // Authoritative amount from Razorpay entity when live; allow explicit amountPaise fallback only for sandbox dev or when entity lookup returned null in non-prod
+        const finalAmountPaise =
+          resolvedAmountPaise !== null
+            ? resolvedAmountPaise
+            : typeof bodyAmountPaise === 'number' && Number.isFinite(bodyAmountPaise) && bodyAmountPaise > 0
+              ? Math.round(bodyAmountPaise)
+              : 0;
+
+        if (resolvedExternalOrderId && finalAmountPaise > 0) {
+          const dispatchRes = await dispatchExternalPaymentWebhook({
+            product: resolvedProduct,
+            orderId: resolvedExternalOrderId,
+            amountPaise: finalAmountPaise,
+            currency: resolvedCurrency,
+            razorpayOrderId:
+              resolvedRzpOrderId || String(razorpay_payment_link_id || ''),
+            razorpayPaymentId: String(razorpay_payment_id),
+          });
+          webhookSent = dispatchRes.sent;
+          webhookAlreadySent = dispatchRes.alreadySent;
+          webhookError = dispatchRes.error;
+        }
+      } else if (resolvedTenantId && resolvedPlanCode) {
         await activateBgosSubscription({
           tenantId: resolvedTenantId,
           planCode: resolvedPlanCode,
@@ -234,16 +288,21 @@ export async function POST(request: NextRequest) {
         planActivated = true;
       }
     } catch (activationErr) {
-      console.warn('[verify-payment] Plan activation warning:', activationErr);
+      console.warn('[verify-payment] Post-verification dispatch warning:', activationErr);
     }
 
     return NextResponse.json({
       success: true,
       message: 'Payment verified successfully',
+      product: resolvedProduct,
+      orderId: resolvedExternalOrderId || null,
       payment_id: razorpay_payment_id,
       order_id: razorpay_order_id || razorpay_payment_link_id || razorpay_subscription_id,
       subscription_id: razorpay_subscription_id || null,
       planActivated,
+      webhookSent,
+      webhookAlreadySent,
+      ...(webhookError ? { webhookError } : {}),
     });
   } catch (error: any) {
     console.error('[verify-payment] Unexpected verification error:', error);

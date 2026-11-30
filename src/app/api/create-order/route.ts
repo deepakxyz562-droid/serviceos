@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import Razorpay from 'razorpay';
 import { getAuthUser, getProductAppUrl } from '@/lib/auth';
 import { createRazorpaySubscription } from '@/lib/razorpay-subscriptions';
+import {
+  getExternalProductUiMeta,
+  normalizeCheckoutProduct,
+} from '@/lib/payments/redirect-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,15 +57,36 @@ export async function POST(request: NextRequest) {
     const authUser = await getAuthUser(request).catch(() => null);
     const currency = (body.currency || 'INR').toUpperCase();
     const receipt = body.receipt || `rcpt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const notes = {
+    const rawProduct =
+      typeof body.product === 'string' && body.product.trim()
+        ? body.product.trim()
+        : typeof body.notes?.product === 'string' && body.notes.product.trim()
+          ? body.notes.product.trim()
+          : '';
+    const resolvedProduct = normalizeCheckoutProduct(rawProduct);
+    const externalOrderId = String(body.orderId || body.notes?.orderId || '').trim();
+    const externalMeta = getExternalProductUiMeta(resolvedProduct);
+    const rawRedirectUrl =
+      typeof body.redirectUrl === 'string' && body.redirectUrl.trim()
+        ? body.redirectUrl.trim()
+        : typeof body.notes?.redirectUrl === 'string'
+          ? body.notes.redirectUrl.trim()
+          : '';
+
+    const notes: Record<string, any> = {
       ...(body.notes || {}),
+      ...(rawProduct ? { product: resolvedProduct } : {}),
       planCode: body.planCode || body.plan || body.notes?.planCode || '',
-      ...(authUser?.tenantId && !body.notes?.tenantId ? { tenantId: authUser.tenantId } : {}),
+      ...(externalOrderId ? { orderId: externalOrderId } : {}),
+      ...(authUser?.tenantId && !body.notes?.tenantId && !externalMeta
+        ? { tenantId: authUser.tenantId }
+        : {}),
     };
 
     const normalizedPlanCode = String(notes.planCode || '').toLowerCase();
     const billingCycle = notes.billingCycle === 'yearly' || body.billingCycle === 'yearly' ? 'yearly' : 'monthly';
     const shouldUseRecurringSubscription =
+      !externalMeta &&
       body.recurring !== false &&
       currency === 'INR' &&
       amount >= 10000 && // exclude ₹1 verification micro-payments
@@ -139,8 +164,23 @@ export async function POST(request: NextRequest) {
     try {
       const appUrl = getProductAppUrl(
         request,
-        body?.product === 'bgos' || body?.notes?.product === 'bgos' ? 'bgos' : undefined
+        resolvedProduct === 'bgos' ? 'bgos' : undefined
       );
+      const callbackParams = new URLSearchParams({
+        plan: String(notes.planCode || 'starter'),
+        status: 'success',
+      });
+      if (resolvedProduct !== 'bgos') {
+        callbackParams.set('product', resolvedProduct);
+        callbackParams.set('amount', (amount / 100).toFixed(2));
+      }
+      if (externalOrderId) callbackParams.set('orderId', externalOrderId);
+      if (rawRedirectUrl) callbackParams.set('redirectUrl', rawRedirectUrl);
+
+      const linkDescription = externalMeta
+        ? `${externalMeta.brandName} Order${externalOrderId ? ` ${externalOrderId}` : ''}`
+        : `BGOS ${notes.planCode ? String(notes.planCode).toUpperCase() : 'Subscription'} Plan`;
+
       const plinkRes = await fetch('https://api.razorpay.com/v1/payment_links', {
         method: 'POST',
         headers: {
@@ -150,9 +190,9 @@ export async function POST(request: NextRequest) {
         body: JSON.stringify({
           amount,
           currency,
-          description: `BGOS ${notes.planCode ? String(notes.planCode).toUpperCase() : 'Subscription'} Plan`,
+          description: linkDescription,
           notes,
-          callback_url: `${appUrl}/checkout/razorpay?plan=${encodeURIComponent(notes.planCode || 'starter')}&status=success`,
+          callback_url: `${appUrl}/checkout/razorpay?${callbackParams.toString()}`,
           callback_method: 'get',
         }),
       });

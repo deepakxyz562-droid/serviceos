@@ -5,6 +5,11 @@ import Script from 'next/script';
 import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, ShieldCheck, Zap, AlertCircle, ArrowLeft, Loader2, RefreshCw, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  buildSafeExternalRedirectUrl,
+  getExternalProductUiMeta,
+  normalizeCheckoutProduct,
+} from '@/lib/payments/redirect-url';
 
 const PLAN_INFO: Record<string, { name: string; priceInr: number; desc: string; features: string[] }> = {
   starter: {
@@ -85,16 +90,44 @@ function loadRazorpayScript(): Promise<boolean> {
 
 function RazorpayCheckoutContent() {
   const searchParams = useSearchParams();
-  const planCode = (searchParams.get('plan') || 'starter').toLowerCase();
+  const product = normalizeCheckoutProduct(searchParams.get('product'));
+  const externalMeta = getExternalProductUiMeta(product);
+  const isExternalProduct = Boolean(externalMeta);
+  const externalOrderId = (searchParams.get('orderId') || '').trim();
+  const rawRedirectUrl = (searchParams.get('redirectUrl') || '').trim();
+  const planCode = (searchParams.get('plan') || (isExternalProduct ? 'order' : 'starter')).toLowerCase();
   const billingCycle = searchParams.get('billingCycle') === 'yearly' ? 'yearly' : 'monthly';
   const token = searchParams.get('token');
   const ticket = searchParams.get('ticket');
-  const customAmount = Number(searchParams.get('amount'));
+  const parsedAmount = Number(searchParams.get('amount'));
+  const customAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
+
+  const successRedirectUrl = React.useMemo(
+    () =>
+      buildSafeExternalRedirectUrl({
+        redirectUrl: rawRedirectUrl,
+        product,
+        orderId: externalOrderId,
+        status: 'success',
+      }),
+    [rawRedirectUrl, product, externalOrderId],
+  );
+
+  const failedRedirectUrl = React.useMemo(
+    () =>
+      buildSafeExternalRedirectUrl({
+        redirectUrl: rawRedirectUrl,
+        product,
+        orderId: externalOrderId,
+        status: 'failed',
+      }),
+    [rawRedirectUrl, product, externalOrderId],
+  );
 
   // Exchange 60s mobile handoff ticket for HTTP-only session cookie once (and await before authenticated calls)
   const handoffPromiseRef = React.useRef<Promise<void> | null>(null);
   const ensureTicketExchanged = React.useCallback(() => {
-    if (!ticket || token) return Promise.resolve();
+    if (isExternalProduct || !ticket || token) return Promise.resolve();
     if (!handoffPromiseRef.current) {
       handoffPromiseRef.current = fetch('/api/bgos/mobile-auth/handoff', {
         method: 'PUT',
@@ -105,26 +138,53 @@ function RazorpayCheckoutContent() {
         .catch(() => undefined);
     }
     return handoffPromiseRef.current;
-  }, [ticket, token]);
+  }, [isExternalProduct, ticket, token]);
 
   useEffect(() => {
     void ensureTicketExchanged();
   }, [ensureTicketExchanged]);
 
-  const plan = PLAN_INFO[planCode] || {
-    name: `${planCode.toUpperCase()} Plan`,
-    priceInr: customAmount > 0 ? customAmount : 499,
-    desc: 'BGOS / FieserOS Subscription Plan',
-    features: ['Instant activation', 'Full system features included'],
-  };
+  const plan = isExternalProduct && externalMeta
+    ? {
+        name: externalOrderId ? `Order ${externalOrderId}` : externalMeta.brandName,
+        priceInr: customAmount > 0 ? customAmount : 1,
+        desc: `${externalMeta.brandName} One-Time Payment`,
+        features: [
+          `Order Reference: ${externalOrderId || 'Standard Order'}`,
+          'Instant payment confirmation via FieserOS',
+          'Supports UPI, QR, Cards & Netbanking',
+        ],
+      }
+    : PLAN_INFO[planCode] || {
+        name: `${planCode.toUpperCase()} Plan`,
+        priceInr: customAmount > 0 ? customAmount : 499,
+        desc: 'BGOS / FieserOS Subscription Plan',
+        features: ['Instant activation', 'Full system features included'],
+      };
 
   const finalPriceInr =
     customAmount > 0
       ? customAmount
-      : billingCycle === 'yearly'
+      : !isExternalProduct && billingCycle === 'yearly'
         ? plan.priceInr * 10
         : plan.priceInr;
   const amountPaise = Math.round(finalPriceInr * 100);
+  const formattedPriceInr = finalPriceInr.toLocaleString('en-IN', {
+    minimumFractionDigits: Number.isInteger(finalPriceInr) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+
+  const redirectToExternal = React.useCallback(
+    (status: 'success' | 'failed') => {
+      if (!isExternalProduct) return;
+      const target = status === 'success' ? successRedirectUrl : failedRedirectUrl;
+      if (!target) return;
+      try {
+        window.location.assign(target);
+      } catch {}
+    },
+    [isExternalProduct, successRedirectUrl, failedRedirectUrl],
+  );
 
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -182,6 +242,10 @@ function RazorpayCheckoutContent() {
             razorpay_signature: signature,
             planCode,
             billingCycle,
+            product,
+            ...(externalOrderId ? { orderId: externalOrderId } : {}),
+            amount: amountPaise,
+            currency: 'INR',
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -191,8 +255,14 @@ function RazorpayCheckoutContent() {
             razorpay_payment_id: paymentId,
             razorpay_order_id: data.order_id || orderId || paymentLinkId,
           });
+          if (isExternalProduct && successRedirectUrl) {
+            setTimeout(() => redirectToExternal('success'), 600);
+          }
         } else {
           setError(data.error || 'Payment signature verification failed. Please retry.');
+          if (isExternalProduct && failedRedirectUrl) {
+            setTimeout(() => redirectToExternal('failed'), 1200);
+          }
         }
       } catch (err: any) {
         if (!cancelled) {
@@ -206,7 +276,7 @@ function RazorpayCheckoutContent() {
     return () => {
       cancelled = true;
     };
-  }, [searchParams, authHeaders, planCode, billingCycle, ensureTicketExchanged]);
+  }, [searchParams, authHeaders, planCode, billingCycle, product, externalOrderId, amountPaise, isExternalProduct, successRedirectUrl, failedRedirectUrl, redirectToExternal, ensureTicketExchanged]);
 
   const userPrefill = React.useMemo(() => {
     let email = searchParams.get('email') || '';
@@ -245,13 +315,16 @@ function RazorpayCheckoutContent() {
           currency: 'INR',
           planCode,
           billingCycle,
-          product: 'bgos',
-          recurring: true,
+          product,
+          ...(externalOrderId ? { orderId: externalOrderId } : {}),
+          ...(rawRedirectUrl ? { redirectUrl: rawRedirectUrl } : {}),
+          recurring: !isExternalProduct,
           notes: {
             plan: planCode,
             planCode,
             billingCycle,
-            product: 'bgos',
+            product,
+            ...(externalOrderId ? { orderId: externalOrderId } : {}),
           },
         }),
       });
@@ -259,7 +332,7 @@ function RazorpayCheckoutContent() {
       const orderData = await orderRes.json();
       if (!orderRes.ok || (!orderData?.subscription_id && !orderData?.order_id)) {
         clearTimeout(watchdog);
-        throw new Error(orderData?.error || 'Subscription checkout initialization failed');
+        throw new Error(orderData?.error || 'Checkout initialization failed');
       }
 
       if (orderData.payment_link_url) {
@@ -280,6 +353,10 @@ function RazorpayCheckoutContent() {
             razorpay_signature: 'sandbox_verified',
             planCode,
             billingCycle,
+            product,
+            ...(externalOrderId ? { orderId: externalOrderId } : {}),
+            amount: amountPaise,
+            currency: 'INR',
           }),
         });
         const verifyData = await verifyRes.json();
@@ -289,8 +366,14 @@ function RazorpayCheckoutContent() {
             razorpay_payment_id: simPaymentId,
             isSandbox: true,
           });
+          if (isExternalProduct && successRedirectUrl) {
+            setTimeout(() => redirectToExternal('success'), 600);
+          }
         } else {
           setError(verifyData.error || 'Verification failed');
+          if (isExternalProduct && failedRedirectUrl) {
+            setTimeout(() => redirectToExternal('failed'), 1200);
+          }
         }
         setBusy(false);
         return;
@@ -314,8 +397,10 @@ function RazorpayCheckoutContent() {
 
       const options: Record<string, any> = {
         key: keyId,
-        name: 'BGOS / FieserOS',
-        description: `${plan.name} (${billingCycle === 'yearly' ? 'Yearly Auto-Pay' : 'Monthly Auto-Pay'}) · ₹${finalPriceInr.toLocaleString('en-IN')}`,
+        name: externalMeta ? externalMeta.brandName : 'BGOS / FieserOS',
+        description: externalMeta
+          ? `${externalMeta.brandName}${externalOrderId ? ` · Order ${externalOrderId}` : ''} · ₹${formattedPriceInr}`
+          : `${plan.name} (${billingCycle === 'yearly' ? 'Yearly Auto-Pay' : 'Monthly Auto-Pay'}) · ₹${formattedPriceInr}`,
         theme: { color: '#009F50' },
         prefill: {
           name: userPrefill.name || '',
@@ -346,6 +431,10 @@ function RazorpayCheckoutContent() {
                 razorpay_signature: resp.razorpay_signature,
                 planCode,
                 billingCycle,
+                product,
+                ...(externalOrderId ? { orderId: externalOrderId } : {}),
+                amount: amountPaise,
+                currency: 'INR',
               }),
             });
 
@@ -355,8 +444,14 @@ function RazorpayCheckoutContent() {
                 ...resp,
                 razorpay_order_id: resp.razorpay_order_id || resp.razorpay_subscription_id,
               });
+              if (isExternalProduct && successRedirectUrl) {
+                setTimeout(() => redirectToExternal('success'), 600);
+              }
             } else {
               setError(verifyData.error || 'Payment signature verification failed');
+              if (isExternalProduct && failedRedirectUrl) {
+                setTimeout(() => redirectToExternal('failed'), 1200);
+              }
             }
           } catch (err: any) {
             setError(err?.message || 'Verification failed');
@@ -380,6 +475,9 @@ function RazorpayCheckoutContent() {
         setBusy(false);
         const desc = resp?.error?.description || resp?.error?.reason || 'Payment was unsuccessful. Please retry or choose another method.';
         setError(desc);
+        if (isExternalProduct && failedRedirectUrl) {
+          setTimeout(() => redirectToExternal('failed'), 1200);
+        }
       });
       rzpInstance.open();
     } catch (err: any) {
@@ -397,9 +495,11 @@ function RazorpayCheckoutContent() {
           <div className="w-12 h-12 mx-auto rounded-full bg-[#009F50]/30 border border-[#34D399]/40 flex items-center justify-center mb-3">
             <Zap className="size-6 text-[#34D399]" />
           </div>
-          <h1 className="text-xl font-bold tracking-tight">BGOS Secure Checkout</h1>
+          <h1 className="text-xl font-bold tracking-tight">
+            {externalMeta ? externalMeta.checkoutTitle : 'BGOS Secure Checkout'}
+          </h1>
           <p className="text-xs text-emerald-200 mt-1">
-            Auto-Pay Subscription · UPI AutoPay, Cards &amp; Netbanking
+            {externalMeta ? externalMeta.subtitle : 'Auto-Pay Subscription · UPI AutoPay, Cards & Netbanking'}
           </p>
         </div>
 
@@ -410,7 +510,9 @@ function RazorpayCheckoutContent() {
               <Loader2 className="size-10 mx-auto animate-spin text-[#009F50]" />
               <p className="text-base font-bold text-slate-900">Verifying Payment…</p>
               <p className="text-xs text-slate-500">
-                Confirming payment signature and activating your BGOS plan.
+                {externalMeta
+                  ? `Confirming payment signature for ${externalMeta.brandName}.`
+                  : 'Confirming payment signature and activating your BGOS plan.'}
               </p>
             </div>
           ) : paymentSuccess ? (
@@ -421,11 +523,31 @@ function RazorpayCheckoutContent() {
               <div className="space-y-1">
                 <h2 className="text-2xl font-black text-slate-900 tracking-tight">Payment Successful!</h2>
                 <p className="text-sm text-slate-600">
-                  Your business has been upgraded to <strong>{plan.name}</strong>.
+                  {externalMeta ? (
+                    <>
+                      Your payment for <strong>{externalMeta.brandName}</strong>
+                      {externalOrderId ? (
+                        <>
+                          {' '}
+                          (Order <strong>{externalOrderId}</strong>)
+                        </>
+                      ) : null}{' '}
+                      is confirmed.
+                    </>
+                  ) : (
+                    <>
+                      Your business has been upgraded to <strong>{plan.name}</strong>.
+                    </>
+                  )}
                 </p>
               </div>
 
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 text-left text-xs font-mono text-slate-700 space-y-1.5">
+                {externalOrderId ? (
+                  <div>
+                    <span className="font-semibold text-slate-900">App Order ID:</span> {externalOrderId}
+                  </div>
+                ) : null}
                 <div>
                   <span className="font-semibold text-slate-900">Payment ID:</span> {paymentSuccess.razorpay_payment_id}
                 </div>
@@ -433,7 +555,7 @@ function RazorpayCheckoutContent() {
                   <span className="font-semibold text-slate-900">Order ID:</span> {paymentSuccess.razorpay_order_id}
                 </div>
                 <div>
-                  <span className="font-semibold text-slate-900">Amount Paid:</span> ₹{finalPriceInr.toLocaleString('en-IN')}
+                  <span className="font-semibold text-slate-900">Amount Paid:</span> ₹{formattedPriceInr}
                 </div>
               </div>
 
@@ -441,6 +563,14 @@ function RazorpayCheckoutContent() {
                 <Button
                   className="w-full bg-[#009F50] hover:bg-[#008A45] text-white font-bold h-12 text-base rounded-xl"
                   onClick={() => {
+                    if (isExternalProduct) {
+                      if (successRedirectUrl) {
+                        redirectToExternal('success');
+                      } else if (window.opener) {
+                        window.close();
+                      }
+                      return;
+                    }
                     try {
                       window.location.href = 'bgos://billing?status=success';
                     } catch {}
@@ -453,7 +583,7 @@ function RazorpayCheckoutContent() {
                     }, 400);
                   }}
                 >
-                  Return to BGOS App
+                  {externalMeta ? externalMeta.returnLabel : 'Return to BGOS App'}
                 </Button>
               </div>
             </div>
@@ -464,7 +594,7 @@ function RazorpayCheckoutContent() {
                   ⚡ Live Gateway Verification Mode (₹1 Micro-Payment)
                 </div>
               )}
-              {/* Plan Card */}
+              {/* Plan / Order Card */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                 <div className="flex justify-between items-baseline">
                   <div>
@@ -473,14 +603,18 @@ function RazorpayCheckoutContent() {
                   </div>
                   <div className="text-right">
                     <span className="text-2xl font-black text-[#009F50]">
-                      ₹{finalPriceInr.toLocaleString('en-IN')}
+                      ₹{formattedPriceInr}
                     </span>
-                    <span className="text-xs text-muted-foreground"> / {billingCycle === 'yearly' ? 'year' : 'month'}</span>
+                    {!isExternalProduct ? (
+                      <span className="text-xs text-muted-foreground"> / {billingCycle === 'yearly' ? 'year' : 'month'}</span>
+                    ) : null}
                   </div>
                 </div>
 
                 <div className="border-t border-slate-200 pt-3 space-y-2">
-                  <p className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Included with plan:</p>
+                  <p className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                    {isExternalProduct ? 'Order Summary:' : 'Included with plan:'}
+                  </p>
                   <ul className="space-y-1.5">
                     {plan.features.map((feat) => (
                       <li key={feat} className="flex items-center gap-2 text-xs text-slate-700">
@@ -497,7 +631,9 @@ function RazorpayCheckoutContent() {
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="size-5 text-[#009F50] shrink-0" />
                   <div>
-                    <span className="font-bold">UPI AutoPay &amp; Card Auto-Renewal</span>
+                    <span className="font-bold">
+                      {isExternalProduct ? 'One-Time Instant Checkout' : 'UPI AutoPay & Card Auto-Renewal'}
+                    </span>
                     <p className="text-[11px] text-emerald-700">Google Pay, PhonePe, Paytm, RuPay, Visa, MC</p>
                   </div>
                 </div>
@@ -532,6 +668,15 @@ function RazorpayCheckoutContent() {
                   >
                     <RefreshCw className="size-4 mr-2" /> Retry Payment
                   </Button>
+                  {isExternalProduct && failedRedirectUrl ? (
+                    <Button
+                      variant="ghost"
+                      className="w-full text-red-700 hover:bg-red-100 font-bold h-9 text-xs rounded-lg"
+                      onClick={() => redirectToExternal('failed')}
+                    >
+                      {externalMeta?.returnLabel || 'Return to App'}
+                    </Button>
+                  ) : null}
                 </div>
               )}
 
@@ -548,7 +693,7 @@ function RazorpayCheckoutContent() {
                       Opening Secure Checkout…
                     </>
                   ) : (
-                    `Complete Payment — ₹${finalPriceInr.toLocaleString('en-IN')}`
+                    `Complete Payment — ₹${formattedPriceInr}`
                   )}
                 </Button>
 

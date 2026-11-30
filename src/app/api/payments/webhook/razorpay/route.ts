@@ -5,6 +5,11 @@ import { parsePaymentSettings } from '@/app/api/settings/payment-integrations/ro
 import { activateBgosSubscription } from '@/lib/bgos-entitlement';
 import { logBillingEvent } from '@/lib/billing-events';
 import { cache } from '@/lib/cache';
+import {
+  dispatchExternalPaymentWebhook,
+  isExternalBridgeProduct,
+} from '@/lib/payments/external-bridge';
+import { normalizeCheckoutProduct } from '@/lib/payments/redirect-url';
 
 function verifyRazorpayWebhookSig(rawBody: string, signature: string | null, secret: string): boolean {
   if (!signature || !secret) return false;
@@ -177,12 +182,46 @@ export async function POST(request: NextRequest) {
       const paymentId = paymentEntity?.id || 'unknown';
       const orderId = orderEntity?.id || paymentEntity?.order_id || paymentLinkEntity?.id || null;
       const paymentMethod = paymentEntity?.method || 'online';
+      const noteProduct = normalizeCheckoutProduct(mergedNotes.product || mergedNotes.platform);
+
+      // 0b. External Product Bridge Payment (e.g. WaiterX) — idempotent backup if browser closed early
+      if (isExternalBridgeProduct(noteProduct)) {
+        const globalSecret = process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET;
+        if (!globalSecret || !verifyRazorpayWebhookSig(rawBody, signature, globalSecret)) {
+          console.warn('[razorpay-webhook] External bridge webhook signature verification failed');
+          return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
+        }
+
+        const externalOrderId = String(mergedNotes.orderId || '').trim();
+        const amountPaise = Number(paymentEntity?.amount || orderEntity?.amount || paymentLinkEntity?.amount || 0);
+        const currency = String(paymentEntity?.currency || orderEntity?.currency || 'INR').toUpperCase();
+
+        if (externalOrderId && paymentId !== 'unknown' && orderId && amountPaise > 0) {
+          const dispatchRes = await dispatchExternalPaymentWebhook({
+            product: noteProduct,
+            orderId: externalOrderId,
+            amountPaise,
+            currency,
+            razorpayOrderId: String(orderId),
+            razorpayPaymentId: String(paymentId),
+          });
+          return NextResponse.json({
+            status: 'ok',
+            product: noteProduct,
+            orderId: externalOrderId,
+            webhookSent: dispatchRes.sent,
+            alreadySent: dispatchRes.alreadySent,
+          });
+        }
+        return NextResponse.json({ status: 'ignored', reason: 'missing_external_order_metadata' });
+      }
 
       // 1. BGOS SaaS Subscription Activation (Razorpay INR)
       const isBgosPayment =
-        mergedNotes.platform === 'bgos' ||
-        mergedNotes.product === 'bgos' ||
-        (!invoiceId && Boolean(mergedNotes.planCode || mergedNotes.plan));
+        (!mergedNotes.product || noteProduct === 'bgos') &&
+        (mergedNotes.platform === 'bgos' ||
+          mergedNotes.product === 'bgos' ||
+          (!invoiceId && Boolean(mergedNotes.planCode || mergedNotes.plan)));
 
       if (isBgosPayment && tenantId) {
         const globalSecret = process.env.RAZORPAY_WEBHOOK_SECRET || process.env.RAZORPAY_KEY_SECRET;

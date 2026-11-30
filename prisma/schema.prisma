@@ -9771,3 +9771,24 @@ model PhotoStudioGeneration {
 
   @@index([tenantId, createdAt])
 }
+
+model ExternalPaymentBridgeDelivery {
+  id                String    @id @default(cuid())
+  product           String
+  externalOrderId   String
+  providerOrderId   String
+  providerPaymentId String
+  amountPaise       Int
+  currency          String    @default("INR")
+  webhookUrl        String
+  status            String    @default("sending") // sending | sent | failed
+  attempts          Int       @default(1)
+  httpStatus        Int?
+  lastError         String?
+  sentAt            DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([product, providerPaymentId])
+  @@index([product, externalOrderId])
+}
