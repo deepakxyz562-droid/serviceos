@@ -50,12 +50,12 @@ function GooglePlayIcon({ size = 20 }: { size?: number }) {
 
 function Logo({ height = 64 }: { height?: number }) {
   const [imgError, setImgError] = useState(false);
-  const width = Math.round((height * 960) / 867);
+  const width = Math.round((height * 1020) / 454);
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
       {!imgError ? (
         <img
-          src="/bgos/brand-lockup-header.png?v=20261130"
+          src="/bgos/brand-lockup-header.png?v=20261202"
           alt="BGOS — Grow your local business"
           width={width}
           height={height}
@@ -70,7 +70,7 @@ function Logo({ height = 64 }: { height?: number }) {
       ) : (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 900, fontSize: 22, color: '#00a854', letterSpacing: -0.5 }}>
           <img
-            src="/bgos/icon-squircle.png?v=20261130"
+            src="/bgos/icon-squircle.png?v=20261202"
             alt=""
             width={36}
             height={36}
@@ -536,7 +536,7 @@ export default function Landing() {
                       <div className={s.laptopScreenHeader}>
                         <div className={s.laptopBrandGroup}>
                           <img
-                            src="/bgos/icon-192.png?v=20261130"
+                            src="/bgos/icon-192.png?v=20261202"
                             alt="BGOS"
                             width={22}
                             height={22}
@@ -1106,7 +1106,7 @@ export default function Landing() {
                       )}
                     </div>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 14, padding: '4px 10px', background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                      <img src="/bgos/primary-logo.png?v=20261130" alt="BGOS" width={31} height={28} style={{ height: 28, width: 'auto', objectFit: 'contain' }} />
+                      <img src="/bgos/primary-logo.png?v=20261202" alt="BGOS" width={31} height={28} style={{ height: 28, width: 'auto', objectFit: 'contain' }} />
                       <span style={{ fontSize: 10.5, fontWeight: 700, color: '#132238' }}>BGOS Verified</span>
                     </div>
                   </div>
@@ -1544,7 +1544,7 @@ export default function Landing() {
         <div className={s.mobileStickyBar} role="region" aria-label="Quick app download">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
             <img
-              src="/bgos/icon-mark.png?v=20261130"
+              src="/bgos/icon-mark.png?v=20261202"
               alt="BGOS"
               width={32}
               height={32}
@@ -1597,7 +1597,7 @@ export default function Landing() {
               <X size={17} />
             </button>
             <img
-              src="/bgos/icon-192.png?v=20261130"
+              src="/bgos/icon-192.png?v=20261202"
               alt="BGOS App Icon"
               width={56}
               height={56}
