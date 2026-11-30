@@ -316,4 +316,37 @@ describe('BGOS GBP workspace identity sync and mobile rank fixes', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('paginates fetchAllGbpLocations across pages and returns all locations under one Google account', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (url: any) => {
+      const urlStr = String(url);
+      if (urlStr.includes('pageToken=page-2')) {
+        return new Response(
+          JSON.stringify({
+            locations: [{ name: 'accounts/acc-1/locations/loc-2', title: 'Kanvi Farmhouse' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          locations: [{ name: 'accounts/acc-1/locations/loc-1', title: 'Shifly' }],
+          nextPageToken: 'page-2',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as any;
+
+    try {
+      const { fetchAllGbpLocations } = await import('@/lib/gbp/live-discovery');
+      const all = await fetchAllGbpLocations('tok-live', 'accounts/acc-1');
+      expect(all.map((l) => [l.locationId, l.title])).toEqual([
+        ['loc-1', 'Shifly'],
+        ['loc-2', 'Kanvi Farmhouse'],
+      ]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

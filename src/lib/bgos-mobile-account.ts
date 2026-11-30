@@ -262,6 +262,20 @@ export async function resolveBgosMobileAccount(userId: string, workspaceId?: str
       }
     }
   }
+  // If no explicit workspaceId was requested and the user's current pointer is another product
+  // (e.g. Fieseros / BOS), prefer any existing dedicated BGOS workspace owned by this user.
+  if (!workspaceId && workspace?.productType !== 'bgos' && typeof (db as any).workspace?.findFirst === 'function') {
+    const dedicatedBgosWs = await Promise.resolve(
+      db.workspace.findFirst({
+        where: { ownerId: userId, productType: 'bgos' },
+        include: { tenant: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ).catch(() => null);
+    if (dedicatedBgosWs && !dedicatedBgosWs.tenant?.suspendedAt) {
+      workspace = dedicatedBgosWs;
+    }
+  }
   if (!workspace && user.tenantId) {
     workspace = await db.workspace.findFirst({ where: { tenantId: user.tenantId } });
   }

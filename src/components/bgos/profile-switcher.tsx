@@ -86,7 +86,7 @@ export function BgosProfileSwitcher() {
 
   const fetchProfiles = useCallback(async () => {
     try {
-      const res = await authFetch('/api/gbp/accounts/discover');
+      const res = await authFetch('/api/gbp/accounts/discover?refresh=1');
       if (res.ok) {
         const json = await res.json();
         setData(json);

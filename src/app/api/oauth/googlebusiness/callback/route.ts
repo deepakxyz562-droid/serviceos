@@ -6,6 +6,7 @@ import { logActivity } from '@/lib/activity-log';
 import { OAUTH_PROVIDERS } from '@/lib/channel-meta';
 import { invalidatePlacePayloadCacheForTenant } from '@/lib/social/google-connection-state';
 import { isSyntheticPlaceholderEmail } from '@/lib/emails/bgos/templates';
+import { fetchAllGbpAccounts, fetchAllGbpLocations } from '@/lib/gbp/live-discovery';
 
 /**
  * CRITICAL: OAuth callback routes MUST be dynamic. Without this, Next.js may
@@ -419,7 +420,7 @@ export async function GET(request: NextRequest) {
   const allFoundLocationNames: string[] = [];
 
   try {
-    accounts = await listGbpAccounts(accessToken);
+    accounts = await fetchAllGbpAccounts(accessToken);
   } catch (apiErr) {
     console.warn('[oauth/googlebusiness/callback] listGbpAccounts error:', apiErr);
     const errMsg = apiErr instanceof Error ? apiErr.message : String(apiErr);
@@ -510,9 +511,9 @@ export async function GET(request: NextRequest) {
   // actual publish targets — a single GBP account can manage many locations.
 
   for (const account of accounts) {
-    let locations: Array<{ name: string; title: string }>;
+    let locations: Awaited<ReturnType<typeof fetchAllGbpLocations>>;
     try {
-      locations = await listGbpLocations(accessToken, account.name);
+      locations = await fetchAllGbpLocations(accessToken, account.name);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.warn(
@@ -721,175 +722,6 @@ export async function GET(request: NextRequest) {
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
-
-/**
- * List the GBP accounts the user has access to.
- *
- *   GET https://mybusinessaccountmanagement.googleapis.com/v1/accounts
- *
- * Returns an array of { name: "accounts/123", accountName: "...", ... }.
- * The `name` field is the account's resource name — used as the parent
- * path for listing locations.
- *
- * Includes retry with exponential backoff for 429 (rate limit) errors.
- * The Google Business Profile API has a strict per-minute quota — if the
- * user tried multiple OAuth attempts, the quota may be exhausted.
- */
-async function listGbpAccounts(
-  accessToken: string,
-): Promise<Array<{ name: string; accountName: string }>> {
-  return fetchWithRetry(
-    'https://mybusinessaccountmanagement.googleapis.com/v1/accounts',
-    accessToken,
-    'List GBP accounts',
-  ).then(async (res) => {
-    const body = (await res.json()) as {
-      accounts?: Array<{ name: string; accountName: string }>;
-    };
-    return Array.isArray(body.accounts) ? body.accounts : [];
-  });
-}
-
-/**
- * List the locations under a GBP account.
- *
- *   GET https://mybusinessbusinessinformation.googleapis.com/v1/
- *       {accountName}/locations?readMask=name,title
- *
- * `readMask` is REQUIRED by the Business Information API — without it
- * the API returns a 400. We only need `name` (resource path) + `title`
- * (human-readable name).
- *
- * Includes retry with exponential backoff for 429 (rate limit) errors.
- */
-async function listGbpLocations(
-  accessToken: string,
-  accountName: string,
-): Promise<
-  Array<{
-    name: string;
-    title: string;
-    category?: string;
-    placeId?: string;
-    mapsUri?: string;
-    address?: string;
-    phone?: string;
-    website?: string;
-  }>
-> {
-  const url = new URL(
-    `https://mybusinessbusinessinformation.googleapis.com/v1/${accountName}/locations`,
-  );
-  url.searchParams.set(
-    'readMask',
-    'name,title,storefrontAddress,categories,metadata,websiteUri,phoneNumbers',
-  );
-  return fetchWithRetry(
-    url.toString(),
-    accessToken,
-    `List GBP locations for ${accountName}`,
-  ).then(async (res) => {
-    const body = (await res.json()) as {
-      locations?: Array<{
-        name?: string;
-        title?: string;
-        categories?: { primaryCategory?: { displayName?: string } };
-        metadata?: { placeId?: string; mapsUri?: string };
-        storefrontAddress?: {
-          addressLines?: string[];
-          locality?: string;
-          administrativeArea?: string;
-          postalCode?: string;
-          country?: string;
-        };
-        websiteUri?: string;
-        phoneNumbers?: Array<{ phoneNumber?: string }>;
-      }>;
-    };
-    return (body.locations || []).map((l) => {
-      const parts: string[] = [];
-      if (l.storefrontAddress?.addressLines) parts.push(...l.storefrontAddress.addressLines);
-      if (l.storefrontAddress?.locality) parts.push(l.storefrontAddress.locality);
-      if (l.storefrontAddress?.administrativeArea) parts.push(l.storefrontAddress.administrativeArea);
-      if (l.storefrontAddress?.postalCode) parts.push(l.storefrontAddress.postalCode);
-      if (l.storefrontAddress?.country) parts.push(l.storefrontAddress.country);
-
-      return {
-        name: l.name || '',
-        title: l.title || '',
-        category: l.categories?.primaryCategory?.displayName,
-        placeId: l.metadata?.placeId,
-        mapsUri: l.metadata?.mapsUri,
-        address: parts.length > 0 ? parts.join(', ') : undefined,
-        phone: l.phoneNumbers?.[0]?.phoneNumber,
-        website: l.websiteUri,
-      };
-    });
-  });
-}
-
-/**
- * Fetch helper with retry + exponential backoff for 429 (rate limit) errors.
- *
- * Google's Business Profile API has a strict per-minute quota. If the user
- * tried multiple OAuth attempts, the quota may be exhausted. This helper:
- *   1. Makes the fetch request
- *   2. If 429: waits 2s, then 4s, then 8s (3 retries max)
- *   3. If still 429 after 3 retries: throws a user-friendly error
- *   4. If any other non-ok status: throws immediately (no retry)
- *   5. If ok: returns the response
- */
-async function fetchWithRetry(
-  url: string,
-  accessToken: string,
-  label: string,
-  maxRetries = 3,
-): Promise<Response> {
-  let lastError: Error | null = null;
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-      },
-    });
-
-    if (res.ok) {
-      return res;
-    }
-
-    // If 429 (rate limit):
-    if (res.status === 429) {
-      const text = await res.text().catch(() => '');
-      const isHardZeroQuota =
-        text.includes("limit 'Requests per minute'") ||
-        text.includes('Quota exceeded');
-
-      if (isHardZeroQuota || attempt >= maxRetries) {
-        throw new Error(
-          `Google's Business Profile API rate limit exceeded. Please wait 1 minute and try again. ` +
-            `(Last response: ${text.slice(0, 200)})`,
-        );
-      }
-
-      const backoffMs = Math.pow(2, attempt + 1) * 1000; // 2s, 4s
-      console.warn(
-        `[oauth/googlebusiness/callback] ${label} got 429 (attempt ${attempt + 1}/${maxRetries}). ` +
-          `Waiting ${backoffMs}ms before retry...`,
-      );
-      await new Promise((resolve) => setTimeout(resolve, backoffMs));
-      continue;
-    }
-
-    // Non-429 error → throw immediately
-    const text = await res.text().catch(() => '');
-    throw new Error(`${label} failed (HTTP ${res.status}): ${text.slice(0, 300)}`);
-  }
-
-  throw lastError || new Error(`${label} failed after ${maxRetries} retries`);
-}
 
 /**
  * List the admins (managers/owners) for a GBP account.

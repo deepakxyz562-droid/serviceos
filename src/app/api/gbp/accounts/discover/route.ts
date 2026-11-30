@@ -15,7 +15,12 @@ import { normalizeRegionState } from '@/lib/bgos-business-sanitizers';
 import { invalidateBusinessIntelligence } from '@/lib/business-intelligence/service';
 import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { fetchGoogleBusinessPlaceDetails } from '@/lib/social/adapters/googlebusiness';
-import { locationsMatch, syncWorkspaceBusinessIdentity } from '@/lib/bgos-workspace-identity-sync';
+import {
+  locationsMatch,
+  normalizeGbpLocationKey,
+  syncWorkspaceBusinessIdentity,
+} from '@/lib/bgos-workspace-identity-sync';
+import { syncLiveGbpLocationsForUser } from '@/lib/gbp/live-discovery';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,39 +44,12 @@ export async function GET(request: NextRequest) {
     const rawRefresh = String(request.nextUrl.searchParams.get('refresh') || '').toLowerCase();
     const refreshLive = rawRefresh === '1' || rawRefresh === 'true';
 
-    if (refreshLive) {
-      const liveAccount = await prepareGoogleAccount(tenantId).catch(() => null);
-      if (liveAccount) {
-        const liveDetails = await fetchGoogleBusinessPlaceDetails(liveAccount, { forceRefresh: true }).catch(() => null);
-        if (liveDetails?.liveTitleFetched && liveDetails.title) {
-          await syncWorkspaceBusinessIdentity({
-            tenantId,
-            locationId: liveAccount.accountId,
-            title: liveDetails.title,
-            category: liveDetails.category,
-            address: liveDetails.address,
-            city: liveDetails.city,
-            country: liveDetails.regionCode,
-            placeId: liveDetails.placeId,
-            source: 'gbp_live_sync',
-          }).catch(() => {});
-        }
-      }
-    }
-
-    const tenant = await db.tenant.findUnique({
+    let tenant = await db.tenant.findUnique({
       where: { id: user.tenantId },
       select: { id: true, name: true, phone: true, settingsJson: true },
     });
 
-    let tenantSettings: Record<string, any> = {};
-    if (tenant?.settingsJson) {
-      try {
-        tenantSettings = JSON.parse(tenant.settingsJson);
-      } catch {}
-    }
-
-    const userWorkspaces = await listUserBgosWorkspaces(
+    let userWorkspaces = await listUserBgosWorkspaces(
       user.id,
       user.workspaceId,
       user.tenantId,
@@ -82,12 +60,13 @@ export async function GET(request: NextRequest) {
       counts: { leads: 0, customers: 0, bookings: 0, conversations: 0, publicChats: 0, reviews: 0, posts: 0 },
     }));
 
-    const allUserTenantIds = Array.from(
-      new Set([user.tenantId, ...userWorkspaces.map((w) => w.tenantId)].filter(Boolean))
-    );
+    const buildTenantIds = (wsList: typeof userWorkspaces) =>
+      Array.from(new Set([user.tenantId, ...wsList.map((w) => w.tenantId)].filter(Boolean))) as string[];
 
-    // Query social accounts across the current tenant, the user's other workspaces, or user ID
-    const socialAccounts = await db.socialAccount.findMany({
+    let allUserTenantIds = buildTenantIds(userWorkspaces);
+
+    // Query social accounts across the current tenant, the user's BGOS workspaces, or user ID
+    let socialAccounts = await db.socialAccount.findMany({
       where: {
         platform: 'googlebusiness',
         isActive: true,
@@ -99,9 +78,78 @@ export async function GET(request: NextRequest) {
       orderBy: { updatedAt: 'desc' },
     });
 
+    if (refreshLive) {
+      const liveDiscovery = await syncLiveGbpLocationsForUser({
+        userId: user.id,
+        tenantId,
+        socialAccounts,
+        userWorkspaces,
+      }).catch(() => ({ refreshedCount: 0 }));
+
+      if (liveDiscovery.refreshedCount === 0) {
+        const liveAccount = await prepareGoogleAccount(tenantId).catch(() => null);
+        if (liveAccount) {
+          const liveDetails = await fetchGoogleBusinessPlaceDetails(liveAccount, { forceRefresh: true }).catch(() => null);
+          if (liveDetails?.liveTitleFetched && liveDetails.title) {
+            await syncWorkspaceBusinessIdentity({
+              tenantId,
+              locationId: liveAccount.accountId,
+              title: liveDetails.title,
+              category: liveDetails.category,
+              address: liveDetails.address,
+              city: liveDetails.city,
+              country: liveDetails.regionCode,
+              placeId: liveDetails.placeId,
+              source: 'gbp_live_sync',
+            }).catch(() => {});
+          }
+        }
+      }
+
+      if (liveDiscovery.refreshedCount > 0) {
+        userWorkspaces = await listUserBgosWorkspaces(
+          user.id,
+          user.workspaceId,
+          user.tenantId,
+        ).catch(() => userWorkspaces);
+        allUserTenantIds = buildTenantIds(userWorkspaces);
+        const refreshedRows = await Promise.all([
+          db.tenant.findUnique({
+            where: { id: user.tenantId },
+            select: { id: true, name: true, phone: true, settingsJson: true },
+          }),
+          db.socialAccount.findMany({
+            where: {
+              platform: 'googlebusiness',
+              isActive: true,
+              OR: [
+                { connectedById: user.id },
+                ...(allUserTenantIds.length > 0 ? [{ tenantId: { in: allUserTenantIds } }] : []),
+              ],
+            },
+            orderBy: { updatedAt: 'desc' },
+          }),
+        ]);
+        if (refreshedRows[0]) tenant = refreshedRows[0];
+        socialAccounts = refreshedRows[1];
+      }
+    }
+
+    let tenantSettings: Record<string, any> = {};
+    if (tenant?.settingsJson) {
+      try {
+        tenantSettings = JSON.parse(tenant.settingsJson);
+      } catch {}
+    }
+
+    const hasRealLocations = socialAccounts.some((sa) => {
+      const key = normalizeGbpLocationKey(sa.accountId);
+      return Boolean(key && key !== 'primary');
+    });
+
     let googleEmail = '';
     const profiles: GbpDiscoveredProfile[] = [];
-    const knownIds = new Set<string>();
+    const knownKeys = new Set<string>();
 
     for (const sa of socialAccounts) {
       let meta: Record<string, any> = {};
@@ -113,16 +161,18 @@ export async function GET(request: NextRequest) {
       }
 
       const id = String(sa.accountId || meta.locationId || sa.id);
-      if (knownIds.has(id)) continue;
-      knownIds.add(id);
+      const dedupeKey = normalizeGbpLocationKey(id) || id;
+      if (hasRealLocations && dedupeKey === 'primary') continue;
+      if (knownKeys.has(dedupeKey)) continue;
+      knownKeys.add(dedupeKey);
 
       const name = String(meta.locationTitle || sa.accountName || 'Google Business Profile')
         .replace(/\s*\([^)]*\)$/, '')
         .trim();
-      const shortId = `#${id.slice(-4)}`;
+      const shortId = `#${dedupeKey.slice(-4)}`;
       const initial = name.trim().charAt(0).toUpperCase() || 'B';
       const isPrimary = tenantSettings.activeGbpLocationId
-        ? id === String(tenantSettings.activeGbpLocationId)
+        ? locationsMatch(id, String(tenantSettings.activeGbpLocationId))
         : profiles.length === 0;
 
       profiles.push({
@@ -175,7 +225,7 @@ export async function GET(request: NextRequest) {
     });
 
     const enrichedProfiles = profiles.map((p) => {
-      const boundWs = userWorkspaces.find((w) => w.boundGbpLocationId === p.id) || null;
+      const boundWs = userWorkspaces.find((w) => locationsMatch(w.boundGbpLocationId, p.id)) || null;
       return {
         ...p,
         boundWorkspaceId: boundWs?.workspaceId || null,
@@ -192,11 +242,11 @@ export async function GET(request: NextRequest) {
 
     // 1. Explicitly bound to this tenant (via boundGbpLocationId or legacy activeGbpLocationId)
     const boundToCurrent = enrichedProfiles.find(
-      (p) => p.isBoundToCurrentWorkspace || (boundProfileId && p.id === boundProfileId),
+      (p) => p.isBoundToCurrentWorkspace || (boundProfileId && locationsMatch(p.id, boundProfileId)),
     );
     // 2. Saved active location for this tenant (as long as it's not bound to another workspace)
     const activeSettingProfile = tenantSettings.activeGbpLocationId
-      ? enrichedProfiles.find((p) => p.id === tenantSettings.activeGbpLocationId && !p.isBoundToOtherWorkspace)
+      ? enrichedProfiles.find((p) => locationsMatch(p.id, tenantSettings.activeGbpLocationId) && !p.isBoundToOtherWorkspace)
       : null;
     // 3. Name-matched profile (e.g. "FieserOS" matches profile "FieserOS")
     const nameMatchedProfile = tenantName
@@ -395,9 +445,9 @@ export async function POST(request: NextRequest) {
       counts: { leads: 0, customers: 0, bookings: 0, conversations: 0, publicChats: 0, reviews: 0, posts: 0 },
     }));
 
-    if (boundProfileId && boundProfileId !== profileId) {
+    if (boundProfileId && !locationsMatch(boundProfileId, profileId)) {
       const existingTarget = userWorkspaces.find(
-        (w) => w.boundGbpLocationId === profileId && w.workspaceId !== user.workspaceId,
+        (w) => locationsMatch(w.boundGbpLocationId, profileId) && w.workspaceId !== user.workspaceId,
       );
       if (activity.hasActivity || !body.allowReplace) {
         return NextResponse.json(

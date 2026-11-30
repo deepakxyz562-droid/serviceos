@@ -137,8 +137,25 @@ export async function hasWorkspaceLiveActivity(
   };
 }
 
+export function isStrictBgosWorkspace(
+  workspace: { productType?: string | null } | null | undefined,
+  tenant: {
+    signupMode?: string | null;
+    settingsJson?: string | null;
+    suspendedAt?: Date | string | null;
+  } | null | undefined,
+  productWorkspace?: { product?: string | null } | null,
+): boolean {
+  if (!workspace || !tenant || tenant.suspendedAt) return false;
+  if (workspace.productType === 'bgos') return true;
+  if (productWorkspace?.product === 'bgos') return true;
+  if (tenant.signupMode === 'bgos') return true;
+  const settings = parseWorkspaceJson(tenant.settingsJson);
+  return settings.source === 'bgos' || Boolean(settings.isBgosStandalone);
+}
+
 /**
- * Checks whether `userId` owns or holds membership in `targetWorkspaceId` (within BGOS).
+ * Checks whether `userId` owns or holds membership in `targetWorkspaceId` (strictly within BGOS).
  */
 export async function resolveUserOwnedBgosWorkspace(userId: string, targetWorkspaceId: string) {
   const workspace = await db.workspace.findUnique({
@@ -155,6 +172,8 @@ export async function resolveUserOwnedBgosWorkspace(userId: string, targetWorksp
           plan: true,
           planStatus: true,
           trialEndsAt: true,
+          signupMode: true,
+          claimedById: true,
           suspendedAt: true,
         },
       },
@@ -165,7 +184,7 @@ export async function resolveUserOwnedBgosWorkspace(userId: string, targetWorksp
     return null;
   }
 
-  const [membership, productWs] = await Promise.all([
+  const [membership, productWs, user] = await Promise.all([
     db.productMembership
       .findFirst({
         where: { userId, workspaceId: targetWorkspaceId, status: 'active' },
@@ -176,39 +195,30 @@ export async function resolveUserOwnedBgosWorkspace(userId: string, targetWorksp
         where: { workspaceId: targetWorkspaceId, product: 'bgos' },
       })
       .catch(() => null),
+    db.user.findUnique({
+      where: { id: userId },
+      select: { id: true, workspaceId: true, tenantId: true, role: true },
+    }),
   ]);
 
-  if (membership && (productWs || workspace.productType === 'bgos' || workspace.productType === 'both')) {
-    return {
-      workspace,
-      tenant: workspace.tenant,
-      productWorkspace: productWs,
-      role: membership.role,
-    };
+  if (!isStrictBgosWorkspace(workspace, workspace.tenant, productWs)) {
+    return null;
   }
 
-  // Fallback for workspaces owned directly via Workspace.ownerId / active user pointer
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { id: true, workspaceId: true, tenantId: true, role: true },
-  });
-
-  const isDirectOwner = workspace.ownerId === userId || user?.workspaceId === targetWorkspaceId;
-  if (!isDirectOwner) return null;
-
-  const tenantSettings = parseWorkspaceJson(workspace.tenant.settingsJson);
-  const isBgos =
-    workspace.productType === 'bgos' ||
-    workspace.productType === 'both' ||
-    tenantSettings.source === 'bgos' ||
-    Boolean(tenantSettings.isBgosStandalone);
-  if (!isBgos && workspace.productType !== 'crm') return null;
+  const hasAccess = Boolean(
+    membership ||
+    workspace.ownerId === userId ||
+    (workspace.tenant.claimedById && workspace.tenant.claimedById === userId) ||
+    user?.workspaceId === targetWorkspaceId ||
+    (user?.tenantId && user.tenantId === workspace.tenant.id),
+  );
+  if (!hasAccess) return null;
 
   return {
     workspace,
     tenant: workspace.tenant,
     productWorkspace: productWs,
-    role: user?.role || 'owner',
+    role: membership?.role || user?.role || 'owner',
   };
 }
 
@@ -244,6 +254,8 @@ export async function listUserBgosWorkspaces(
               plan: true,
               planStatus: true,
               trialEndsAt: true,
+              signupMode: true,
+              claimedById: true,
               suspendedAt: true,
             },
           },
@@ -274,14 +286,7 @@ export async function listUserBgosWorkspaces(
     candidateWorkspaceIds.add(mid);
   }
   for (const w of ownedWorkspaces) {
-    const settings = parseWorkspaceJson(w.tenant?.settingsJson);
-    const isBgos =
-      w.productType === 'bgos' ||
-      w.productType === 'both' ||
-      settings.source === 'bgos' ||
-      Boolean(settings.isBgosStandalone) ||
-      w.id === effectiveCurrentWsId;
-    if (isBgos && !w.tenant?.suspendedAt) {
+    if (isStrictBgosWorkspace(w, w.tenant)) {
       candidateWorkspaceIds.add(w.id);
     }
   }
@@ -290,7 +295,7 @@ export async function listUserBgosWorkspaces(
   }
 
   const wsIdArray = Array.from(candidateWorkspaceIds);
-  const [allWorkspaces, prodSubscriptions] = wsIdArray.length
+  const [allWorkspaces, allProductWorkspaces, prodSubscriptions] = wsIdArray.length
     ? await Promise.all([
         db.workspace.findMany({
           where: { id: { in: wsIdArray } },
@@ -306,12 +311,20 @@ export async function listUserBgosWorkspaces(
                 plan: true,
                 planStatus: true,
                 trialEndsAt: true,
+                signupMode: true,
+                claimedById: true,
                 suspendedAt: true,
               },
             },
           },
           orderBy: { createdAt: 'asc' },
         }),
+        db.productWorkspace
+          .findMany({
+            where: { workspaceId: { in: wsIdArray } },
+            select: { workspaceId: true, product: true },
+          })
+          .catch(() => []),
         db.productSubscription
           .findMany({
             where: { workspaceId: { in: wsIdArray } },
@@ -324,15 +337,22 @@ export async function listUserBgosWorkspaces(
           })
           .catch(() => []),
       ])
-    : [[], []];
+    : [[], [], []];
+
+  const pwByWsId = new Map<string, (typeof allProductWorkspaces)[number]>();
+  for (const pw of allProductWorkspaces) {
+    pwByWsId.set(pw.workspaceId, pw);
+  }
 
   const subByWsId = new Map<string, (typeof prodSubscriptions)[number]>();
   for (const sub of prodSubscriptions) {
     subByWsId.set(sub.workspaceId, sub);
   }
 
-  // Batch live-activity checks across all workspaces in O(1) queries (avoiding 7*N N+1 counts)
-  const validWorkspaces = allWorkspaces.filter((w) => Boolean(w.tenant) && !w.tenant?.suspendedAt);
+  // Strictly keep only genuine BGOS workspaces so Fieseros/BOS/CRM/Forms workspaces never appear in BGOS
+  const validWorkspaces = allWorkspaces.filter((w) =>
+    isStrictBgosWorkspace(w, w.tenant, pwByWsId.get(w.id) || null),
+  );
   const allTenantIds = Array.from(new Set(validWorkspaces.map((w) => w.tenant!.id)));
   const activeTenantIds = new Set<string>();
   if (allTenantIds.length > 0) {
