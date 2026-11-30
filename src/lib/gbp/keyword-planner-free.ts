@@ -41,6 +41,71 @@ function normalizePlaceId(id?: string | null): string {
   return (id || '').replace(/^places\//, '').trim();
 }
 
+function normalizeMatchTokens(raw?: string | null): string {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const GENERIC_BUSINESS_STOPWORDS = new Set([
+  'the',
+  'and',
+  'pvt',
+  'ltd',
+  'llp',
+  'inc',
+  'co',
+  'services',
+  'service',
+  'solutions',
+  'solution',
+  'store',
+  'shop',
+  'center',
+  'centre',
+  'india',
+]);
+
+/**
+ * Bidirectional Place ID + business name matcher that handles `places/` prefixes,
+ * shortened/expanded GBP titles, and word-token overlap.
+ */
+export function matchesGooglePlaceListing(
+  candidate: { id?: string | null; name?: string | null },
+  target: { placeId?: string | null; businessName?: string | null },
+): boolean {
+  const targetPid = normalizePlaceId(target.placeId);
+  const candPid = normalizePlaceId(candidate.id);
+  if (targetPid && candPid && targetPid === candPid) {
+    return true;
+  }
+
+  const candNorm = normalizeMatchTokens(candidate.name);
+  const targetNorm = normalizeMatchTokens(target.businessName);
+  if (!candNorm || !targetNorm) return false;
+  if (candNorm === targetNorm) return true;
+
+  if (
+    (candNorm.length >= 4 && targetNorm.includes(candNorm)) ||
+    (targetNorm.length >= 4 && candNorm.includes(targetNorm))
+  ) {
+    return true;
+  }
+
+  const targetTokens = targetNorm.split(' ').filter((w) => w.length >= 3 && !GENERIC_BUSINESS_STOPWORDS.has(w));
+  const candTokens = new Set(candNorm.split(' ').filter((w) => w.length >= 3 && !GENERIC_BUSINESS_STOPWORDS.has(w)));
+  if (targetTokens.length >= 2) {
+    const overlap = targetTokens.filter((w) => candTokens.has(w)).length;
+    if (overlap >= Math.min(2, targetTokens.length)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Fetch live Google Autocomplete query suggestions for seed local terms.
  * Free public endpoint, fails open cleanly on timeout/error.
@@ -385,10 +450,11 @@ export async function scanPlacesGridFallback(params: {
           radiusMeters: pinRadiusMeters,
           maxResultCount: 20,
         });
-        const matchIdx = list.findIndex(
-          (item) =>
-            (normalizedTargetPlaceId && normalizePlaceId(item.id) === normalizedTargetPlaceId) ||
-            (businessLower && item.name && item.name.toLowerCase().includes(businessLower)),
+        const matchIdx = list.findIndex((item) =>
+          matchesGooglePlaceListing(item, {
+            placeId: normalizedTargetPlaceId,
+            businessName: params.businessName,
+          }),
         );
         const top = list[0];
         return {
@@ -599,26 +665,39 @@ export async function scanTargetKeywordsBatch(params: {
     normalizePlaceId(accountMeta?.placeId) ||
     '';
 
+  const parsedLocCoords =
+    typeof stored?.rankSearch?.location === 'string'
+      ? stored.rankSearch.location.split(',').map((s: string) => Number(s.trim()))
+      : [];
+
   let centerLat =
     typeof tenant.latitude === 'number' && Number.isFinite(tenant.latitude) && tenant.latitude !== 0
       ? tenant.latitude
       : typeof accountMeta?.latlng?.latitude === 'number'
         ? accountMeta.latlng.latitude
-        : NaN;
+        : Number.isFinite(parsedLocCoords[0]) && parsedLocCoords[0] !== 0
+          ? parsedLocCoords[0]
+          : NaN;
   let centerLng =
     typeof tenant.longitude === 'number' && Number.isFinite(tenant.longitude) && tenant.longitude !== 0
       ? tenant.longitude
       : typeof accountMeta?.latlng?.longitude === 'number'
         ? accountMeta.latlng.longitude
-        : NaN;
+        : Number.isFinite(parsedLocCoords[1]) && parsedLocCoords[1] !== 0
+          ? parsedLocCoords[1]
+          : NaN;
 
   const regionCode = (tenant.country || 'IN').toUpperCase();
-  const bizName = tenant.brandProfile?.businessName || tenant.name || '';
-  const locText = tenant.address || tenant.brandProfile?.location || tenant.city || '';
+  const bizName = (stored?.activeGbpTitle || tenant.brandProfile?.businessName || tenant.name || '').trim();
+  const locText = (stored?.activeGbpAddress || tenant.address || tenant.brandProfile?.location || tenant.city || '').trim();
 
   if (!placeId || !Number.isFinite(centerLat) || !Number.isFinite(centerLng) || (centerLat === 0 && centerLng === 0)) {
-    const query = `${bizName} ${locText}`.trim();
-    if (query) {
+    const candidateQueries = Array.from(
+      new Set(
+        [`${bizName} ${locText}`.trim(), tenant.city ? `${bizName} ${tenant.city}`.trim() : '', bizName].filter(Boolean),
+      ),
+    );
+    for (const query of candidateQueries) {
       const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
         method: 'POST',
         headers: {
@@ -639,6 +718,7 @@ export async function scanTargetKeywordsBatch(params: {
         if (!Number.isFinite(centerLng) && typeof top?.location?.longitude === 'number') {
           centerLng = top.location.longitude;
         }
+        if (placeId && Number.isFinite(centerLat) && Number.isFinite(centerLng)) break;
       }
     }
   }
@@ -739,10 +819,11 @@ export async function scanTargetKeywordsBatch(params: {
           radiusMeters: 2000,
           maxResultCount: 20,
         }).catch(() => []);
-        const matchIdx = list.findIndex(
-          (item) =>
-            normalizePlaceId(item.id) === placeId ||
-            (businessLower && item.name && item.name.toLowerCase().includes(businessLower)),
+        const matchIdx = list.findIndex((item) =>
+          matchesGooglePlaceListing(item, {
+            placeId,
+            businessName: bizName,
+          }),
         );
         return matchIdx >= 0 ? matchIdx + 1 : 21;
       }),
@@ -798,15 +879,27 @@ export async function scanTargetKeywordsBatch(params: {
 
   if ((db as any).trackedKeyword?.updateMany) {
     for (const r of scanResults) {
-      await (db as any).trackedKeyword
-        .updateMany({
-          where: {
-            tenantId: params.tenantId,
-            keyword: { equals: r.keyword, mode: 'insensitive' },
-          },
-          data: { mapsRank: r.rank, lastCheckedAt: new Date(scannedAt) },
-        })
-        .catch(() => {});
+      const whereClause = {
+        tenantId: params.tenantId,
+        keyword: { equals: r.keyword, mode: 'insensitive' },
+      };
+      const checkedAt = new Date(scannedAt);
+      try {
+        await (db as any).trackedKeyword.updateMany({
+          where: whereClause,
+          data: { mapsRank: r.rank, lastCheckedAt: checkedAt },
+        });
+      } catch {
+        // PostgreSQL TrackedKeyword.mapsRank is Int? — fall back to rounded integer if decimal rejected
+        if (typeof r.rank === 'number' && Number.isFinite(r.rank)) {
+          await (db as any).trackedKeyword
+            .updateMany({
+              where: whereClause,
+              data: { mapsRank: Math.round(r.rank), lastCheckedAt: checkedAt },
+            })
+            .catch(() => {});
+        }
+      }
     }
   }
 

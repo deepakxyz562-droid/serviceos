@@ -10,8 +10,12 @@ import { ensureAndSyncBusinessChatbot } from '@/lib/bgos-business-chatbot';
 import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
 import { invalidatePlacePayloadCache } from '@/app/api/gbp/place/route';
+import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
 import { normalizeRegionState } from '@/lib/bgos-business-sanitizers';
 import { invalidateBusinessIntelligence } from '@/lib/business-intelligence/service';
+import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
+import { fetchGoogleBusinessPlaceDetails } from '@/lib/social/adapters/googlebusiness';
+import { locationsMatch, syncWorkspaceBusinessIdentity } from '@/lib/bgos-workspace-identity-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +36,28 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
     const tenantId = user.tenantId;
+    const rawRefresh = String(request.nextUrl.searchParams.get('refresh') || '').toLowerCase();
+    const refreshLive = rawRefresh === '1' || rawRefresh === 'true';
+
+    if (refreshLive) {
+      const liveAccount = await prepareGoogleAccount(tenantId).catch(() => null);
+      if (liveAccount) {
+        const liveDetails = await fetchGoogleBusinessPlaceDetails(liveAccount, { forceRefresh: true }).catch(() => null);
+        if (liveDetails?.liveTitleFetched && liveDetails.title) {
+          await syncWorkspaceBusinessIdentity({
+            tenantId,
+            locationId: liveAccount.accountId,
+            title: liveDetails.title,
+            category: liveDetails.category,
+            address: liveDetails.address,
+            city: liveDetails.city,
+            country: liveDetails.regionCode,
+            placeId: liveDetails.placeId,
+            source: 'gbp_live_sync',
+          }).catch(() => {});
+        }
+      }
+    }
 
     const tenant = await db.tenant.findUnique({
       where: { id: user.tenantId },
@@ -232,6 +258,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
     const tenantId = user.tenantId;
+    const rawRefresh = String(request.nextUrl.searchParams.get('refresh') || '').toLowerCase();
+    const refreshLive = rawRefresh === '1' || rawRefresh === 'true';
+
+    if (refreshLive) {
+      const liveAccount = await prepareGoogleAccount(tenantId).catch(() => null);
+      if (liveAccount) {
+        const liveDetails = await fetchGoogleBusinessPlaceDetails(liveAccount, { forceRefresh: true }).catch(() => null);
+        if (liveDetails?.liveTitleFetched && liveDetails.title) {
+          await syncWorkspaceBusinessIdentity({
+            tenantId,
+            locationId: liveAccount.accountId,
+            title: liveDetails.title,
+            category: liveDetails.category,
+            address: liveDetails.address,
+            city: liveDetails.city,
+            country: liveDetails.regionCode,
+            placeId: liveDetails.placeId,
+            source: 'gbp_live_sync',
+          }).catch(() => {});
+        }
+      }
+    }
 
     const body = await request.json().catch(() => ({}));
     const profileId = String(body.profileId || '').trim();
@@ -451,6 +499,7 @@ export async function POST(request: NextRequest) {
       !val || /^(business|local business|local service pro|professional services|general|services)$/i.test(val.trim());
     const shouldSyncPrimaryIdentity =
       body.allowReplace === true ||
+      Boolean(boundProfileId && locationsMatch(boundProfileId, profileId)) ||
       (!activity.hasActivity && (!boundProfileId || boundProfileId === profileId)) ||
       isPlaceholderIdentity(tenant?.industry) ||
       isPlaceholderIdentity(existingBp?.industry);
@@ -515,6 +564,7 @@ export async function POST(request: NextRequest) {
     ]);
 
     invalidatePlacePayloadCache(user.tenantId);
+    invalidateBootstrapCache(user.tenantId);
     invalidateBusinessIntelligence(user.tenantId);
     await ensureAndSyncBusinessChatbot(user.tenantId, {
       triggerSource: 'gbp_profile_bound',

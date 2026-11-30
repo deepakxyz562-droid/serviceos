@@ -17,6 +17,7 @@ interface CompetitorItem {
   distanceKm: number | null;
   rank?: number;
   mapsRank?: number | null;
+  selfRankOutOfTop20?: boolean;
   primaryCategoryLabel?: string | null;
   secondaryCategories?: string[];
   attributesList?: string[];
@@ -289,6 +290,7 @@ export function PerformancePanel({
   const [selectedGridKeyword, setSelectedGridKeyword] = useState<string | null>(null);
   const [scanningGrid, setScanningGrid] = useState(false);
   const [scanningRanks, setScanningRanks] = useState(false);
+  const [rankScanError, setRankScanError] = useState<string | null>(null);
   const autoBatchScanTriggeredRef = useRef(false);
 
   // Fetch competitors and keyword rankings
@@ -449,23 +451,25 @@ export function PerformancePanel({
   const runBatchKeywordScan = useCallback(async (force = false) => {
     if (scanningRanks) return;
     setScanningRanks(true);
+    setRankScanError(null);
     try {
       await apiRequest('/api/gbp/rankings', {
         method: 'POST',
         body: { mode: 'batch_keywords', force },
       });
       await rankingsRes.refresh();
-    } catch {
-      // Non-fatal: keep any cached/stored rows visible without blocking Performance tab
+    } catch (err) {
+      const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Could not measure keyword ranks right now.';
+      setRankScanError(msg);
     } finally {
       setScanningRanks(false);
     }
   }, [scanningRanks, rankingsRes]);
 
-  // Auto-trigger initial batch rank scan once when keywords are tracked but none have a measured rank yet
+  // Auto-trigger initial batch rank scan when tracked keywords are missing measured ranks
   useEffect(() => {
     if (autoBatchScanTriggeredRef.current || scanningRanks || rankingsRes.loading) return;
-    if (keywordsList.length > 0 && keywordsList.every((k) => k.rank == null) && Boolean(rankingsRes.data?.placesConfigured)) {
+    if (keywordsList.length > 0 && keywordsList.some((k) => k.rank == null) && Boolean(rankingsRes.data?.placesConfigured)) {
       autoBatchScanTriggeredRef.current = true;
       void runBatchKeywordScan(false);
     }
@@ -786,7 +790,9 @@ export function PerformancePanel({
               <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>
                 {selfCompEntry.mapsRank != null || selfCompEntry.rank != null
                   ? `Your Rank: ${Number(selfCompEntry.mapsRank ?? selfCompEntry.rank).toFixed(1)}`
-                  : 'Rank: Pending Scan'}
+                  : selfCompEntry.selfRankOutOfTop20
+                    ? 'Your Rank: 20+'
+                    : 'Rank: Pending Scan'}
               </Text>
             </View>
           ) : null}
@@ -888,7 +894,7 @@ export function PerformancePanel({
                               : '#0F172A',
                         }}
                       >
-                        {rankNum != null ? Number(rankNum).toFixed(1) : '—'}
+                        {rankNum != null ? Number(rankNum).toFixed(1) : isSelf && comp.selfRankOutOfTop20 ? '20+' : '—'}
                       </Text>
                     </View>
                   </View>
@@ -976,6 +982,18 @@ export function PerformancePanel({
             <Text style={{ width: 60, fontSize: 12, fontWeight: '700', color: '#64748B', textAlign: 'center' }}>Rank</Text>
             <Text style={{ width: 70, fontSize: 12, fontWeight: '700', color: '#64748B', textAlign: 'right' }}>(Change)</Text>
           </View>
+
+          {/* Actionable Scan Notice if auto/manual rank measurement was blocked */}
+          {rankScanError ? (
+            <View style={{ paddingHorizontal: 16, paddingVertical: 10, backgroundColor: '#FFFBEB', borderBottomWidth: 1, borderBottomColor: '#FDE68A', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '600', color: '#92400E' }}>
+                {rankScanError}
+              </Text>
+              <Pressable onPress={() => router.push('/manage-profile')} style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: '#FEF3C7' }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: '#92400E' }}>Profile</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {/* Table Rows */}
           {displayedKeywords.length === 0 ? (

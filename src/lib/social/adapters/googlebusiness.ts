@@ -1582,8 +1582,10 @@ export interface GbpServiceItemSnapshot {
 
 export async function fetchGoogleBusinessPlaceDetails(
   account: SocialAccountData,
+  opts?: { forceRefresh?: boolean },
 ): Promise<{
   title: string;
+  liveTitleFetched?: boolean;
   category?: string;
   address?: string;
   city?: string;
@@ -1607,12 +1609,15 @@ export async function fetchGoogleBusinessPlaceDetails(
       : `accounts/${accountName}/locations/${locationId}`);
 
   const cacheKey = locationResourceName;
-  const cached = PLACE_DETAILS_CACHE.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.data;
+  if (!opts?.forceRefresh) {
+    const cached = PLACE_DETAILS_CACHE.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
   }
 
-  let title = account.accountName || meta.locationTitle || '';
+  let title = meta.locationTitle || account.accountName || '';
+  let liveTitleFetched = false;
   let category = meta.category || undefined;
   let address = meta.address || undefined;
   let city: string | undefined = meta.city || undefined;
@@ -1646,7 +1651,10 @@ export async function fetchGoogleBusinessPlaceDetails(
 
     if (detailRes.ok) {
       const detail = (await detailRes.json()) as any;
-      if (detail.title) title = detail.title;
+      if (typeof detail.title === 'string' && detail.title.trim()) {
+        title = detail.title.trim();
+        liveTitleFetched = true;
+      }
       if (detail.categories?.primaryCategory?.displayName) {
         category = detail.categories.primaryCategory.displayName;
       }
@@ -1807,6 +1815,7 @@ export async function fetchGoogleBusinessPlaceDetails(
 
   const placeResult = {
     title,
+    liveTitleFetched,
     category,
     address,
     city,

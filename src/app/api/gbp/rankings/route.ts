@@ -477,17 +477,32 @@ async function updateTrackedKeywordRanks(params: {
   const now = new Date();
 
   if ((db as any).trackedKeyword?.updateMany) {
-    try {
-      const updateData: Record<string, any> = { lastCheckedAt: now };
-      if (params.mapsRank !== undefined) updateData.mapsRank = params.mapsRank;
-      if (params.organicRank !== undefined) updateData.organicRank = params.organicRank;
-      if (params.aiOverviewCited !== undefined) updateData.aiOverviewCited = params.aiOverviewCited;
+    const whereClause = { tenantId: params.tenantId, keyword: lower };
+    const updateData: Record<string, any> = { lastCheckedAt: now };
+    if (params.mapsRank !== undefined) updateData.mapsRank = params.mapsRank;
+    if (params.organicRank !== undefined) updateData.organicRank = params.organicRank;
+    if (params.aiOverviewCited !== undefined) updateData.aiOverviewCited = params.aiOverviewCited;
 
+    try {
       await (db as any).trackedKeyword.updateMany({
-        where: { tenantId: params.tenantId, keyword: lower },
+        where: whereClause,
         data: updateData,
       });
-    } catch {}
+    } catch {
+      const roundedData: Record<string, any> = { ...updateData };
+      if (typeof params.mapsRank === 'number' && Number.isFinite(params.mapsRank)) {
+        roundedData.mapsRank = Math.round(params.mapsRank);
+      }
+      if (typeof params.organicRank === 'number' && Number.isFinite(params.organicRank)) {
+        roundedData.organicRank = Math.round(params.organicRank);
+      }
+      await (db as any).trackedKeyword
+        .updateMany({
+          where: whereClause,
+          data: roundedData,
+        })
+        .catch(() => {});
+    }
   }
 
   try {

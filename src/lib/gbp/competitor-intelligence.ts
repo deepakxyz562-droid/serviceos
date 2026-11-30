@@ -8,6 +8,7 @@ import {
   type CompetitorSpyProfile,
 } from '@/lib/gbp/competitor-spy';
 import { safeParseJsonObject } from '@/lib/gbp/seo-context';
+import { matchesGooglePlaceListing } from '@/lib/gbp/keyword-planner-free';
 
 const PLACES_NEW_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
 
@@ -90,8 +91,10 @@ export async function fetchPlacesCompetitors(
       latitude: true,
       longitude: true,
       googlePlaceId: true,
+      settingsJson: true,
     },
   });
+  const tenantSettingsObj = safeParseJsonObject(tenant?.settingsJson);
 
   const brandProfile = db.brandProfile?.findUnique
     ? await db.brandProfile
@@ -233,7 +236,7 @@ export async function fetchPlacesCompetitors(
   try {
     const payload: any = {
       textQuery: query,
-      maxResultCount: 15,
+      maxResultCount: 20,
       regionCode,
     };
 
@@ -279,7 +282,9 @@ export async function fetchPlacesCompetitors(
     const rawPlaces: any[] = Array.isArray(data?.places) ? data.places : [];
 
     const computed: CompetitorSpyProfile[] = [];
-    const selfName = (gbpTitle || brandProfile?.businessName || tenant?.name || '').toLowerCase();
+    const selfName = String(
+      gbpTitle || tenantSettingsObj.activeGbpTitle || brandProfile?.businessName || tenant?.name || '',
+    ).trim();
     let selfMapsRank: number | null = null;
 
     for (let idx = 0; idx < rawPlaces.length; idx += 1) {
@@ -299,9 +304,10 @@ export async function fetchPlacesCompetitors(
       if (regionCode === 'US' && addrLower && /\b(india|lithuania|jonava|kaunas|united kingdom)\b/i.test(addrLower)) {
         continue;
       }
-      const isOwnListing =
-        (gbpPlaceId && p.id === gbpPlaceId) ||
-        (selfName && name.toLowerCase().includes(selfName));
+      const isOwnListing = matchesGooglePlaceListing(
+        { id: p.id, name: String(name) },
+        { placeId: gbpPlaceId, businessName: selfName },
+      );
       if (isOwnListing) {
         if (selfMapsRank === null) selfMapsRank = idx + 1;
         continue;

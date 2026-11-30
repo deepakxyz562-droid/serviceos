@@ -18,6 +18,7 @@ import { checkBgosSlugAvailability, normalizeBgosSlug } from '@/lib/bgos-slug-se
 import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
 import { resolveAuthoritativeBgosPlanState } from '@/lib/bgos-plan-access';
 import { buildWhatsAppChatLink } from '@/lib/whatsapp/identity-sync';
+import { syncWorkspaceBusinessIdentity } from '@/lib/bgos-workspace-identity-sync';
 import type { BgosPageVisibility, BgosWorkspace } from '../../../../../shared/bgos-contracts';
 
 const pageVisibilityPatchSchema = z.object({
@@ -542,10 +543,10 @@ export async function PATCH(request: NextRequest) {
       }
 
       if (cfg.businessName !== undefined && cfg.businessName.trim()) {
-        nextCfg.businessName = cfg.businessName.trim();
-        if (typeof settings.activeGbpTitle === 'string' && settings.activeGbpTitle.trim()) {
-          settings.activeGbpTitle = cfg.businessName.trim();
-        }
+        const cleanBizName = cfg.businessName.trim();
+        nextCfg.businessName = cleanBizName;
+        updateData.name = cleanBizName;
+        settings.activeGbpTitle = cleanBizName;
       }
       if (cfg.phone !== undefined) updateData.phone = cfg.phone.trim() || null;
       if (cfg.whatsapp !== undefined) {
@@ -596,6 +597,15 @@ export async function PATCH(request: NextRequest) {
     const updated = await db.tenant.updateMany({ where: { id: user.tenantId, settingsJson: tenant.settingsJson }, data: updateData });
     if (!updated.count) return NextResponse.json({ error: 'Settings changed in another session. Refresh and retry.' }, { status: 409 });
     invalidateBootstrapCache(user.tenantId);
+
+    if (typeof updateData.name === 'string' && updateData.name.trim()) {
+      await syncWorkspaceBusinessIdentity({
+        tenantId: user.tenantId,
+        title: updateData.name,
+        source: 'workspace_settings',
+        syncSocialAccount: false,
+      }).catch(() => {});
+    }
 
     let removedDummyCount = 0;
     if (input.data.clearSeededDummyServices && db.service?.findMany && db.service?.deleteMany) {

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Poppins, Plus_Jakarta_Sans } from 'next/font/google';
+import { Poppins } from 'next/font/google';
 import './globals.css';
 
 const poppins = Poppins({
@@ -10,13 +10,6 @@ const poppins = Poppins({
   adjustFontFallback: true,
 });
 
-const plusJakarta = Plus_Jakarta_Sans({
-  variable: '--font-jakarta',
-  subsets: ['latin'],
-  weight: ['500', '600', '700', '800'],
-  display: 'swap',
-  adjustFontFallback: true,
-});
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -49,7 +42,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${poppins.variable} ${plusJakarta.variable}`}>
+    <html lang="en" className={poppins.variable}>
       <body className="min-h-screen bg-slate-50 font-sans antialiased text-slate-900">
         {children}
       </body>

@@ -31,6 +31,7 @@ import { sendBgosGbpUpdatePendingEmail } from '@/lib/emails/bgos/sender';
 import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
 import { invalidateBusinessIntelligence } from '@/lib/business-intelligence/service';
 import { stripPlaceholderServiceAreas } from '@/lib/bgos-business-sanitizers';
+import { syncWorkspaceBusinessIdentity } from '@/lib/bgos-workspace-identity-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -144,7 +145,8 @@ export async function GET(request: NextRequest) {
     }
 
     const requestedLocationId = request.nextUrl.searchParams.get('locationId') || undefined;
-    const forceRefresh = request.nextUrl.searchParams.get('refresh') === 'true';
+    const rawRefresh = String(request.nextUrl.searchParams.get('refresh') || '').toLowerCase();
+    const forceRefresh = rawRefresh === 'true' || rawRefresh === '1';
     const cacheKey = `${user.tenantId}:${requestedLocationId || 'active'}`;
 
     if (!forceRefresh) {
@@ -458,7 +460,7 @@ export async function GET(request: NextRequest) {
 
     // Connected Google Account: Fetch genuine place details, performance metrics & live Place Action Links in parallel
     const [placeDetailsResult, perfResult, placeActionsResult] = await Promise.allSettled([
-      fetchGoogleBusinessPlaceDetails(googleAccount),
+      fetchGoogleBusinessPlaceDetails(googleAccount, { forceRefresh }),
       fetchGoogleBusinessPerformanceMetrics(googleAccount),
       listGooglePlaceActions(googleAccount),
     ]);
@@ -473,6 +475,7 @@ export async function GET(request: NextRequest) {
 
     const placeDetails: {
       title: string;
+      liveTitleFetched?: boolean;
       category?: string;
       address?: string;
       city?: string;
@@ -548,15 +551,21 @@ export async function GET(request: NextRequest) {
       ? await fetchPublicPlacesBackfill(candidatePlaceId)
       : null;
 
+    const liveGoogleTitle =
+      placeDetails.liveTitleFetched && typeof placeDetails.title === 'string' && placeDetails.title.trim()
+        ? placeDetails.title.trim()
+        : '';
+
     const resolvedTitle =
-      googleAccount.accountName && googleAccount.accountName !== 'accounts/primary'
+      liveGoogleTitle ||
+      (typeof meta.locationTitle === 'string' && meta.locationTitle.trim() ? meta.locationTitle.trim() : '') ||
+      (googleAccount.accountName && googleAccount.accountName !== 'accounts/primary'
         ? googleAccount.accountName
-        : meta.locationTitle ||
-          (isPendingApproval
-            ? (placeDetails.title && placeDetails.title !== fallbackName
-                ? placeDetails.title
-                : (googleName ? `${googleName}${googleEmail ? ` (${googleEmail})` : ''}` : (googleEmail || placeDetails.title || fallbackName)))
-            : (placeDetails.title || fallbackName));
+        : isPendingApproval
+          ? (placeDetails.title && placeDetails.title !== fallbackName
+              ? placeDetails.title
+              : (googleName ? `${googleName}${googleEmail ? ` (${googleEmail})` : ''}` : (googleEmail || placeDetails.title || fallbackName)))
+          : (placeDetails.title || fallbackName));
     const resolvedCategory = placeDetails.category || placesBackfill?.category || fallbackCategory;
     const resolvedAddress = placeDetails.address || placesBackfill?.formattedAddress || fallbackAddress;
     const resolvedCity = placeDetails.city || fallbackCity || null;
@@ -569,34 +578,26 @@ export async function GET(request: NextRequest) {
     const resolvedAvgRating = totalReviews > 0 ? avgRating : (placesBackfill?.rating ?? 0);
     const resolvedPlaceId = candidatePlaceId;
 
-    // Backfill tenant city / country / activeGbpCity dynamically from Google Business Profile when missing
-    if (
-      (resolvedCity && (!(tenant as any)?.city || (tenant as any).city !== resolvedCity)) ||
-      (resolvedRegionCode && (!(tenant as any)?.country || (tenant as any).country !== resolvedRegionCode))
-    ) {
-      const nextSettings = { ...tenantSettings };
-      if (resolvedCity) nextSettings.activeGbpCity = resolvedCity;
-      if (resolvedCategory && resolvedCategory !== 'Professional Services') {
-        if (
-          typeof nextSettings.activeGbpCategory === 'string' &&
-          nextSettings.activeGbpCategory.trim().toLowerCase() !== resolvedCategory.toLowerCase()
-        ) {
-          delete nextSettings.businessIntelligence;
-          invalidateBusinessIntelligence(user.tenantId);
-        }
-        nextSettings.activeGbpCategory = resolvedCategory;
-      }
-      if (resolvedAddress) nextSettings.activeGbpAddress = resolvedAddress;
-      void db.tenant
-        .update({
-          where: { id: user.tenantId },
-          data: {
-            ...(resolvedCity ? { city: resolvedCity } : {}),
-            ...(resolvedRegionCode ? { country: resolvedRegionCode } : {}),
-            settingsJson: JSON.stringify(nextSettings),
-          },
-        })
-        .catch(() => {});
+    // Auto-sync live Google Business Profile title & geo metadata to Tenant, Workspace, BrandProfile & SocialAccount
+    const needsIdentitySync =
+      Boolean(liveGoogleTitle && liveGoogleTitle !== tenant?.name) ||
+      Boolean(liveGoogleTitle && liveGoogleTitle !== tenantSettings.activeGbpTitle) ||
+      Boolean(liveGoogleTitle && liveGoogleTitle !== meta.locationTitle) ||
+      Boolean(resolvedCity && (!(tenant as any)?.city || (tenant as any).city !== resolvedCity)) ||
+      Boolean(resolvedRegionCode && (!(tenant as any)?.country || (tenant as any).country !== resolvedRegionCode));
+
+    if (needsIdentitySync) {
+      await syncWorkspaceBusinessIdentity({
+        tenantId: user.tenantId,
+        locationId: googleAccount.accountId,
+        title: liveGoogleTitle || undefined,
+        category: resolvedCategory,
+        address: resolvedAddress,
+        city: resolvedCity,
+        country: resolvedRegionCode,
+        placeId: resolvedPlaceId,
+        source: 'gbp_live_sync',
+      }).catch(() => {});
     }
 
     const totalViews = searchImpressions + mapsImpressions;
@@ -1021,7 +1022,18 @@ export async function PATCH(request: NextRequest) {
         });
       }
 
-      // Sync to brandProfile if it exists
+      // Sync edited name/category/address across Workspace, settingsJson.activeGbpTitle, bookingPageConfig, BrandProfile & SocialAccount
+      await syncWorkspaceBusinessIdentity({
+        tenantId: user.tenantId,
+        locationId: typeof body.locationId === 'string' ? body.locationId : undefined,
+        title: typeof updateData.name === 'string' ? updateData.name : undefined,
+        category: typeof updateData.industry === 'string' ? updateData.industry : undefined,
+        address: typeof updateData.address === 'string' ? updateData.address : undefined,
+        source: 'manual_edit',
+        forceSyncPrimary: true,
+      }).catch(() => {});
+
+      // Sync to brandProfile if it exists (preserving website/serviceArea/description fields)
       const brandProfile = await db.brandProfile.findUnique({
         where: { tenantId: user.tenantId },
       });

@@ -370,6 +370,15 @@ export default function Landing() {
     };
   }, []);
 
+  // Keep landing modals clear of the third-party fixed chat widget
+  const anyModalOpen = demoModalOpen || qrModalOpen || trialModal.open;
+  useEffect(() => {
+    const widget = document.querySelector<HTMLElement>('.fieseros-widget-container');
+    const frameModal = document.querySelector<HTMLElement>('.fieseros-iframe-modal');
+    if (widget) widget.style.visibility = anyModalOpen ? 'hidden' : '';
+    if (frameModal) frameModal.style.visibility = anyModalOpen ? 'hidden' : '';
+  }, [anyModalOpen]);
+
   // Lazy-load qrcode library ONLY when user opens the QR modal
   useEffect(() => {
     if (!qrModalOpen || qrDataUrl) return;

@@ -833,13 +833,28 @@ Write exactly 2 concise, executive sentences for the owner. Highlight one growth
       take: 8,
     }).catch(() => []) ?? [];
 
+    const trackedSelfRanks = trackedKeywords
+      .map((k: any) => k?.mapsRank)
+      .filter((v: unknown): v is number => typeof v === 'number' && v > 0);
+    const batchSelfRanks: number[] =
+      Array.isArray(parsedReportSettings?.measuredRankScans) && parsedReportSettings.measuredRankScans.length > 0
+        ? (
+            parsedReportSettings.measuredRankScans[parsedReportSettings.measuredRankScans.length - 1]?.keywords || []
+          )
+            .map((k: any) => k?.rank)
+            .filter((v: unknown): v is number => typeof v === 'number' && v > 0)
+        : [];
     const selfMeasuredRank: number | null =
       typeof parsedReportSettings?.competitorSpyCache?.selfMapsRank === 'number' &&
       parsedReportSettings.competitorSpyCache.selfMapsRank > 0
         ? parsedReportSettings.competitorSpyCache.selfMapsRank
         : typeof latestDbGridScan?.avgRank === 'number' && latestDbGridScan.avgRank > 0
           ? Number(latestDbGridScan.avgRank.toFixed(1))
-          : null;
+          : trackedSelfRanks.length > 0
+            ? Number((trackedSelfRanks.reduce((a: number, b: number) => a + b, 0) / trackedSelfRanks.length).toFixed(1))
+            : batchSelfRanks.length > 0
+              ? Number((batchSelfRanks.reduce((a: number, b: number) => a + b, 0) / batchSelfRanks.length).toFixed(1))
+              : null;
 
     const cachedByKey =
       parsedReportSettings?.competitorSpyCache?.byKey && typeof parsedReportSettings.competitorSpyCache.byKey === 'object'

@@ -83,7 +83,7 @@ async function fetchDynamicServices(category: string, businessName: string, quer
  */
 export default function SelectProfileScreen() {
   const router = useRouter();
-  const discover = useResource<DiscoverResponse>('/api/gbp/accounts/discover');
+  const discover = useResource<DiscoverResponse>('/api/gbp/accounts/discover?refresh=1');
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const localParams = useLocalSearchParams<{ error?: string; google?: string }>();
   const [connectingGoogle, setConnectingGoogle] = useState(false);

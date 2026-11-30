@@ -56,6 +56,7 @@ type Competitor = {
   mapsRank?: number | null;
   rank?: number;
   ordinalRank?: number;
+  selfRankOutOfTop20?: boolean;
   isSelf?: boolean;
   mapsUrl: string | null;
   websiteUrl?: string | null;
@@ -553,6 +554,7 @@ export default function HomeScreen() {
   const agency = workspace.data?.mode === 'agency';
 
   const refresh = async () => {
+    await apiRequest('/api/gbp/place?refresh=true').catch(() => null);
     await Promise.all([
       bootstrap.refresh(),
       competitors.refresh(),
@@ -1789,10 +1791,16 @@ export default function HomeScreen() {
           {(() => {
             const rawSelfRank = selfCompetitor?.mapsRank ?? selfCompetitor?.rank;
             const hasSelfRank = typeof rawSelfRank === 'number' && rawSelfRank > 0;
+            const isOutOfTop20 = !hasSelfRank && Boolean(selfCompetitor?.selfRankOutOfTop20);
+            const badgeText = hasSelfRank
+              ? `Your Rank: ${Number(rawSelfRank).toFixed(1)}`
+              : isOutOfTop20
+                ? 'Your Rank: 20+'
+                : 'Rank: Pending Scan';
             return (
-              <View style={{ backgroundColor: hasSelfRank ? '#FFF7ED' : '#F1F5F9', borderWidth: 1, borderColor: hasSelfRank ? '#FDBA74' : '#E2E8F0', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 }}>
-                <Text style={{ fontSize: 10, fontWeight: '800', color: hasSelfRank ? '#C2410C' : '#64748B' }}>
-                  {hasSelfRank ? `Your Rank: ${Number(rawSelfRank).toFixed(1)}` : 'Rank: Pending Scan'}
+              <View style={{ backgroundColor: hasSelfRank || isOutOfTop20 ? '#FFF7ED' : '#F1F5F9', borderWidth: 1, borderColor: hasSelfRank || isOutOfTop20 ? '#FDBA74' : '#E2E8F0', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: hasSelfRank || isOutOfTop20 ? '#C2410C' : '#64748B' }}>
+                  {badgeText}
                 </Text>
               </View>
             );
@@ -1881,7 +1889,7 @@ export default function HomeScreen() {
                     </View>
                     <View style={{ width: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2 }}>
                       <Text style={{ fontSize: 14, fontWeight: '800', color: isSelf ? '#C2410C' : colors.ink }}>
-                        {rankVal != null ? rankVal.toFixed(1) : '—'}
+                        {rankVal != null ? rankVal.toFixed(1) : isSelf && comp.selfRankOutOfTop20 ? '20+' : '—'}
                       </Text>
                       <MaterialIcons
                         name={expanded ? 'expand-less' : 'expand-more'}

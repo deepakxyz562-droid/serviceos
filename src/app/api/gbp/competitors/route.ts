@@ -151,8 +151,13 @@ export async function GET(request: NextRequest) {
       !cachedLocationUsed.includes(effectiveCity) &&
       !effectiveCity.includes(cachedLocationUsed)
     );
+    const spyCacheUpdatedAt = parsedSettings.competitorSpyCache?.updatedAt
+      ? Date.parse(parsedSettings.competitorSpyCache.updatedAt)
+      : NaN;
+    const isSpyCacheRecent = Number.isFinite(spyCacheUpdatedAt) && Date.now() - spyCacheUpdatedAt < 6 * 60 * 60 * 1000;
     const selfRankMissing =
       storedRows.length > 0 &&
+      !isSpyCacheRecent &&
       (parsedSettings.competitorSpyCache?.selfMapsRank == null ||
         parsedSettings.competitorSpyCache?.selfMapsRank === 0);
     const isCacheStale = isLegacyCorrupt || cityMismatched || selfRankMissing;
@@ -183,6 +188,12 @@ export async function GET(request: NextRequest) {
           .map((k: any) => k?.mapsRank)
           .filter((v: unknown): v is number => typeof v === 'number' && v > 0)
       : [];
+    const latestMeasuredBatchRanks: number[] = Array.isArray(parsedSettings.measuredRankScans) &&
+      parsedSettings.measuredRankScans.length > 0
+      ? (parsedSettings.measuredRankScans[parsedSettings.measuredRankScans.length - 1]?.keywords || [])
+          .map((k: any) => k?.rank)
+          .filter((v: unknown): v is number => typeof v === 'number' && v > 0)
+      : [];
     const fallbackMeasuredSelfRank: number | null =
       typeof parsedSettings.competitorSpyCache?.selfMapsRank === 'number' && parsedSettings.competitorSpyCache.selfMapsRank > 0
         ? parsedSettings.competitorSpyCache.selfMapsRank
@@ -190,7 +201,14 @@ export async function GET(request: NextRequest) {
           ? Number(latestGridScan.avgRank.toFixed(1))
           : trackedMapsRanks.length > 0
             ? Number((trackedMapsRanks.reduce((a: number, b: number) => a + b, 0) / trackedMapsRanks.length).toFixed(1))
-            : null;
+            : latestMeasuredBatchRanks.length > 0
+              ? Number(
+                  (
+                    latestMeasuredBatchRanks.reduce((a: number, b: number) => a + b, 0) /
+                    latestMeasuredBatchRanks.length
+                  ).toFixed(1),
+                )
+              : null;
 
     const selfRow: CompetitorRow & { rank?: number; isSelf: boolean } = {
       id: 'self',
@@ -230,7 +248,11 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    function buildRankedList(comps: CompetitorRow[], measuredSelfRank?: number | null) {
+    function buildRankedList(
+      comps: CompetitorRow[],
+      measuredSelfRank?: number | null,
+      placesChecked = false,
+    ) {
       const effectiveSelfRank =
         typeof measuredSelfRank === 'number' && measuredSelfRank > 0
           ? measuredSelfRank
@@ -257,6 +279,9 @@ export async function GET(request: NextRequest) {
         return (a.distanceKm ?? 99) - (b.distanceKm ?? 99);
       });
 
+      const selfRankOutOfTop20 =
+        effectiveSelfRank == null && (placesChecked || Boolean(parsedSettings.competitorSpyCache?.updatedAt));
+
       const ranked = combined.map((item, idx) => ({
         ...item,
         rank:
@@ -265,8 +290,15 @@ export async function GET(request: NextRequest) {
             : null,
         ordinalRank: idx + 1,
         isSelf: item.id === 'self',
+        ...(item.id === 'self' ? { selfRankOutOfTop20 } : {}),
       }));
-      const rankedSelf = ranked.find((r) => r.isSelf) || { ...selfWithRank, rank: null, ordinalRank: ranked.length + 1, isSelf: true };
+      const rankedSelf = ranked.find((r) => r.isSelf) || {
+        ...selfWithRank,
+        rank: null,
+        ordinalRank: ranked.length + 1,
+        isSelf: true,
+        selfRankOutOfTop20,
+      };
       return { ranked, rankedSelf };
     }
 
@@ -422,7 +454,7 @@ export async function GET(request: NextRequest) {
         } catch {}
       }
 
-      const liveRanked = buildRankedList(liveFetch.competitors, liveFetch.selfMapsRank);
+      const liveRanked = buildRankedList(liveFetch.competitors, liveFetch.selfMapsRank, true);
       return NextResponse.json({
         competitors: liveRanked.ranked,
         selfBusiness: liveRanked.rankedSelf,

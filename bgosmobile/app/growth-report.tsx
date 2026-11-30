@@ -165,6 +165,7 @@ export default function GrowthReportScreen() {
 
   const autoBatchTriggeredRef = useRef(false);
   const visitedPerfTabRef = useRef(false);
+  const [rankScanNotice, setRankScanNotice] = useState<string | null>(null);
 
   const loadReport = async (p = period, isPullRefresh = false, silent = false) => {
     if (!silent) {
@@ -196,6 +197,7 @@ export default function GrowthReportScreen() {
   const handleRefreshRanks = async () => {
     if (refreshingRanks) return;
     setRefreshingRanks(true);
+    setRankScanNotice(null);
     try {
       await apiRequest('/api/gbp/rankings', {
         method: 'POST',
@@ -203,7 +205,9 @@ export default function GrowthReportScreen() {
       });
       await loadReport(period, false, true);
     } catch (e: any) {
-      Alert.alert('Rank Refresh Failed', e?.message || 'Could not measure keyword ranks right now.');
+      const msg = e?.message || 'Could not measure keyword ranks right now.';
+      setRankScanNotice(msg);
+      Alert.alert('Rank Refresh Failed', msg);
     } finally {
       setRefreshingRanks(false);
     }
@@ -220,18 +224,19 @@ export default function GrowthReportScreen() {
       report.rankedKeywords && report.rankedKeywords.length > 0
         ? report.rankedKeywords
         : report.actionReport?.keywordsUsed || [];
-    if (rows.length > 0 && rows.every((r) => r.rank == null)) {
+    if (rows.length > 0 && rows.some((r) => r.rank == null)) {
       autoBatchTriggeredRef.current = true;
       void (async () => {
         setRefreshingRanks(true);
+        setRankScanNotice(null);
         try {
           await apiRequest('/api/gbp/rankings', {
             method: 'POST',
             body: { mode: 'batch_keywords', force: false },
           });
           await loadReport(period, false, true);
-        } catch {
-          // Keep existing report rows if batch scan is unavailable
+        } catch (err: any) {
+          setRankScanNotice(err?.message || 'Add your business location in Manage Profile to measure Maps rank.');
         } finally {
           setRefreshingRanks(false);
         }
@@ -779,6 +784,34 @@ export default function GrowthReportScreen() {
                         </Text>
                       </View>
                     )}
+
+                    {rankScanNotice ? (
+                      <View
+                        style={{
+                          backgroundColor: '#FFFBEB',
+                          borderRadius: 10,
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                          marginBottom: 10,
+                          borderWidth: 1,
+                          borderColor: '#FDE68A',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                        }}
+                      >
+                        <Text style={{ flex: 1, fontSize: 11.5, color: '#92400E', fontWeight: '600' }}>
+                          {rankScanNotice}
+                        </Text>
+                        <Pressable
+                          onPress={() => router.push('/manage-profile')}
+                          style={{ backgroundColor: '#FEF3C7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#92400E' }}>Fix</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
 
                     {/* Keywords Table Header */}
                     <View style={styles.tableHeaderRow}>

@@ -1,15 +1,6 @@
 import type { Metadata } from 'next';
-import { Plus_Jakarta_Sans } from 'next/font/google';
 import { redirect } from 'next/navigation';
 import Landing from './landing';
-
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['500', '600', '700', '800'],
-  display: 'swap',
-  variable: '--font-jakarta',
-  adjustFontFallback: true,
-});
 
 export const metadata: Metadata = {
   title: 'BGOS — Grow Your Local Business on Autopilot',
@@ -114,7 +105,7 @@ export default async function Page({ searchParams }: {
   ];
 
   return (
-    <div className={plusJakarta.variable}>
+    <div>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
