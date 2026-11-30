@@ -1106,7 +1106,7 @@ export default function Landing() {
                       )}
                     </div>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 14, padding: '4px 10px', background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                      <img src="/bgos/primary-logo.png?v=20261202" alt="BGOS" width={31} height={28} style={{ height: 28, width: 'auto', objectFit: 'contain' }} />
+                      <img src="/bgos/primary-logo.png?v=20261202" alt="BGOS" width={63} height={28} style={{ height: 28, width: 'auto', objectFit: 'contain' }} />
                       <span style={{ fontSize: 10.5, fontWeight: 700, color: '#132238' }}>BGOS Verified</span>
                     </div>
                   </div>
