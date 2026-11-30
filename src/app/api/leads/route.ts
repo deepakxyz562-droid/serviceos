@@ -9,6 +9,7 @@ import { requireCrmTenant } from '@/lib/require-crm-tenant';
 import { withCrmTrace } from '@/lib/crm-perf-trace';
 import { shouldUseSupabaseDB } from '@/lib/supabase-db';
 import { getLeads, RpcFunctionNotFoundError } from '@/lib/supabase-rpc';
+import { syncPersonToCrmGroups } from '@/lib/crm-group-sync';
 
 // ── C-2B.4: RPC availability cache ─────────────────────────────────────
 // When the get_leads RPC function hasn't been applied to the database
@@ -316,6 +317,7 @@ export async function POST(request: NextRequest) {
       assessmentImagesJson,
       customerId,
       followUpAt,
+      groupIds,
     } = body;
     const isExternalSource = String(source || 'manual').toLowerCase() !== 'manual';
 
@@ -473,6 +475,26 @@ export async function POST(request: NextRequest) {
       });
     } catch (dealErr) {
       console.error('[LeadsCreate] Failed to auto-create Deal for lead:', dealErr);
+    }
+
+    // ─── Sync Lead into selected CRM Groups (Contact + ContactGroup) ───
+    let syncedGroupIds: string[] = [];
+    if (Array.isArray(groupIds) && groupIds.length > 0 && lead.tenantId) {
+      try {
+        const res = await syncPersonToCrmGroups({
+          tenantId: lead.tenantId,
+          workspaceId: authUser?.workspaceId || null,
+          name: lead.name,
+          phone: lead.phone,
+          email: lead.email,
+          source: lead.source || 'lead',
+          groupIds: groupIds.map(String),
+          userId: authUser?.id || null,
+        });
+        syncedGroupIds = res.groupIds;
+      } catch (grpErr) {
+        console.error('[LeadsCreate] Failed to sync lead to groups:', grpErr);
+      }
     }
 
     // ─── Background side-effects (don't block the response) ──────
@@ -658,7 +680,7 @@ export async function POST(request: NextRequest) {
       console.error('[LeadsCreate] Failed to log activity:', logErr);
     }
 
-    return NextResponse.json({ lead }, { status: 201 });
+    return NextResponse.json({ lead, groupIds: syncedGroupIds }, { status: 201 });
   } catch (error) {
     console.error('Create lead error:', error);
     return NextResponse.json(

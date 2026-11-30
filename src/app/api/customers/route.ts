@@ -6,6 +6,7 @@ import { logActivity } from '@/lib/activity-log'
 import { requireCrmTenant } from '@/lib/require-crm-tenant'
 import { CUSTOMER_PUBLIC_SELECT } from '@/lib/customer-select'
 import { normalizePhone, normalizeEmail } from '@/lib/customer-normalize'
+import { syncPersonToCrmGroups } from '@/lib/crm-group-sync'
 
 // GET /api/customers — list customers for the authenticated user's tenant
 // Scopes results to the logged-in user's workspace/tenant so cross-tenant
@@ -180,6 +181,7 @@ export async function POST(request: NextRequest) {
       // ── ISSUE-3: nested repeating collections ──
       additionalContacts,
       properties,
+      groupIds,
     } = body
 
     // ── Q1 (name derivation): prefer firstName + " " + lastName, then fall
@@ -424,6 +426,21 @@ export async function POST(request: NextRequest) {
       }
     } catch (logErr) {
       console.error('[Customers POST] Failed to log activity:', logErr)
+    }
+
+    if (Array.isArray(groupIds) && groupIds.length > 0 && resolvedTenantId) {
+      await syncPersonToCrmGroups({
+        tenantId: resolvedTenantId,
+        workspaceId,
+        name: customer.name,
+        phone: customer.phone,
+        email: customer.email,
+        source: customer.leadSource || 'customer',
+        groupIds: groupIds.map(String),
+        userId: user.id || null,
+      }).catch((err) => {
+        console.error('[Customers POST] Failed to sync customer groups:', err)
+      })
     }
 
     return NextResponse.json(customerWithRelations ?? customer, { status: 201 })

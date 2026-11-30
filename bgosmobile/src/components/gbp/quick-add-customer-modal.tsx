@@ -18,6 +18,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { colors } from '../ui';
 import { apiRequest } from '../../lib/api';
+import { GroupPicker } from '../crm/group-picker';
 import {
   COUNTRIES,
   CountryItem,
@@ -54,6 +55,7 @@ export function QuickAddCustomerModal({
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
   const [selectedLabels, setSelectedLabels] = useState<string[]>(['Walk-in']);
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [askForReview, setAskForReview] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -93,6 +95,7 @@ export function QuickAddCustomerModal({
           status: 'new_lead',
           priority: 'medium',
           description: `Added via Quick Customer Review modal. Ask for review: ${askForReview ? 'Yes' : 'No'}`,
+          groupIds: selectedGroupIds,
         },
       }).catch(() => null);
 
@@ -129,6 +132,7 @@ export function QuickAddCustomerModal({
       setPhone('');
       setName('');
       setSelectedLabels(['Walk-in']);
+      setSelectedGroupIds([]);
       setAskForReview(true);
       onClose();
       onSuccess?.();
@@ -221,6 +225,12 @@ export function QuickAddCustomerModal({
                 })}
               </View>
             </View>
+
+            {/* Customer Groups (Select or Create Group) */}
+            <GroupPicker
+              selectedIds={selectedGroupIds}
+              onChange={setSelectedGroupIds}
+            />
 
             {/* Ask for Google Review Toggle (Matching Video 3 & 4) */}
             <View style={styles.toggleCard}>

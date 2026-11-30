@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
 import { EventBus } from '@/lib/event-bus';
 import { withCrmTrace } from '@/lib/crm-perf-trace';
+import { getGroupsForPerson, syncPersonToCrmGroups } from '@/lib/crm-group-sync';
 
 // GET /api/leads/[id] - Get lead by ID
 async function _GET(
@@ -52,7 +53,11 @@ async function _GET(
       return NextResponse.json({ error: 'Lead not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ lead });
+    const groups = lead.tenantId
+      ? await getGroupsForPerson(lead.tenantId, lead.phone, lead.email).catch(() => [])
+      : [];
+
+    return NextResponse.json({ lead, groups });
   } catch (error) {
     console.error('Get lead error:', error);
     return NextResponse.json(
@@ -120,6 +125,7 @@ export async function PUT(
       jobId,
       convertedAt,
       followUpAt,
+      groupIds,
     } = body;
 
     // Build update data - only include provided fields
@@ -329,7 +335,27 @@ export async function PUT(
       }
     }
 
-    return NextResponse.json({ lead });
+    let syncedGroups: Array<{ id: string; name: string }> = [];
+    if (Array.isArray(groupIds) && lead.tenantId) {
+      try {
+        await syncPersonToCrmGroups({
+          tenantId: lead.tenantId,
+          workspaceId: authUser?.workspaceId || null,
+          name: lead.name,
+          phone: lead.phone,
+          email: lead.email,
+          source: lead.source || 'lead',
+          groupIds: groupIds.map(String),
+          userId: authUser?.id || null,
+          replaceGroups: true,
+        });
+        syncedGroups = await getGroupsForPerson(lead.tenantId, lead.phone, lead.email).catch(() => []);
+      } catch (grpErr) {
+        console.error('[LeadsUpdate] Failed to sync lead groups:', grpErr);
+      }
+    }
+
+    return NextResponse.json({ lead, groups: syncedGroups });
   } catch (error) {
     console.error('Update lead error:', error);
     return NextResponse.json(

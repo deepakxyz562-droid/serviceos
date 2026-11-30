@@ -40,6 +40,9 @@ interface AudienceRecipient {
   phone: string;
   email: string | null;
   source: 'customer' | 'lead';
+  alreadySent?: boolean;
+  alreadySentInGroup?: boolean;
+  lastSentAt?: string | null;
   personalizedMessage?: string;
   waUrl?: string;
 }
@@ -52,17 +55,65 @@ interface CustomerGroupItem {
   color?: string;
   icon?: string;
   type?: string;
+  lastCampaignTitle?: string | null;
+  lastSentAt?: string | null;
+  sentCount?: number;
+}
+
+interface SentMessageLogItem {
+  id: string;
+  campaignId: string;
+  campaignName: string;
+  audienceKey: string;
+  audienceLabel: string;
+  recipientPhone: string;
+  phoneTail: string;
+  recipientName: string;
+  status: string;
+  sentAt: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+interface SentCampaignSummary {
+  id: string;
+  name: string;
+  audienceKey: string;
+  audienceLabel: string;
+  status: string;
+  totalRecipients: number;
+  sentCount: number;
+  failedCount: number;
+  createdAt: string;
 }
 
 interface AudiencePreviewResponse {
   success: boolean;
   audience: string;
   counts: Record<string, number>;
+  totalInAudience?: number;
+  alreadySentCount?: number;
+  unsentCount?: number;
+  segmentStats?: Record<string, { lastCampaignTitle: string; lastSentAt: string; sentCount: number }>;
   groups?: CustomerGroupItem[];
   whatsappConnected: boolean;
   whatsappReason?: string | null;
   approvedTemplates: Array<{ id: string; name: string; bodyText?: string | null }>;
   recipients: AudienceRecipient[];
+  sentCampaigns?: SentCampaignSummary[];
+  sentMessages?: SentMessageLogItem[];
+}
+
+function formatRelativeSentTime(iso?: string | null): string {
+  if (!iso) return '';
+  const diffMs = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(diffMs) || diffMs < 0) return 'Just now';
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 60) return `${Math.max(1, mins)}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
 }
 
 const AUDIENCE_LABELS: Array<{
@@ -103,9 +154,20 @@ function WhatsAppCampaignsScreen() {
   const [brochureUrl, setBrochureUrl] = useState('');
   const [hasInitializedBrochure, setHasInitializedBrochure] = useState(false);
   const [audience, setAudience] = useState<string>('inactive_60_days');
+  const [activeTab, setActiveTab] = useState<'campaign' | 'groups' | 'sent'>('campaign');
+  const [skipAlreadySent, setSkipAlreadySent] = useState(true);
+  const [sentGroupFilter, setSentGroupFilter] = useState<string>('all');
+  const [sentStatusFilter, setSentStatusFilter] = useState<'all' | 'sent' | 'failed'>('all');
+  const [sentSearch, setSentSearch] = useState('');
   const [createGroupModalOpen, setCreateGroupModalOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [manageGroupTarget, setManageGroupTarget] = useState<CustomerGroupItem | null>(null);
+  const [manageCandidates, setManageCandidates] = useState<Array<{ key: string; name: string; phone: string; email?: string | null; source: 'lead' | 'customer' }>>([]);
+  const [selectedMemberKeys, setSelectedMemberKeys] = useState<string[]>([]);
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
+  const [addingMembers, setAddingMembers] = useState(false);
+  const [candidateSearch, setCandidateSearch] = useState('');
 
   useEffect(() => {
     const savedBrochure = workspaceRes.data?.links?.brochure;
@@ -177,6 +239,58 @@ function WhatsAppCampaignsScreen() {
       Alert.alert('Error', err?.message || 'Failed to create group');
     } finally {
       setCreatingGroup(false);
+    }
+  };
+
+  const openManageGroupMembers = async (grp: CustomerGroupItem) => {
+    setManageGroupTarget(grp);
+    setSelectedMemberKeys([]);
+    setCandidateSearch('');
+    setLoadingCandidates(true);
+    try {
+      const [leadsRes, custsRes] = await Promise.all([
+        apiRequest<{ leads?: Array<{ id: string; name?: string; phone?: string; email?: string | null }> }>('/api/leads?limit=80').catch(() => ({ leads: [] })),
+        apiRequest<{ customers?: Array<{ id: string; name?: string; phone?: string; email?: string | null }> }>('/api/customers?limit=80').catch(() => ({ customers: [] })),
+      ]);
+      const seenPhones = new Set<string>();
+      const list: Array<{ key: string; name: string; phone: string; email?: string | null; source: 'lead' | 'customer' }> = [];
+      for (const c of custsRes?.customers || []) {
+        const digits = (c.phone || '').replace(/\D/g, '').slice(-10);
+        if (!c.phone || digits.length < 7 || seenPhones.has(digits)) continue;
+        seenPhones.add(digits);
+        list.push({ key: `c:${c.id}`, name: c.name || c.phone, phone: c.phone, email: c.email, source: 'customer' });
+      }
+      for (const l of leadsRes?.leads || []) {
+        const digits = (l.phone || '').replace(/\D/g, '').slice(-10);
+        if (!l.phone || digits.length < 7 || seenPhones.has(digits)) continue;
+        seenPhones.add(digits);
+        list.push({ key: `l:${l.id}`, name: l.name || l.phone, phone: l.phone, email: l.email, source: 'lead' });
+      }
+      setManageCandidates(list);
+    } finally {
+      setLoadingCandidates(false);
+    }
+  };
+
+  const handleAddMembersToGroup = async () => {
+    if (!manageGroupTarget || selectedMemberKeys.length === 0) return;
+    setAddingMembers(true);
+    try {
+      const members = manageCandidates
+        .filter((c) => selectedMemberKeys.includes(c.key))
+        .map((c) => ({ name: c.name, phone: c.phone, email: c.email || null, source: c.source }));
+      await apiRequest(`/api/groups/${manageGroupTarget.id}/contacts`, {
+        method: 'POST',
+        body: { members },
+      });
+      setManageGroupTarget(null);
+      setSelectedMemberKeys([]);
+      await loadAudience(`group:${manageGroupTarget.id}`);
+      Alert.alert('Members Added', `Added ${members.length} contacts to "${manageGroupTarget.name}".`);
+    } catch (err: unknown) {
+      Alert.alert('Failed', err instanceof Error ? err.message : 'Could not add members to group.');
+    } finally {
+      setAddingMembers(false);
     }
   };
 
@@ -292,7 +406,9 @@ function WhatsAppCampaignsScreen() {
     try {
       const res = await apiRequest<{
         mode: 'whatsapp_api' | 'prepare_share';
+        campaignId?: string | null;
         totalRecipients: number;
+        skippedAlreadySent?: number;
         sentCount?: number;
         failedCount?: number;
         errors?: string[];
@@ -308,21 +424,30 @@ function WhatsAppCampaignsScreen() {
           templateName: mode === 'whatsapp_api' && selectedTemplateName ? selectedTemplateName : undefined,
           sendVia: mode,
           campaignId: savedCampaignId,
+          skipAlreadySent,
         },
       });
 
+      if (res.campaignId) {
+        setSavedCampaignId(res.campaignId);
+      }
+
       if (mode === 'whatsapp_api') {
         const errHint = res.errors?.length ? `\n\nSample issue: ${res.errors[0]}` : '';
+        const skippedHint = res.skippedAlreadySent ? `\nAlready sent (filtered): ${res.skippedAlreadySent}` : '';
         Alert.alert(
           'WhatsApp Dispatch Complete',
-          `Sent: ${res.sentCount ?? 0} of ${res.totalRecipients}${res.failedCount ? `\nSkipped/Failed: ${res.failedCount}` : ''}${errHint}`,
+          `Sent: ${res.sentCount ?? 0} of ${res.totalRecipients}${res.failedCount ? `\nFailed: ${res.failedCount}` : ''}${skippedHint}${errHint}`,
         );
+        await loadAudience(audience);
       } else {
         setPreparedRecipients(res.recipients || []);
         if ((res.recipients || []).length === 0) {
           Alert.alert(
-            'No Contacts Found',
-            'No contacts with phone numbers matched this customer group yet. Add leads or customers with WhatsApp numbers first.',
+            res.skippedAlreadySent ? 'All Numbers Already Sent' : 'No Contacts Found',
+            res.skippedAlreadySent
+              ? `All ${res.skippedAlreadySent} numbers in this group are already in your Sent log. Toggle off "Filter already-sent numbers" if you want to resend.`
+              : 'No contacts with phone numbers matched this customer group yet. Add leads or customers with WhatsApp numbers first.',
           );
         }
       }
@@ -333,8 +458,52 @@ function WhatsAppCampaignsScreen() {
     }
   }
 
+  async function markManualShareSent(r: AudienceRecipient) {
+    if (r.waUrl) {
+      await Linking.openURL(r.waUrl).catch(() => {});
+    }
+    try {
+      await apiRequest('/api/marketing/occasions/send', {
+        method: 'PATCH',
+        body: {
+          campaignId: savedCampaignId,
+          recipientPhone: r.phone,
+          recipientName: r.name,
+          audience,
+          title: campaignTitle.trim() || 'WhatsApp 1-Tap Broadcast',
+          status: 'sent',
+        },
+      });
+      setPreparedRecipients((prev) => prev.filter((item) => item.id !== r.id));
+      await loadAudience(audience);
+    } catch {
+      // Non-fatal
+    }
+  }
+
   const occasions = occasionsRes.data?.occasions || [];
   const counts = audienceData?.counts || { all_leads: 0, past_customers: 0, inactive_60_days: 0 };
+  const totalInAudience = audienceData?.totalInAudience ?? (counts[audience] ?? 0);
+  const alreadySentCount = audienceData?.alreadySentCount ?? 0;
+  const unsentCount = audienceData?.unsentCount ?? Math.max(0, totalInAudience - alreadySentCount);
+  const targetableCount = skipAlreadySent ? unsentCount : totalInAudience;
+  const allSentMessages = audienceData?.sentMessages || [];
+  const totalSentLoggedCount = allSentMessages.filter((m) => m.status === 'sent' || m.status === 'delivered' || m.status === 'read').length;
+  const filteredSentMessages = allSentMessages.filter((m) => {
+    if (sentGroupFilter !== 'all' && m.audienceKey !== sentGroupFilter) return false;
+    if (sentStatusFilter === 'sent' && !['sent', 'delivered', 'read'].includes(m.status)) return false;
+    if (sentStatusFilter === 'failed' && m.status !== 'failed') return false;
+    if (sentSearch.trim()) {
+      const q = sentSearch.trim().toLowerCase();
+      return (
+        m.recipientName.toLowerCase().includes(q) ||
+        m.recipientPhone.toLowerCase().includes(q) ||
+        m.audienceLabel.toLowerCase().includes(q) ||
+        m.campaignName.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
 
   if (workspaceRes.loading && !workspaceRes.data) {
     return (
@@ -396,9 +565,80 @@ function WhatsAppCampaignsScreen() {
     >
       <ErrorNotice message={error || occasionsRes.error} retry={() => void occasionsRes.refresh()} />
 
-      {occasionsRes.loading ? <Loading /> : null}
+      {/* Enterprise 3-Tab Workspace: Campaign | Groups | Sent */}
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 6,
+          backgroundColor: '#F1F5F9',
+          padding: 4,
+          borderRadius: 12,
+        }}
+      >
+        {(
+          [
+            { key: 'campaign', label: 'Campaign', icon: 'campaign' as const },
+            {
+              key: 'groups',
+              label: `Groups (${audienceData?.groups?.length ?? 0})`,
+              icon: 'folder' as const,
+            },
+            {
+              key: 'sent',
+              label: `Sent (${totalSentLoggedCount})`,
+              icon: 'mark-chat-read' as const,
+            },
+          ] as const
+        ).map((tab) => {
+          const active = activeTab === tab.key;
+          return (
+            <Pressable
+              key={tab.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => setActiveTab(tab.key)}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 5,
+                paddingVertical: 8,
+                paddingHorizontal: 6,
+                borderRadius: 9,
+                backgroundColor: active ? '#FFFFFF' : 'transparent',
+                shadowColor: active ? '#0F172A' : 'transparent',
+                shadowOffset: { width: 0, height: 1 },
+                shadowOpacity: active ? 0.06 : 0,
+                shadowRadius: 2,
+                elevation: active ? 1 : 0,
+              }}
+            >
+              <MaterialIcons
+                name={tab.icon}
+                size={15}
+                color={active ? colors.brandDark : colors.muted}
+              />
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 12,
+                  fontWeight: active ? '800' : '700',
+                  color: active ? colors.ink : colors.muted,
+                }}
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
-      {/* 1. Occasion & Comeback Cards */}
+      {activeTab === 'campaign' ? (
+        <>
+          {occasionsRes.loading ? <Loading /> : null}
+
+          {/* 1. Occasion & Comeback Cards */}
       <Card style={{ gap: 10 }}>
         <View style={[ui.row, { justifyContent: 'space-between' }]}>
           <Text style={ui.heading}>1. Pick an Occasion or Comeback</Text>
@@ -668,6 +908,7 @@ function WhatsAppCampaignsScreen() {
           {AUDIENCE_LABELS.map((seg) => {
             const active = audience === seg.key;
             const count = counts[seg.key] ?? 0;
+            const segStat = audienceData?.segmentStats?.[seg.key];
             return (
               <Pressable
                 key={seg.key}
@@ -689,7 +930,7 @@ function WhatsAppCampaignsScreen() {
                   {seg.label} ({count})
                 </Text>
                 <Text numberOfLines={2} style={{ fontSize: 9.5, color: colors.muted }}>
-                  {seg.subtitle}
+                  {segStat ? `✓ Sent ${formatRelativeSentTime(segStat.lastSentAt)}` : seg.subtitle}
                 </Text>
               </Pressable>
             );
@@ -699,12 +940,13 @@ function WhatsAppCampaignsScreen() {
         {audienceData?.groups && audienceData.groups.length > 0 ? (
           <View style={{ gap: 6, marginTop: 4 }}>
             <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted }}>
-              Custom Enterprise Groups:
+              Custom Customer Groups:
             </Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
               {audienceData.groups.map((grp) => {
                 const active = audience === grp.key;
                 const grpCount = counts[grp.key] ?? grp.count ?? 0;
+                const hasSent = Boolean(grp.lastSentAt && (grp.sentCount ?? 0) > 0);
                 return (
                   <Pressable
                     key={grp.key}
@@ -725,15 +967,89 @@ function WhatsAppCampaignsScreen() {
                     }}
                   >
                     <MaterialIcons name="folder" size={14} color={active ? colors.brandDark : colors.muted} />
-                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? colors.brandDark : colors.ink }}>
-                      {grp.name} ({grpCount})
-                    </Text>
+                    <View>
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? colors.brandDark : colors.ink }}>
+                        {grp.name} ({grpCount})
+                      </Text>
+                      {hasSent ? (
+                        <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#059669' }}>
+                          ✓ Sent {formatRelativeSentTime(grp.lastSentAt)} ({grp.sentCount})
+                        </Text>
+                      ) : null}
+                    </View>
                   </Pressable>
                 );
               })}
             </ScrollView>
           </View>
         ) : null}
+
+        {/* Smart Sent-Number Deduplication Summary & Filter */}
+        <View
+          style={{
+            backgroundColor: '#F8FAFC',
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: '#E2E8F0',
+            padding: 10,
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: colors.ink }}>
+                Filter already-sent numbers
+              </Text>
+              <Text style={{ fontSize: 10.5, color: colors.muted }}>
+                Skip contacts already sent in the Sent section so customers aren&apos;t messaged twice.
+              </Text>
+            </View>
+            <Switch
+              value={skipAlreadySent}
+              onValueChange={setSkipAlreadySent}
+              trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
+              thumbColor={skipAlreadySent ? '#059669' : '#FFFFFF'}
+            />
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <View style={{ flex: 1, backgroundColor: '#FFFFFF', borderRadius: 8, padding: 7, borderWidth: 1, borderColor: '#E2E8F0' }}>
+              <Text style={{ fontSize: 9.5, color: colors.muted, fontWeight: '700' }}>TOTAL IN GROUP</Text>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: colors.ink }}>{totalInAudience}</Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                setSentGroupFilter(audience);
+                setActiveTab('sent');
+              }}
+              style={{ flex: 1, backgroundColor: '#ECFDF5', borderRadius: 8, padding: 7, borderWidth: 1, borderColor: '#A7F3D0' }}
+            >
+              <Text style={{ fontSize: 9.5, color: '#047857', fontWeight: '700' }}>ALREADY SENT ↗</Text>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: '#059669' }}>{alreadySentCount}</Text>
+            </Pressable>
+            <View style={{ flex: 1, backgroundColor: '#EFF6FF', borderRadius: 8, padding: 7, borderWidth: 1, borderColor: '#BFDBFE' }}>
+              <Text style={{ fontSize: 9.5, color: '#1D4ED8', fontWeight: '700' }}>READY TO SEND</Text>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: '#1E40AF' }}>{targetableCount}</Text>
+            </View>
+          </View>
+
+          {audience.startsWith('group:') && totalInAudience === 0 ? (
+            <Pressable
+              onPress={() => {
+                const grp = audienceData?.groups?.find((g) => g.key === audience);
+                if (grp) {
+                  void openManageGroupMembers(grp);
+                } else {
+                  setActiveTab('groups');
+                }
+              }}
+            >
+              <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#059669' }}>
+                + Add Leads &amp; Customers to this group →
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
 
         {audienceData?.whatsappConnected ? (
           <View style={{ gap: 8 }}>
@@ -769,7 +1085,7 @@ function WhatsAppCampaignsScreen() {
               </View>
             ) : null}
             <Action
-              label={sending ? 'Sending Campaign…' : `Send via WhatsApp API (${counts[audience] ?? 0})`}
+              label={sending ? 'Sending Campaign…' : `Send via WhatsApp API (${targetableCount})`}
               disabled={sending}
               onPress={() => void handleDispatch('whatsapp_api')}
             />
@@ -790,7 +1106,7 @@ function WhatsAppCampaignsScreen() {
 
         <Action
           secondary={Boolean(audienceData?.whatsappConnected)}
-          label={sending ? 'Preparing Queue…' : `Prepare 1-Tap WhatsApp Queue (${counts[audience] ?? 0})`}
+          label={sending ? 'Preparing Queue…' : `Prepare 1-Tap WhatsApp Queue (${targetableCount})`}
           disabled={sending}
           onPress={() => void handleDispatch('prepare_share')}
         />
@@ -824,9 +1140,7 @@ function WhatsAppCampaignsScreen() {
                   </Text>
                 </View>
                 <Pressable
-                  onPress={() => {
-                    if (r.waUrl) void Linking.openURL(r.waUrl);
-                  }}
+                  onPress={() => void markManualShareSent(r)}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
@@ -845,6 +1159,430 @@ function WhatsAppCampaignsScreen() {
           </View>
         ) : null}
       </Card>
+        </>
+      ) : null}
+
+      {/* ═══════════════ TAB 2: GROUPS MANAGER ═══════════════ */}
+      {activeTab === 'groups' ? (
+        <View style={{ gap: 12 }}>
+          <Card style={{ gap: 10 }}>
+            <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={ui.heading}>Customer &amp; Lead Groups</Text>
+                <Text style={ui.caption}>
+                  Organize customers &amp; leads into groups, add existing contacts, and track which groups already received campaigns.
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setCreateGroupModalOpen(true)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  paddingHorizontal: 10,
+                  paddingVertical: 7,
+                  borderRadius: 10,
+                  backgroundColor: colors.brand,
+                }}
+              >
+                <MaterialIcons name="add" size={16} color="#FFFFFF" />
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>New Group</Text>
+              </Pressable>
+            </View>
+          </Card>
+
+          {!audienceData?.groups?.length ? (
+            <Card style={{ gap: 10, alignItems: 'center', paddingVertical: 24 }}>
+              <MaterialIcons name="folder-open" size={34} color="#94A3B8" />
+              <Text style={{ fontSize: 14, fontWeight: '800', color: colors.ink }}>No Custom Groups Yet</Text>
+              <Text style={{ fontSize: 12, color: colors.muted, textAlign: 'center', lineHeight: 17 }}>
+                Create groups like &quot;VIP Club&quot;, &quot;Festival Inquiries&quot;, or &quot;Repeat Buyers&quot; here or right when adding a Lead or Customer.
+              </Text>
+              <Action label="Create First Group" icon="create-new-folder" onPress={() => setCreateGroupModalOpen(true)} />
+            </Card>
+          ) : (
+            audienceData.groups.map((grp) => {
+              const hasSent = Boolean(grp.lastSentAt && (grp.sentCount ?? 0) > 0);
+              return (
+                <Card key={grp.id} style={{ gap: 10 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                      <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: '#ECFDF5', alignItems: 'center', justifyContent: 'center' }}>
+                        <MaterialIcons name="folder" size={20} color="#059669" />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 14.5, fontWeight: '800', color: colors.ink }}>{grp.name}</Text>
+                        <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                          {grp.count} members · {hasSent ? `Last sent ${formatRelativeSentTime(grp.lastSentAt)} (${grp.sentCount})` : 'Not sent yet'}
+                        </Text>
+                      </View>
+                    </View>
+                    {hasSent ? <Badge success label="Sent" /> : <Badge label="New" />}
+                  </View>
+
+                  {grp.lastCampaignTitle ? (
+                    <View style={{ backgroundColor: '#F8FAFC', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                      <Text style={{ fontSize: 11, color: colors.muted }}>
+                        Last campaign: <Text style={{ fontWeight: '700', color: colors.ink }}>{grp.lastCampaignTitle}</Text>
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Pressable
+                      onPress={() => void openManageGroupMembers(grp)}
+                      style={{
+                        flex: 1,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        paddingVertical: 9,
+                        borderRadius: 9,
+                        borderWidth: 1,
+                        borderColor: '#CBD5E1',
+                        backgroundColor: '#FFFFFF',
+                      }}
+                    >
+                      <MaterialIcons name="person-add" size={15} color={colors.ink} />
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: colors.ink }}>Add Leads/Cust</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        setAudience(grp.key);
+                        setPreparedRecipients([]);
+                        setActiveTab('campaign');
+                      }}
+                      style={{
+                        flex: 1,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        paddingVertical: 9,
+                        borderRadius: 9,
+                        backgroundColor: colors.brand,
+                      }}
+                    >
+                      <MaterialIcons name="send" size={14} color="#FFFFFF" />
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>Send Campaign</Text>
+                    </Pressable>
+                  </View>
+                </Card>
+              );
+            })
+          )}
+        </View>
+      ) : null}
+
+      {/* ═══════════════ TAB 3: SENT HISTORY & FILTERED NUMBERS ═══════════════ */}
+      {activeTab === 'sent' ? (
+        <View style={{ gap: 12 }}>
+          <Card style={{ gap: 10 }}>
+            <Text style={ui.heading}>Sent Messages &amp; Filtered Numbers</Text>
+            <Text style={ui.caption}>
+              Every number that already received a campaign is tracked here and automatically filtered from duplicate sends.
+            </Text>
+
+            <TextInput
+              value={sentSearch}
+              onChangeText={setSentSearch}
+              placeholder="Search phone number, customer name, or campaign..."
+              placeholderTextColor="#94A3B8"
+              style={{
+                borderWidth: 1,
+                borderColor: colors.line,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 9,
+                fontSize: 12.5,
+                color: colors.ink,
+                backgroundColor: '#F8FAFC',
+              }}
+            />
+
+            {/* Group Filter Chips */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <Pressable
+                onPress={() => setSentGroupFilter('all')}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: sentGroupFilter === 'all' ? colors.brand : colors.line,
+                  backgroundColor: sentGroupFilter === 'all' ? colors.brandSoft : '#FFFFFF',
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: sentGroupFilter === 'all' ? colors.brandDark : colors.ink }}>
+                  All Groups ({allSentMessages.length})
+                </Text>
+              </Pressable>
+              {(audienceData?.groups || []).map((grp) => {
+                const active = sentGroupFilter === grp.key;
+                return (
+                  <Pressable
+                    key={grp.key}
+                    onPress={() => setSentGroupFilter(grp.key)}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: active ? colors.brand : colors.line,
+                      backgroundColor: active ? colors.brandSoft : '#FFFFFF',
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: active ? colors.brandDark : colors.ink }}>
+                      {grp.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              {AUDIENCE_LABELS.map((seg) => {
+                const active = sentGroupFilter === seg.key;
+                return (
+                  <Pressable
+                    key={seg.key}
+                    onPress={() => setSentGroupFilter(seg.key)}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: active ? colors.brand : colors.line,
+                      backgroundColor: active ? colors.brandSoft : '#FFFFFF',
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: active ? colors.brandDark : colors.ink }}>
+                      {seg.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            {/* Status Filter Chips */}
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {(
+                [
+                  { key: 'all', label: 'All' },
+                  { key: 'sent', label: 'Sent ✓' },
+                  { key: 'failed', label: 'Failed' },
+                ] as const
+              ).map((st) => {
+                const active = sentStatusFilter === st.key;
+                return (
+                  <Pressable
+                    key={st.key}
+                    onPress={() => setSentStatusFilter(st.key)}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 8,
+                      backgroundColor: active ? '#0F172A' : '#F1F5F9',
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#FFFFFF' : colors.muted }}>
+                      {st.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Card>
+
+          {filteredSentMessages.length === 0 ? (
+            <Card style={{ gap: 8, alignItems: 'center', paddingVertical: 22 }}>
+              <MaterialIcons name="mark-chat-read" size={32} color="#94A3B8" />
+              <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.ink }}>No Sent Messages Found</Text>
+              <Text style={{ fontSize: 11.5, color: colors.muted, textAlign: 'center' }}>
+                Dispatched WhatsApp campaign messages and numbers appear here automatically.
+              </Text>
+            </Card>
+          ) : (
+            <Card style={{ gap: 8 }}>
+              {filteredSentMessages.map((msg) => (
+                <View
+                  key={msg.id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: 8,
+                    borderBottomWidth: 1,
+                    borderBottomColor: '#F1F5F9',
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '800', color: colors.ink }}>
+                      {msg.recipientName}
+                    </Text>
+                    <Text numberOfLines={1} style={{ fontSize: 11.5, color: colors.muted }}>
+                      {msg.recipientPhone} · {msg.audienceLabel}
+                    </Text>
+                    <Text numberOfLines={1} style={{ fontSize: 10.5, color: '#64748B' }}>
+                      {msg.campaignName} · {formatRelativeSentTime(msg.sentAt || msg.createdAt)}
+                    </Text>
+                    {msg.error ? (
+                      <Text numberOfLines={1} style={{ fontSize: 10.5, color: '#DC2626' }}>
+                        {msg.error}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View
+                    style={{
+                      paddingHorizontal: 8,
+                      paddingVertical: 4,
+                      borderRadius: 8,
+                      backgroundColor: msg.status === 'failed' ? '#FEE2E2' : '#DCFCE7',
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: '800',
+                        color: msg.status === 'failed' ? '#B91C1C' : '#15803D',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      {msg.status === 'failed' ? 'Failed' : 'Sent ✓'}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </Card>
+          )}
+        </View>
+      ) : null}
+
+      {/* Add Leads & Customers to Group Modal */}
+      <Modal
+        visible={Boolean(manageGroupTarget)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setManageGroupTarget(null)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.65)', justifyContent: 'center', padding: 16 }}>
+          <View style={{ backgroundColor: '#FFFFFF', borderRadius: 16, padding: 18, gap: 12, maxHeight: '85%', maxWidth: 440, width: '100%', alignSelf: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 15.5, fontWeight: '800', color: colors.ink }}>
+                  Add to {manageGroupTarget?.name}
+                </Text>
+                <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                  Select existing Leads &amp; Customers with phone numbers
+                </Text>
+              </View>
+              <Pressable onPress={() => setManageGroupTarget(null)} hitSlop={8}>
+                <MaterialIcons name="close" size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <TextInput
+              value={candidateSearch}
+              onChangeText={setCandidateSearch}
+              placeholder="Filter by name or phone..."
+              placeholderTextColor="#94A3B8"
+              style={{
+                borderWidth: 1,
+                borderColor: colors.line,
+                borderRadius: 10,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+                fontSize: 12.5,
+                color: colors.ink,
+                backgroundColor: '#F8FAFC',
+              }}
+            />
+
+            {loadingCandidates ? (
+              <Loading />
+            ) : (
+              <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ gap: 6 }}>
+                {manageCandidates
+                  .filter((c) => {
+                    if (!candidateSearch.trim()) return true;
+                    const q = candidateSearch.trim().toLowerCase();
+                    return c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q);
+                  })
+                  .map((c) => {
+                    const checked = selectedMemberKeys.includes(c.key);
+                    return (
+                      <Pressable
+                        key={c.key}
+                        onPress={() =>
+                          setSelectedMemberKeys((prev) =>
+                            prev.includes(c.key) ? prev.filter((k) => k !== c.key) : [...prev, c.key],
+                          )
+                        }
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: 10,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: checked ? colors.brand : colors.line,
+                          backgroundColor: checked ? colors.brandSoft : '#FFFFFF',
+                        }}
+                      >
+                        <MaterialIcons
+                          name={checked ? 'check-box' : 'check-box-outline-blank'}
+                          size={20}
+                          color={checked ? colors.brandDark : '#94A3B8'}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '700', color: colors.ink }}>
+                            {c.name}
+                          </Text>
+                          <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted }}>
+                            {c.phone} · {c.source === 'customer' ? 'Customer' : 'Lead'}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                {manageCandidates.length === 0 ? (
+                  <Text style={{ fontSize: 12, color: colors.muted, textAlign: 'center', paddingVertical: 16 }}>
+                    No leads or customers with phone numbers found yet.
+                  </Text>
+                ) : null}
+              </ScrollView>
+            )}
+
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Pressable
+                onPress={() => setManageGroupTarget(null)}
+                style={{ flex: 1, paddingVertical: 11, borderRadius: 10, borderWidth: 1, borderColor: colors.line, alignItems: 'center' }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.muted }}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={addingMembers || selectedMemberKeys.length === 0}
+                onPress={() => void handleAddMembersToGroup()}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 10,
+                  backgroundColor: colors.brand,
+                  alignItems: 'center',
+                  opacity: addingMembers || selectedMemberKeys.length === 0 ? 0.55 : 1,
+                }}
+              >
+                {addingMembers ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>
+                    Add ({selectedMemberKeys.length})
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Create Customer Group Modal */}
       <Modal

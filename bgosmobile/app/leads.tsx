@@ -33,6 +33,7 @@ import {
 import { useResource } from '../src/hooks/use-resource';
 import { apiRequest } from '../src/lib/api';
 import { WEB_URL } from '../src/lib/constants';
+import { GroupPicker } from '../src/components/crm/group-picker';
 import { leadLabels, leadStage, leadStages } from '../src/lib/leads';
 import { withProtectedRoute } from '../src/components/navigation/protected-route';
 import {
@@ -106,6 +107,9 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
   const [savedNotice, setSavedNotice] = useState('');
   const [matchedCustomer, setMatchedCustomer] = useState<string | null>(null);
   const [askForReview, setAskForReview] = useState(true);
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
+  const [detailGroupIds, setDetailGroupIds] = useState<string[]>([]);
+  const [savingDetailGroups, setSavingDetailGroups] = useState(false);
   const [deletingMessageId, setDeletingMessageId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +162,7 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
     setError(null);
     setMoreDetails(false);
     setAskForReview(true);
+    setSelectedGroupIds([]);
   };
 
   const handleCloseAddLead = () => {
@@ -262,6 +267,7 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
           status: 'new_lead',
           source: leadSource || 'mobile_app',
           description: notes.trim() || undefined,
+          groupIds: selectedGroupIds,
         },
       });
 
@@ -290,6 +296,40 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!selected?.id) {
+      setDetailGroupIds([]);
+      return;
+    }
+    let cancelled = false;
+    apiRequest<{ groups?: Array<{ id: string }> }>(`/api/leads/${selected.id}`)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.groups)) {
+          setDetailGroupIds(res.groups.map((g) => g.id));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selected?.id]);
+
+  async function saveLeadGroups(nextGroupIds: string[]) {
+    setDetailGroupIds(nextGroupIds);
+    if (!selected?.id) return;
+    setSavingDetailGroups(true);
+    try {
+      await apiRequest(`/api/leads/${selected.id}`, {
+        method: 'PUT',
+        body: { groupIds: nextGroupIds },
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to update customer groups');
+    } finally {
+      setSavingDetailGroups(false);
     }
   }
 
@@ -777,6 +817,11 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
                 thumbColor={askForReview ? '#2563EB' : '#FFFFFF'}
               />
             </View>
+
+            <GroupPicker
+              selectedIds={selectedGroupIds}
+              onChange={setSelectedGroupIds}
+            />
           </Card>
 
           {/* Section 3: Optional Details */}
@@ -967,6 +1012,20 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
                   />
                 ))}
               </View>
+            </Card>
+
+            {/* Customer Groups Assignment */}
+            <Card style={{ gap: 8 }}>
+              <View style={[ui.row, { justifyContent: 'space-between' }]}>
+                <Text style={ui.heading}>WhatsApp Campaign Groups</Text>
+                {savingDetailGroups ? <ActivityIndicator size="small" color={colors.brand} /> : null}
+              </View>
+              <GroupPicker
+                selectedIds={detailGroupIds}
+                onChange={(nextIds) => void saveLeadGroups(nextIds)}
+                title="Assigned Groups"
+                subtitle="Tap a group to add/remove, or create a new group"
+              />
             </Card>
 
             {/* Scheduled Campaign Messages (Video 3 & 4 Benchmark) */}

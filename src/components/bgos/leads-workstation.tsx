@@ -286,6 +286,10 @@ export function BgosLeadsWorkstation({ isDemo = false }: { isDemo?: boolean }) {
   // New Lead Dialog state
   const [isNewLeadOpen, setIsNewLeadOpen] = useState(false);
   const [isCreatingLead, setIsCreatingLead] = useState(false);
+  const [availableGroups, setAvailableGroups] = useState<Array<{ id: string; name: string; memberCount?: number }>>([]);
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
+  const [inlineGroupName, setInlineGroupName] = useState('');
+  const [creatingInlineGroup, setCreatingInlineGroup] = useState(false);
   const [newLeadForm, setNewLeadForm] = useState({
     name: '',
     phone: '',
@@ -330,12 +334,20 @@ export function BgosLeadsWorkstation({ isDemo = false }: { isDemo?: boolean }) {
     let active = true;
     (async () => {
       try {
-        const [wsRes, svcRes, bpRes] = await Promise.all([
+        const [wsRes, svcRes, bpRes, grpRes] = await Promise.all([
           fetch('/api/bgos/workspace').catch(() => null),
           fetch('/api/services?active=true&limit=50').catch(() => null),
           fetch('/api/brand-profile').catch(() => null),
+          fetch('/api/groups').catch(() => null),
         ]);
         if (!active) return;
+
+        if (grpRes?.ok) {
+          const grpData = await grpRes.json().catch(() => null);
+          if (Array.isArray(grpData?.data)) {
+            setAvailableGroups(grpData.data);
+          }
+        }
 
         if (wsRes?.ok) {
           const ws = await wsRes.json().catch(() => null);
@@ -515,6 +527,7 @@ export function BgosLeadsWorkstation({ isDemo = false }: { isDemo?: boolean }) {
           address: newLeadForm.address.trim() || null,
           description: newLeadForm.description.trim() || null,
           status: 'new',
+          groupIds: selectedGroupIds,
         }),
       });
 
@@ -522,6 +535,7 @@ export function BgosLeadsWorkstation({ isDemo = false }: { isDemo?: boolean }) {
         toast.success('New lead created successfully!');
         setIsNewLeadOpen(false);
         setMatchedCustomerName(null);
+        setSelectedGroupIds([]);
         setNewLeadForm({
           name: '',
           phone: '',
@@ -1296,6 +1310,83 @@ export function BgosLeadsWorkstation({ isDemo = false }: { isDemo?: boolean }) {
                 placeholder="Key requirements, customer timing preferences, or quote notes..."
                 className="mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-900 dark:text-white focus:border-[#009F50] focus:outline-hidden"
               />
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Customer Groups (WhatsApp Campaigns)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={inlineGroupName}
+                    onChange={(e) => setInlineGroupName(e.target.value)}
+                    placeholder="New group name..."
+                    className="h-7 w-36 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    disabled={creatingInlineGroup || !inlineGroupName.trim()}
+                    onClick={async () => {
+                      const trimmed = inlineGroupName.trim();
+                      if (!trimmed) return;
+                      setCreatingInlineGroup(true);
+                      try {
+                        const res = await fetch('/api/groups', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ name: trimmed, type: 'manual' }),
+                        });
+                        if (res.ok) {
+                          const json = await res.json();
+                          const created = json?.data;
+                          if (created?.id) {
+                            setAvailableGroups((prev) => [...prev, created]);
+                            setSelectedGroupIds((prev) => [...prev, created.id]);
+                            setInlineGroupName('');
+                            toast.success(`Group "${trimmed}" created`);
+                          }
+                        }
+                      } finally {
+                        setCreatingInlineGroup(false);
+                      }
+                    }}
+                    className="h-7 rounded-lg bg-[#009F50] px-2.5 text-[11px] font-semibold text-white disabled:opacity-50"
+                  >
+                    + Create
+                  </button>
+                </div>
+              </div>
+              {availableGroups.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {availableGroups.map((g) => {
+                    const active = selectedGroupIds.includes(g.id);
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() =>
+                          setSelectedGroupIds((prev) =>
+                            prev.includes(g.id) ? prev.filter((id) => id !== g.id) : [...prev, g.id],
+                          )
+                        }
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                          active
+                            ? 'border-[#009F50] bg-[#E8F8EF] text-[#009F50]'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {active ? '✓ ' : ''}{g.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500">
+                  Create a group above (e.g. VIP Club, Repeat Buyers) to segment this lead.
+                </p>
+              )}
             </div>
 
             <DialogFooter className="mt-4 gap-2">
