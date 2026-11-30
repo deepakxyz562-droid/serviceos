@@ -226,6 +226,7 @@ export async function listUserBgosWorkspaces(
   userId: string,
   currentWorkspaceId?: string | null,
   currentTenantId?: string | null,
+  options?: { includeLiveActivity?: boolean },
 ): Promise<BgosWorkspaceSummary[]> {
   const [userRow, memberships, ownedWorkspaces] = await Promise.all([
     db.user.findUnique({
@@ -355,7 +356,7 @@ export async function listUserBgosWorkspaces(
   );
   const allTenantIds = Array.from(new Set(validWorkspaces.map((w) => w.tenant!.id)));
   const activeTenantIds = new Set<string>();
-  if (allTenantIds.length > 0) {
+  if (options?.includeLiveActivity !== false && allTenantIds.length > 0) {
     const collectActive = async (rowsPromise: Promise<Array<{ tenantId?: string | null }>>) => {
       const rows = await rowsPromise.catch(() => []);
       for (const r of rows) {
@@ -529,7 +530,9 @@ export async function createBgosBusinessWorkspace(input: CreateBgosWorkspaceInpu
     throw new Error('Business name is required.');
   }
 
-  const userWorkspaces = await listUserBgosWorkspaces(input.userId);
+  const userWorkspaces = await listUserBgosWorkspaces(input.userId, null, null, {
+    includeLiveActivity: false,
+  });
 
   if (input.profileId) {
     const existingBound = userWorkspaces.find((w) => w.boundGbpLocationId === input.profileId);
@@ -795,25 +798,30 @@ export async function createBgosBusinessWorkspace(input: CreateBgosWorkspaceInpu
     .catch(() => null);
 
   if (input.services && input.services.length > 0) {
-    for (const svcName of input.services.slice(0, 12)) {
-      const cleanSvc = svcName.trim();
-      if (!cleanSvc) continue;
-      await db.service
-        .create({
-          data: {
-            tenantId: created.tenant.id,
-            name: cleanSvc,
-            category,
-            basePrice: 0,
-            duration: 60,
-            isActive: true,
-          },
-        })
-        .catch(() => null);
+    const serviceRows = input.services
+      .slice(0, 12)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((name) => ({
+        tenantId: created.tenant.id,
+        name,
+        category,
+        basePrice: 0,
+        duration: 60,
+        isActive: true,
+      }));
+    if (serviceRows.length > 0) {
+      if (typeof (db.service as any)?.createMany === 'function') {
+        await (db.service as any).createMany({ data: serviceRows }).catch(() => null);
+      } else {
+        await Promise.all(
+          serviceRows.map((data) => db.service.create({ data }).catch(() => null)),
+        );
+      }
     }
   }
 
-  await ensureAndSyncBusinessChatbot(created.tenant.id, {
+  void ensureAndSyncBusinessChatbot(created.tenant.id, {
     triggerSource: 'workspace_created',
   }).catch(() => null);
 

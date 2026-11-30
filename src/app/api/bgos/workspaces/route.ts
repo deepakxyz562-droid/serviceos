@@ -20,7 +20,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
-    const workspaces = await listUserBgosWorkspaces(user.id, user.workspaceId, user.tenantId);
+    const workspaces = await listUserBgosWorkspaces(
+      user.id,
+      user.workspaceId,
+      user.tenantId,
+      { includeLiveActivity: false },
+    );
     return NextResponse.json(
       {
         workspaces,
@@ -79,20 +84,23 @@ export async function POST(request: NextRequest) {
     const switched =
       result.switched || (await switchUserBgosWorkspace(user.id, targetWorkspaceId));
     const metadata = await getRefreshSessionMetadata(request);
-    const session = switched
-      ? await issueSessionForSwitchedWorkspace(switched.authUser, metadata)
-      : null;
-
-    const workspaces = await listUserBgosWorkspaces(
-      user.id,
-      switched?.workspace.id || targetWorkspaceId,
-      switched?.tenant.id || result.workspace.tenantId,
-    );
+    const [session, workspaces] = await Promise.all([
+      switched
+        ? issueSessionForSwitchedWorkspace(switched.authUser, metadata)
+        : Promise.resolve(null),
+      listUserBgosWorkspaces(
+        user.id,
+        switched?.workspace.id || targetWorkspaceId,
+        switched?.tenant.id || result.workspace.tenantId,
+        { includeLiveActivity: false },
+      ),
+    ]);
 
     const response = NextResponse.json(
       {
         success: true,
         alreadyExisted: result.alreadyExisted,
+        onboardingRequired: !result.workspace.boundGbpLocationId,
         workspace: result.workspace,
         workspaces,
         ...(session || {}),

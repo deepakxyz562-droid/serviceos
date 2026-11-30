@@ -1,5 +1,5 @@
 import { invalidateResourceScope } from '../src/lib/resource-cache';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -83,7 +83,20 @@ async function fetchDynamicServices(category: string, businessName: string, quer
  */
 export default function SelectProfileScreen() {
   const router = useRouter();
-  const discover = useResource<DiscoverResponse>('/api/gbp/accounts/discover?refresh=1');
+  const discover = useResource<DiscoverResponse>('/api/gbp/accounts/discover');
+  const liveSyncedRef = useRef(false);
+
+  useEffect(() => {
+    if (liveSyncedRef.current || !discover.data) return;
+    liveSyncedRef.current = true;
+    void apiRequest<DiscoverResponse>('/api/gbp/accounts/discover?refresh=1')
+      .then((fresh) => {
+        if (fresh) {
+          discover.setData(fresh);
+        }
+      })
+      .catch(() => {});
+  }, [discover]);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const localParams = useLocalSearchParams<{ error?: string; google?: string }>();
   const [connectingGoogle, setConnectingGoogle] = useState(false);

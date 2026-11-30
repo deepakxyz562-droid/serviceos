@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { mockDb, mockSyncChatbot } = vi.hoisted(() => ({
   mockDb: {
-    lead: { count: vi.fn() },
+    lead: { count: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     customer: { count: vi.fn() },
     booking: { count: vi.fn() },
     conversation: { count: vi.fn() },
@@ -176,8 +176,9 @@ describe('bgos-workspaces (1-business isolation & switcher)', () => {
       },
     ]);
 
-    const list = await listUserBgosWorkspaces('usr_1', 'ws_bos', 'ten_bos');
+    const list = await listUserBgosWorkspaces('usr_1', 'ws_bos', 'ten_bos', { includeLiveActivity: false });
     expect(list.map((w) => w.workspaceId)).toEqual(['ws_bgos_2', 'ws_bgos_1']);
+    expect(mockDb.lead.findMany).not.toHaveBeenCalled();
   });
 
   it('allows switching between genuine BGOS workspaces (including membership or claimed legacy BGOS) and blocks non-BGOS apps', async () => {

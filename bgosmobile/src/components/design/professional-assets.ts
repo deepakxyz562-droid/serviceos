@@ -1,19 +1,31 @@
 import { resolvePhotoUrl } from '../../lib/constants';
+import plumbingImg from '../../../assets/poster-templates/plumbing.webp';
+import dentalImg from '../../../assets/poster-templates/dental.webp';
+import restaurantImg from '../../../assets/poster-templates/restaurant.webp';
+import fitnessImg from '../../../assets/poster-templates/fitness.webp';
+import salonImg from '../../../assets/poster-templates/salon.webp';
+import propertyImg from '../../../assets/poster-templates/property.webp';
+import coachingImg from '../../../assets/poster-templates/coaching.webp';
+import automotiveImg from '../../../assets/poster-templates/automotive.webp';
+import fashionImg from '../../../assets/poster-templates/fashion.webp';
+import physioImg from '../../../assets/poster-templates/physio.webp';
+import cafeImg from '../../../assets/poster-templates/cafe.webp';
+import diwaliImg from '../../../assets/poster-templates/diwali.webp';
 
 // Bundled so gallery artwork works offline and before the web deployment.
-export const PROFESSIONAL_ASSETS:Record<string,number>={
-  '/images/bgos/templates/plumbing.webp':require('../../../assets/poster-templates/plumbing.webp'),
-  '/images/bgos/templates/dental.webp':require('../../../assets/poster-templates/dental.webp'),
-  '/images/bgos/templates/restaurant.webp':require('../../../assets/poster-templates/restaurant.webp'),
-  '/images/bgos/templates/fitness.webp':require('../../../assets/poster-templates/fitness.webp'),
-  '/images/bgos/templates/salon.webp':require('../../../assets/poster-templates/salon.webp'),
-  '/images/bgos/templates/property.webp':require('../../../assets/poster-templates/property.webp'),
-  '/images/bgos/templates/coaching.webp':require('../../../assets/poster-templates/coaching.webp'),
-  '/images/bgos/templates/automotive.webp':require('../../../assets/poster-templates/automotive.webp'),
-  '/images/bgos/templates/fashion.webp':require('../../../assets/poster-templates/fashion.webp'),
-  '/images/bgos/templates/physio.webp':require('../../../assets/poster-templates/physio.webp'),
-  '/images/bgos/templates/cafe.webp':require('../../../assets/poster-templates/cafe.webp'),
-  '/images/bgos/templates/diwali.webp':require('../../../assets/poster-templates/diwali.webp'),
+export const PROFESSIONAL_ASSETS: Record<string, number> = {
+  '/images/bgos/templates/plumbing.webp': plumbingImg,
+  '/images/bgos/templates/dental.webp': dentalImg,
+  '/images/bgos/templates/restaurant.webp': restaurantImg,
+  '/images/bgos/templates/fitness.webp': fitnessImg,
+  '/images/bgos/templates/salon.webp': salonImg,
+  '/images/bgos/templates/property.webp': propertyImg,
+  '/images/bgos/templates/coaching.webp': coachingImg,
+  '/images/bgos/templates/automotive.webp': automotiveImg,
+  '/images/bgos/templates/fashion.webp': fashionImg,
+  '/images/bgos/templates/physio.webp': physioImg,
+  '/images/bgos/templates/cafe.webp': cafeImg,
+  '/images/bgos/templates/diwali.webp': diwaliImg,
 };
 
 /**

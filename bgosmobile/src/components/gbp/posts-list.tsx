@@ -1622,7 +1622,7 @@ export function PostDetailModal({
                       <View style={styles.approvalBar}>
                         <Pressable
                           onPress={() => {
-                            onReject && onReject(post);
+                            onReject?.(post);
                             onClose();
                           }}
                           style={[styles.approvalBtn, { backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1 }]}
@@ -1644,7 +1644,7 @@ export function PostDetailModal({
                                 body: { platforms: selectedPlatforms },
                               }).catch(() => {});
                             }
-                            onApprove && onApprove(post);
+                            onApprove?.(post);
                             onClose();
                           }}
                           style={[styles.approvalBtn, { backgroundColor: '#0F172A' }]}

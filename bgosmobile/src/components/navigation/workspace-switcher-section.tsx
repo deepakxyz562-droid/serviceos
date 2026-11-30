@@ -92,18 +92,22 @@ export function WorkspaceSwitcherSection({
     }
     setSwitchingId(ws.workspaceId);
     try {
-      const session = await apiRequest<SessionResponse & { success?: boolean }>(
+      const session = await apiRequest<
+        SessionResponse & { success?: boolean; workspaces?: WorkspaceListItem[] }
+      >(
         '/api/bgos/workspaces/switch',
         {
           method: 'POST',
           body: { workspaceId: ws.workspaceId },
         },
       );
+      if (Array.isArray(session?.workspaces)) {
+        setWorkspaces(session.workspaces);
+      }
       if (session?.user && session?.token) {
         await applyWorkspaceSession(session);
         invalidateResourceScope();
       }
-      await loadWorkspaces();
       onSwitched?.(ws);
       onClose?.();
       if (navigateHomeOnSwitch) {

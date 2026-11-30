@@ -19,6 +19,10 @@ import { autoSyncPushToken, enablePush, isPushPermissionGranted } from '../src/l
 import { useAuthStore } from '../src/stores/auth-store';
 import { RootErrorBoundary } from '../src/components/navigation/error-boundary';
 import { AnimatedSplash } from '../src/components/navigation/animated-splash';
+import BgosDesignFont from '../assets/fonts/BgosDesign-Regular.ttf';
+import BgosDesignBoldFont from '../assets/fonts/BgosDesign-Bold.ttf';
+import BgosEditorialFont from '../assets/fonts/BgosEditorial.ttf';
+import BgosDisplayFont from '../assets/fonts/BgosDisplay.ttf';
 
 try {
   const Notifications = getNotificationsModule();
@@ -42,10 +46,10 @@ try {
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     ...MaterialIcons.font,
-    BgosDesign: require('../assets/fonts/BgosDesign-Regular.ttf'),
-    BgosDesignBold: require('../assets/fonts/BgosDesign-Bold.ttf'),
-    BgosEditorial: require('../assets/fonts/BgosEditorial.ttf'),
-    BgosDisplay: require('../assets/fonts/BgosDisplay.ttf'),
+    BgosDesign: BgosDesignFont,
+    BgosDesignBold: BgosDesignBoldFont,
+    BgosEditorial: BgosEditorialFont,
+    BgosDisplay: BgosDisplayFont,
   });
   const { isAuthenticated, isLoading, onboardingRequired, checkAuth } = useAuthStore();
   const router = useRouter();

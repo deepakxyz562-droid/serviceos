@@ -7,6 +7,7 @@ import {
 import {
   issueSessionForSwitchedWorkspace,
   listUserBgosWorkspaces,
+  parseWorkspaceJson,
   switchUserBgosWorkspace,
 } from '@/lib/bgos-workspaces';
 
@@ -34,16 +35,28 @@ export async function POST(request: NextRequest) {
     }
 
     const metadata = await getRefreshSessionMetadata(request);
-    const session = await issueSessionForSwitchedWorkspace(switched.authUser, metadata);
-    const workspaces = await listUserBgosWorkspaces(
-      user.id,
-      switched.workspace.id,
-      switched.tenant.id,
+    const [session, workspaces] = await Promise.all([
+      issueSessionForSwitchedWorkspace(switched.authUser, metadata),
+      listUserBgosWorkspaces(
+        user.id,
+        switched.workspace.id,
+        switched.tenant.id,
+        { includeLiveActivity: false },
+      ),
+    ]);
+
+    const settings = parseWorkspaceJson(switched.tenant.settingsJson);
+    const hasGbpBinding = Boolean(
+      settings.boundGbpLocationId ||
+      settings.activeGbpLocationId ||
+      settings.bgosOnboardingCompleted ||
+      switched.productWorkspace?.onboardingCompleted,
     );
 
     const response = NextResponse.json(
       {
         success: true,
+        onboardingRequired: !hasGbpBinding,
         workspace: workspaces.find((w) => w.workspaceId === switched.workspace.id) || null,
         workspaces,
         ...session,

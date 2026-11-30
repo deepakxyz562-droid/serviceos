@@ -616,7 +616,7 @@ export async function POST(request: NextRequest) {
     invalidatePlacePayloadCache(user.tenantId);
     invalidateBootstrapCache(user.tenantId);
     invalidateBusinessIntelligence(user.tenantId);
-    await ensureAndSyncBusinessChatbot(user.tenantId, {
+    void ensureAndSyncBusinessChatbot(user.tenantId, {
       triggerSource: 'gbp_profile_bound',
     }).catch(() => {});
     import('@/lib/designs/business-image-suggestions')

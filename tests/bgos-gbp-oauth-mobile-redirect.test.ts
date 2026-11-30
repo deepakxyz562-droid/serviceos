@@ -167,7 +167,7 @@ it('redirects to bgos://gbp-callback?google=connected when mobile user connects 
         }),
       );
     }
-    if (url.endsWith('/v1/accounts')) {
+    if (!url.includes('/locations') && url.includes('/v1/accounts')) {
       return Promise.resolve(
         new Response(
           JSON.stringify({

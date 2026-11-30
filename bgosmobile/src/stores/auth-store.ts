@@ -61,6 +61,8 @@ async function resolveOnboardingRequirement(session: SessionResponse, user: User
 
   // If server explicitly says onboarding is not required, respect it immediately
   if (session.onboardingRequired === false) {
+    const accountKey = user.tenantId || user.id;
+    void setOnboardingDone(accountKey, true).catch(() => {});
     return false;
   }
 

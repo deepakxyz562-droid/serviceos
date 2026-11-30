@@ -22,7 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useAuthStore } from '../src/stores/auth-store';
 import { useResource } from '../src/hooks/use-resource';
-import { apiRequest } from '../src/lib/api';
+import { apiRequest, refreshSession } from '../src/lib/api';
 import { getToken } from '../src/lib/auth';
 import { loadJson, saveJson } from '../src/lib/device-storage';
 import { API_BASE_URL, BGOS_SUPPORT_EMAIL, BGOS_SUPPORT_WHATSAPP_DIGITS } from '../src/lib/constants';
@@ -768,10 +768,17 @@ export default function SettingsScreen() {
                 onPress={async () => {
                   setExportingCsv(true);
                   try {
-                    const token = await getToken();
-                    const res = await fetch(`${API_BASE_URL}/api/contacts/export?format=csv`, {
-                      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-                    });
+                    const fetchExport = async () => {
+                      const token = await getToken();
+                      return fetch(`${API_BASE_URL}/api/contacts/export?format=csv`, {
+                        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                      });
+                    };
+                    let res = await fetchExport();
+                    if (res.status === 401) {
+                      await refreshSession();
+                      res = await fetchExport();
+                    }
                     if (!res.ok) {
                       throw new Error(`Export failed (${res.status})`);
                     }
