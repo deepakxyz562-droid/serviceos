@@ -203,3 +203,54 @@ export async function checkBgosSlugAvailability(options: CheckSlugOptions): Prom
     };
   }
 }
+
+/**
+ * Allocates a unique, non-reserved canonical BGOS slug derived from a business title.
+ * Safe in partial/mocked DB environments where findFirst may not be defined.
+ */
+export async function allocateCanonicalBgosSlug(
+  rawTitle: string,
+  options?: { excludeTenantId?: string | null; excludeWorkspaceId?: string | null },
+): Promise<string> {
+  const rawBase = normalizeBgosSlug(rawTitle) || 'my-business';
+  const base = BGOS_RESERVED_SLUGS.has(rawBase) || rawBase.length < 2 ? `${rawBase}-biz` : rawBase;
+  const checkTenantFn = (db.tenant as any)?.findFirst;
+  const checkWorkspaceFn = (db.workspace as any)?.findFirst;
+
+  const isTaken = async (candidate: string): Promise<boolean> => {
+    if (BGOS_RESERVED_SLUGS.has(candidate)) return true;
+    try {
+      const [tHit, wHit] = await Promise.all([
+        typeof checkTenantFn === 'function'
+          ? checkTenantFn({
+              where: {
+                ...(options?.excludeTenantId ? { id: { not: options.excludeTenantId } } : {}),
+                OR: [{ slug: candidate }, { publicSlug: candidate }],
+              },
+              select: { id: true },
+            }).catch(() => null)
+          : Promise.resolve(null),
+        typeof checkWorkspaceFn === 'function'
+          ? checkWorkspaceFn({
+              where: {
+                ...(options?.excludeWorkspaceId ? { id: { not: options.excludeWorkspaceId } } : {}),
+                slug: candidate,
+              },
+              select: { id: true },
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      return Boolean(tHit || wHit);
+    } catch {
+      return false;
+    }
+  };
+
+  if (!(await isTaken(base))) return base;
+  for (let i = 2; i <= 8; i++) {
+    const candidate = `${base.slice(0, 42)}-${i}`;
+    if (!(await isTaken(candidate))) return candidate;
+  }
+  const suffix = Math.floor(1000 + Math.random() * 8999);
+  return `${base.slice(0, 42)}-${suffix}`;
+}

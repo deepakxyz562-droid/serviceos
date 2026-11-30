@@ -106,6 +106,7 @@ describe('BGOS latest Google reviews fetch & sorting', () => {
     const json = await res.json();
 
     expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(json.reviews.map((r: any) => r.id)).toEqual([
       'rev-latest-google',
       'rev-older-imported-late',

@@ -30,6 +30,7 @@ import {
   parseBgosStoreSettings,
   parseSocialProfiles,
 } from '@/lib/bgos-store-catalog';
+import { evaluateBgosEntitlement } from '@/lib/bgos-entitlement';
 import type {
   BgosPageVisibility,
   BgosProduct,
@@ -126,6 +127,7 @@ export interface BgosPublicBusinessProfile {
   isGoogleVerified: boolean;
   seoTitle: string;
   seoDescription: string;
+  trialExpired?: boolean;
 }
 
 function safeJsonObject(raw?: string | null): Record<string, any> {
@@ -318,7 +320,11 @@ export async function getBgosPublicBusinessProfileUncached(
           seoDescription: true,
           marketplaceOptIn: true,
           signupMode: true,
-          workspaces: { select: { productType: true } },
+          plan: true,
+          planStatus: true,
+          trialEndsAt: true,
+          planEndsAt: true,
+          workspaces: { select: { id: true, productType: true } },
           settingsJson: true,
           brandProfile: {
             select: {
@@ -354,7 +360,8 @@ export async function getBgosPublicBusinessProfileUncached(
                 rating: true, reviewCount: true, businessHoursJson: true, galleryJson: true,
                 serviceAreasJson: true, socialLinksJson: true, faqsJson: true, seoTitle: true,
                 seoDescription: true, marketplaceOptIn: true, signupMode: true,
-                workspaces: { select: { productType: true } }, settingsJson: true,
+                plan: true, planStatus: true, trialEndsAt: true, planEndsAt: true,
+                workspaces: { select: { id: true, productType: true } }, settingsJson: true,
                 brandProfile: {
                   select: { businessName: true, industry: true, location: true, serviceArea: true, aiGeneratedSummary: true, usps: true },
                 },
@@ -373,7 +380,8 @@ export async function getBgosPublicBusinessProfileUncached(
                 rating: true, reviewCount: true, businessHoursJson: true, galleryJson: true,
                 serviceAreasJson: true, socialLinksJson: true, faqsJson: true, seoTitle: true,
                 seoDescription: true, marketplaceOptIn: true, signupMode: true,
-                workspaces: { select: { productType: true } }, settingsJson: true,
+                plan: true, planStatus: true, trialEndsAt: true, planEndsAt: true,
+                workspaces: { select: { id: true, productType: true } }, settingsJson: true,
                 brandProfile: {
                   select: { businessName: true, industry: true, location: true, serviceArea: true, aiGeneratedSummary: true, usps: true },
                 },
@@ -391,6 +399,20 @@ export async function getBgosPublicBusinessProfileUncached(
     const bookingCfgRaw = safeJsonObject(
       settings.bookingPageConfig ? JSON.stringify(settings.bookingPageConfig) : null,
     );
+    const matchedById = cleanSlug === tenant.id;
+    const canonicalSlugCandidate = (
+      (typeof tenant.publicSlug === 'string' && tenant.publicSlug.trim()) ||
+      (typeof bookingCfgRaw.publicSlug === 'string' && bookingCfgRaw.publicSlug.trim()) ||
+      (typeof tenant.slug === 'string' && tenant.slug.trim()) ||
+      ''
+    );
+    if (
+      !matchedById &&
+      canonicalSlugCandidate &&
+      cleanSlug.toLowerCase() !== canonicalSlugCandidate.toLowerCase()
+    ) {
+      return null;
+    }
     const hasGbpLinked = Boolean(
       tenant.googlePlaceId ||
       tenant.googleBusinessVerified ||
@@ -442,7 +464,13 @@ export async function getBgosPublicBusinessProfileUncached(
     );
     const brandDetails = settings?.brandBrain?.brandDetails || {};
 
-    const [dbServices, dbReviews, activeForm, branding, googleAccount, dbActivityPosts] = await Promise.all([
+    const bgosWorkspaceIds = Array.isArray(tenant.workspaces)
+      ? tenant.workspaces
+          .filter((w: any) => w?.id && (w.productType === 'bgos' || w.productType === 'both' || !w.productType))
+          .map((w: any) => String(w.id))
+      : [];
+
+    const [dbServices, dbReviews, activeForm, branding, googleAccount, dbActivityPosts, subRow, prodSubRow] = await Promise.all([
       db.service
         .findMany({
           where: { tenantId: tenant.id, isActive: true },
@@ -509,7 +537,40 @@ export async function getBgosPublicBusinessProfileUncached(
             })
             .catch(() => [])
         : Promise.resolve([]),
+      typeof (db as any).subscription?.findUnique === 'function'
+        ? (db as any).subscription
+            .findUnique({
+              where: { tenantId: tenant.id },
+              select: { plan: true, status: true, trialEndsAt: true, endDate: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+      bgosWorkspaceIds.length > 0 && typeof (db as any).productSubscription?.findFirst === 'function'
+        ? (db as any).productSubscription
+            .findFirst({
+              where: { workspaceId: { in: bgosWorkspaceIds } },
+              orderBy: { updatedAt: 'desc' },
+              select: { plan: true, status: true, trialEndsAt: true, currentPeriodEnd: true, billingSource: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
     ]);
+
+    const hasBillingState = Boolean(
+      tenant.planStatus || tenant.trialEndsAt || subRow || prodSubRow,
+    );
+    const trialExpired = hasBillingState
+      ? evaluateBgosEntitlement({
+          tenant: {
+            plan: tenant.plan,
+            planStatus: tenant.planStatus,
+            trialEndsAt: tenant.trialEndsAt,
+            planEndsAt: tenant.planEndsAt,
+          },
+          subscription: subRow,
+          productSubscription: prodSubRow,
+        }).trialExpired
+      : false;
 
     const placeDetails = googleAccount
       ? await withTimeout(fetchGoogleBusinessPlaceDetails(googleAccount), 2200, null)
@@ -1012,6 +1073,7 @@ export async function getBgosPublicBusinessProfileUncached(
       isGoogleVerified: Boolean(tenant.googleBusinessVerified || googleAccount || candidatePlaceId),
       seoTitle,
       seoDescription,
+      trialExpired,
     };
 }
 

@@ -1495,7 +1495,7 @@ export default function Landing() {
                 >
                   <GooglePlayIcon size={18} />
                   <div style={{ textAlign: 'left', lineHeight: 1.15 }}>
-                    <div style={{ fontSize: 9.5, textTransform: 'uppercase', letterSpacing: 0.5, color: '#cbd5e1' }}>
+                    <div className={s.ctaPlayEyebrow}>
                       Get it on
                     </div>
                     <div style={{ fontSize: 12.5, fontWeight: 800 }}>Google Play App</div>

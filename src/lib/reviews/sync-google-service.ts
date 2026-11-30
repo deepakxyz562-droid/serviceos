@@ -36,6 +36,7 @@ export class GoogleBusinessNotConnectedError extends Error {
 export interface SyncGoogleReviewsOptions {
   tenantId: string;
   preferredLocationId?: string;
+  fullSync?: boolean;
   now?: Date;
 }
 
@@ -80,7 +81,7 @@ function safeParseJson(raw: string | null | undefined): Record<string, any> {
 export async function syncGoogleReviewsForTenant(
   options: SyncGoogleReviewsOptions,
 ): Promise<SyncGoogleReviewsResult> {
-  const { tenantId, preferredLocationId } = options;
+  const { tenantId, preferredLocationId, fullSync = false } = options;
   const now = options.now ?? new Date();
 
   const [tenant, existingGoogleReviewsBefore] = await Promise.all([
@@ -117,31 +118,21 @@ export async function syncGoogleReviewsForTenant(
   }
 
   const fetchResult = await fetchGoogleBusinessReviews(googleAccount);
-  const allGoogleReviews = [...(fetchResult.reviews || [])];
-  let currentToken = fetchResult.nextPageToken;
-  const seenTokens = new Set<string>();
-  // Fetch the complete snapshot before writing it. A failed page must not be
-  // presented as a successful full sync or trigger replies for a partial import.
-  while (currentToken) {
-    if (seenTokens.has(currentToken)) {
-      throw new Error('Google returned a repeated review page. Please retry the sync.');
-    }
-    seenTokens.add(currentToken);
-    const nextRes = await fetchGoogleBusinessReviews(googleAccount, { pageToken: currentToken });
-    allGoogleReviews.push(...nextRes.reviews);
-    currentToken = nextRes.nextPageToken;
-  }
-
   const { averageRating, totalReviewCount } = fetchResult;
 
+  const allGoogleReviews: typeof fetchResult.reviews = [];
   let newReviewsCount = 0;
   let updatedReviewsCount = 0;
   let autoRepliesCount = 0;
   const newlyImported: ImportedReviewCandidate[] = [];
-  let cachedReviewCtx: ResolvedReviewBusinessContext | null = null;
+  let reviewCtxPromise: Promise<ResolvedReviewBusinessContext> | null = null;
+  let autoReplyAttemptsThisRun = 0;
+  const MAX_INTERACTIVE_AUTO_REPLIES = 5;
 
-  for (const gRev of allGoogleReviews) {
-    if (!gRev.reviewId) continue;
+  const upsertSingleGoogleReview = async (
+    gRev: (typeof fetchResult.reviews)[number],
+  ): Promise<{ isNew: boolean }> => {
+    if (!gRev.reviewId) return { isNew: false };
 
     let existing = await db.review.findFirst({
       where: {
@@ -280,14 +271,17 @@ export async function syncGoogleReviewsForTenant(
     );
 
     let autoRepliedThisRun = false;
-    if (autoReplySettings.enabled && !hasPublishedReply && !hasExistingDraft) {
+    const withinAutoReplyBudget = fullSync || autoReplyAttemptsThisRun < MAX_INTERACTIVE_AUTO_REPLIES;
+    if (autoReplySettings.enabled && !hasPublishedReply && !hasExistingDraft && withinAutoReplyBudget) {
+      autoReplyAttemptsThisRun++;
       try {
         const isHighRating = gRev.rating >= autoReplySettings.minRating;
         const shouldAutoPublish = isHighRating && autoReplySettings.autoPublish !== false;
 
-        if (!cachedReviewCtx) {
-          cachedReviewCtx = await resolveReviewBusinessContext(tenantId, { googleAccount });
+        if (!reviewCtxPromise) {
+          reviewCtxPromise = resolveReviewBusinessContext(tenantId, { googleAccount });
         }
+        const cachedReviewCtx = await reviewCtxPromise;
 
         const generated = await generateReviewReplyDraft({
           tenantId,
@@ -354,6 +348,56 @@ export async function syncGoogleReviewsForTenant(
         autoReplied: autoRepliedThisRun,
       });
     }
+
+    return { isNew: isNewlyCreated };
+  };
+
+  const upsertPageInChunks = async (pageReviews: typeof fetchResult.reviews): Promise<number> => {
+    let pageNew = 0;
+    const CHUNK_SIZE = 8;
+    for (let i = 0; i < pageReviews.length; i += CHUNK_SIZE) {
+      const chunk = pageReviews.slice(i, i + CHUNK_SIZE);
+      const results = await Promise.all(chunk.map((r) => upsertSingleGoogleReview(r)));
+      for (const r of results) {
+        if (r.isNew) pageNew++;
+      }
+    }
+    return pageNew;
+  };
+
+  let currentPageReviews = fetchResult.reviews || [];
+  let currentToken = fetchResult.nextPageToken;
+  const seenTokens = new Set<string>();
+  let isCompleteSnapshot = !currentToken;
+
+  while (true) {
+    allGoogleReviews.push(...currentPageReviews);
+    const pageNewCount = await upsertPageInChunks(currentPageReviews);
+
+    if (!currentToken) {
+      isCompleteSnapshot = true;
+      break;
+    }
+
+    // Because GBP returns reviews sorted by updateTime desc, once an incremental sync sees
+    // at least one already-imported review on the current page, older pages are already synced.
+    if (
+      !fullSync &&
+      existingGoogleReviewsBefore > 0 &&
+      currentPageReviews.length > 0 &&
+      pageNewCount < currentPageReviews.length
+    ) {
+      isCompleteSnapshot = false;
+      break;
+    }
+
+    if (seenTokens.has(currentToken)) {
+      throw new Error('Google returned a repeated review page. Please retry the sync.');
+    }
+    seenTokens.add(currentToken);
+    const nextRes = await fetchGoogleBusinessReviews(googleAccount, { pageToken: currentToken });
+    currentPageReviews = nextRes.reviews || [];
+    currentToken = nextRes.nextPageToken;
   }
 
   let notificationsCreated = 0;
@@ -364,7 +408,7 @@ export async function syncGoogleReviewsForTenant(
   // If a review had a flagReport with status !== 'resolved' and is no longer returned
   // in the full GBP sync for the SAME location, mark it resolved and hide locally.
   try {
-    if (typeof (db as any).review?.findMany === 'function') {
+    if (isCompleteSnapshot && typeof (db as any).review?.findMany === 'function') {
       const googleReviewIdSet = new Set(allGoogleReviews.map((r) => r.reviewId).filter(Boolean));
       const fetchedLocationIds = new Set(
         allGoogleReviews.map((r) => reviewLocationId(r.reviewId)).filter((v): v is string => Boolean(v)),

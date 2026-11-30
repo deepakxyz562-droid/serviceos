@@ -191,12 +191,24 @@ export async function extractLocationRef(account: SocialAccountData): Promise<{
   accountName: string;
   locationId: string;
 }> {
+  const normalizeRawLocId = (raw: unknown): string | undefined => {
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    if (trimmed === 'primary' || trimmed === '5008') return trimmed;
+    const last = trimmed.split('/').filter(Boolean).pop();
+    return last || undefined;
+  };
+
   const meta = (account.metadata || {}) as Record<string, any>;
-  let accountName = meta?.accountName;
-  let locationId = meta?.activeProfileId || meta?.locationId;
+  let accountName = typeof meta?.accountName === 'string' ? meta.accountName.trim() : undefined;
+  let locationId = normalizeRawLocId(meta?.activeProfileId) || normalizeRawLocId(meta?.locationId);
 
   if (meta?.locations && Array.isArray(meta.locations) && locationId) {
-    const locMatch = meta.locations.find((l: any) => String(l.locationId || l.id) === String(locationId));
+    const locMatch = meta.locations.find((l: any) => {
+      const cand = normalizeRawLocId(l?.locationId) || normalizeRawLocId(l?.id) || normalizeRawLocId(l?.name);
+      return cand && cand === locationId;
+    });
     if (locMatch?.accountName) {
       accountName = locMatch.accountName;
     }
@@ -291,7 +303,8 @@ export async function extractLocationRef(account: SocialAccountData): Promise<{
         `metadata.locationId — reconnect it via the OAuth flow.`,
     );
   }
-  return { accountName, locationId };
+  const cleanLocationId = locationId.split('/').filter(Boolean).pop() || locationId;
+  return { accountName, locationId: cleanLocationId };
 }
 
 /**
@@ -904,6 +917,44 @@ export async function deleteGoogleBusinessReviewReply(
   return true;
 }
 
+async function fetchGbpGetWithRefresh(account: SocialAccountData, url: string): Promise<Response> {
+  const doGet = (token: string) =>
+    fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15000),
+    });
+
+  let res = await doGet(account.accessToken);
+  if (res.status === 401 && account.refreshToken && googleBusinessAdapter.refreshToken) {
+    try {
+      const refreshed = await googleBusinessAdapter.refreshToken(account);
+      account.accessToken = refreshed.accessToken;
+      if (refreshed.refreshToken) account.refreshToken = refreshed.refreshToken;
+      if (refreshed.tokenExpiry) account.tokenExpiry = refreshed.tokenExpiry;
+      if (account.id) {
+        const { db } = await import('@/lib/db');
+        const { encryptToken } = await import('@/lib/social/crypto');
+        await db.socialAccount
+          .update({
+            where: { id: account.id },
+            data: {
+              accessToken: encryptToken(refreshed.accessToken),
+              ...(refreshed.refreshToken ? { refreshToken: encryptToken(refreshed.refreshToken) } : {}),
+              ...(refreshed.tokenExpiry ? { tokenExpiry: refreshed.tokenExpiry } : {}),
+              isActive: true,
+            },
+          })
+          .catch(() => null);
+      }
+      res = await doGet(account.accessToken);
+    } catch {
+      // Fall through to assertOk(res) so caller sees accurate 401 error
+    }
+  }
+  return res;
+}
+
 /**
  * Fetch reviews from Google Business Profile for a location.
  *
@@ -935,12 +986,7 @@ export async function fetchGoogleBusinessReviews(
     url += `&pageToken=${encodeURIComponent(options.pageToken)}`;
   }
 
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${account.accessToken}`,
-    },
-  });
+  const res = await fetchGbpGetWithRefresh(account, url);
 
   await assertOk(res, 'fetch reviews');
   const data = (await res.json()) as {
@@ -1140,12 +1186,7 @@ export async function listGoogleBusinessMedia(
     url += `&pageToken=${encodeURIComponent(options.pageToken)}`;
   }
 
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${account.accessToken}`,
-    },
-  });
+  const res = await fetchGbpGetWithRefresh(account, url);
 
   await assertOk(res, 'list media');
   const data = (await res.json().catch(() => ({}))) as {
@@ -1339,12 +1380,7 @@ export async function fetchGoogleBusinessPerformanceMetrics(
 
   const url = `https://businessprofileperformance.googleapis.com/v1/locations/${locationId}:fetchMultiDailyMetricsTimeSeries?dailyMetrics=BUSINESS_IMPRESSIONS_DESKTOP_MAPS&dailyMetrics=BUSINESS_IMPRESSIONS_MOBILE_MAPS&dailyMetrics=BUSINESS_IMPRESSIONS_DESKTOP_SEARCH&dailyMetrics=BUSINESS_IMPRESSIONS_MOBILE_SEARCH&dailyMetrics=CALL_CLICKS&dailyMetrics=BUSINESS_DIRECTION_REQUESTS&dailyMetrics=WEBSITE_CLICKS&dailyMetrics=BUSINESS_BOOKINGS&dailyMetrics=BUSINESS_CONVERSATIONS&dailyRange.startDate.year=${sYear}&dailyRange.startDate.month=${sMonth}&dailyRange.startDate.day=${sDay}&dailyRange.endDate.year=${eYear}&dailyRange.endDate.month=${eMonth}&dailyRange.endDate.day=${eDay}`;
 
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${account.accessToken}`,
-    },
-  });
+  const res = await fetchGbpGetWithRefresh(account, url);
 
   await assertOk(res, 'fetch performance telemetry');
   const data = (await res.json().catch(() => ({}))) as {

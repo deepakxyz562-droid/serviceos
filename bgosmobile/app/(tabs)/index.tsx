@@ -555,7 +555,7 @@ export default function HomeScreen() {
 
   const refresh = async () => {
     await Promise.all([
-      apiRequest('/api/reviews/sync-google', { method: 'POST' }).catch(() => null),
+      apiRequest('/api/reviews/sync-google', { method: 'POST', timeoutMs: 90_000 }).catch(() => null),
       apiRequest('/api/gbp/place?refresh=true').catch(() => null),
     ]);
     await Promise.all([

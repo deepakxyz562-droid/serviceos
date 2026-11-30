@@ -2102,14 +2102,24 @@
   gap: 10px;
   padding: 9px 16px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  color: var(--white);
+  background: var(--white);
+  border: 1px solid #e2e8f0;
+  color: var(--navy);
   white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
 .ctaPlayBtn:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: #f1f5f9;
+}
+
+.ctaPlayEyebrow {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #334155;
 }
 
 /* ── Footer ─────────────────────────────────────────────────────────────── */

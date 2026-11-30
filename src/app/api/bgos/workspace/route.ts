@@ -19,6 +19,8 @@ import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
 import { resolveAuthoritativeBgosPlanState } from '@/lib/bgos-plan-access';
 import { buildWhatsAppChatLink } from '@/lib/whatsapp/identity-sync';
 import { syncWorkspaceBusinessIdentity } from '@/lib/bgos-workspace-identity-sync';
+import { isFieserosHostedUrl } from '@/lib/seo/presence-mode';
+import { revalidatePublicBusiness } from '@/lib/public-business';
 import type { BgosPageVisibility, BgosWorkspace } from '../../../../../shared/bgos-contracts';
 
 const pageVisibilityPatchSchema = z.object({
@@ -373,7 +375,10 @@ export async function PATCH(request: NextRequest) {
   if (!input.success) return NextResponse.json({ error: 'Invalid workspace settings' }, { status: 400 });
   try {
     // Compare-and-swap preserves unrelated settings when another editor saves concurrently.
-    const tenant = await db.tenant.findUnique({ where: { id: user.tenantId }, select: { settingsJson: true } });
+    const tenant = await db.tenant.findUnique({
+      where: { id: user.tenantId },
+      select: { settingsJson: true, name: true, slug: true, publicSlug: true, city: true, website: true },
+    });
     if (!tenant) return NextResponse.json({ error: 'Workspace not found' }, { status: 404 });
     const settings = parse(tenant.settingsJson);
     const updateData: Record<string, any> = {};
@@ -529,7 +534,17 @@ export async function PATCH(request: NextRequest) {
         }
 
         nextCfg.publicSlug = check.slug;
+        const targetBizSlug = normalizeBgosSlug(cfg.businessName || tenant.name || '');
+        nextCfg.customSlugLocked = Boolean(targetBizSlug && check.slug !== targetBizSlug);
         updateData.publicSlug = check.slug;
+        updateData.slug = check.slug;
+        const nextHostedUrl = `https://bgos.site/${check.slug}`;
+        if (isFieserosHostedUrl(tenant.website)) {
+          updateData.website = nextHostedUrl;
+        }
+        if (isFieserosHostedUrl(nextCfg.website)) {
+          nextCfg.website = nextHostedUrl;
+        }
       }
 
       if (cfg.pageVisibility) {
@@ -596,6 +611,16 @@ export async function PATCH(request: NextRequest) {
 
     const updated = await db.tenant.updateMany({ where: { id: user.tenantId, settingsJson: tenant.settingsJson }, data: updateData });
     if (!updated.count) return NextResponse.json({ error: 'Settings changed in another session. Refresh and retry.' }, { status: 409 });
+    if (typeof updateData.slug === 'string' && updateData.slug && db.workspace?.updateMany) {
+      await db.workspace
+        .updateMany({ where: { tenantId: user.tenantId }, data: { slug: updateData.slug } })
+        .catch(() => {});
+      for (const s of [tenant.slug, tenant.publicSlug, settings.bookingPageConfig?.publicSlug, updateData.slug]) {
+        if (typeof s === 'string' && s) {
+          try { revalidatePublicBusiness(s); } catch {}
+        }
+      }
+    }
     invalidateBootstrapCache(user.tenantId);
 
     if (typeof updateData.name === 'string' && updateData.name.trim()) {

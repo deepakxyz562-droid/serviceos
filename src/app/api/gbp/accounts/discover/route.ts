@@ -21,6 +21,8 @@ import {
   syncWorkspaceBusinessIdentity,
 } from '@/lib/bgos-workspace-identity-sync';
 import { syncLiveGbpLocationsForUser } from '@/lib/gbp/live-discovery';
+import { isFieserosHostedUrl } from '@/lib/seo/presence-mode';
+import { revalidatePublicBusiness } from '@/lib/public-business';
 
 export const dynamic = 'force-dynamic';
 
@@ -544,6 +546,17 @@ export async function POST(request: NextRequest) {
         ? await ensureUniqueBgosWorkspaceSlug(finalName, user.tenantId, user.workspaceId || undefined)
         : tenant?.slug;
 
+    if (nextSlug && nextSlug !== tenant?.slug) {
+      tenantSettings.bookingPageConfig = {
+        ...(tenantSettings.bookingPageConfig || {}),
+        businessName: finalName,
+        publicSlug: nextSlug,
+      };
+      if (isFieserosHostedUrl(tenantSettings.bookingPageConfig?.website)) {
+        tenantSettings.bookingPageConfig.website = `https://bgos.site/${nextSlug}`;
+      }
+    }
+
     const existingBp = await db.brandProfile.findUnique({ where: { tenantId } }).catch(() => null);
     const isPlaceholderIdentity = (val?: string | null) =>
       !val || /^(business|local business|local service pro|professional services|general|services)$/i.test(val.trim());
@@ -561,7 +574,7 @@ export async function POST(request: NextRequest) {
         data: {
           settingsJson: JSON.stringify(tenantSettings),
           ...(shouldSyncPrimaryIdentity ? { industry: finalCategory, name: finalName } : {}),
-          ...(nextSlug && nextSlug !== tenant?.slug ? { slug: nextSlug } : {}),
+          ...(nextSlug && nextSlug !== tenant?.slug ? { slug: nextSlug, publicSlug: nextSlug } : {}),
           ...(shouldSyncPrimaryIdentity && gbpAddress ? { address: gbpAddress } : {}),
           ...(shouldSyncPrimaryIdentity && gbpCity ? { city: gbpCity } : {}),
           ...(shouldSyncPrimaryIdentity && gbpPlaceId ? { googlePlaceId: gbpPlaceId } : {}),
@@ -616,6 +629,12 @@ export async function POST(request: NextRequest) {
     invalidatePlacePayloadCache(user.tenantId);
     invalidateBootstrapCache(user.tenantId);
     invalidateBusinessIntelligence(user.tenantId);
+    if (nextSlug && nextSlug !== tenant?.slug) {
+      if (tenant?.slug) {
+        try { revalidatePublicBusiness(tenant.slug); } catch {}
+      }
+      try { revalidatePublicBusiness(nextSlug); } catch {}
+    }
     void ensureAndSyncBusinessChatbot(user.tenantId, {
       triggerSource: 'gbp_profile_bound',
     }).catch(() => {});

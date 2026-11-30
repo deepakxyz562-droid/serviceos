@@ -543,6 +543,7 @@ export default function ReviewRepliesScreen() {
           message: string;
         }>('/api/reviews/sync-google', {
           method: 'POST',
+          timeoutMs: 90_000,
         });
         if (profileSyncKey) {
           autoSyncedAtRef.current[profileSyncKey] = Date.now();
@@ -555,7 +556,7 @@ export default function ReviewRepliesScreen() {
         if (!silent) {
           Alert.alert('Google Sync Completed', syncMsg);
         }
-        if (!silent || opts?.forceRefresh || hasChanges || all.length === 0) {
+        if (!silent || opts?.forceRefresh || hasChanges || (res.totalFetched || 0) > 0 || all.length === 0) {
           await Promise.all([
             reviews.refresh(),
             pendingFeed.refresh(),
@@ -591,7 +592,8 @@ export default function ReviewRepliesScreen() {
     if (Date.now() - lastSyncAt < SYNC_COOLDOWN_MS) {
       return;
     }
-    autoSyncedAtRef.current[profileSyncKey] = Date.now();
+    // Brief in-flight cooldown avoids duplicate mount fires; handleSyncGoogle stamps full cooldown on success.
+    autoSyncedAtRef.current[profileSyncKey] = Date.now() - SYNC_COOLDOWN_MS + 10_000;
     void handleSyncGoogle({ silent: true });
   }, [
     profileSyncKey,

@@ -183,12 +183,19 @@ export async function GET(request: NextRequest) {
       console.warn('[api/reviews] Error computing rating counts summary:', countErr);
     }
 
+    // When fetching page 1 of Google reviews sorted by newest date, widen the DB read
+    // window before slicing so reviews with newer googleCreateTime are not clipped behind
+    // older reviews that had a later DB createdAt timestamp.
+    const shouldPreSortWiden =
+      source === 'google' && sortBy === 'createdAt' && page === 1 && limit < 250;
+    const dbTake = shouldPreSortWiden ? Math.max(limit, 250) : limit;
+
     const [reviews, total] = await Promise.all([
       db.review.findMany({
         where,
         orderBy: { [sortBy]: sortOrder === 'desc' ? 'desc' : 'asc' },
         skip: (page - 1) * limit,
-        take: limit,
+        take: dbTake,
       }),
       db.review.count({ where }),
     ]);
@@ -230,7 +237,7 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const finalReviews =
+    const needsReplyFiltered =
       searchParams.get('needsReply') === 'true'
         ? normalizedReviews.filter((review: any) => {
             try {
@@ -250,21 +257,26 @@ export async function GET(request: NextRequest) {
           })
         : normalizedReviews;
 
+    const finalReviews = shouldPreSortWiden ? needsReplyFiltered.slice(0, limit) : needsReplyFiltered;
+
     const totalFiltered =
       searchParams.get('needsReply') === 'true'
-        ? Math.max(0, total - (normalizedReviews.length - finalReviews.length))
+        ? Math.max(finalReviews.length, total - (normalizedReviews.length - needsReplyFiltered.length))
         : total;
 
-    return NextResponse.json({
-      reviews: finalReviews,
-      ...(counts ? { counts } : {}),
-      pagination: {
-        page,
-        limit,
-        total: totalFiltered,
-        totalPages: Math.ceil(totalFiltered / limit),
+    return NextResponse.json(
+      {
+        reviews: finalReviews,
+        ...(counts ? { counts } : {}),
+        pagination: {
+          page,
+          limit,
+          total: totalFiltered,
+          totalPages: Math.ceil(totalFiltered / limit),
+        },
       },
-    });
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
   } catch (error) {
     console.error('Error fetching reviews:', error);
     return NextResponse.json(

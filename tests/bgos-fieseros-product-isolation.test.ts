@@ -141,6 +141,7 @@ describe('Strict Product Boundary: BGOS vs Fieseros Marketplace', () => {
         id: 't_bgos_3',
         name: 'Apex Dental Care',
         slug: 'apex-dental-care',
+        publicProfileEnabled: true,
         industry: 'dental_clinic',
         city: 'Delhi',
         signupMode: 'bgos',
@@ -153,6 +154,50 @@ describe('Strict Product Boundary: BGOS vs Fieseros Marketplace', () => {
       expect(profile).not.toBeNull();
       expect(profile?.businessName).toBe('Apex Dental Care');
       expect(profile?.canonicalUrl).toBe('https://bgos.site/apex-dental-care');
+    });
+
+    it('getBgosPublicBusinessProfileUncached rejects stale previous slug once canonical publicSlug moved', async () => {
+      mocks.tenantFindFirst.mockResolvedValueOnce({
+        id: 't_bgos_renamed',
+        name: 'Shifly Express',
+        slug: 'fieseros',
+        publicSlug: 'shifly-express',
+        publicProfileEnabled: true,
+        industry: 'movers',
+        city: 'Delhi',
+        signupMode: 'bgos',
+        workspaces: [{ id: 'w-1', productType: 'bgos' }],
+        settingsJson: JSON.stringify({
+          bookingPageConfig: { publicSlug: 'shifly-express' },
+        }),
+        brandProfile: null,
+      });
+
+      const oldProfile = await getBgosPublicBusinessProfileUncached('fieseros');
+      expect(oldProfile).toBeNull();
+    });
+
+    it('getBgosPublicBusinessProfileUncached marks trialExpired=true when BGOS trial has expired', async () => {
+      mocks.tenantFindFirst.mockResolvedValueOnce({
+        id: 't_bgos_expired',
+        name: 'Expired Clinic',
+        slug: 'expired-clinic',
+        publicSlug: 'expired-clinic',
+        publicProfileEnabled: true,
+        industry: 'dental_clinic',
+        city: 'Delhi',
+        signupMode: 'bgos',
+        plan: 'starter',
+        planStatus: 'expired',
+        trialEndsAt: new Date(Date.now() - 86_400_000),
+        workspaces: [{ id: 'w-exp', productType: 'bgos' }],
+        settingsJson: '{}',
+        brandProfile: null,
+      });
+
+      const expiredProfile = await getBgosPublicBusinessProfileUncached('expired-clinic');
+      expect(expiredProfile).not.toBeNull();
+      expect(expiredProfile?.trialExpired).toBe(true);
     });
   });
 

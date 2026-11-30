@@ -86,6 +86,19 @@ export async function generateMetadata({
     };
   }
 
+  if (profile.trialExpired) {
+    return {
+      manifest: null,
+      title: `${profile.businessName} — Plan Activation Required`,
+      robots: { index: false, follow: false },
+      icons: buildBgosBusinessIconsMetadata({
+        slug: profile.slug,
+        businessName: profile.businessName,
+        accentColor: profile.accentColor,
+      }),
+    };
+  }
+
   if (profile.pageVisibility.published === false) {
     return {
       manifest: null,
@@ -188,6 +201,30 @@ export default async function ShortBusinessUrlPage({
               </code>
               . Please double-check the link with the business owner.
             </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (profile.trialExpired) {
+    return (
+      <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+        <main className="flex-1 flex items-center justify-center px-4">
+          <div className="text-center max-w-md rounded-2xl border border-amber-200 bg-white p-8 shadow-sm">
+            <div className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 border border-amber-200 mb-3">
+              Website Temporarily Paused
+            </div>
+            <h1 className="text-xl font-bold mb-2">{profile.businessName}</h1>
+            <p className="text-sm text-slate-600 mb-5">
+              Please activate your BGOS plan to keep this business website live and accept customer bookings and inquiries.
+            </p>
+            <a
+              href="https://bgos.site/open?next=billing"
+              className="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors"
+            >
+              Activate Your Plan →
+            </a>
           </div>
         </main>
       </div>

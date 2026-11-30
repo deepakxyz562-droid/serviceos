@@ -4,6 +4,9 @@ import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
 import { invalidateBusinessIntelligence } from '@/lib/business-intelligence/service';
 import { invalidatePlacePayloadCacheForTenant } from '@/lib/social/google-connection-state';
 import { invalidateGooglePlaceCache } from '@/lib/social/adapters/googlebusiness';
+import { allocateCanonicalBgosSlug } from '@/lib/bgos-slug-service';
+import { isFieserosHostedUrl } from '@/lib/seo/presence-mode';
+import { revalidatePublicBusiness } from '@/lib/public-business';
 
 export type WorkspaceIdentitySyncSource =
   | 'gbp_live_sync'
@@ -92,6 +95,9 @@ export async function syncWorkspaceBusinessIdentity(
       select: {
         id: true,
         name: true,
+        slug: true,
+        publicSlug: true,
+        website: true,
         industry: true,
         address: true,
         city: true,
@@ -174,6 +180,56 @@ export async function syncWorkspaceBusinessIdentity(
     if (tenant.name !== nextTitle) {
       tenantUpdate.name = nextTitle;
       primaryNameUpdated = true;
+    }
+  }
+
+  const prevSlugCandidates = new Set<string>(
+    [
+      tenant.publicSlug,
+      tenant.slug,
+      typeof settings.bookingPageConfig?.publicSlug === 'string'
+        ? settings.bookingPageConfig.publicSlug
+        : null,
+    ]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .map((v) => v.trim()),
+  );
+  let syncedSlug: string | null = null;
+  if (
+    primaryNameUpdated &&
+    nextTitle &&
+    settings.bookingPageConfig?.customSlugLocked !== true &&
+    (params.source === 'gbp_live_sync' ||
+      params.source === 'gbp_reselect' ||
+      params.source === 'manual_edit')
+  ) {
+    const nextCanonicalSlug = await allocateCanonicalBgosSlug(nextTitle, {
+      excludeTenantId: tenantId,
+    });
+    if (
+      nextCanonicalSlug &&
+      (tenant.slug !== nextCanonicalSlug ||
+        tenant.publicSlug !== nextCanonicalSlug ||
+        settings.bookingPageConfig?.publicSlug !== nextCanonicalSlug)
+    ) {
+      syncedSlug = nextCanonicalSlug;
+      tenantUpdate.slug = nextCanonicalSlug;
+      tenantUpdate.publicSlug = nextCanonicalSlug;
+      settings.bookingPageConfig = {
+        ...(settings.bookingPageConfig && typeof settings.bookingPageConfig === 'object'
+          ? settings.bookingPageConfig
+          : {}),
+        businessName: nextTitle,
+        publicSlug: nextCanonicalSlug,
+      };
+      const nextHostedUrl = `https://bgos.site/${nextCanonicalSlug}`;
+      if (isFieserosHostedUrl(tenant.website)) {
+        tenantUpdate.website = nextHostedUrl;
+      }
+      if (isFieserosHostedUrl(settings.bookingPageConfig?.website)) {
+        settings.bookingPageConfig.website = nextHostedUrl;
+      }
+      settingsChanged = true;
     }
   }
 
@@ -318,6 +374,7 @@ export async function syncWorkspaceBusinessIdentity(
           where: { tenantId },
           data: {
             name: nextTitle,
+            ...(syncedSlug ? { slug: syncedSlug } : {}),
             ...(tenantUpdate.industry ? { industry: tenantUpdate.industry } : {}),
           },
         })
@@ -345,12 +402,29 @@ export async function syncWorkspaceBusinessIdentity(
 
   await Promise.all(updates);
 
-  // Bust all caches so dashboard bootstrap, workspace list, place card, and 4-tier reports update immediately
+  // Bust all caches so dashboard bootstrap, workspace list, place card, public pages, and 4-tier reports update immediately
   cache.invalidateByPrefix(`report_4tier:${tenantId}:`);
   invalidateBootstrapCache(tenantId);
   invalidatePlacePayloadCacheForTenant(tenantId);
   invalidateGooglePlaceCache(params.locationId || boundLoc || undefined);
   invalidateBusinessIntelligence(tenantId);
+  if (syncedSlug) {
+    for (const oldSlug of prevSlugCandidates) {
+      try { revalidatePublicBusiness(oldSlug); } catch {}
+    }
+    try { revalidatePublicBusiness(syncedSlug); } catch {}
+    if (params.source === 'gbp_live_sync' || params.source === 'gbp_reselect') {
+      import('@/lib/gbp/place-actions-sync')
+        .then(({ syncGooglePlaceActionsForTenant }) =>
+          syncGooglePlaceActionsForTenant({
+            tenantId,
+            includeAppointment: settings.bookingPageConfig?.onlineBookingEnabled !== false,
+            includeOrdering: false,
+          }),
+        )
+        .catch(() => {});
+    }
+  }
 
   return {
     updated: true,
