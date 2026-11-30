@@ -221,6 +221,15 @@ export async function GET(request: NextRequest) {
       return flagReport ? { ...review, flagReport } : review;
     });
 
+    if (sortBy === 'createdAt') {
+      const dir = sortOrder === 'desc' ? -1 : 1;
+      normalizedReviews.sort((a: any, b: any) => {
+        const ta = new Date(a?.createTime || a?.createdAt || 0).getTime() || 0;
+        const tb = new Date(b?.createTime || b?.createdAt || 0).getTime() || 0;
+        return (ta - tb) * dir;
+      });
+    }
+
     const finalReviews =
       searchParams.get('needsReply') === 'true'
         ? normalizedReviews.filter((review: any) => {

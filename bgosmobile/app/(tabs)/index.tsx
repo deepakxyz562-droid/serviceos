@@ -554,7 +554,10 @@ export default function HomeScreen() {
   const agency = workspace.data?.mode === 'agency';
 
   const refresh = async () => {
-    await apiRequest('/api/gbp/place?refresh=true').catch(() => null);
+    await Promise.all([
+      apiRequest('/api/reviews/sync-google', { method: 'POST' }).catch(() => null),
+      apiRequest('/api/gbp/place?refresh=true').catch(() => null),
+    ]);
     await Promise.all([
       bootstrap.refresh(),
       competitors.refresh(),

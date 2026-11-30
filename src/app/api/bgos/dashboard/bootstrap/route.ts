@@ -445,6 +445,26 @@ export async function GET(request: NextRequest) {
       })),
     };
 
+    const normalizedBootstrapReviews = (Array.isArray(reviews) ? reviews : []).map((review: any) => {
+      if (review?.source === 'google' && typeof review.responseJson === 'string' && review.responseJson) {
+        try {
+          const parsed = JSON.parse(review.responseJson);
+          if (typeof parsed?.googleCreateTime === 'string' && parsed.googleCreateTime) {
+            const parsedTime = new Date(parsed.googleCreateTime);
+            if (!Number.isNaN(parsedTime.getTime())) {
+              const iso = parsedTime.toISOString();
+              return { ...review, createdAt: iso, createTime: iso };
+            }
+          }
+        } catch {}
+      }
+      return review;
+    }).sort((a: any, b: any) => {
+      const ta = new Date(a?.createTime || a?.createdAt || 0).getTime() || 0;
+      const tb = new Date(b?.createTime || b?.createdAt || 0).getTime() || 0;
+      return tb - ta;
+    });
+
     const payload = {
       workspace,
       marketingScore: marketingScore ? { ...marketingScore, weekHistory } : null,
@@ -465,7 +485,7 @@ export async function GET(request: NextRequest) {
         reviewInvitesSent: sentInvites,
       },
       reviews: {
-        reviews,
+        reviews: normalizedBootstrapReviews,
         pagination: { total: totalReviewsCount },
         averageRating: avgRating,
       },

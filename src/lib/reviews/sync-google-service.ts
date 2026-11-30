@@ -19,6 +19,8 @@ import {
   parseReviewFlagReport,
   mergeReviewFlagReport,
 } from '@/lib/reviews/report-review-shared';
+import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
+import { invalidatePlacePayloadCacheForTenant } from '@/lib/social/google-connection-state';
 
 const BACKFILL_RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const REVIEW_NOTIF_DEDUP_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -584,6 +586,13 @@ export async function syncGoogleReviewsForTenant(
     } catch (notifErr) {
       console.warn('[reviews/sync-google] Review notification fan-out notice:', notifErr);
     }
+  }
+
+  if (newReviewsCount > 0 || updatedReviewsCount > 0 || autoRepliesCount > 0) {
+    try {
+      invalidateBootstrapCache(tenantId);
+      invalidatePlacePayloadCacheForTenant(tenantId);
+    } catch {}
   }
 
   return {

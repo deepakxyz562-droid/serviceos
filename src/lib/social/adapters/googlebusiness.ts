@@ -930,7 +930,7 @@ export async function fetchGoogleBusinessReviews(
   const { accountName, locationId } = await extractLocationRef(account);
   const normalizedAccount = accountName.startsWith('accounts/') ? accountName : `accounts/${accountName}`;
   const pageSize = options?.pageSize || 50;
-  let url = `${GBP_V4_BASE}/${normalizedAccount}/locations/${locationId}/reviews?pageSize=${pageSize}`;
+  let url = `${GBP_V4_BASE}/${normalizedAccount}/locations/${locationId}/reviews?pageSize=${pageSize}&orderBy=updateTime%20desc`;
   if (options?.pageToken) {
     url += `&pageToken=${encodeURIComponent(options.pageToken)}`;
   }
@@ -970,13 +970,13 @@ export async function fetchGoogleBusinessReviews(
   if (!data || (data.reviews !== undefined && !Array.isArray(data.reviews))) {
     throw new Error('Google returned an invalid review response. Please retry the sync.');
   }
-  const reviews = (data.reviews || []).map((r) => {
+  const reviews = (data.reviews || []).flatMap((r) => {
     const rId = r.reviewId || (r.name ? r.name.split('/').pop() : '') || '';
     const rating = r.starRating ? starMap[r.starRating.toUpperCase()] : undefined;
     if (!rId || !rating) {
-      throw new Error('Google returned a review without a valid ID or rating. Please retry the sync.');
+      return [];
     }
-    return {
+    return [{
       reviewId: `locations/${locationId}/reviews/${rId}`,
       authorName: r.reviewer?.displayName || 'Google User',
       profilePhotoUrl: r.reviewer?.profilePhotoUrl,
@@ -992,7 +992,7 @@ export async function fetchGoogleBusinessReviews(
             updateTime: r.reviewReply.updateTime || new Date().toISOString(),
           }
         : undefined,
-    };
+    }];
   });
 
   return {

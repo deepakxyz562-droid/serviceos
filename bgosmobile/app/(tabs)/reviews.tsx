@@ -499,7 +499,8 @@ export default function ReviewRepliesScreen() {
   }
 
   const [syncBusy, setSyncBusy] = useState(false);
-  const autoSyncedProfileRef = useRef<string | null>(null);
+  const autoSyncedAtRef = useRef<Record<string, number>>({});
+  const SYNC_COOLDOWN_MS = 60_000;
 
   const rawConnected =
     gbpPlace.data?.isConnected ??
@@ -525,7 +526,7 @@ export default function ReviewRepliesScreen() {
     (reviews.data ? pending.length : undefined);
 
   const handleSyncGoogle = useCallback(
-    async (opts?: { silent?: boolean }) => {
+    async (opts?: { silent?: boolean; forceRefresh?: boolean }) => {
       if (syncBusy) return;
       const silent = Boolean(opts?.silent);
       setSyncBusy(true);
@@ -537,24 +538,31 @@ export default function ReviewRepliesScreen() {
         const res = await apiRequest<{
           success: boolean;
           newReviewsCount: number;
+          updatedReviewsCount?: number;
           totalFetched: number;
           message: string;
         }>('/api/reviews/sync-google', {
           method: 'POST',
         });
+        if (profileSyncKey) {
+          autoSyncedAtRef.current[profileSyncKey] = Date.now();
+        }
+        const hasChanges = (res.newReviewsCount || 0) > 0 || (res.updatedReviewsCount || 0) > 0;
         const syncMsg = res.message || `Synced ${res.totalFetched || 0} reviews from Google Maps.`;
-        if (!silent || (res.totalFetched || 0) > 0 || (res.newReviewsCount || 0) > 0) {
+        if (!silent || hasChanges) {
           setNotice(syncMsg);
         }
         if (!silent) {
           Alert.alert('Google Sync Completed', syncMsg);
         }
-        await Promise.all([
-          reviews.refresh(),
-          pendingFeed.refresh(),
-          pendingCount.refresh(),
-          gbpPlace.refresh(),
-        ]);
+        if (!silent || opts?.forceRefresh || hasChanges || all.length === 0) {
+          await Promise.all([
+            reviews.refresh(),
+            pendingFeed.refresh(),
+            pendingCount.refresh(),
+            gbpPlace.refresh(),
+          ]);
+        }
       } catch (err: unknown) {
         const syncErr = (err as Error).message || 'Failed to sync Google reviews.';
         setLocalError(syncErr);
@@ -565,7 +573,7 @@ export default function ReviewRepliesScreen() {
         setSyncBusy(false);
       }
     },
-    [syncBusy, reviews, pendingFeed, pendingCount, gbpPlace],
+    [syncBusy, profileSyncKey, all.length, reviews, pendingFeed, pendingCount, gbpPlace],
   );
 
   useEffect(() => {
@@ -575,13 +583,15 @@ export default function ReviewRepliesScreen() {
       reviews.loading ||
       !reviews.data ||
       reviews.error ||
-      all.length > 0 ||
-      syncBusy ||
-      autoSyncedProfileRef.current === profileSyncKey
+      syncBusy
     ) {
       return;
     }
-    autoSyncedProfileRef.current = profileSyncKey;
+    const lastSyncAt = autoSyncedAtRef.current[profileSyncKey] || 0;
+    if (Date.now() - lastSyncAt < SYNC_COOLDOWN_MS) {
+      return;
+    }
+    autoSyncedAtRef.current[profileSyncKey] = Date.now();
     void handleSyncGoogle({ silent: true });
   }, [
     profileSyncKey,
@@ -589,7 +599,6 @@ export default function ReviewRepliesScreen() {
     reviews.loading,
     reviews.data,
     reviews.error,
-    all.length,
     syncBusy,
     handleSyncGoogle,
   ]);
@@ -992,14 +1001,8 @@ export default function ReviewRepliesScreen() {
           </View>
         }
         onRefresh={async () => {
-          await Promise.all([
-            handleSyncGoogle({ silent: true }),
-            reviews.refresh(),
-            pendingFeed.refresh(),
-            pendingCount.refresh(),
-            gbpPlace.refresh(),
-            discover.refresh(),
-          ]).catch(() => {});
+          await handleSyncGoogle({ silent: true, forceRefresh: true }).catch(() => {});
+          await discover.refresh().catch(() => {});
         }}
       >
         <ErrorNotice message={(filter==='needs_reply'?pendingFeed.error:reviews.error) || gbpPlace.error} retry={filter==='needs_reply'?pendingFeed.refresh:reviews.refresh} />
