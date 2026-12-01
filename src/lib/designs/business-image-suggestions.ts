@@ -428,15 +428,15 @@ async function generateValidatedSceneBundle(
   const userPayload = buildBusinessContextPromptPayload(ctx);
 
   const systemPrompt = `You are a Principal Commercial Photography Art Director for local businesses.
-Analyze the full business context provided in JSON (business name, description, Google category, services & service descriptions, location/service areas, brand tone, USPs, target audience, brand story, and brand colors) and design 6 distinct photography concepts tailored specifically to THIS business.
+Analyze the full business context provided in JSON (business name, description, Google category, services & service descriptions, location/service areas, brand tone, USPs, target audience, brand story, and brand colors) and design 5 distinct photography concepts tailored specifically to THIS business.
 
 STRICT REQUIREMENTS:
 1. Context Grounding: Base every concept on the business's ACTUAL offerings, service descriptions, customer outcomes, and brand tone — never invent generic filler or unrelated trades.
-2. Organic Concept Diversity: Select 6 genuinely distinct, non-overlapping visual concepts that naturally fit how this specific business operates and wins customers (distinct subjects, environments, camera framing, and storytelling moments). Do NOT produce slight variations of the same scene.
+2. Organic Concept Diversity: Select 5 genuinely distinct, non-overlapping visual concepts that naturally fit how this specific business operates and wins customers (distinct subjects, environments, camera framing, and storytelling moments). Do NOT produce slight variations of the same scene.
 3. Brand Consistency: First define "brandVisualDirection" describing one unified lighting mood, color temperature, and aesthetic accent harmonized with the business's brand tone and brandColorPalette. Reflect that cohesive visual direction consistently inside every "promptBlueprint".
 4. Dynamic Categories: Generate concise, meaningful snake_case "category" identifiers tailored to each scene's role for this business (for example: "executive_consultation", "kitchen_prep", "on_site_response", "client_onboarding", etc.).
-5. Photorealistic Image Prompts: Each "promptBlueprint" (45–75 words) must describe physical visual subjects, authentic setting, lighting, composition, and lens depth of field ONLY. It MUST end with: "NO TEXT, no words, no letters, no logos, no typography, no watermarks."
-6. Freshness on Refresh: If "avoidRepeatingPreviousConcepts" is provided, propose 6 completely new angles and titles that do NOT repeat or paraphrase any listed concept.
+5. Photorealistic Image Prompts: Each "promptBlueprint" (35–60 words) must describe physical visual subjects, authentic setting, lighting, composition, and lens depth of field ONLY. It MUST end with: "NO TEXT, no words, no letters, no logos, no typography, no watermarks."
+6. Freshness on Refresh: If "avoidRepeatingPreviousConcepts" is provided, propose 5 completely new angles and titles that do NOT repeat or paraphrase any listed concept.
 7. Output Format: Respond ONLY with a strict JSON object (no markdown fences) matching this exact structure:
 {
   "brandVisualDirection": "1-2 sentence cohesive lighting, color & camera direction string",
@@ -448,7 +448,7 @@ STRICT REQUIREMENTS:
       "badge": "2-3 WORD BADGE",
       "category": "concise_snake_case_role",
       "sceneDescription": "1-2 concise sentences explaining this scene for the business",
-      "promptBlueprint": "45-75 word photorealistic image prompt ending with NO TEXT, no words, no letters, no logos, no typography, no watermarks."
+      "promptBlueprint": "35-60 word photorealistic image prompt ending with NO TEXT, no words, no letters, no logos, no typography, no watermarks."
     }
   ]
 }`;
@@ -475,7 +475,8 @@ STRICT REQUIREMENTS:
         json: true,
         responseSchema: SCENE_IDEAS_RESPONSE_SCHEMA,
         temperature: attempt === 1 ? (ctx.isRefresh ? 0.85 : 0.65) : 0.75,
-        timeoutMs: 24_000,
+        maxTokens: 1600,
+        timeoutMs: 14_000,
         ...(ctx.tenantId
           ? { usageContext: { tenantId: ctx.tenantId, feature: 'business_scene_suggestions' } }
           : {}),

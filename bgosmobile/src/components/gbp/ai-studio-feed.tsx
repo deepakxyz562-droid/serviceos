@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,6 +17,9 @@ import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiRequest } from '../../lib/api';
+import { sessionRevision } from '../../lib/auth';
+import { getResource, resourcePartition, subscribePartition } from '../../lib/resource-cache';
+import { useAuthStore } from '../../stores/auth-store';
 import { resolveSafeTopInset } from '../../lib/safe-area';
 import { BGOS_SUPPORT_EMAIL } from '../../lib/constants';
 import { resolveTemplateSource } from '../design/professional-assets';
@@ -63,6 +66,84 @@ interface AiStudioFeedProps {
   onSelectTemplate: (template: StudioTemplateItem) => void;
   onPublished?: (message: string) => void | Promise<void>;
   onBack: () => void;
+}
+
+export interface BusinessSceneSuggestionItem {
+  id: string;
+  title: string;
+  icon: string;
+  badge: string;
+  category: string;
+  sceneDescription: string;
+  promptBlueprint: string;
+}
+
+interface SceneSuggestionsResponse {
+  success: boolean;
+  error?: string;
+  suggestions?: BusinessSceneSuggestionItem[];
+}
+
+const SCENE_SUGGESTIONS_CLIENT_TTL_MS = 180_000;
+
+export function buildSceneSuggestionsPath(
+  businessName?: string,
+  industry?: string,
+  refresh = false,
+): string {
+  const cleanBiz = (businessName || '').trim();
+  const cleanCat = (industry || '').trim();
+  const skipBiz = !cleanBiz || cleanBiz === 'My Business';
+  const skipCat =
+    !cleanCat ||
+    cleanCat === 'Retail & Local Services' ||
+    cleanCat === 'IT & Software Development';
+
+  const queryParams = new URLSearchParams({
+    ...(!skipCat ? { category: cleanCat } : {}),
+    ...(!skipBiz ? { businessName: cleanBiz } : {}),
+    ...(refresh ? { refresh: 'true' } : {}),
+  });
+  const qs = queryParams.toString();
+  return `/api/social/designs/business-images/suggestions${qs ? `?${qs}` : ''}`;
+}
+
+async function fetchSceneSuggestionsPayload(path: string): Promise<SceneSuggestionsResponse> {
+  const res = await apiRequest<SceneSuggestionsResponse>(path, {
+    timeoutMs: 28_000,
+    retryTransient: 0,
+  });
+  if (res?.success && Array.isArray(res?.suggestions) && res.suggestions.length > 0) {
+    return res;
+  }
+  throw new Error(
+    res?.error || 'Could not generate AI scene ideas right now. Please tap Retry.',
+  );
+}
+
+/**
+ * Warms the scoped resource-cache for AI Photo scene ideas before the user opens AI Studio.
+ */
+export function prefetchSceneSuggestions(
+  user: { id?: string; tenantId?: string; workspaceId?: string } | null | undefined,
+  businessName?: string,
+  industry?: string,
+): void {
+  if (!user) return;
+  const basePath = buildSceneSuggestionsPath(businessName, industry, false);
+  const cacheKey = JSON.stringify([
+    sessionRevision(),
+    user.id,
+    user.tenantId,
+    user.workspaceId,
+    resourcePartition(),
+    basePath,
+  ]);
+  const entry = getResource<SceneSuggestionsResponse>(cacheKey);
+  void entry.read(
+    () => fetchSceneSuggestionsPayload(basePath),
+    SCENE_SUGGESTIONS_CLIENT_TTL_MS,
+  );
 }
 
 const STYLE_CHIPS = [
@@ -141,71 +222,80 @@ export function AiStudioFeed({
     }
   }, [createModalVisible, connectedChannels]);
 
-  // ── AI Business Image Suggestions State (server-backed, context-cached) ──
-  const [businessSuggestions, setBusinessSuggestions] = useState<
-    Array<{
-      id: string;
-      title: string;
-      icon: string;
-      badge: string;
-      category: string;
-      sceneDescription: string;
-      promptBlueprint: string;
-    }>
-  >([]);
-  const [loadingSuggestions, setLoadingSuggestions] = useState(true);
-  const [suggestionsError, setSuggestionsError] = useState<string | null>(null);
+  // ── AI Business Image Suggestions State (resource-cached + context-cached on backend) ──
+  const authUser = useAuthStore((state) => state.user);
+  const partition = useSyncExternalStore(
+    subscribePartition,
+    resourcePartition,
+    resourcePartition,
+  );
+  const baseSuggestionsPath = useMemo(
+    () => buildSceneSuggestionsPath(businessName, industry, false),
+    [businessName, industry],
+  );
+  const suggestionsCacheKey = useMemo(
+    () =>
+      JSON.stringify([
+        sessionRevision(),
+        authUser?.id,
+        authUser?.tenantId,
+        authUser?.workspaceId,
+        partition,
+        baseSuggestionsPath,
+      ]),
+    [authUser?.id, authUser?.tenantId, authUser?.workspaceId, partition, baseSuggestionsPath],
+  );
+  const suggestionsEntry = useMemo(
+    () => getResource<SceneSuggestionsResponse>(suggestionsCacheKey),
+    [suggestionsCacheKey],
+  );
+  const suggestionsSnapshot = useSyncExternalStore(
+    suggestionsEntry.subscribe,
+    suggestionsEntry.snapshot,
+    suggestionsEntry.snapshot,
+  );
+  const businessSuggestions = suggestionsSnapshot.data?.suggestions ?? [];
+  const loadingSuggestions = suggestionsSnapshot.loading && businessSuggestions.length === 0;
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const suggestionsError =
+    refreshError || (businessSuggestions.length === 0 ? suggestionsSnapshot.error : null);
   const [generatingImages, setGeneratingImages] = useState(false);
 
-  // Fetch AI Business Scene Suggestions (cached per business context on backend; fresh concepts on refresh)
+  // Fetch AI Business Scene Suggestions (serves instant memory cache on revisit; fresh concepts on refresh)
   const fetchBusinessSuggestions = async (refresh = false) => {
-    setSuggestionsError(null);
-    if (refresh) setRefreshingSuggestions(true);
-    else setLoadingSuggestions(true);
-    try {
-      const queryParams = new URLSearchParams({
-        ...(industry ? { category: industry } : {}),
-        ...(businessName ? { businessName } : {}),
-        ...(refresh ? { refresh: 'true' } : {}),
-      });
-      const res = await apiRequest<{
-        success: boolean;
-        error?: string;
-        suggestions?: Array<{
-          id: string;
-          title: string;
-          icon: string;
-          badge: string;
-          category: string;
-          sceneDescription: string;
-          promptBlueprint: string;
-        }>;
-      }>(`/api/social/designs/business-images/suggestions?${queryParams.toString()}`, {
-        timeoutMs: 60000,
-        retryTransient: refresh ? 0 : 1,
-      });
-      if (res?.success && Array.isArray(res?.suggestions) && res.suggestions.length > 0) {
-        setBusinessSuggestions(res.suggestions);
-      } else {
-        setSuggestionsError(
-          res?.error || 'Could not generate AI scene ideas right now. Please tap Retry.',
-        );
+    setRefreshError(null);
+    if (refresh) {
+      setRefreshingSuggestions(true);
+      try {
+        const refreshPath = buildSceneSuggestionsPath(businessName, industry, true);
+        const fresh = await fetchSceneSuggestionsPayload(refreshPath);
+        suggestionsEntry.setData(fresh);
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not reach AI scene generator. Please check your connection and tap Retry.';
+        setRefreshError(msg);
+      } finally {
+        setRefreshingSuggestions(false);
       }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Could not reach AI scene generator. Please check your connection and tap Retry.';
-      setSuggestionsError(msg);
-    } finally {
-      setLoadingSuggestions(false);
-      setRefreshingSuggestions(false);
+      return;
     }
+
+    await suggestionsEntry.read(
+      () => fetchSceneSuggestionsPayload(baseSuggestionsPath),
+      suggestionsSnapshot.error ? 0 : SCENE_SUGGESTIONS_CLIENT_TTL_MS,
+      Boolean(suggestionsSnapshot.error),
+    );
   };
 
   useEffect(() => {
-    void fetchBusinessSuggestions(false);
-  }, [businessName, industry]);
+    if (!authUser) return;
+    void suggestionsEntry.read(
+      () => fetchSceneSuggestionsPayload(baseSuggestionsPath),
+      SCENE_SUGGESTIONS_CLIENT_TTL_MS,
+    );
+  }, [authUser, suggestionsEntry, baseSuggestionsPath]);
 
   const starterAttemptedRef = useRef(false);
 

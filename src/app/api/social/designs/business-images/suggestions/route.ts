@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     });
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 38_000);
+    const timeout = setTimeout(() => controller.abort(), 28_000);
 
     try {
       const result = await getOrGenerateCachedSceneSuggestions({

@@ -15,11 +15,12 @@ import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Loading, ErrorNotice, colors } from '../ui';
 import { useResource } from '../../hooks/use-resource';
+import { useAuthStore } from '../../stores/auth-store';
 import { normalizePendingUpload, type PendingUpload } from '../../lib/upload';
 import { useMediaUploadStore } from '../../stores/media-upload-store';
 import { ScheduledPhotosTimeline, type MediaTabKey } from '../gbp/scheduled-photos-timeline';
 import { MediaMetadataSheet } from '../gbp/media-metadata-sheet';
-import { AiStudioFeed } from '../gbp/ai-studio-feed';
+import { AiStudioFeed, prefetchSceneSuggestions } from '../gbp/ai-studio-feed';
 import type {
   GbpConnectionState,
   GbpPhoto,
@@ -105,12 +106,18 @@ export function MediaHubPanel({
     }
   }, [lastCompletionSeq]);
 
+  const authUser = useAuthStore((s) => s.user);
   const activeProfile = discover.data?.activeProfile;
-  const profileName =
+  const resolvedProfileName =
     activeProfile?.name ||
     gbpPlace.data?.place?.title ||
     gbpPlace.data?.tenantFallback?.name ||
-    'My Business';
+    '';
+  const profileName = resolvedProfileName || 'My Business';
+  const resolvedBrandCategory =
+    gbpPlace.data?.place?.category ||
+    gbpPlace.data?.tenantFallback?.category ||
+    '';
   const brandLogo =
     gbpPlace.data?.googlePicture ||
     (gbpPlace.data?.tenantFallback as any)?.logoUrl ||
@@ -123,10 +130,13 @@ export function MediaHubPanel({
     gbpPlace.data?.place?.city ||
     (gbpPlace.data?.tenantFallback as any)?.city ||
     'Patna';
-  const brandCategory =
-    gbpPlace.data?.place?.category ||
-    gbpPlace.data?.tenantFallback?.category ||
-    'Retail & Local Services';
+  const brandCategory = resolvedBrandCategory || 'Retail & Local Services';
+
+  // Background-warm AI Photo scene ideas while viewing Media Hub so opening AI Studio is instant
+  useEffect(() => {
+    if (!authUser || gbpPlace.loading) return;
+    prefetchSceneSuggestions(authUser, resolvedProfileName, resolvedBrandCategory);
+  }, [authUser, gbpPlace.loading, resolvedProfileName, resolvedBrandCategory]);
 
   const isInitialLoading =
     (photosRes.loading && !photosRes.data) ||
@@ -266,11 +276,7 @@ export function MediaHubPanel({
         <AiStudioFeed
           embedded
           businessName={profileName}
-          industry={
-            gbpPlace.data?.place?.category ||
-            gbpPlace.data?.tenantFallback?.category ||
-            'IT & Software Development'
-          }
+          industry={resolvedBrandCategory || brandCategory}
           city={gbpPlace.data?.place?.city || (gbpPlace.data?.tenantFallback as any)?.city || 'Patna'}
           phone={gbpPlace.data?.place?.phone || gbpPlace.data?.tenantFallback?.phone || undefined}
           logoUrl={gbpPlace.data?.googlePicture || undefined}

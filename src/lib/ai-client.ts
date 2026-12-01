@@ -73,26 +73,14 @@ const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
 const GEMINI_BASE_URL =
   'https://generativelanguage.googleapis.com/v1beta/models'
 const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1/chat/completions'
+const CLOUDFLARE_AI_BASE = 'https://api.cloudflare.com/client/v4/accounts'
 
 /**
- * Free-tier OpenRouter models to try in order. Verified live against
- * GET https://openrouter.ai/api/v1/models + direct response tests on 2025-01.
- *
- * SELECTION CRITERIA:
- *   - Must return content in `message.content` (NOT `message.reasoning`).
- *   - Must NOT be served by Venice (heavily congested free pool).
- *   - Must respond in under ~5s for snappy UX.
- *
- * See https://openrouter.ai/models for the current free list — update this
- * array if a model returns 404 ("No endpoints found") or persistent 429s.
+ * Free-tier OpenRouter models to try in order.
  */
 const OPENROUTER_MODELS = [
   'google/gemma-4-26b-a4b-it:free',
   'google/gemma-4-31b-it:free',
-  'qwen/qwen3.8-27b:free',
-  'inclusionai/ling-3.0-flash-sante:free',
-  'liquid/lfm-2.5-2.6b:free',
-  'dots-studio/dots-3-note-preview:free',
   'nvidia/nemotron-3-ultra-550b-a55b:free',
 ]
 
@@ -103,13 +91,14 @@ const REQUEST_TIMEOUT_MS = 15_000
 const DEFAULT_CALL_AI_BUDGET_MS = 45_000
 
 /** Provider order — Fast Gemini is tried first when configured, followed by
- *  OpenRouter, OpenAI, Anthropic, and NVIDIA as fallback. */
-const PROVIDER_ORDER = ['gemini', 'openrouter', 'openai', 'anthropic', 'nvidia'] as const
+ *  Cloudflare Workers AI, NVIDIA, OpenRouter, OpenAI, and Anthropic. */
+const PROVIDER_ORDER = ['gemini', 'cloudflare', 'nvidia', 'openrouter', 'openai', 'anthropic'] as const
 type ProviderName = (typeof PROVIDER_ORDER)[number]
 
 function isProviderName(s: string): s is ProviderName {
   return (
     s === 'nvidia' ||
+    s === 'cloudflare' ||
     s === 'openrouter' ||
     s === 'openai' ||
     s === 'anthropic' ||
@@ -118,6 +107,10 @@ function isProviderName(s: string): s is ProviderName {
 }
 
 const DEFAULT_MODELS: Record<ProviderName, string[]> = {
+  cloudflare: [
+    '@cf/meta/llama-3.1-8b-instruct-fast',
+    '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  ],
   nvidia: [
     'nvidia/nemotron-3.5-bolt-e4b',
     'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
@@ -134,7 +127,27 @@ const DEFAULT_MODELS: Record<ProviderName, string[]> = {
 }
 
 const textProviderCooldowns = new Map<string, number>();
-const TEXT_COOLDOWN_MS = 120_000;
+const textKeyCooldowns = new Map<string, number>();
+const TEXT_COOLDOWN_MS = 180_000;
+
+function isTextKeyInCooldown(key: { id: string; plaintext: string }): boolean {
+  if (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test') return false;
+  const until = textKeyCooldowns.get(key.id) ?? textKeyCooldowns.get(key.plaintext);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    textKeyCooldowns.delete(key.id);
+    textKeyCooldowns.delete(key.plaintext);
+    return false;
+  }
+  return true;
+}
+
+function recordTextKeyCooldown(key: { id: string; plaintext: string }): void {
+  if (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test') return;
+  const until = Date.now() + TEXT_COOLDOWN_MS;
+  textKeyCooldowns.set(key.id, until);
+  textKeyCooldowns.set(key.plaintext, until);
+}
 
 function isTextProviderInCooldown(provider: ProviderName): boolean {
   if (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test') return false;
@@ -153,13 +166,16 @@ function recordTextProviderCooldown(provider: ProviderName, status: number, errM
     status === 401 ||
     status === 402 ||
     status === 403 ||
-    (status === 429 && /quota|daily|limit|credit|exceeded/i.test(errMsg))
+    status === 404 ||
+    (status === 0 && /eof|timeout|abort|network|fetch failed/i.test(errMsg)) ||
+    (status === 429 && /quota|daily|limit|credit|exceeded|provider returned error/i.test(errMsg))
   ) {
     textProviderCooldowns.set(provider, Date.now() + TEXT_COOLDOWN_MS);
   }
 }
 
 const ENV_VAR_FOR_PROVIDER: Record<ProviderName, string> = {
+  cloudflare: 'CLOUDFLARE_AUTH_KEY',
   nvidia: 'NVIDIA_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
   openai: 'OPENAI_API_KEY',
@@ -193,7 +209,29 @@ const KEY_CHAIN_CACHE_MS = 60_000
  * DB read errors are caught + logged — the function still returns whatever
  * env-var fallback keys are available, so a DB outage never crashes the AI call.
  */
+function collectEnvCloudflareKeys(): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const idx of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    const suffix = idx === 1 ? '' : `_${idx}`
+    const accountId = process.env[`CLOUDFLARE_ACCOUNT_ID${suffix}`]?.trim()
+    const authKey = (
+      process.env[`CLOUDFLARE_AUTH_KEY${suffix}`] || process.env[`CLOUDFLARE_API_TOKEN${suffix}`]
+    )?.trim()
+    const email = process.env[`CLOUDFLARE_AUTH_EMAIL${suffix}`]?.trim() || undefined
+    if (!accountId || !authKey) continue
+    const dedupeKey = `${accountId}:${authKey}`
+    if (seen.has(dedupeKey)) continue
+    seen.add(dedupeKey)
+    out.push(JSON.stringify({ accountId, authKey, ...(email ? { email } : {}) }))
+  }
+  return out
+}
+
 function collectEnvKeysForProvider(provider: ProviderName): string[] {
+  if (provider === 'cloudflare') {
+    return collectEnvCloudflareKeys()
+  }
   const baseEnv = ENV_VAR_FOR_PROVIDER[provider]
   const rawList: Array<string | undefined> = [
     process.env[`${baseEnv}S`],
@@ -219,7 +257,7 @@ function collectEnvKeysForProvider(provider: ProviderName): string[] {
 
 function isDbKeyRecentlyExhausted(row: { lastError?: string | null; lastErrorAt?: Date | string | null }): boolean {
   if (!row?.lastError) return false
-  const isQuota = /\b402\b|prepayment credits|credits are depleted|insufficient.*balance|free-models-per-day|daily.*limit/i.test(
+  const isQuota = /\b402\b|4006|neuron|allocation|prepayment credits|credits are depleted|insufficient.*balance|free-models-per-day|daily.*limit/i.test(
     row.lastError,
   )
   if (!isQuota) return false
@@ -235,6 +273,7 @@ export async function loadAiKeyChain(): Promise<KeyChain> {
   }
 
   const chain: KeyChain = {
+    cloudflare: [],
     nvidia: [],
     openrouter: [],
     openai: [],
@@ -242,6 +281,7 @@ export async function loadAiKeyChain(): Promise<KeyChain> {
     gemini: [],
   }
   const exhaustedKeys: KeyChain = {
+    cloudflare: [],
     nvidia: [],
     openrouter: [],
     openai: [],
@@ -873,7 +913,117 @@ const nvidiaAdapter: AiProviderAdapter = {
   },
 }
 
+// ── Cloudflare Workers AI adapter ───────────────────────────────────────────
+
+function parseCloudflareTextConfig(plaintext: string): { accountId: string; authKey: string; email?: string } | null {
+  try {
+    const parsed = JSON.parse(plaintext) as Record<string, unknown>
+    const accountId = typeof parsed.accountId === 'string' ? parsed.accountId.trim() : ''
+    const authKey =
+      typeof parsed.authKey === 'string'
+        ? parsed.authKey.trim()
+        : typeof parsed.apiToken === 'string'
+          ? parsed.apiToken.trim()
+          : ''
+    const email = typeof parsed.email === 'string' ? parsed.email.trim() || undefined : undefined
+    if (accountId && authKey) return { accountId, authKey, email }
+  } catch {}
+  return null
+}
+
+const cloudflareAdapter: AiProviderAdapter = {
+  name: 'cloudflare',
+  async request({
+    apiKey,
+    model,
+    messages,
+    temperature,
+    maxTokens,
+    json,
+    signal,
+  }): Promise<ProviderResult> {
+    const cfg = parseCloudflareTextConfig(apiKey)
+    if (!cfg) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'cloudflare invalid credential JSON',
+        shouldRotateKey: true,
+        shouldSwitchProvider: false,
+      }
+    }
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (cfg.email && cfg.authKey.startsWith('cfk_')) {
+      headers['X-Auth-Key'] = cfg.authKey
+      headers['X-Auth-Email'] = cfg.email
+    } else {
+      headers['Authorization'] = `Bearer ${cfg.authKey}`
+    }
+
+    try {
+      const res = await fetch(
+        `${CLOUDFLARE_AI_BASE}/${encodeURIComponent(cfg.accountId)}/ai/run/${model}`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            messages,
+            temperature: temperature ?? 0.65,
+            max_tokens: maxTokens ?? 1800,
+            ...(json ? { response_format: { type: 'json_object' } } : {}),
+          }),
+          signal,
+        },
+      )
+      const text = await res.text().catch(() => '')
+      if (!res.ok) return classifyHttpError('cloudflare', res.status, text)
+
+      const data = JSON.parse(text) as {
+        success?: boolean
+        result?: { response?: unknown }
+        errors?: Array<{ message?: string }>
+      }
+      if (data.success === false) {
+        return {
+          ok: false,
+          status: res.status || 500,
+          error: `cloudflare: ${data.errors?.[0]?.message || 'request failed'}`,
+          shouldRotateKey: false,
+          shouldSwitchProvider: true,
+        }
+      }
+      const rawResp = data.result?.response
+      const content =
+        typeof rawResp === 'string'
+          ? rawResp
+          : rawResp && typeof rawResp === 'object'
+            ? JSON.stringify(rawResp)
+            : ''
+      if (!content || content.trim().length < 1) {
+        return {
+          ok: false,
+          status: res.status,
+          error: 'cloudflare returned empty content',
+          shouldRotateKey: false,
+          shouldSwitchProvider: false,
+        }
+      }
+      return { ok: true, content }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      return {
+        ok: false,
+        status: 0,
+        error: msg,
+        shouldRotateKey: false,
+        shouldSwitchProvider: /timeout|abort/i.test(msg),
+      }
+    }
+  },
+}
+
 const ADAPTERS: Record<ProviderName, AiProviderAdapter> = {
+  cloudflare: cloudflareAdapter,
   nvidia: nvidiaAdapter,
   openrouter: openRouterAdapter,
   openai: openAiAdapter,
@@ -1010,15 +1160,22 @@ export async function callAI(
       ? Array.from(new Set([preferredModel, ...defaults]))
       : defaults
 
+    const hasFallbackProviders = activeProviders.indexOf(provider) < activeProviders.length - 1
     let switchProvider = false
     for (const key of keys) {
       if (switchProvider || Date.now() >= deadline) break
+      if (isTextKeyInCooldown(key)) continue
 
       let modelFailuresForKey = 0
       for (const model of models) {
         const remainingMs = deadline - Date.now()
         if (remainingMs <= 400) break
-        const attemptTimeoutMs = Math.min(REQUEST_TIMEOUT_MS, remainingMs)
+        const providerAttemptCapMs = hasFallbackProviders
+          ? provider === 'openrouter'
+            ? 5_000
+            : 10_000
+          : REQUEST_TIMEOUT_MS
+        const attemptTimeoutMs = Math.min(providerAttemptCapMs, remainingMs)
         const controller = new AbortController()
         const timeoutId = setTimeout(() => controller.abort(), attemptTimeoutMs)
 
@@ -1075,7 +1232,12 @@ export async function callAI(
         lastErrorMsg = result.error
         recordKeyError(key, result.error)
         const keysLeftOnProvider = keys.indexOf(key) < keys.length - 1
-        if (!keysLeftOnProvider || result.status !== 429) {
+        const isSharedFreePoolFailure =
+          provider === 'openrouter' &&
+          model.endsWith(':free') &&
+          (result.status === 429 || result.status === 404)
+
+        if (!keysLeftOnProvider || result.status === 402 || result.status === 404) {
           recordTextProviderCooldown(provider, result.status, result.error)
         }
 
@@ -1089,6 +1251,7 @@ export async function callAI(
         }
 
         if (result.shouldRotateKey) {
+          recordTextKeyCooldown(key)
           console.warn(
             `[ai-client] ${provider}/${model} (key ${key.id}): ` +
               `"${result.error.slice(0, 120)}" → rotating key`,
@@ -1096,16 +1259,29 @@ export async function callAI(
           break // break model loop; continue to next key.
         }
 
-        // Neither rotate nor switch — model-specific failure, try up to 3 models per key so fallback stays fast.
+        // Neither rotate nor switch — model-specific failure, try up to 2 models per key so fallback stays fast.
         modelFailuresForKey += 1
+        const maxModelsPerKey = provider === 'openrouter' ? 2 : 3
+        if (modelFailuresForKey >= maxModelsPerKey) {
+          if (isSharedFreePoolFailure) {
+            recordTextProviderCooldown(provider, result.status, result.error)
+            console.warn(
+              `[ai-client] ${provider}/${model} (key ${key.id}): ` +
+                `"${result.error.slice(0, 120)}" → switching provider`,
+            )
+            switchProvider = true
+          } else {
+            console.warn(
+              `[ai-client] ${provider}/${model} (key ${key.id}): ` +
+                `"${result.error.slice(0, 120)}" → moving to next key/provider`,
+            )
+          }
+          break
+        }
         console.warn(
           `[ai-client] ${provider}/${model} (key ${key.id}): ` +
-            `"${result.error.slice(0, 120)}" → ${modelFailuresForKey >= 3 ? 'moving to next key/provider' : 'trying next model'}`,
+            `"${result.error.slice(0, 120)}" → trying next model`,
         )
-        if (result.status === 429) {
-          await new Promise((r) => setTimeout(r, 2000))
-        }
-        if (modelFailuresForKey >= 3) break
       }
     }
   }
@@ -1270,6 +1446,9 @@ export function isAiConfigured(): boolean {
     process.env.OPENAI_API_KEY ||
     process.env.ANTHROPIC_API_KEY ||
     process.env.GEMINI_API_KEY ||
+    process.env.NVIDIA_API_KEY ||
+    (process.env.CLOUDFLARE_ACCOUNT_ID &&
+      (process.env.CLOUDFLARE_AUTH_KEY || process.env.CLOUDFLARE_API_TOKEN)) ||
     process.env.ZAI_API_KEY
   ) {
     return true
