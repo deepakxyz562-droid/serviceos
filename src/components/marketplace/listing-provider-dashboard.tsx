@@ -90,29 +90,41 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
   //  this snapshot feeds the BusinessDetailsCard: name, phone, email, industry.)
   const [tenantSnap, setTenantSnap] = useState<TenantSnapshot | null>(null);
   const [loadingSnap, setLoadingSnap] = useState(true);
+  const [snapError, setSnapError] = useState<string | null>(null);
 
   const loadSnapshot = useCallback(async () => {
+    setLoadingSnap(true);
+    setSnapError(null);
     try {
-      const res = await authFetch('/api/settings/tenant');
-      if (res.ok) {
-        const data = await res.json();
-        setTenantSnap({
-          id: data.id,
-          name: data.name || '',
-          industry: data.industry || null,
-          slug: data.slug || '',
-          phone: data.phone || null,
-          email: data.email || null,
-          city: data.city || null,
-          marketplaceOptIn: data.marketplaceOptIn ?? true,
-        });
+      const endpoint = auth?.tenant?.id
+        ? `/api/tenants/${auth.tenant.id}`
+        : '/api/tenants/me';
+      const res = await authFetch(endpoint);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'Failed to load business settings');
       }
-    } catch {
-      // non-fatal — BusinessDetailsCard will show stale data
+      const raw = await res.json();
+      const data = raw?.tenant ?? raw;
+      if (!data?.id) {
+        throw new Error('Tenant record not found');
+      }
+      setTenantSnap({
+        id: data.id,
+        name: data.name || '',
+        industry: data.industry || null,
+        slug: data.slug || '',
+        phone: data.phone || null,
+        email: data.email || null,
+        city: data.city || null,
+        marketplaceOptIn: data.marketplaceOptIn ?? true,
+      });
+    } catch (err) {
+      setSnapError(err instanceof Error ? err.message : 'Failed to load business settings');
     } finally {
       setLoadingSnap(false);
     }
-  }, []);
+  }, [auth?.tenant?.id]);
 
   useEffect(() => {
     loadSnapshot();
@@ -180,7 +192,11 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
             • BusinessDetailsCard — core identity (name/phone/email/category)
             • PublicHubTab — public profile content (city, opt-in, images, etc.) */}
         <TabsContent value="page" className="mt-4 space-y-4">
-          {tenantSnap ? (
+          {loadingSnap && !tenantSnap ? (
+            <div className="flex items-center justify-center py-12 text-muted-foreground">
+              <Loader2 className="size-5 animate-spin mr-2" /> Loading…
+            </div>
+          ) : tenantSnap ? (
             <>
               <BusinessDetailsCard
                 key={tenantSnap.id + tenantSnap.name + tenantSnap.phone + tenantSnap.email + tenantSnap.industry}
@@ -191,11 +207,15 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
                 tenantId={tenantSnap.id}
                 industry={tenantSnap.industry || ''}
                 slug={tenantSnap.slug}
+                onSaved={loadSnapshot}
               />
             </>
           ) : (
-            <div className="flex items-center justify-center py-12 text-muted-foreground">
-              <Loader2 className="size-5 animate-spin mr-2" /> Loading…
+            <div className="flex flex-col items-center justify-center py-12 text-muted-foreground gap-3">
+              <p className="text-sm">{snapError || 'Unable to load marketplace page settings.'}</p>
+              <Button variant="outline" size="sm" onClick={() => void loadSnapshot()}>
+                Retry
+              </Button>
             </div>
           )}
         </TabsContent>
@@ -226,10 +246,19 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
         {/* Tab 3: Verification — lets listing-only users complete marketplace
             eligibility requirements (insurance, licence, KYC, payment setup). */}
         <TabsContent value="verification" className="mt-4">
-          {tenantSnap ? (
+          {loadingSnap && !tenantSnap ? (
+            <div className="flex items-center justify-center py-12 text-muted-foreground">
+              <Loader2 className="size-5 animate-spin mr-2" /> Loading…
+            </div>
+          ) : tenantSnap ? (
             <VerificationComplianceSection tenantId={tenantSnap.id} />
           ) : (
-            <p className="text-sm text-muted-foreground">Loading...</p>
+            <div className="flex flex-col items-center justify-center py-12 text-muted-foreground gap-3">
+              <p className="text-sm">{snapError || 'Unable to load verification settings.'}</p>
+              <Button variant="outline" size="sm" onClick={() => void loadSnapshot()}>
+                Retry
+              </Button>
+            </div>
           )}
         </TabsContent>
       </Tabs>
@@ -276,7 +305,7 @@ function BusinessDetailsCard({
     setSaving(true);
     try {
       const res = await authFetch(`/api/tenants/${tenant.id}?XTransformPort=3000`, {
-        method: 'PATCH',
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: name.trim(),
