@@ -323,7 +323,7 @@ Requirements:
     if(!content.trim())throw new Error('AI returned empty content');
     }
 
-    // 2. Resolve Visual: GBP Photos First -> Uploaded -> Cached AI -> Recraft V4.1 Flash V2 / NVIDIA Schnell
+    // 2. Resolve Visual: GBP Photos First -> Uploaded -> Cached AI -> Cloudflare FLUX.1 Schnell
     const imagePrompt = `High quality commercial advertisement visual for ${businessName} (${industry} in ${city}) showcasing ${todayTheme.focus} — ${todayTheme.angle}. Professional commercial photography, authentic setting, dynamic composition, warm natural lighting, ultra sharp focus, pure visual photography.`;
     const mediaUrls: string[] = [];
     let postDesignJson: string | null = null;
@@ -358,7 +358,7 @@ Requirements:
         try {
           const generated = await generateDesignImage(
             imagePrompt,
-            'openrouter',
+            'cloudflare',
             AbortSignal.timeout(45000),
             false,
             { businessName, category: industry, city },

@@ -1752,7 +1752,7 @@ export function PostDetailModal({
                   <MaterialIcons name="auto-awesome" size={36} color="#009F50" />
                   <Text style={styles.photoAiTabTitle}>Generate Fresh AI Commercial Photo</Text>
                   <Text style={styles.photoAiTabSub}>
-                    BGOS uses Recraft v4.1 diffusion to create a photo tailored to this post in seconds.
+                    BGOS uses AI diffusion to create a photo tailored to this post in seconds.
                   </Text>
                   <View style={styles.photoQuotaPill}>
                     <Text style={styles.photoQuotaText}>

@@ -321,16 +321,18 @@ export async function POST(request: NextRequest) {
     });
 
     // 8. Onboarding Category Image Engine:
-    // Generates 5 quick commercial photos via Cloudflare AI -> S3 + 200 in background.
-    // If the same type of business already onboarded, reuses existing S3 images with ZERO new generation.
-    void ensureOnboardingCategoryPack({
-      category: locationCategory || tenantSettings.locationCategory || tenant.industry || 'IT & Software Development',
-      businessName: locationName || tenantSettings.locationName || tenantSettings.activeGbpTitle || tenant.name || 'Business',
-      city: tenant.city || 'India',
-      services: Array.isArray(offerings) ? offerings : tenantSettings.offerings,
-    }).catch((imgErr) => {
-      console.warn('[api/bgos/onboarding] ensureOnboardingCategoryPack background warning:', imgErr);
-    });
+    // Warm up to 5 category photos on paid workspaces only; trial onboarding never drains shared AI quota.
+    if (tenant.planStatus === 'active') {
+      void ensureOnboardingCategoryPack({
+        category: locationCategory || tenantSettings.locationCategory || tenant.industry || 'IT & Software Development',
+        businessName: locationName || tenantSettings.locationName || tenantSettings.activeGbpTitle || tenant.name || 'Business',
+        city: tenant.city || 'India',
+        services: Array.isArray(offerings) ? offerings : tenantSettings.offerings,
+        targetCount: 5,
+      }).catch((imgErr) => {
+        console.warn('[api/bgos/onboarding] ensureOnboardingCategoryPack background warning:', imgErr);
+      });
+    }
 
     return NextResponse.json({
       success: true,

@@ -92,7 +92,7 @@ import { POST as generateBusinessImagePost } from '@/app/api/social/designs/busi
 import { POST as batchCampaignPost } from '@/app/api/social/ai-batch-campaign/route';
 import { formatStructuredCampaignPost } from '@/lib/social/batch-campaign-runner';
 
-describe('GBP-Photos-First Visual Engine, Async 30-Day Campaign & Recraft V4.1 Flash V2 Priority', () => {
+describe('GBP-Photos-First Visual Engine, Async 30-Day Campaign & Cloudflare FLUX.1 Schnell Priority', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.subscriptionFindFirst.mockResolvedValue(null);

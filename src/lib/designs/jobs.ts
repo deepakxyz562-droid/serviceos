@@ -194,7 +194,7 @@ export async function runDesignJob(id:string){
   try {
     result = await generateDesignImage(
       job.prompt,
-      (job.provider || 'gemini') as ImageProvider,
+      (job.provider || 'cloudflare') as ImageProvider,
       AbortSignal.timeout(55000),
       isPoster,
       visualContext,

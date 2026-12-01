@@ -190,10 +190,10 @@ export async function POST(request: NextRequest) {
     const userPrompt = (body.prompt || body.title || '').trim();
     const imagePrompt = `High quality commercial advertising photography for ${businessName} (${industry} in ${city}): ${userPrompt || 'Signature premium service and customer excellence'}. Clean composition, authentic natural lighting, ultra sharp focus.`;
 
-    // Priority 1: OpenRouter Recraft V4.1 Flash V2 (multi-key pool) -> Priority 2: NVIDIA FLUX.1 Schnell -> Cloudflare
+    // Cloudflare Workers AI multi-account FLUX.1 Schnell
     const generated = await generateDesignImage(
       imagePrompt,
-      'openrouter',
+      'cloudflare',
       AbortSignal.timeout(45000),
       false,
       {

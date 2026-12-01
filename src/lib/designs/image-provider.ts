@@ -1,9 +1,6 @@
 import { db } from '@/lib/db';
 import { decryptKey } from '@/lib/ai-key-crypto';
-import dns from 'node:dns/promises';
-import fs from 'node:fs/promises';
 import net from 'node:net';
-import path from 'node:path';
 import { getCategoryVisualPool, getFestivalVisualPool } from './dynamic-visual-resolver';
 import type { ImageGenerationSourceType } from '../../../shared/image-review';
 
@@ -39,36 +36,21 @@ export function isProviderKeyRowQuotaExhausted(row: {
   return Date.now() - ts < DB_QUOTA_SKIP_WINDOW_MS;
 }
 
-type ApiKeyProvider = 'gemini' | 'openrouter' | 'siliconflow' | 'nvidia' | 'kie';
-
-interface ResolvedCredential {
-  secret: string;
-  keyRowId: string | null;
-  baseUrl?: string;
-  modelOverride?: string;
-}
-
 interface CachedCloudflareConfig {
-  accountId?: string;
-  authKey?: string;
+  accountId: string;
+  authKey: string;
   email?: string;
   keyRowId: string | null;
 }
 
 let warmKeyCacheExpiresAt = 0;
-const providerCredCache = new Map<string, ResolvedCredential | null>();
-const providerCredPoolCache = new Map<string, ResolvedCredential[]>();
 const secretCooldowns = new Map<string, number>();
-let cloudflareCredCache: CachedCloudflareConfig | null | undefined;
-const providerCooldowns = new Map<ImageProvider, { until: number; reason: string }>();
+let cloudflareCredPoolCache: CachedCloudflareConfig[] | null = null;
 
 export function invalidateImageProviderCache(): void {
   warmKeyCacheExpiresAt = 0;
-  providerCredCache.clear();
-  providerCredPoolCache.clear();
   secretCooldowns.clear();
-  cloudflareCredCache = undefined;
-  providerCooldowns.clear();
+  cloudflareCredPoolCache = null;
 }
 
 function isSecretInCooldown(secret: string): boolean {
@@ -115,63 +97,6 @@ class ProviderRequestError extends Error {
   }
 }
 
-function getActiveProviderCooldown(provider: ImageProvider): string | null {
-  if (IS_TEST_ENV) return null;
-  const entry = providerCooldowns.get(provider);
-  if (!entry) return null;
-  if (Date.now() >= entry.until) {
-    providerCooldowns.delete(provider);
-    return null;
-  }
-  return entry.reason;
-}
-
-function recordProviderFailureCooldown(provider: ImageProvider, err: unknown): void {
-  if (IS_TEST_ENV) return;
-  if (
-    err instanceof ProviderRequestError &&
-    (err.status === 401 ||
-      err.status === 402 ||
-      err.status === 403 ||
-      err.status === 504 ||
-      (err.status === 429 && err.accountQuotaExhausted))
-  ) {
-    const cooldownMs = err.status === 504 ? 60_000 : QUOTA_COOLDOWN_MS;
-    providerCooldowns.set(provider, {
-      until: Date.now() + cooldownMs,
-      reason: err.message,
-    });
-  }
-}
-
-function parseCredentialValue(decrypted: string): {
-  secret: string;
-  baseUrl?: string;
-  modelOverride?: string;
-} {
-  const trimmed = decrypted.trim();
-  let secret = trimmed;
-  let baseUrl: string | undefined;
-  let modelOverride: string | undefined;
-  if (trimmed.startsWith('{')) {
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
-        secret = parsed.apiKey.trim();
-      } else if (typeof parsed.key === 'string' && parsed.key.trim()) {
-        secret = parsed.key.trim();
-      }
-      if (typeof parsed.baseUrl === 'string' && parsed.baseUrl.trim()) {
-        baseUrl = parsed.baseUrl.trim().replace(/\/+$/, '');
-      }
-      if (typeof parsed.model === 'string' && parsed.model.trim()) {
-        modelOverride = parsed.model.trim();
-      }
-    } catch {}
-  }
-  return { secret, baseUrl, modelOverride };
-}
-
 export function parseMultiEnvKeys(rawValues: Array<string | undefined>): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -188,115 +113,126 @@ export function parseMultiEnvKeys(rawValues: Array<string | undefined>): string[
   return out;
 }
 
-function envSecretsForProvider(provider: ApiKeyProvider): string[] {
-  const prefix =
-    provider === 'gemini'
-      ? 'GEMINI'
-      : provider === 'openrouter'
-        ? 'OPENROUTER'
-        : provider === 'siliconflow'
-          ? 'SILICONFLOW'
-          : provider === 'kie'
-            ? 'KIE'
-            : 'NVIDIA';
-
-  const candidates: Array<string | undefined> = [
-    process.env[`${prefix}_API_KEYS`],
-    process.env[`${prefix}_API_KEY`],
-  ];
-  if (provider === 'nvidia') {
-    candidates.push(process.env.NVAPI_KEY);
-  }
-  for (let i = 2; i <= 10; i++) {
-    candidates.push(process.env[`${prefix}_API_KEY_${i}`]);
-  }
-  return parseMultiEnvKeys(candidates);
+function cloudflareCredKey(cred: { accountId: string; authKey: string }): string {
+  return `${cred.accountId}:${cred.authKey}`;
 }
 
-function envSecretForProvider(provider: ApiKeyProvider): string | undefined {
-  return envSecretsForProvider(provider)[0];
-}
+function envCloudflareConfigs(): CachedCloudflareConfig[] {
+  const pool: CachedCloudflareConfig[] = [];
+  const seen = new Set<string>();
 
-async function warmImageKeyCache(): Promise<void> {
-  if (IS_TEST_ENV) return;
-  if (Date.now() < warmKeyCacheExpiresAt) return;
-  const findMany = (db.aiProviderKey as unknown as { findMany?: (args: any) => Promise<any[]> })?.findMany;
-  if (typeof findMany !== 'function') return;
-  try {
-    const rows = await findMany({
-      where: {
-        isActive: true,
-        provider: { in: ['cloudflare', 'gemini', 'openrouter', 'siliconflow', 'nvidia', 'kie'] },
-      },
-      orderBy: { priority: 'asc' },
-    });
-    providerCredCache.clear();
-    providerCredPoolCache.clear();
-    let cfRow: any | null = null;
-    for (const prov of ['gemini', 'openrouter', 'siliconflow', 'nvidia', 'kie'] as ApiKeyProvider[]) {
-      const providerRows = (rows || []).filter((r: any) => r?.provider === prov && r?.encryptedKey);
-      const pool: ResolvedCredential[] = [];
-      const seenSecrets = new Set<string>();
+  const pushConfig = (accountId?: string, authKey?: string, email?: string) => {
+    const cleanAcc = accountId?.trim();
+    const cleanKey = authKey?.trim();
+    const cleanEmail = email?.trim() || undefined;
+    if (!cleanAcc || !cleanKey) return;
+    const dedupeKey = `${cleanAcc}:${cleanKey}`;
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+    pool.push({ accountId: cleanAcc, authKey: cleanKey, email: cleanEmail, keyRowId: null });
+  };
 
-      for (const row of providerRows) {
-        if (isProviderKeyRowQuotaExhausted(row)) continue;
-        try {
-          const parsed = parseCredentialValue(decryptKey(row.encryptedKey));
-          if (parsed.secret && !seenSecrets.has(parsed.secret)) {
-            seenSecrets.add(parsed.secret);
-            pool.push({
-              secret: parsed.secret,
-              keyRowId: row.id,
-              baseUrl: parsed.baseUrl,
-              modelOverride: parsed.modelOverride,
-            });
+  for (const idx of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    const suffix = idx === 1 ? '' : `_${idx}`;
+    pushConfig(
+      process.env[`CLOUDFLARE_ACCOUNT_ID${suffix}`],
+      process.env[`CLOUDFLARE_AUTH_KEY${suffix}`] || process.env[`CLOUDFLARE_API_TOKEN${suffix}`],
+      process.env[`CLOUDFLARE_AUTH_EMAIL${suffix}`],
+    );
+  }
+
+  const rawAccountsJson = process.env.CLOUDFLARE_ACCOUNTS?.trim();
+  if (rawAccountsJson) {
+    try {
+      const parsed = JSON.parse(rawAccountsJson);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item === 'object') {
+            pushConfig(item.accountId, item.authKey || item.apiToken, item.email);
           }
-        } catch {}
-      }
-
-      for (const envSecret of envSecretsForProvider(prov)) {
-        if (!seenSecrets.has(envSecret)) {
-          seenSecrets.add(envSecret);
-          pool.push({ secret: envSecret, keyRowId: null });
         }
       }
-
-      providerCredPoolCache.set(prov, pool);
-      providerCredCache.set(prov, pool[0] ?? null);
-      if (pool.length === 0 && providerRows.some((r: any) => isProviderKeyRowQuotaExhausted(r))) {
-        providerCooldowns.set(prov, {
-          until: Date.now() + QUOTA_COOLDOWN_MS,
-          reason: `${prov} key recently reported quota exhaustion`,
-        });
-      }
-    }
-    cfRow = (rows || []).find((r: any) => r?.provider === 'cloudflare' && r?.encryptedKey) || null;
-    if (cfRow?.encryptedKey) {
-      let accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-      let authKey = process.env.CLOUDFLARE_AUTH_KEY || process.env.CLOUDFLARE_API_TOKEN;
-      let email = process.env.CLOUDFLARE_AUTH_EMAIL;
-      try {
-        const decrypted = decryptKey(cfRow.encryptedKey);
-        const parsed = JSON.parse(decrypted);
-        if (parsed.accountId) accountId = parsed.accountId;
-        if (parsed.authKey) authKey = parsed.authKey;
-        if (parsed.email) email = parsed.email;
-      } catch {
-        authKey = decryptKey(cfRow.encryptedKey);
-      }
-      cloudflareCredCache = { accountId, authKey, email, keyRowId: cfRow.id };
-    } else {
-      cloudflareCredCache = {
-        accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
-        authKey: process.env.CLOUDFLARE_AUTH_KEY || process.env.CLOUDFLARE_API_TOKEN,
-        email: process.env.CLOUDFLARE_AUTH_EMAIL,
-        keyRowId: null,
-      };
-    }
-    warmKeyCacheExpiresAt = Date.now() + KEY_CACHE_TTL_MS;
-  } catch {
-    // Fallback cleanly to individual findFirst calls
+    } catch {}
   }
+
+  return pool;
+}
+
+function parseCloudflareDbRow(row: any): CachedCloudflareConfig | null {
+  if (!row?.encryptedKey || isProviderKeyRowQuotaExhausted(row)) return null;
+  let accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || '';
+  let authKey = '';
+  let email = process.env.CLOUDFLARE_AUTH_EMAIL?.trim() || undefined;
+  try {
+    const decrypted = decryptKey(row.encryptedKey);
+    const parsed = JSON.parse(decrypted);
+    if (typeof parsed.accountId === 'string' && parsed.accountId.trim()) {
+      accountId = parsed.accountId.trim();
+    }
+    if (typeof parsed.authKey === 'string' && parsed.authKey.trim()) {
+      authKey = parsed.authKey.trim();
+    } else if (typeof parsed.apiToken === 'string' && parsed.apiToken.trim()) {
+      authKey = parsed.apiToken.trim();
+    }
+    if (typeof parsed.email === 'string' && parsed.email.trim()) {
+      email = parsed.email.trim();
+    }
+  } catch {
+    authKey = decryptKey(row.encryptedKey).trim();
+  }
+  if (!accountId || !authKey) return null;
+  return { accountId, authKey, email, keyRowId: row.id ?? null };
+}
+
+async function resolveCloudflareCredentials(): Promise<CachedCloudflareConfig[]> {
+  if (!IS_TEST_ENV && Date.now() < warmKeyCacheExpiresAt && cloudflareCredPoolCache) {
+    return cloudflareCredPoolCache.filter(
+      (c) => !isSecretInCooldown(cloudflareCredKey(c)) && !isSecretInCooldown(c.authKey),
+    );
+  }
+
+  const dbPool: CachedCloudflareConfig[] = [];
+  const findMany = (db.aiProviderKey as unknown as { findMany?: (args: any) => Promise<any[]> })?.findMany;
+  if (typeof findMany === 'function') {
+    const rows = await findMany({
+      where: { provider: 'cloudflare', isActive: true },
+      orderBy: { priority: 'asc' },
+    }).catch(() => []);
+    for (const row of rows || []) {
+      const parsed = parseCloudflareDbRow(row);
+      if (parsed) dbPool.push(parsed);
+    }
+  } else {
+    const row = await db.aiProviderKey
+      .findFirst({
+        where: { provider: 'cloudflare', isActive: true },
+        orderBy: { priority: 'asc' },
+      })
+      .catch(() => null);
+    const parsed = parseCloudflareDbRow(row);
+    if (parsed) dbPool.push(parsed);
+  }
+
+  const envPool = envCloudflareConfigs();
+  // In production prefer explicit .env accounts first; in tests prefer mocked DB rows first.
+  const ordered = IS_TEST_ENV ? [...dbPool, ...envPool] : [...envPool, ...dbPool];
+  const merged: CachedCloudflareConfig[] = [];
+  const seen = new Set<string>();
+  for (const c of ordered) {
+    const k = cloudflareCredKey(c);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    merged.push(c);
+  }
+
+  if (!IS_TEST_ENV) {
+    cloudflareCredPoolCache = merged;
+    warmKeyCacheExpiresAt = Date.now() + KEY_CACHE_TTL_MS;
+  }
+
+  return merged.filter(
+    (c) => !isSecretInCooldown(cloudflareCredKey(c)) && !isSecretInCooldown(c.authKey),
+  );
 }
 
 export interface GenerateDesignImageOptions {
@@ -304,9 +240,6 @@ export interface GenerateDesignImageOptions {
   autoFromBusiness?: boolean;
   aspectRatio?: '1:1' | '4:5' | '9:16' | '16:9';
 }
-
-const MAX_REFERENCE_IMAGES = 3;
-const MAX_REFERENCE_IMAGE_BYTES = 8 * 1024 * 1024;
 
 function isPrivateIpAddress(ip: string): boolean {
   const cleaned = ip.trim().toLowerCase();
@@ -391,138 +324,6 @@ export function isUnsafeReferenceHostname(hostname: string): boolean {
   return false;
 }
 
-async function assertSafeRemoteUrl(rawUrl: string): Promise<URL> {
-  const parsed = new URL(rawUrl);
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`Unsupported reference image protocol: ${parsed.protocol}`);
-  }
-  if (parsed.username || parsed.password) {
-    throw new Error('Credentials are not allowed in reference image URLs');
-  }
-  if (isTrustedStorageHost(parsed.hostname)) {
-    return parsed;
-  }
-  if (isUnsafeReferenceHostname(parsed.hostname)) {
-    throw new Error('Blocked private or loopback reference image host');
-  }
-  try {
-    const records = await dns.lookup(parsed.hostname, { all: true });
-    if (records.some((r) => isPrivateIpAddress(r.address))) {
-      throw new Error('Blocked private network IP for reference image URL');
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.startsWith('Blocked private')) {
-      throw err;
-    }
-    // Non-blocking if DNS lookup isn't resolved locally (e.g., mocked fetch environments)
-  }
-  return parsed;
-}
-
-function detectImageMime(
-  headerType: string | null | undefined,
-  urlOrPath: string,
-  bytes?: Buffer,
-): 'image/png' | 'image/jpeg' | 'image/webp' | null {
-  const ct = (headerType || '').split(';')[0].trim().toLowerCase();
-  if (ct === 'image/png') return 'image/png';
-  if (ct === 'image/jpeg' || ct === 'image/jpg') return 'image/jpeg';
-  if (ct === 'image/webp') return 'image/webp';
-  if (bytes && bytes.length >= 12) {
-    if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
-    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-    if (bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
-  }
-  const lower = urlOrPath.split('?')[0].toLowerCase();
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  return null;
-}
-
-export async function fetchReferenceImages(
-  urls: string[],
-  signal?: AbortSignal,
-): Promise<Array<{ url: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; base64: string }>> {
-  const cleaned = Array.from(
-    new Set(
-      (Array.isArray(urls) ? urls : [])
-        .filter((u): u is string => typeof u === 'string')
-        .map((u) => u.trim())
-        .filter(Boolean),
-    ),
-  ).slice(0, MAX_REFERENCE_IMAGES);
-
-  const publicUploadsRoot = path.resolve(process.cwd(), 'public', 'uploads');
-
-  const loaded = await Promise.all(
-    cleaned.map(async (refUrl) => {
-      let localUploadSubPath: string | null = null;
-      if (refUrl.startsWith('/uploads/')) {
-        localUploadSubPath = refUrl.replace(/^\/uploads\//, '');
-      } else {
-        try {
-          const parsed = new URL(refUrl);
-          if (parsed.pathname.startsWith('/uploads/')) {
-            localUploadSubPath = parsed.pathname.replace(/^\/uploads\//, '');
-          }
-        } catch {}
-      }
-
-      if (localUploadSubPath !== null) {
-        let decodedSubPath = localUploadSubPath;
-        try {
-          decodedSubPath = decodeURIComponent(localUploadSubPath);
-        } catch {}
-        const resolvedPath = path.resolve(publicUploadsRoot, decodedSubPath);
-        if (resolvedPath !== publicUploadsRoot && !resolvedPath.startsWith(publicUploadsRoot + path.sep)) {
-          throw new Error('Blocked path traversal in reference image path');
-        }
-        try {
-          const bytes = await fs.readFile(resolvedPath);
-          if (bytes.length > 0 && bytes.length <= MAX_REFERENCE_IMAGE_BYTES) {
-            const mime = detectImageMime(null, resolvedPath, bytes);
-            if (mime) {
-              return { url: refUrl, mimeType: mime, base64: bytes.toString('base64') };
-            }
-          }
-        } catch (err) {
-          console.warn('[image-provider] Failed reading local reference image:', refUrl, err instanceof Error ? err.message : err);
-        }
-        return null;
-      }
-
-      const safeUrl = await assertSafeRemoteUrl(refUrl);
-      try {
-        const fetchSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000);
-        const res = await fetch(safeUrl.toString(), { signal: fetchSignal, redirect: 'follow' });
-        if (!res.ok) return null;
-        if (res.url) {
-          await assertSafeRemoteUrl(res.url);
-        }
-        const cl = Number(res.headers.get('content-length') || 0);
-        if (cl > MAX_REFERENCE_IMAGE_BYTES) return null;
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length === 0 || buf.length > MAX_REFERENCE_IMAGE_BYTES) return null;
-        const mime = detectImageMime(res.headers.get('content-type'), refUrl, buf);
-        if (!mime) return null;
-        return { url: refUrl, mimeType: mime, base64: buf.toString('base64') };
-      } catch (err) {
-        if (err instanceof Error && (err.message.includes('Blocked') || err.message.includes('Credentials') || err.message.includes('Unsupported'))) {
-          throw err;
-        }
-        console.warn('[image-provider] Skipping unreachable reference image:', refUrl, err instanceof Error ? err.message : err);
-        return null;
-      }
-    }),
-  );
-
-  return loaded.filter(
-    (item): item is { url: string; mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; base64: string } =>
-      item !== null,
-  );
-}
-
 interface ImageDimensions {
   width: number;
   height: number;
@@ -601,10 +402,9 @@ async function recordProviderKeyUsage(keyRowId: string | null): Promise<void> {
 function buildCloudflareModelChain(): string[] {
   const configured = process.env.CLOUDFLARE_IMAGE_MODEL?.trim();
   const candidates = [
-    configured || '@cf/black-forest-labs/flux-2-klein-9b',
-    '@cf/black-forest-labs/flux-2-klein-9b',
-    '@cf/leonardo/lucid-origin',
+    configured || '@cf/black-forest-labs/flux-1-schnell',
     '@cf/black-forest-labs/flux-1-schnell',
+    '@cf/black-forest-labs/flux-2-klein-4b',
   ];
   return Array.from(new Set(candidates.filter(Boolean)));
 }
@@ -648,7 +448,7 @@ async function callCloudflareSingleModel(params: {
     });
   } else if (/flux-1-schnell/i.test(model)) {
     headers['Content-Type'] = 'application/json';
-    body = JSON.stringify({ prompt: promptText, steps: 8 });
+    body = JSON.stringify({ prompt: promptText, steps: 4 });
   } else {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify({
@@ -684,7 +484,7 @@ async function callCloudflareSingleModel(params: {
       response.status === 403 ||
       (response.status === 429 && /neuron|daily|allocation|quota|exceeded|limit\s+reached|3036|4006/i.test(errText));
     throw new ProviderRequestError(
-      `Cloudflare image generation failed (${response.status})`,
+      `Cloudflare image generation failed (${response.status})${errText ? `: ${errText.slice(0, 140)}` : ''}`,
       response.status,
       accountQuotaExhausted,
     );
@@ -722,62 +522,54 @@ async function callCloudflareImage(
     siliconflowSize: '1024x1024',
   },
 ): Promise<{ bytes: Buffer; model: string; cost: number | null }> {
-  let accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-  let authKey = process.env.CLOUDFLARE_AUTH_KEY || process.env.CLOUDFLARE_API_TOKEN;
-  let email = process.env.CLOUDFLARE_AUTH_EMAIL;
-  let keyRowId: string | null = null;
-
-  await warmImageKeyCache();
-  if (!IS_TEST_ENV && Date.now() < warmKeyCacheExpiresAt && cloudflareCredCache) {
-    accountId = cloudflareCredCache.accountId || accountId;
-    authKey = cloudflareCredCache.authKey || authKey;
-    email = cloudflareCredCache.email || email;
-    keyRowId = cloudflareCredCache.keyRowId;
-  } else {
-    const key = await db.aiProviderKey.findFirst({
-      where: { provider: 'cloudflare', isActive: true },
-      orderBy: { priority: 'asc' },
-    }).catch(() => null);
-
-    if (key) {
-      keyRowId = key.id;
-      try {
-        const decrypted = decryptKey(key.encryptedKey);
-        const parsed = JSON.parse(decrypted);
-        if (parsed.accountId) accountId = parsed.accountId;
-        if (parsed.authKey) authKey = parsed.authKey;
-        if (parsed.email) email = parsed.email;
-      } catch {
-        authKey = decryptKey(key.encryptedKey);
-      }
-    }
-  }
-
-  if (!accountId || !authKey) {
-    throw new Error('Configure an active Cloudflare key in Superadmin or CLOUDFLARE_ACCOUNT_ID/AUTH_KEY in .env');
+  const creds = await resolveCloudflareCredentials();
+  if (creds.length === 0) {
+    throw new Error(
+      'Configure active Cloudflare credentials in .env (CLOUDFLARE_ACCOUNT_ID/CLOUDFLARE_AUTH_KEY) or Superadmin',
+    );
   }
 
   const models = buildCloudflareModelChain();
   let lastError: unknown = null;
 
-  for (const model of models) {
+  for (let credIdx = 0; credIdx < creds.length; credIdx++) {
     if (signal.aborted) break;
-    try {
-      const bytes = await callCloudflareSingleModel({
-        accountId,
-        authKey,
-        email,
-        model,
-        promptText: text,
-        dims,
-        signal,
-      });
-      await recordProviderKeyUsage(keyRowId);
-      return { bytes, model, cost: 0 };
-    } catch (err) {
-      lastError = err;
-      if (err instanceof ProviderRequestError && (err.accountQuotaExhausted || err.status === 504)) {
-        break;
+    const cred = creds[credIdx];
+    const credCooldownKey = cloudflareCredKey(cred);
+
+    for (const model of models) {
+      if (signal.aborted) break;
+      try {
+        const bytes = await callCloudflareSingleModel({
+          accountId: cred.accountId,
+          authKey: cred.authKey,
+          email: cred.email,
+          model,
+          promptText: text,
+          dims,
+          signal,
+        });
+        await recordProviderKeyUsage(cred.keyRowId);
+        return { bytes, model, cost: 0 };
+      } catch (err) {
+        lastError = err;
+        if (err instanceof ProviderRequestError) {
+          const isAuthOrQuota =
+            err.accountQuotaExhausted || [401, 402, 403, 429].includes(err.status);
+          if (isAuthOrQuota) {
+            recordSecretFailureCooldown(credCooldownKey, err.status, cred.keyRowId, err.message);
+            secretCooldowns.set(cred.authKey, Date.now() + QUOTA_COOLDOWN_MS);
+            if (credIdx < creds.length - 1) {
+              console.warn(
+                `[image-provider] Cloudflare account #${credIdx + 1} unavailable (${err.status}); rotating to next Cloudflare account`,
+              );
+            }
+            break;
+          }
+          if (err.status === 504) {
+            break;
+          }
+        }
       }
     }
   }
@@ -1243,823 +1035,9 @@ Rules:
   return buildHighQualityImagePrompt(rawPrompt, isPosterMode, context);
 }
 
-async function resolveProviderCredentials(provider: ApiKeyProvider): Promise<ResolvedCredential[]> {
-  await warmImageKeyCache();
-  if (!IS_TEST_ENV && Date.now() < warmKeyCacheExpiresAt && providerCredPoolCache.has(provider)) {
-    return (providerCredPoolCache.get(provider) || []).filter((c) => !isSecretInCooldown(c.secret));
-  }
-
-  const pool: ResolvedCredential[] = [];
-  const seen = new Set<string>();
-  const findMany = (db.aiProviderKey as unknown as { findMany?: (args: any) => Promise<any[]> })?.findMany;
-  if (typeof findMany === 'function') {
-    const rows = await findMany({
-      where: { provider, isActive: true },
-      orderBy: { priority: 'asc' },
-    }).catch(() => []);
-    for (const row of rows || []) {
-      if (!row?.encryptedKey || isProviderKeyRowQuotaExhausted(row)) continue;
-      try {
-        const parsed = parseCredentialValue(decryptKey(row.encryptedKey));
-        if (parsed.secret && !seen.has(parsed.secret) && !isSecretInCooldown(parsed.secret)) {
-          seen.add(parsed.secret);
-          pool.push({
-            secret: parsed.secret,
-            keyRowId: row.id,
-            baseUrl: parsed.baseUrl,
-            modelOverride: parsed.modelOverride,
-          });
-        }
-      } catch {}
-    }
-  } else {
-    const key = await db.aiProviderKey
-      .findFirst({
-        where: { provider, isActive: true },
-        orderBy: { priority: 'asc' },
-      })
-      .catch(() => null);
-    if (key?.encryptedKey) {
-      try {
-        const parsed = parseCredentialValue(decryptKey(key.encryptedKey));
-        if (parsed.secret && !seen.has(parsed.secret) && !isSecretInCooldown(parsed.secret)) {
-          seen.add(parsed.secret);
-          pool.push({
-            secret: parsed.secret,
-            keyRowId: key.id,
-            baseUrl: parsed.baseUrl,
-            modelOverride: parsed.modelOverride,
-          });
-        }
-      } catch {}
-    }
-  }
-
-  for (const envSecret of envSecretsForProvider(provider)) {
-    if (!seen.has(envSecret) && !isSecretInCooldown(envSecret)) {
-      seen.add(envSecret);
-      pool.push({ secret: envSecret, keyRowId: null });
-    }
-  }
-  return pool;
-}
-
-async function resolveProviderCredential(provider: ApiKeyProvider): Promise<ResolvedCredential | null> {
-  const pool = await resolveProviderCredentials(provider);
-  return pool[0] ?? null;
-}
-
-function parseProviderImageResponse(
-  provider: 'gemini' | 'openrouter',
-  data: any,
-): string | null {
-  if (provider === 'gemini') {
-    // 1. Imagen 3 predict response format
-    if (Array.isArray(data?.predictions) && typeof data.predictions[0]?.bytesBase64Encoded === 'string') {
-      return data.predictions[0].bytesBase64Encoded;
-    }
-    // 2. Gemini generateContent responseModalities inlineData format
-    const inline = data.candidates?.[0]?.content?.parts?.find((part: any) => part.inlineData)?.inlineData;
-    const inlineMime = typeof inline?.mimeType === 'string' ? inline.mimeType.toLowerCase() : '';
-    if (
-      ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(inlineMime) &&
-      typeof inline?.data === 'string' &&
-      inline.data.length <= 11_000_000
-    ) {
-      return inline.data;
-    }
-    return null;
-  }
-
-  // 1. OpenRouter dedicated /api/v1/images format: { data: [{ b64_json: "..." }] }
-  if (Array.isArray(data?.data) && typeof data.data[0]?.b64_json === 'string' && data.data[0].b64_json.length <= 11_000_000) {
-    return data.data[0].b64_json;
-  }
-
-  // 2. Chat completions format with data URI: choices[0].message.images[0].image_url.url
-  const uri = data?.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-  const match =
-    typeof uri === 'string'
-      ? /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(uri)
-      : null;
-  const encoded = match?.[2];
-  return typeof encoded === 'string' && encoded.length <= 11_000_000 ? encoded : null;
-}
-
-class UnsupportedImagePayloadError extends Error {}
-
-async function callOpenRouterImage(params: {
-  promptText: string;
-  dims?: ImageDimensions;
-  signal: AbortSignal;
-}): Promise<GeneratedImageResult> {
-  const creds = await resolveProviderCredentials('openrouter');
-  if (creds.length === 0) {
-    throw new Error('Configure an active openrouter key in Superadmin or OPENROUTER_API_KEY in .env');
-  }
-
-  let lastErr: Error | null = null;
-  const maxAttempts = Math.min(creds.length, 2);
-  for (let idx = 0; idx < maxAttempts; idx++) {
-    if (params.signal.aborted) break;
-    const cred = creds[idx];
-    const configuredModel =
-      cred.modelOverride ||
-      process.env.BGOS_OPENROUTER_IMAGE_MODEL?.trim() ||
-      'recraft/recraft-v4.1-flash-v2:free';
-
-    const isDedicatedImagesEndpoint =
-      !configuredModel.includes('chat') && !configuredModel.includes('completions');
-
-    const requestUrl = isDedicatedImagesEndpoint
-      ? 'https://openrouter.ai/api/v1/images'
-      : 'https://openrouter.ai/api/v1/chat/completions';
-
-    const requestBody: Record<string, any> = isDedicatedImagesEndpoint
-      ? {
-          model: configuredModel,
-          prompt: params.promptText,
-        }
-      : {
-          model: configuredModel,
-          messages: [{ role: 'user', content: params.promptText }],
-          modalities: ['image', 'text'],
-        };
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${cred.secret}`,
-      'HTTP-Referer': 'https://bgos.site',
-      'X-Title': 'BGOS Marketing',
-    };
-
-    let response: Response;
-    try {
-      response = await fetch(requestUrl, {
-        method: 'POST',
-        signal: combineSignals(params.signal, 15_000),
-        headers,
-        body: JSON.stringify(requestBody),
-      });
-    } catch (err) {
-      if (!params.signal.aborted && err instanceof Error && /timeout|aborted/i.test(err.name + ' ' + err.message)) {
-        // Upstream latency timeout affects the OpenRouter endpoint across keys; fail fast to NVIDIA/Cloudflare fallback.
-        throw new ProviderRequestError('openrouter image generation failed (504)', 504);
-      }
-      throw err;
-    }
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      const accountQuotaExhausted =
-        response.status === 401 ||
-        response.status === 402 ||
-        response.status === 403 ||
-        (response.status === 429 && /quota|exceeded|credit|balance|limit|rate/i.test(errText));
-      if (accountQuotaExhausted) {
-        recordSecretFailureCooldown(cred.secret, response.status, cred.keyRowId, errText);
-      }
-      lastErr = new ProviderRequestError(
-        `openrouter image generation failed (${response.status})`,
-        response.status,
-        accountQuotaExhausted,
-      );
-      if (idx < maxAttempts - 1 && [401, 402, 403, 429].includes(response.status)) {
-        console.warn(`[image-provider] openrouter key #${idx + 1} returned ${response.status}; rotating to next key`);
-        continue;
-      }
-      throw lastErr;
-    }
-
-    const data = await response.json();
-    const encoded = parseProviderImageResponse('openrouter', data);
-    if (!encoded) {
-      throw new UnsupportedImagePayloadError('The provider did not return a supported image');
-    }
-
-    await recordProviderKeyUsage(cred.keyRowId);
-
-    return {
-      bytes: Buffer.from(encoded, 'base64'),
-      model: configuredModel,
-      cost: typeof data.usage?.cost === 'number' ? data.usage.cost : 0,
-    };
-  }
-
-  throw lastErr || new ProviderRequestError('openrouter image generation failed (429)', 429, true);
-}
-
-async function callGeminiOrOpenRouterImage(params: {
-  provider: 'gemini' | 'openrouter';
-  promptText: string;
-  referenceImages: Array<{ mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; base64: string }>;
-  signal: AbortSignal;
-}): Promise<GeneratedImageResult> {
-  if (params.provider === 'openrouter' && params.referenceImages.length === 0) {
-    return callOpenRouterImage({
-      promptText: params.promptText,
-      signal: params.signal,
-    });
-  }
-  const cred = await resolveProviderCredential(params.provider);
-  if (!cred) {
-    throw new Error(`Configure an active ${params.provider} key in Superadmin`);
-  }
-
-  const explicitEnvModel =
-    params.provider === 'gemini'
-      ? process.env.BGOS_GEMINI_IMAGE_MODEL
-      : process.env.BGOS_OPENROUTER_IMAGE_MODEL;
-  const primaryModel =
-    cred.modelOverride ||
-    explicitEnvModel ||
-    (params.provider === 'gemini'
-      ? 'gemini-2.5-flash-image'
-      : 'google/gemini-2.5-flash-image');
-
-  const candidateModels =
-    params.provider === 'gemini' &&
-    !cred.modelOverride &&
-    !explicitEnvModel
-      ? ['gemini-2.5-flash-image', 'gemini-3.1-flash-image', 'imagen-3.0-generate-002']
-      : [primaryModel];
-
-  let lastError: unknown = null;
-  for (let idx = 0; idx < candidateModels.length; idx += 1) {
-    const model = candidateModels[idx];
-    const hasFallbackModel = idx < candidateModels.length - 1;
-
-    const isImagen = params.provider === 'gemini' && model.startsWith('imagen-');
-    const requestUrl = isImagen
-      ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:predict`
-      : params.provider === 'gemini'
-        ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
-        : 'https://openrouter.ai/api/v1/chat/completions';
-
-    const requestBody = isImagen
-      ? {
-          instances: [{ prompt: params.promptText }],
-          parameters: {
-            sampleCount: 1,
-            outputMimeType: 'image/jpeg',
-          },
-        }
-      : params.provider === 'gemini'
-        ? {
-            contents: [
-              {
-                parts: [
-                  ...params.referenceImages.map((ref) => ({
-                    inlineData: { mimeType: ref.mimeType, data: ref.base64 },
-                  })),
-                  { text: params.promptText },
-                ],
-              },
-            ],
-            generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
-          }
-        : {
-            model,
-            messages: [
-              {
-                role: 'user',
-                content:
-                  params.referenceImages.length > 0
-                    ? [
-                        { type: 'text', text: params.promptText },
-                        ...params.referenceImages.map((ref) => ({
-                          type: 'image_url',
-                          image_url: { url: `data:${ref.mimeType};base64,${ref.base64}` },
-                        })),
-                      ]
-                    : params.promptText,
-              },
-            ],
-            modalities: ['image', 'text'],
-          };
-
-    let response: Response;
-    try {
-      response = await fetch(
-        requestUrl,
-        {
-          method: 'POST',
-          signal: combineSignals(params.signal, 10_000),
-          headers: {
-            'Content-Type': 'application/json',
-            ...(params.provider === 'gemini'
-              ? { 'x-goog-api-key': cred.secret }
-              : { Authorization: `Bearer ${cred.secret}` }),
-          },
-          body: JSON.stringify(requestBody),
-        },
-      );
-    } catch (err) {
-      if (!params.signal.aborted && err instanceof Error && /timeout|aborted/i.test(err.name + ' ' + err.message)) {
-        lastError = new ProviderRequestError(`${params.provider} image generation failed (504)`, 504);
-      } else {
-        lastError = err;
-      }
-      if (!hasFallbackModel) throw lastError;
-      continue;
-    }
-
-    if (!response.ok) {
-      const envSecret = envSecretForProvider(params.provider);
-      if (cred.keyRowId && envSecret && envSecret !== cred.secret && (response.status === 429 || response.status === 401 || response.status === 403)) {
-        console.warn(`[image-provider] DB key for ${params.provider} returned ${response.status}, retrying with environment secret`);
-        try {
-          const retryRes = await fetch(
-            requestUrl,
-            {
-              method: 'POST',
-              signal: combineSignals(params.signal, 10_000),
-              headers: {
-                'Content-Type': 'application/json',
-                ...(params.provider === 'gemini'
-                  ? { 'x-goog-api-key': envSecret }
-                  : { Authorization: `Bearer ${envSecret}` }),
-              },
-              body: JSON.stringify(requestBody),
-            },
-          );
-          if (retryRes.ok) {
-            response = retryRes;
-          }
-        } catch {}
-      }
-    }
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      const accountQuotaExhausted =
-        response.status === 401 ||
-        response.status === 402 ||
-        response.status === 403 ||
-        (response.status === 429 && /quota|exceeded|RESOURCE_EXHAUSTED|exhausted|credit|balance|limit/i.test(errText));
-      const modelError = new ProviderRequestError(
-        `${params.provider} image generation failed (${response.status})`,
-        response.status,
-        accountQuotaExhausted,
-      );
-      if (hasFallbackModel && (response.status === 404 || response.status === 400)) {
-        console.warn(`[image-provider] Gemini model ${model} returned ${response.status}, falling back to ${candidateModels[idx + 1]}`);
-        lastError = modelError;
-        continue;
-      }
-      throw modelError;
-    }
-
-    const data = await response.json();
-    const encoded = parseProviderImageResponse(params.provider, data);
-    if (!encoded) {
-      throw new UnsupportedImagePayloadError('The provider did not return a supported image');
-    }
-
-    await recordProviderKeyUsage(cred.keyRowId);
-
-    return {
-      bytes: Buffer.from(encoded, 'base64'),
-      model,
-      cost: typeof data.usage?.cost === 'number' ? data.usage.cost : null,
-    };
-  }
-
-  throw lastError instanceof Error
-    ? lastError
-    : new Error(`${params.provider} image generation failed`);
-}
-
-async function callSiliconFlowImage(params: {
-  promptText: string;
-  dims: ImageDimensions;
-  signal: AbortSignal;
-}): Promise<{ bytes: Buffer; model: string; cost: number | null }> {
-  const cred = await resolveProviderCredential('siliconflow');
-  if (!cred) {
-    throw new Error('Configure an active siliconflow key in Superadmin or SILICONFLOW_API_KEY in .env');
-  }
-
-  const baseUrl = (
-    cred.baseUrl ||
-    process.env.BGOS_SILICONFLOW_BASE_URL ||
-    'https://api.siliconflow.com/v1'
-  )
-    .trim()
-    .replace(/\/+$/, '');
-  await assertSafeRemoteUrl(baseUrl);
-
-  const model =
-    cred.modelOverride ||
-    process.env.BGOS_SILICONFLOW_IMAGE_MODEL?.trim() ||
-    'Tongyi-MAI/Z-Image-Turbo';
-
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl}/images/generations`, {
-      method: 'POST',
-      signal: combineSignals(params.signal, 20_000),
-      headers: {
-        Authorization: `Bearer ${cred.secret}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        prompt: params.promptText,
-        image_size: params.dims.siliconflowSize,
-        seed: Math.floor(Math.random() * 2_147_483_647),
-      }),
-    });
-  } catch (err) {
-    if (!params.signal.aborted && err instanceof Error && /timeout|aborted/i.test(err.name + ' ' + err.message)) {
-      throw new ProviderRequestError('siliconflow image generation failed (504)', 504);
-    }
-    throw err;
-  }
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    const accountQuotaExhausted =
-      response.status === 401 ||
-      response.status === 402 ||
-      response.status === 403 ||
-      (response.status === 429 && /quota|exceeded|insufficient|balance|credit|limit/i.test(errText));
-    throw new ProviderRequestError(
-      `siliconflow image generation failed (${response.status})`,
-      response.status,
-      accountQuotaExhausted,
-    );
-  }
-
-  const data = await response.json();
-  let bytes: Buffer | null = null;
-  const b64 = data?.images?.[0]?.b64_json || data?.data?.[0]?.b64_json;
-  if (typeof b64 === 'string' && b64.length > 0 && b64.length <= 15_000_000) {
-    bytes = Buffer.from(b64, 'base64');
-  } else {
-    const imageUrl = data?.images?.[0]?.url || data?.data?.[0]?.url;
-    if (typeof imageUrl === 'string' && imageUrl.trim()) {
-      const dataUriMatch = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(
-        imageUrl.trim(),
-      );
-      if (dataUriMatch) {
-        bytes = Buffer.from(dataUriMatch[2], 'base64');
-      } else {
-        const safeImgUrl = await assertSafeRemoteUrl(imageUrl.trim());
-        const imgRes = await fetch(safeImgUrl.toString(), {
-          signal: combineSignals(params.signal, 12_000),
-          redirect: 'follow',
-        });
-        if (!imgRes.ok) {
-          throw new Error(`SiliconFlow image download failed (${imgRes.status})`);
-        }
-        if (imgRes.url) {
-          await assertSafeRemoteUrl(imgRes.url);
-        }
-        const cl = Number(imgRes.headers.get('content-length') || 0);
-        if (cl > 11_000_000) {
-          throw new Error('SiliconFlow returned an oversized image');
-        }
-        const downloaded = Buffer.from(await imgRes.arrayBuffer());
-        const mime = detectImageMime(
-          imgRes.headers.get('content-type'),
-          imgRes.url || imageUrl,
-          downloaded,
-        );
-        if (!mime) {
-          throw new Error('SiliconFlow returned an unsupported image content type');
-        }
-        bytes = downloaded;
-      }
-    }
-  }
-
-  if (!bytes || bytes.length === 0 || bytes.length > 11_000_000) {
-    throw new Error('SiliconFlow did not return a supported image');
-  }
-
-  await recordProviderKeyUsage(cred.keyRowId);
-
-  return {
-    bytes,
-    model,
-    cost: null,
-  };
-}
-
-async function callNvidiaImage(params: {
-  promptText: string;
-  dims: ImageDimensions;
-  signal: AbortSignal;
-}): Promise<{ bytes: Buffer; model: string; cost: number | null }> {
-  const cred = await resolveProviderCredential('nvidia');
-  if (!cred) {
-    throw new Error('Configure an active nvidia key in Superadmin or NVIDIA_API_KEY in .env');
-  }
-
-  const baseUrl = (
-    cred.baseUrl ||
-    process.env.BGOS_NVIDIA_IMAGE_BASE_URL ||
-    'https://ai.api.nvidia.com/v1/genai'
-  )
-    .trim()
-    .replace(/\/+$/, '');
-  await assertSafeRemoteUrl(baseUrl);
-
-  const configuredModel =
-    cred.modelOverride ||
-    process.env.BGOS_NVIDIA_IMAGE_MODEL?.trim() ||
-    'black-forest-labs/flux.1-schnell';
-
-  const invokeNvidiaModel = async (targetModel: string): Promise<Response> => {
-    const modelPath = targetModel
-      .split('/')
-      .filter(Boolean)
-      .map((seg) => encodeURIComponent(seg))
-      .join('/');
-
-    const isSchnell = /schnell/i.test(targetModel);
-    const requestBody = isSchnell
-      ? {
-          prompt: params.promptText,
-          width: params.dims.nvidiaWidth,
-          height: params.dims.nvidiaHeight,
-          steps: 4,
-        }
-      : {
-          prompt: params.promptText,
-          width: params.dims.nvidiaWidth,
-          height: params.dims.nvidiaHeight,
-          steps: 25,
-          cfg_scale: 3.5,
-          mode: 'base',
-        };
-
-    return fetch(`${baseUrl}/${modelPath}`, {
-      method: 'POST',
-      signal: combineSignals(params.signal, isSchnell ? 18_000 : 8_000),
-      headers: {
-        Authorization: `Bearer ${cred.secret}`,
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(requestBody),
-    });
-  };
-
-  let model = configuredModel;
-  let response: Response;
-  try {
-    response = await invokeNvidiaModel(model);
-  } catch (err) {
-    if (!params.signal.aborted && !/schnell/i.test(model)) {
-      model = 'black-forest-labs/flux.1-schnell';
-      try {
-        response = await invokeNvidiaModel(model);
-      } catch (retryErr) {
-        if (!params.signal.aborted && retryErr instanceof Error && /timeout|aborted/i.test(retryErr.name + ' ' + retryErr.message)) {
-          throw new ProviderRequestError('nvidia image generation failed (504)', 504);
-        }
-        throw retryErr;
-      }
-    } else {
-      if (!params.signal.aborted && err instanceof Error && /timeout|aborted/i.test(err.name + ' ' + err.message)) {
-        throw new ProviderRequestError('nvidia image generation failed (504)', 504);
-      }
-      throw err;
-    }
-  }
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    const accountQuotaExhausted =
-      response.status === 401 ||
-      response.status === 402 ||
-      response.status === 403 ||
-      (response.status === 429 && /quota|exceeded|credit|balance|limit/i.test(errText));
-    throw new ProviderRequestError(
-      `nvidia image generation failed (${response.status})`,
-      response.status,
-      accountQuotaExhausted,
-    );
-  }
-
-  const data = await response.json();
-  const encoded =
-    data?.artifacts?.[0]?.base64 ||
-    data?.data?.[0]?.b64_json ||
-    (typeof data?.image === 'string' ? data.image : null);
-
-  if (typeof encoded !== 'string' || encoded.length === 0 || encoded.length > 15_000_000) {
-    throw new Error('NVIDIA did not return a supported image');
-  }
-
-  const bytes = Buffer.from(encoded, 'base64');
-  if (bytes.length === 0 || bytes.length > 11_000_000) {
-    throw new Error('NVIDIA returned an invalid image size');
-  }
-
-  await recordProviderKeyUsage(cred.keyRowId);
-
-  return {
-    bytes,
-    model,
-    cost: null,
-  };
-}
-
-async function callKieImage(params: {
-  promptText: string;
-  dims: ImageDimensions;
-  signal: AbortSignal;
-  aspectRatio?: string;
-}): Promise<{ bytes: Buffer; model: string; cost: number | null }> {
-  const cred = await resolveProviderCredential('kie');
-  if (!cred) {
-    throw new Error('Configure an active kie key in Superadmin or KIE_API_KEY in .env');
-  }
-
-  const baseUrl = (cred.baseUrl || process.env.BGOS_KIE_BASE_URL || 'https://api.kie.ai').trim().replace(/\/+$/, '');
-  await assertSafeRemoteUrl(baseUrl);
-
-  const model = cred.modelOverride || process.env.BGOS_KIE_IMAGE_MODEL?.trim() || 'z-image';
-
-  // Map aspect ratio for KIE models
-  let mappedAspect = '1:1';
-  if (params.aspectRatio === '9:16') mappedAspect = '9:16';
-  else if (params.aspectRatio === '16:9') mappedAspect = '16:9';
-  else if (params.aspectRatio === '4:5') mappedAspect = '3:4';
-  else if (params.dims.width > params.dims.height) mappedAspect = '16:9';
-  else if (params.dims.height > params.dims.width) mappedAspect = '9:16';
-
-  // 1. Submit task
-  let createRes: Response;
-  try {
-    createRes = await fetch(`${baseUrl}/api/v1/jobs/createTask`, {
-      method: 'POST',
-      signal: combineSignals(params.signal, 15_000),
-      headers: {
-        Authorization: `Bearer ${cred.secret}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        input: {
-          prompt: params.promptText,
-          aspect_ratio: mappedAspect,
-        },
-      }),
-    });
-  } catch (err) {
-    if (!params.signal.aborted && err instanceof Error && /timeout|aborted/i.test(err.name + ' ' + err.message)) {
-      throw new ProviderRequestError('kie task submission timed out (504)', 504);
-    }
-    throw err;
-  }
-
-  if (!createRes.ok) {
-    const errText = await createRes.text().catch(() => '');
-    const accountQuotaExhausted =
-      createRes.status === 401 ||
-      createRes.status === 402 ||
-      (createRes.status === 429 && /quota|exceeded|credit|balance/i.test(errText));
-    throw new ProviderRequestError(
-      `kie task submission failed (${createRes.status})`,
-      createRes.status,
-      accountQuotaExhausted,
-    );
-  }
-
-  const createData = await createRes.json();
-  if (createData.code !== 200 || !createData.data?.taskId) {
-    const isQuota = createData.code === 402;
-    throw new ProviderRequestError(
-      `kie error (${createData.code}): ${createData.msg || 'Failed to create task'}`,
-      createData.code || 500,
-      isQuota,
-    );
-  }
-
-  const taskId = createData.data.taskId;
-
-  // 2. Poll for task completion
-  const startTime = Date.now();
-  let imageUrl: string | null = null;
-  let creditsConsumed: number | null = null;
-
-  while (Date.now() - startTime < 25_000) {
-    if (params.signal.aborted) throw new Error('kie image generation aborted');
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-
-    try {
-      const pollRes = await fetch(`${baseUrl}/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, {
-        method: 'GET',
-        signal: combineSignals(params.signal, 10_000),
-        headers: {
-          Authorization: `Bearer ${cred.secret}`,
-        },
-      });
-
-      if (!pollRes.ok) continue;
-      const pollData = await pollRes.json();
-      const taskRecord = pollData?.data;
-
-      if (taskRecord?.state === 'success') {
-        const urls =
-          taskRecord.response?.resultUrls ||
-          (taskRecord.resultJson ? JSON.parse(taskRecord.resultJson)?.resultUrls : null);
-        if (Array.isArray(urls) && urls[0]) {
-          imageUrl = urls[0];
-          creditsConsumed = typeof taskRecord.creditsConsumed === 'number' ? taskRecord.creditsConsumed : null;
-          break;
-        }
-      } else if (taskRecord?.state === 'fail') {
-        throw new ProviderRequestError(
-          `kie task failed: ${taskRecord.failMsg || taskRecord.failCode || 'unknown error'}`,
-          500,
-        );
-      }
-    } catch (pollErr) {
-      if (pollErr instanceof ProviderRequestError) throw pollErr;
-      // non-fatal polling network blip; continue loop
-    }
-  }
-
-  if (!imageUrl) {
-    throw new ProviderRequestError('kie task timed out waiting for generation result', 504);
-  }
-
-  // 3. Download image
-  const safeImgUrl = await assertSafeRemoteUrl(imageUrl);
-  const imgRes = await fetch(safeImgUrl.toString(), {
-    signal: combineSignals(params.signal, 15_000),
-    redirect: 'follow',
-  });
-
-  if (!imgRes.ok) {
-    throw new Error(`kie image download failed (${imgRes.status})`);
-  }
-
-  const bytes = Buffer.from(await imgRes.arrayBuffer());
-  if (bytes.length === 0 || bytes.length > 15_000_000) {
-    throw new Error('kie returned an invalid image size');
-  }
-
-  await recordProviderKeyUsage(cred.keyRowId);
-
-  return {
-    bytes,
-    model: `kie/${model}`,
-    cost: creditsConsumed,
-  };
-}
-
-const IMAGE_FALLBACK_ORDER: Record<ImageProvider, ImageProvider[]> = {
-  nvidia: ['cloudflare', 'openrouter', 'kie', 'siliconflow', 'gemini'],
-  cloudflare: ['nvidia', 'openrouter', 'kie', 'siliconflow', 'gemini'],
-  openrouter: ['nvidia', 'cloudflare', 'kie', 'siliconflow', 'gemini'],
-  gemini: ['nvidia', 'cloudflare', 'openrouter', 'kie', 'siliconflow'],
-  kie: ['nvidia', 'cloudflare', 'openrouter', 'siliconflow', 'gemini'],
-  siliconflow: ['nvidia', 'cloudflare', 'openrouter', 'kie', 'gemini'],
-};
-
-async function callSingleTextImageProvider(params: {
-  provider: ImageProvider;
-  promptText: string;
-  dims: ImageDimensions;
-  signal: AbortSignal;
-  aspectRatio?: string;
-}): Promise<{ bytes: Buffer; model: string; cost: number | null }> {
-  if (params.provider === 'cloudflare') {
-    return callCloudflareImage(params.promptText, params.signal, params.dims);
-  }
-  if (params.provider === 'openrouter') {
-    return callOpenRouterImage({
-      promptText: params.promptText,
-      dims: params.dims,
-      signal: params.signal,
-    });
-  }
-  if (params.provider === 'siliconflow') {
-    return callSiliconFlowImage(params);
-  }
-  if (params.provider === 'nvidia') {
-    return callNvidiaImage(params);
-  }
-  if (params.provider === 'kie') {
-    return callKieImage(params);
-  }
-  return callGeminiOrOpenRouterImage({
-    provider: params.provider,
-    promptText: params.promptText,
-    referenceImages: [],
-    signal: params.signal,
-  });
-}
-
 export async function generateDesignImage(
   prompt: string,
-  provider: ImageProvider,
+  _provider: ImageProvider,
   signal: AbortSignal,
   isPoster?: boolean,
   context?: BusinessVisualContext,
@@ -2074,134 +1052,16 @@ export async function generateDesignImage(
   const text = isAlreadyArtDirected
     ? prompt
     : await synthesizeDynamicVisualPrompt(prompt, isPosterMode, context, signal);
-  const referenceUrls = options?.referenceImageUrls || context?.referenceImageUrls || [];
   const aspectRatio = options?.aspectRatio || context?.aspectRatio;
   const aspectHint = aspectRatio ? ` Frame for ${aspectRatio} aspect ratio.` : '';
   const dims = resolveDimensionsForAspectRatio(aspectRatio, isPosterMode);
   const promptWithAspect = `${text}${aspectHint}`;
 
-  const loadedRefs =
-    referenceUrls.length > 0 ? await fetchReferenceImages(referenceUrls, signal) : [];
-
-  if (loadedRefs.length > 0) {
-    const multimodalPrompt =
-      `Using the attached real business reference photo(s), preserve the actual property, architecture, product appearance, and authentic character from the reference image(s), while composing this scene: ${promptWithAspect}`.trim();
-
-    const multimodalOrder: Array<'gemini' | 'openrouter'> =
-      provider === 'openrouter' ? ['openrouter', 'gemini'] : ['gemini', 'openrouter'];
-
-    let lastMultimodalError: unknown = null;
-    for (const mmProvider of multimodalOrder) {
-      if (signal.aborted) break;
-      if (getActiveProviderCooldown(mmProvider)) continue;
-      try {
-        const res = await callGeminiOrOpenRouterImage({
-          provider: mmProvider,
-          promptText: multimodalPrompt,
-          referenceImages: loadedRefs,
-          signal,
-        });
-        return {
-          ...res,
-          sourceType: 'ai_reference',
-        };
-      } catch (err) {
-        recordProviderFailureCooldown(mmProvider, err);
-        lastMultimodalError = err;
-      }
-    }
-
-    // Fallback to text-to-image providers with descriptive prompt when Gemini & OpenRouter are unavailable
-    const refFallbackReason =
-      lastMultimodalError instanceof Error
-        ? `Reference-aware multimodal generation was unavailable (${lastMultimodalError.message}); generated from visual prompt instead.`
-        : 'Reference-aware multimodal generation was unavailable; generated from visual prompt instead.';
-    for (const textFallback of ['cloudflare', 'nvidia', 'kie', 'siliconflow'] as const) {
-      if (signal.aborted) break;
-      if (getActiveProviderCooldown(textFallback)) continue;
-      try {
-        const res = await callSingleTextImageProvider({
-          provider: textFallback,
-          promptText: promptWithAspect,
-          dims,
-          signal,
-          aspectRatio,
-        });
-        return {
-          ...res,
-          sourceType: 'ai_text',
-          fallbackReason: refFallbackReason,
-        };
-      } catch (err) {
-        recordProviderFailureCooldown(textFallback, err);
-      }
-    }
-
-    if (lastMultimodalError instanceof Error) {
-      throw lastMultimodalError;
-    }
-    throw new Error('Multimodal image generation failed across configured providers (or cooldown)');
-  }
-
-  let primaryErr: unknown = null;
-  const cooldownReason = getActiveProviderCooldown(provider);
-  if (cooldownReason) {
-    primaryErr = new ProviderRequestError(`${provider} skipped during quota cooldown: ${cooldownReason}`, 429, true);
-  } else {
-    try {
-      const res = await callSingleTextImageProvider({
-        provider,
-        promptText: promptWithAspect,
-        dims,
-        signal,
-        aspectRatio,
-      });
-      return {
-        ...res,
-        sourceType: 'ai_text',
-      };
-    } catch (err) {
-      recordProviderFailureCooldown(provider, err);
-      primaryErr = err;
-    }
-  }
-
-  if (primaryErr instanceof UnsupportedImagePayloadError || signal.aborted) {
-    throw primaryErr;
-  }
-
-  const fallbackErrors: string[] = [];
-  for (const fallbackProvider of IMAGE_FALLBACK_ORDER[provider] || []) {
-    if (signal.aborted) break;
-    if (getActiveProviderCooldown(fallbackProvider)) continue;
-    try {
-      const res = await callSingleTextImageProvider({
-        provider: fallbackProvider,
-        promptText: promptWithAspect,
-        dims,
-        signal,
-        aspectRatio,
-      });
-      return {
-        ...res,
-        sourceType: 'ai_text',
-        fallbackReason:
-          primaryErr instanceof Error
-            ? `Primary provider ${provider} unavailable (${primaryErr.message}); generated via ${fallbackProvider}.`
-            : undefined,
-      };
-    } catch (fallbackErr) {
-      recordProviderFailureCooldown(fallbackProvider, fallbackErr);
-      fallbackErrors.push(
-        `${fallbackProvider}: ${fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr)}`,
-      );
-    }
-  }
-
-  if (primaryErr instanceof Error && fallbackErrors.length > 0) {
-    throw new Error(`${primaryErr.message} | fallbacks -> ${fallbackErrors.join('; ')}`);
-  }
-  throw primaryErr;
+  const res = await callCloudflareImage(promptWithAspect, signal, dims);
+  return {
+    ...res,
+    sourceType: 'ai_text',
+  };
 }
 
 export async function resolveCuratedImageFallback(

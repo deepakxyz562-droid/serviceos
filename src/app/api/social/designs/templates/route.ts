@@ -503,13 +503,13 @@ export async function GET(request: NextRequest) {
   const categoryFolder = getCategoryStorageFolder(effectiveCategoryText);
   const s3CategoryVisuals = multiSourceVisuals.map((v) => v.url).filter(Boolean);
   const isTest = process.env.VITEST === 'true' || process.env.NODE_ENV === 'test';
-  if (s3CategoryVisuals.length < 10 && !isTest) {
+  if (s3CategoryVisuals.length < 5 && tenant?.planStatus === 'active' && !isTest) {
     void ensureOnboardingCategoryPack({
       category: effectiveCategoryText,
       businessName,
       city,
       services: realServiceNames,
-      targetCount: 25,
+      targetCount: 5,
     }).catch((err) => console.warn('[templates/route] Background category pack error:', err));
   }
   const visuals = s3CategoryVisuals.length > 0 ? s3CategoryVisuals : getCategoryVisualPool(effectiveCategoryText);

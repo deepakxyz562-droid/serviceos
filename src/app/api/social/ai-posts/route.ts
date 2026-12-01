@@ -339,7 +339,7 @@ export async function GET(request: NextRequest) {
       db.brandProfile.findUnique({ where: { tenantId: user.tenantId } }).catch(() => null),
       db.tenant.findUnique({
         where: { id: user.tenantId },
-        select: { name: true, industry: true, city: true, phone: true, website: true, logo: true },
+        select: { name: true, industry: true, city: true, phone: true, website: true, logo: true, planStatus: true },
       }).catch(() => null),
       prepareGoogleAccount(user.tenantId).catch(() => null),
       db.brandKit.findUnique({ where: { tenantId: user.tenantId } }).catch(() => null),
@@ -386,7 +386,7 @@ export async function GET(request: NextRequest) {
     });
     const ownedVisuals = resolvedVisuals.filter((v) => v.source !== 'stock_library');
     const s3StockVisuals = resolvedVisuals.filter((v) => v.source === 'stock_library');
-    if (s3StockVisuals.length < 5 && ownedVisuals.length === 0) {
+    if (s3StockVisuals.length < 5 && ownedVisuals.length === 0 && (tenant as any)?.planStatus === 'active') {
       // Non-blocking warm-up so UI never stalls
       void ensureOnboardingCategoryPack({
         category,

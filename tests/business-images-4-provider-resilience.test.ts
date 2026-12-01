@@ -2,27 +2,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const m = vi.hoisted(() => ({
-  find: vi.fn(),
+  findFirst: vi.fn(),
+  findMany: vi.fn(),
   update: vi.fn(),
   fetch: vi.fn(),
-  allowOpenRouterPool: false,
 }));
 
 vi.mock('@/lib/db', () => ({
   db: {
     aiProviderKey: {
-      findFirst: m.find,
-      findMany: async ({ where }: any) => {
-        if (where?.provider === 'openrouter' && m.allowOpenRouterPool) {
-          return [
-            { id: 'or-1', encryptedKey: 'or-secret-1' },
-            { id: 'or-2', encryptedKey: 'or-secret-2' },
-            { id: 'or-3', encryptedKey: 'or-secret-3' },
-          ];
-        }
-        const one = await m.find({ where });
-        return one ? [one] : [];
-      },
+      findFirst: m.findFirst,
+      findMany: m.findMany,
       update: m.update,
     },
   },
@@ -32,119 +22,127 @@ vi.mock('@/lib/ai-key-crypto', () => ({
   decryptKey: (val: string) => (val.startsWith('{') ? val : `decoded-${val}`),
 }));
 
-import { generateDesignImage } from '@/lib/designs/image-provider';
+import { generateDesignImage, invalidateImageProviderCache } from '@/lib/designs/image-provider';
 
-describe('4-Provider Failover Resilience (Cloudflare -> NVIDIA -> Gemini -> KIE)', () => {
+const CF_ENV_KEYS = [
+  'CLOUDFLARE_ACCOUNT_ID',
+  'CLOUDFLARE_AUTH_KEY',
+  'CLOUDFLARE_AUTH_EMAIL',
+  'CLOUDFLARE_API_TOKEN',
+  'CLOUDFLARE_ACCOUNTS',
+  'CLOUDFLARE_IMAGE_MODEL',
+  ...[2, 3, 4, 5, 6, 7, 8, 9, 10].flatMap((i) => [
+    `CLOUDFLARE_ACCOUNT_ID_${i}`,
+    `CLOUDFLARE_AUTH_KEY_${i}`,
+    `CLOUDFLARE_AUTH_EMAIL_${i}`,
+    `CLOUDFLARE_API_TOKEN_${i}`,
+  ]),
+];
+
+const ENV_BACKUP: Record<string, string | undefined> = Object.fromEntries(
+  CF_ENV_KEYS.map((k) => [k, process.env[k]]),
+);
+
+describe('Cloudflare Multi-Account Rotation Resilience', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    m.allowOpenRouterPool = false;
-    m.find.mockImplementation(async ({ where }: any) => {
-      if (where?.provider === 'nvidia') return { id: 'nv-key', encryptedKey: 'nv-secret' };
-      if (where?.provider === 'kie') return { id: 'kie-key', encryptedKey: 'kie-secret' };
-      if (where?.provider === 'gemini') return { id: 'gem-key', encryptedKey: 'gem-secret' };
-      if (where?.provider === 'cloudflare') {
-        return {
-          id: 'cf-key',
-          encryptedKey: JSON.stringify({ accountId: 'acc-123', authKey: 'cf-token' }),
-        };
-      }
-      return null;
-    });
+    for (const key of CF_ENV_KEYS) {
+      delete process.env[key];
+    }
+    invalidateImageProviderCache();
+    m.findMany.mockResolvedValue([
+      {
+        id: 'cf-key-1',
+        encryptedKey: JSON.stringify({ accountId: 'acc-1', authKey: 'cfk_1', email: 'one@example.com' }),
+      },
+      {
+        id: 'cf-key-2',
+        encryptedKey: JSON.stringify({ accountId: 'acc-2', authKey: 'cfk_2', email: 'two@example.com' }),
+      },
+      {
+        id: 'cf-key-3',
+        encryptedKey: JSON.stringify({ accountId: 'acc-3', authKey: 'cfk_3', email: 'three@example.com' }),
+      },
+    ]);
+    m.findFirst.mockImplementation(async () => (await m.findMany())[0] ?? null);
     vi.stubGlobal('fetch', m.fetch);
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    for (const [k, v] of Object.entries(ENV_BACKUP)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    invalidateImageProviderCache();
   });
 
-  it('cascades from Cloudflare 429 directly to NVIDIA NIM successfully', async () => {
-    // 1. Cloudflare returns 429
+  it('rotates from Cloudflare account #1 (429 code 4006) directly to account #2 on FLUX.1 schnell', async () => {
+    // 1. Account #1 returns 429 daily Neuron quota exhausted
     m.fetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ success: false, errors: [{ message: 'daily limit reached' }] }), {
+      new Response(JSON.stringify({ success: false, errors: [{ code: 4006, message: 'daily limit reached' }] }), {
         status: 429,
         headers: { 'content-type': 'application/json' },
       }),
     );
-    // 2. NVIDIA NIM succeeds
+    // 2. Account #2 succeeds on FLUX.1 schnell
     m.fetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ artifacts: [{ base64: Buffer.from('nvidia-flux-photo').toString('base64') }] }), {
+      new Response(JSON.stringify({ result: { image: Buffer.from('cf-acc-2-photo').toString('base64') } }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),
     );
 
     const res = await generateDesignImage('Plumber fixing copper pipe', 'cloudflare', new AbortController().signal);
-    expect(res.bytes.toString()).toBe('nvidia-flux-photo');
-    expect(res.model).toContain('flux.1');
-    expect(res.fallbackReason).toContain('Primary provider cloudflare unavailable');
-  });
-
-  it('cascades from Cloudflare 429 -> NVIDIA 504 -> KIE successfully', async () => {
-    // 1. Cloudflare 429 daily quota exhausted
-    m.fetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ success: false, errors: [{ message: 'daily quota exceeded' }] }), {
-        status: 429,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    // 2. NVIDIA 504
-    m.fetch.mockResolvedValueOnce(
-      new Response('Gateway Timeout', { status: 504 }),
-    );
-    // 3. Gemini 403 (e.g. no Imagen permission)
-    m.fetch.mockResolvedValueOnce(
-      new Response('Permission denied', { status: 403 }),
-    );
-    // 4. KIE createTask
-    m.fetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ code: 200, msg: 'success', data: { taskId: 'kie-task-888' } }), {
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    // 5. KIE recordInfo
-    m.fetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({
-        code: 200,
-        msg: 'success',
-        data: {
-          taskId: 'kie-task-888',
-          state: 'success',
-          response: { resultUrls: ['https://example.com/kie-generated.png'] },
-          creditsConsumed: 0.8,
-        },
-      }), {
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    // 6. Download KIE image
-    m.fetch.mockResolvedValueOnce(
-      new Response(Buffer.from('kie-z-image-bytes'), {
-        headers: { 'content-type': 'image/png' },
-      }),
-    );
-
-    const res = await generateDesignImage('Plumber fixing copper pipe', 'cloudflare', new AbortController().signal);
-    expect(res.bytes.toString()).toBe('kie-z-image-bytes');
-    expect(res.model).toContain('kie/');
-  });
-
-  it('fails fast on OpenRouter timeout without looping across all pool keys and falls back to NVIDIA', async () => {
-    m.allowOpenRouterPool = true;
-    const timeoutErr = new DOMException('The operation timed out', 'TimeoutError');
-    // 1. OpenRouter key #1 times out — must NOT retry or-2/or-3
-    m.fetch.mockRejectedValueOnce(timeoutErr);
-    // 2. Immediately falls back to NVIDIA NIM
-    m.fetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ artifacts: [{ base64: Buffer.from('nvidia-after-timeout').toString('base64') }] }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-
-    const res = await generateDesignImage('Plumber fixing copper pipe', 'openrouter', new AbortController().signal);
-    expect(res.bytes.toString()).toBe('nvidia-after-timeout');
+    expect(res.bytes.toString()).toBe('cf-acc-2-photo');
+    expect(res.model).toBe('@cf/black-forest-labs/flux-1-schnell');
     expect(m.fetch).toHaveBeenCalledTimes(2);
-    expect(String(m.fetch.mock.calls[0][0])).toContain('openrouter.ai');
-    expect(String(m.fetch.mock.calls[1][0])).toContain('nvidia.com');
+    expect(String(m.fetch.mock.calls[0][0])).toContain('acc-1/ai/run/@cf/black-forest-labs/flux-1-schnell');
+    expect(String(m.fetch.mock.calls[1][0])).toContain('acc-2/ai/run/@cf/black-forest-labs/flux-1-schnell');
+    expect(m.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'cf-key-2' },
+      }),
+    );
+  });
+
+  it('rotates through multiple failed Cloudflare accounts (429 -> 401 -> 200 on account #3)', async () => {
+    m.fetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: false, errors: [{ code: 4006, message: 'quota exceeded' }] }), {
+          status: 429,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ result: { image: Buffer.from('cf-acc-3-photo').toString('base64') } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+
+    const res = await generateDesignImage('Plumber fixing copper pipe', 'cloudflare', new AbortController().signal);
+    expect(res.bytes.toString()).toBe('cf-acc-3-photo');
+    expect(m.fetch).toHaveBeenCalledTimes(3);
+    expect(String(m.fetch.mock.calls[2][0])).toContain('acc-3/ai/run/@cf/black-forest-labs/flux-1-schnell');
+  });
+
+  it('rotates to next Cloudflare account when account #1 times out (504 / TimeoutError)', async () => {
+    const timeoutErr = new DOMException('The operation timed out', 'TimeoutError');
+    m.fetch
+      .mockRejectedValueOnce(timeoutErr)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ result: { image: Buffer.from('cf-acc-2-after-timeout').toString('base64') } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+
+    const res = await generateDesignImage('Plumber fixing copper pipe', 'cloudflare', new AbortController().signal);
+    expect(res.bytes.toString()).toBe('cf-acc-2-after-timeout');
+    expect(m.fetch).toHaveBeenCalledTimes(2);
+    expect(String(m.fetch.mock.calls[0][0])).toContain('acc-1/ai/run/');
+    expect(String(m.fetch.mock.calls[1][0])).toContain('acc-2/ai/run/');
   });
 });

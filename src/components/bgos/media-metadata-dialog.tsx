@@ -343,7 +343,7 @@ export function WebMediaMetadataDialog({
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiStylePreset, setAiStylePreset] = useState<AiPhotoStylePreset>('real_photo');
   const [aiAspectRatio, setAiAspectRatio] = useState<'1:1' | '4:5' | '9:16'>('4:5');
-  const [aiProviderChoice, setAiProviderChoice] = useState<ImageProviderChoice>('gemini');
+  const [aiProviderChoice, setAiProviderChoice] = useState<ImageProviderChoice>('cloudflare');
   const [generatingAiImage, setGeneratingAiImage] = useState(false);
   const [aiGenStatus, setAiGenStatus] = useState<string | null>(null);
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);

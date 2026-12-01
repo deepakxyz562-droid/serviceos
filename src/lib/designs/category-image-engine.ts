@@ -220,29 +220,18 @@ export async function ensureOnboardingCategoryPack(
   params: EnsureCategoryPackParams,
 ): Promise<string[]> {
   const folder = getCategoryStorageFolder(params.category);
-  const minRequired = params.targetCount || DEFAULT_MIN_CATEGORY_IMAGES;
+  const minRequired = Math.min(5, Math.max(1, params.targetCount || 5));
   const maxTarget = DEFAULT_MAX_CATEGORY_IMAGES;
 
   // 1. Check existing cached S3 category images
   const existing = await getCategoryImagesFromS3(folder, maxTarget);
-  const cacheHitThreshold = params.targetCount !== undefined ? params.targetCount : 5;
+  const cacheHitThreshold = params.targetCount !== undefined ? Math.min(5, params.targetCount) : 5;
   if (existing.length >= cacheHitThreshold) {
-    // Category library already onboarded! Immediately return existing images (<5ms).
-    // If under 200 images, trigger background worker to fill up to 200.
-    if (existing.length < maxTarget && !ACTIVE_BACKGROUND_GENERATIONS.has(folder)) {
-      void startBackgroundCategoryGeneration({
-        category: params.category,
-        categoryFolder: folder,
-        businessName: params.businessName,
-        city: params.city,
-        services: params.services,
-        targetCount: maxTarget,
-      }).catch(() => null);
-    }
+    // Category library already warmed! Immediately return existing images (<5ms).
     return existing;
   }
 
-  const initialTarget = Math.min(minRequired, Math.max(INITIAL_BATCH_CATEGORY_IMAGES, existing.length + 6));
+  const initialTarget = Math.min(minRequired, Math.max(5, existing.length + 5));
   const blueprints = buildCategorySceneBlueprints(folder, params.businessName, params.city, maxTarget, params.services);
   const generatedUrls: string[] = [...existing];
   const countToGenerate = Math.max(0, initialTarget - existing.length);
@@ -326,18 +315,6 @@ export async function ensureOnboardingCategoryPack(
   }
 
   MEMORY_CATEGORY_CACHE.set(folder, generatedUrls);
-
-  // Trigger background generator to fill up to 200 images asynchronously
-  if (!ACTIVE_BACKGROUND_GENERATIONS.has(folder)) {
-    void startBackgroundCategoryGeneration({
-      category: params.category,
-      categoryFolder: folder,
-      businessName: params.businessName,
-      city: params.city,
-      services: params.services,
-      targetCount: maxTarget,
-    }).catch(() => null);
-  }
 
   return generatedUrls;
 }

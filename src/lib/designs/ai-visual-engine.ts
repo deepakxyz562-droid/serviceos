@@ -173,10 +173,10 @@ export async function resolveTenantVisuals(
   if (ordered.length < limit) pushUnique(libraryPhotos.uploaded);
   if (ordered.length < limit) pushUnique(libraryPhotos.aiCached);
 
-  // Optional on-demand AI generation (Recraft V4.1 Flash V2 first, NVIDIA Flux Schnell second)
+  // Optional on-demand AI generation (Cloudflare FLUX.1 Schnell multi-key pool)
   if (ordered.length === 0 && params.allowAiGeneration && params.aiPrompt) {
     try {
-      const provider: ImageProvider = params.preferredProvider || 'openrouter';
+      const provider: ImageProvider = params.preferredProvider || 'cloudflare';
       const generated = await generateDesignImage(
         params.aiPrompt,
         provider,
@@ -273,8 +273,7 @@ export async function pickPostVisualUrl(params: {
 }
 
 /**
- * Generate & store one optimized commercial WebP image in bgos_ai_photos using Recraft V4.1 Flash V2 first
- * (with automatic NVIDIA Flux Schnell failover).
+ * Generate & store one optimized commercial WebP image in bgos_ai_photos using Cloudflare FLUX.1 Schnell.
  */
 export async function generateAndStoreCommercialImage(params: {
   tenantId: string;
@@ -299,7 +298,7 @@ export async function generateAndStoreCommercialImage(params: {
   try {
     const result = await generateDesignImage(
       params.prompt,
-      params.preferredProvider || 'openrouter',
+      params.preferredProvider || 'cloudflare',
       controller.signal,
       false,
       {

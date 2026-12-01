@@ -351,7 +351,7 @@ export async function POST(request: NextRequest) {
       typeof body.provider === 'string' &&
       (IMAGE_PROVIDER_CHOICES as readonly string[]).includes(body.provider)
         ? (body.provider as ImageProviderChoice)
-        : 'gemini';
+        : 'cloudflare';
 
     // Resolve business visual context
     let category = typeof body.category === 'string' ? body.category.trim() : undefined;
