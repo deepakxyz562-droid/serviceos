@@ -133,10 +133,12 @@ function recordProviderFailureCooldown(provider: ImageProvider, err: unknown): v
     (err.status === 401 ||
       err.status === 402 ||
       err.status === 403 ||
+      err.status === 504 ||
       (err.status === 429 && err.accountQuotaExhausted))
   ) {
+    const cooldownMs = err.status === 504 ? 60_000 : QUOTA_COOLDOWN_MS;
     providerCooldowns.set(provider, {
-      until: Date.now() + QUOTA_COOLDOWN_MS,
+      until: Date.now() + cooldownMs,
       reason: err.message,
     });
   }
@@ -662,7 +664,7 @@ async function callCloudflareSingleModel(params: {
       `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`,
       {
         method: 'POST',
-        signal: combineSignals(signal, 22000),
+        signal: combineSignals(signal, 18000),
         headers,
         body,
       },
@@ -774,7 +776,7 @@ async function callCloudflareImage(
       return { bytes, model, cost: 0 };
     } catch (err) {
       lastError = err;
-      if (err instanceof ProviderRequestError && err.accountQuotaExhausted) {
+      if (err instanceof ProviderRequestError && (err.accountQuotaExhausted || err.status === 504)) {
         break;
       }
     }
@@ -1357,7 +1359,8 @@ async function callOpenRouterImage(params: {
   }
 
   let lastErr: Error | null = null;
-  for (let idx = 0; idx < creds.length; idx++) {
+  const maxAttempts = Math.min(creds.length, 2);
+  for (let idx = 0; idx < maxAttempts; idx++) {
     if (params.signal.aborted) break;
     const cred = creds[idx];
     const configuredModel =
@@ -1394,14 +1397,14 @@ async function callOpenRouterImage(params: {
     try {
       response = await fetch(requestUrl, {
         method: 'POST',
-        signal: combineSignals(params.signal, 10_000),
+        signal: combineSignals(params.signal, 15_000),
         headers,
         body: JSON.stringify(requestBody),
       });
     } catch (err) {
       if (!params.signal.aborted && err instanceof Error && /timeout|aborted/i.test(err.name + ' ' + err.message)) {
-        lastErr = new ProviderRequestError('openrouter image generation failed (504)', 504);
-        continue;
+        // Upstream latency timeout affects the OpenRouter endpoint across keys; fail fast to NVIDIA/Cloudflare fallback.
+        throw new ProviderRequestError('openrouter image generation failed (504)', 504);
       }
       throw err;
     }
@@ -1421,7 +1424,7 @@ async function callOpenRouterImage(params: {
         response.status,
         accountQuotaExhausted,
       );
-      if (idx < creds.length - 1 && [401, 402, 403, 429].includes(response.status)) {
+      if (idx < maxAttempts - 1 && [401, 402, 403, 429].includes(response.status)) {
         console.warn(`[image-provider] openrouter key #${idx + 1} returned ${response.status}; rotating to next key`);
         continue;
       }
@@ -1944,7 +1947,7 @@ async function callKieImage(params: {
   let imageUrl: string | null = null;
   let creditsConsumed: number | null = null;
 
-  while (Date.now() - startTime < 45_000) {
+  while (Date.now() - startTime < 25_000) {
     if (params.signal.aborted) throw new Error('kie image generation aborted');
     await new Promise((resolve) => setTimeout(resolve, 2000));
 

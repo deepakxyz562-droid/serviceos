@@ -245,7 +245,7 @@ export function AiStudioFeed({
           quota?: AiStudioQuota;
         }>('/api/social/designs/business-images/generate', {
           method: 'POST',
-          timeoutMs: 45000,
+          timeoutMs: 80000,
           body: JSON.stringify({
             autoStarter: true,
             suggestionId: firstScene.id,

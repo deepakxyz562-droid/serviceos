@@ -5,19 +5,31 @@ const m = vi.hoisted(() => ({
   find: vi.fn(),
   update: vi.fn(),
   fetch: vi.fn(),
+  allowOpenRouterPool: false,
 }));
 
 vi.mock('@/lib/db', () => ({
   db: {
     aiProviderKey: {
       findFirst: m.find,
+      findMany: async ({ where }: any) => {
+        if (where?.provider === 'openrouter' && m.allowOpenRouterPool) {
+          return [
+            { id: 'or-1', encryptedKey: 'or-secret-1' },
+            { id: 'or-2', encryptedKey: 'or-secret-2' },
+            { id: 'or-3', encryptedKey: 'or-secret-3' },
+          ];
+        }
+        const one = await m.find({ where });
+        return one ? [one] : [];
+      },
       update: m.update,
     },
   },
 }));
 
 vi.mock('@/lib/ai-key-crypto', () => ({
-  decryptKey: (val: string) => (val.startsWith('{') ? val : 'private-key'),
+  decryptKey: (val: string) => (val.startsWith('{') ? val : `decoded-${val}`),
 }));
 
 import { generateDesignImage } from '@/lib/designs/image-provider';
@@ -25,6 +37,7 @@ import { generateDesignImage } from '@/lib/designs/image-provider';
 describe('4-Provider Failover Resilience (Cloudflare -> NVIDIA -> Gemini -> KIE)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    m.allowOpenRouterPool = false;
     m.find.mockImplementation(async ({ where }: any) => {
       if (where?.provider === 'nvidia') return { id: 'nv-key', encryptedKey: 'nv-secret' };
       if (where?.provider === 'kie') return { id: 'kie-key', encryptedKey: 'kie-secret' };
@@ -113,5 +126,25 @@ describe('4-Provider Failover Resilience (Cloudflare -> NVIDIA -> Gemini -> KIE)
     const res = await generateDesignImage('Plumber fixing copper pipe', 'cloudflare', new AbortController().signal);
     expect(res.bytes.toString()).toBe('kie-z-image-bytes');
     expect(res.model).toContain('kie/');
+  });
+
+  it('fails fast on OpenRouter timeout without looping across all pool keys and falls back to NVIDIA', async () => {
+    m.allowOpenRouterPool = true;
+    const timeoutErr = new DOMException('The operation timed out', 'TimeoutError');
+    // 1. OpenRouter key #1 times out — must NOT retry or-2/or-3
+    m.fetch.mockRejectedValueOnce(timeoutErr);
+    // 2. Immediately falls back to NVIDIA NIM
+    m.fetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ artifacts: [{ base64: Buffer.from('nvidia-after-timeout').toString('base64') }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const res = await generateDesignImage('Plumber fixing copper pipe', 'openrouter', new AbortController().signal);
+    expect(res.bytes.toString()).toBe('nvidia-after-timeout');
+    expect(m.fetch).toHaveBeenCalledTimes(2);
+    expect(String(m.fetch.mock.calls[0][0])).toContain('openrouter.ai');
+    expect(String(m.fetch.mock.calls[1][0])).toContain('nvidia.com');
   });
 });
