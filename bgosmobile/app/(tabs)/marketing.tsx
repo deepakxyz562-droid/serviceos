@@ -2242,7 +2242,7 @@ export default function MarketingScreen() {
               </Text>
             ) : (
               <Text style={{ fontSize: 12, fontWeight: '600', color: '#64748B', marginTop: 1 }}>
-                Posts, Media, AI Studio &amp; Autopilot
+                Google Posts, Queue &amp; Media Library
               </Text>
             )}
           </View>
@@ -2277,8 +2277,8 @@ export default function MarketingScreen() {
             accessibilityLabel="Help"
             onPress={() => {
               Alert.alert(
-                'Marketing Studio Help',
-                'Manage Google Posts, Photos & Media Gallery, AI Poster Studio, and daily Autopilot from one unified Marketing tab.\n\nTap "30-Day Plan" above to autonomously generate a full month of posts tailored to your business.',
+                'Marketing Help',
+                'Manage Google Posts, Scheduled Queue, Photos & Media Library, and AI Photo creation from one unified Marketing tab.\n\nTap "30-Day Plan" above to generate a full month of posts tailored to your business.',
               );
             }}
             style={{
@@ -2297,14 +2297,14 @@ export default function MarketingScreen() {
         </View>
       </View>
 
-      {/* ── Unified Marketing Mode Switcher: Posts | Media | AI Studio | Autopilot ── */}
+      {/* ── Unified Marketing Mode Switcher: Posts | Media ── */}
       <View
         style={{
           flexDirection: 'row',
           backgroundColor: '#FFFFFF',
           paddingHorizontal: 12,
           paddingVertical: 8,
-          gap: 6,
+          gap: 8,
           borderBottomWidth: 1,
           borderBottomColor: '#E2E8F0',
         }}
@@ -2313,8 +2313,6 @@ export default function MarketingScreen() {
           [
             { key: 'posts', label: 'Posts', icon: 'post-add' },
             { key: 'media', label: 'Media', icon: 'photo-library' },
-            { key: 'studio', label: 'AI Studio', icon: 'auto-fix-high' },
-            { key: 'autopilot', label: 'Autopilot', icon: 'bolt' },
           ] as const
         ).map((item) => {
           const active = activeMode === item.key;

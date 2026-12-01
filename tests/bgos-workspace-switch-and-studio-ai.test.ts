@@ -286,8 +286,10 @@ describe('Workspace Switching, Post-Trial Switcher, & Business Studio Descriptio
     expect(paywall).toContain('<WorkspaceSwitcherSection');
     expect(paywall).toContain('SWITCH TO ANOTHER BUSINESS WORKSPACE');
 
-    // Sidebar Drawer exposes WorkspaceSwitcherSection directly & tabs reset per tenantId
-    expect(drawer).toContain('<WorkspaceSwitcherSection onClose={onClose} />');
+    // Sidebar Drawer exposes WorkspaceSwitcherSection (without + Add Business) & tabs reset per tenantId
+    expect(drawer).toContain('<WorkspaceSwitcherSection');
+    expect(drawer).toContain('showAddBusiness={false}');
+    expect(drawer).toContain('hideIfSingleWorkspace');
     expect(tabsLayout).toContain('<View key={tenantId}');
 
     // Mobile Select Profile auto-recovers 409 lock into switch/create without dead-ending on Update Failed

@@ -119,6 +119,32 @@ function withAndroidReleaseOptimizations(config) {
           await fs.promises.writeFile(wrapperPath, next, 'utf8');
         }
       }
+
+      // 4. Keep light-mode #F7FAF8 SplashScreen theme enforced across v31 and night variants
+      const resRoot = path.join(modConfig.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res');
+      const splashStyleXml = [
+        '  <style name="Theme.App.SplashScreen" parent="Theme.SplashScreen">',
+        '    <item name="windowSplashScreenBackground">@color/splashscreen_background</item>',
+        '    <item name="windowSplashScreenAnimatedIcon">@drawable/splashscreen_logo</item>',
+        '    <item name="postSplashScreenTheme">@style/AppTheme</item>',
+        '    <item name="android:windowSplashScreenBehavior">icon_preferred</item>',
+        '  </style>',
+      ].join('\n');
+
+      for (const variant of ['values-v31', 'values-night', 'values-night-v31']) {
+        const stylePath = path.join(resRoot, variant, 'styles.xml');
+        if (!fs.existsSync(stylePath)) continue;
+        const xml = await fs.promises.readFile(stylePath, 'utf8');
+        if (!xml.includes('name="Theme.App.SplashScreen"')) {
+          const updated = xml.includes('</resources>')
+            ? xml.replace('</resources>', `${splashStyleXml}\n</resources>`)
+            : xml;
+          if (updated !== xml) {
+            await fs.promises.writeFile(stylePath, updated, 'utf8');
+          }
+        }
+      }
+
       return modConfig;
     },
   ]);

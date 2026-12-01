@@ -24,9 +24,11 @@ import { invalidateResourceScope } from '../src/lib/resource-cache';
 import { normalizePendingUpload, type PendingUpload } from '../src/lib/upload';
 import { extractCityOrLocality } from '../src/lib/address';
 import { MediaMetadataSheet } from '../src/components/gbp/media-metadata-sheet';
+import { MediaPreviewModal, isVideoMediaAsset } from '../src/components/gbp/media-preview-modal';
 import { PendingUpdateBanner } from '../src/components/gbp/pending-update-banner';
 import { BookingLinkModal } from '../src/components/gbp/booking-link-modal';
 import { WhatsAppNumberField } from '../src/components/whatsapp-number-field';
+import { resolvePhotoUrl } from '../src/lib/constants';
 import type { GbpPhoto, GbpPlaceResult, PhotosResponse, SocialPost } from '../src/components/gbp/types';
 import type { BgosWorkspace } from '../src/types/bgos-contracts';
 
@@ -110,6 +112,7 @@ export default function ManageGoogleProfileScreen() {
   const [mediaComposerMode, setMediaComposerMode] = useState<'upload' | 'ai_generate'>('upload');
   const [pendingMedia, setPendingMedia] = useState<PendingUpload[]>([]);
   const [editingMedia, setEditingMedia] = useState<GbpPhoto | null>(null);
+  const [previewMedia, setPreviewMedia] = useState<GbpPhoto | null>(null);
 
   // Active Post Type Filter ('standard' | 'offer')
   const [postFilter, setPostFilter] = useState<'standard' | 'offer'>('standard');
@@ -1530,7 +1533,10 @@ export default function ManageGoogleProfileScreen() {
         <View style={{ gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text style={styles.sectionHeader}>Photos & videos ({photosCount})</Text>
-            <Pressable onPress={() => router.push('/(tabs)/photos')} hitSlop={8}>
+            <Pressable
+              onPress={() => router.push('/(tabs)/marketing?mode=media' as any)}
+              hitSlop={8}
+            >
               <Text style={{ fontSize: 13, fontWeight: '700', color: colors.brand }}>Open Media</Text>
             </Pressable>
           </View>
@@ -1546,22 +1552,14 @@ export default function ManageGoogleProfileScreen() {
                 contentContainerStyle={{ gap: 10 }}
               >
                 {profilePhotos.slice(0, 12).map((item, idx) => {
-                  const isVid =
-                    item.mediaFormat === 'VIDEO' ||
-                    /\.(mp4|mov|webm|m4v|3gp|mkv|avi)(\?|$)/i.test(item.url || '');
+                  const isVid = isVideoMediaAsset(item);
+                  const thumbUri = resolvePhotoUrl(item.thumbnailUrl || item.url);
                   return (
                     <Pressable
                       key={item.id || `prof-media-${idx}`}
-                      onPress={() => {
-                        if (item.source === 'queue') {
-                          setPendingMedia([]);
-                          setEditingMedia(item);
-                          setMediaComposerMode('upload');
-                          setMediaComposerOpen(true);
-                        } else {
-                          router.push('/(tabs)/photos');
-                        }
-                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Preview ${isVid ? 'video' : 'photo'}`}
+                      onPress={() => setPreviewMedia(item)}
                       style={{
                         width: 88,
                         height: 88,
@@ -1588,7 +1586,7 @@ export default function ManageGoogleProfileScreen() {
                         </View>
                       ) : (
                         <Image
-                          source={{ uri: item.thumbnailUrl || item.url }}
+                          source={{ uri: thumbUri }}
                           style={{ width: '100%', height: '100%' }}
                           resizeMode="cover"
                         />
@@ -2517,6 +2515,32 @@ export default function ManageGoogleProfileScreen() {
           </View>
         )}
       </BottomSheetModal>
+
+      <MediaPreviewModal
+        visible={Boolean(previewMedia)}
+        item={previewMedia}
+        onClose={() => setPreviewMedia(null)}
+        onEdit={(item) => {
+          setPreviewMedia(null);
+          setPendingMedia([]);
+          setEditingMedia(item);
+          setMediaComposerMode('upload');
+          setMediaComposerOpen(true);
+        }}
+        onDeleted={async () => {
+          setPreviewMedia(null);
+          await photosRes.refresh();
+        }}
+        onPublished={async () => {
+          setPreviewMedia(null);
+          await photosRes.refresh();
+        }}
+        businessName={title}
+        logoUrl={placeRes.data?.googlePicture || null}
+        phone={phone}
+        city={extractCityOrLocality(address) || ''}
+        category={category}
+      />
 
       <MediaMetadataSheet
         visible={mediaComposerOpen}

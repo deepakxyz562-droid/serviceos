@@ -199,7 +199,11 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
             contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12, gap: 18 }}
           >
             {/* MULTI-BUSINESS SWITCHER (only shown when user manages multiple workspaces) */}
-            <WorkspaceSwitcherSection onClose={onClose} />
+            <WorkspaceSwitcherSection
+              onClose={onClose}
+              showAddBusiness={false}
+              hideIfSingleWorkspace
+            />
 
             {/* GOOGLE GROWTH & BRAND BRAIN */}
             <View style={{ gap: 6 }}>

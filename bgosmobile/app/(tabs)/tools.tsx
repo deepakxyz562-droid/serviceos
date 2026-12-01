@@ -255,8 +255,8 @@ export default function ToolsScreen() {
           onPress={() => router.push('/manage-profile')}
         />
         <MenuRow
-          title="Services, Products & Ordering"
-          detail="Catalog, Pricing, Delivery / Food Ordering & Social Links"
+          title="Products & Catalog"
+          detail="Products, pricing, storefront link & customer orders"
           icon="shopping-bag"
           onPress={() => router.push('/products-management')}
         />
