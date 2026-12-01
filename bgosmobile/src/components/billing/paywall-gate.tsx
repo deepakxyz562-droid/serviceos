@@ -20,6 +20,7 @@ import { getMobileHandoffTicket } from '../../lib/handoff';
 import { useAuthStore } from '../../stores/auth-store';
 import { PAYMENT_WEB_URL, WEB_URL } from '../../lib/constants';
 import { detectDeviceCountryAndTimezone } from '../../lib/country-codes';
+import { loadJson, removeItem, saveJson } from '../../lib/device-storage';
 import { WorkspaceSwitcherSection } from '../navigation/workspace-switcher-section';
 
 interface BillingResponse {
@@ -97,6 +98,45 @@ interface PaywallGateProps {
   children: React.ReactNode;
 }
 
+interface CachedBillingSnapshot extends BillingResponse {
+  cachedAt: number;
+}
+
+const BILLING_CACHE_PREFIX = 'bgos_entitlement_v1_';
+const BILLING_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const inMemoryBillingCache = new Map<string, CachedBillingSnapshot>();
+
+function getBillingCacheKey(tenantId?: string): string | null {
+  if (!tenantId) return null;
+  return `${BILLING_CACHE_PREFIX}${tenantId.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+}
+
+function isBillingSnapshotEntitled(data?: BillingResponse | null): boolean {
+  if (!data) return false;
+  const sub = data.subscription;
+  const ent = data.entitlement;
+  if (ent) {
+    if (!ent.entitled) return false;
+    if (ent.isTrial && sub?.trialEndsAt) {
+      const endsMs = new Date(sub.trialEndsAt).getTime();
+      if (Number.isFinite(endsMs) && endsMs <= Date.now()) return false;
+    }
+    return true;
+  }
+  const status = String(sub?.status || '').toLowerCase();
+  const plan = String(sub?.plan || '').toLowerCase();
+  const isActivePaid = status === 'active' && plan !== 'free';
+  const trialEndsMs = sub?.trialEndsAt ? new Date(sub.trialEndsAt).getTime() : 0;
+  const isValidTrial = status === 'trial' && Number.isFinite(trialEndsMs) && trialEndsMs > Date.now();
+  return isActivePaid || isValidTrial;
+}
+
+function isCachedBillingFresh(snap?: CachedBillingSnapshot | null): snap is CachedBillingSnapshot {
+  if (!snap || typeof snap.cachedAt !== 'number') return false;
+  if (Date.now() - snap.cachedAt > BILLING_CACHE_MAX_AGE_MS) return false;
+  return isBillingSnapshotEntitled(snap);
+}
+
 export function PaywallGate({ children }: PaywallGateProps) {
   const billingRes = useResource<BillingResponse>('/api/bgos/billing', 0, true, 15000);
   const workspaceRes = useResource<{ name?: string }>('/api/bgos/workspace', 0, true, 15000);
@@ -111,12 +151,72 @@ export function PaywallGate({ children }: PaywallGateProps) {
   });
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const cacheKey = getBillingCacheKey(user?.tenantId);
+  const [cachedBilling, setCachedBilling] = useState<CachedBillingSnapshot | null>(() => {
+    if (!cacheKey) return null;
+    const hit = inMemoryBillingCache.get(cacheKey);
+    return isCachedBillingFresh(hit) ? hit : null;
+  });
+  const [cacheHydrated, setCacheHydrated] = useState<boolean>(() => !cacheKey || Boolean(cachedBilling));
 
   useEffect(() => {
-    if (billingRes.data?.defaultRegion) {
-      setRegion(billingRes.data.defaultRegion);
+    if (!cacheKey) {
+      setCachedBilling(null);
+      setCacheHydrated(true);
+      return;
     }
-  }, [billingRes.data?.defaultRegion]);
+    const memHit = inMemoryBillingCache.get(cacheKey);
+    if (isCachedBillingFresh(memHit)) {
+      setCachedBilling(memHit);
+      setCacheHydrated(true);
+      return;
+    }
+    let cancelled = false;
+    setCacheHydrated(false);
+    void loadJson<CachedBillingSnapshot>(cacheKey).then((stored) => {
+      if (cancelled) return;
+      if (isCachedBillingFresh(stored)) {
+        inMemoryBillingCache.set(cacheKey, stored);
+        setCachedBilling(stored);
+      } else {
+        setCachedBilling(null);
+      }
+      setCacheHydrated(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cacheKey]);
+
+  useEffect(() => {
+    if (!cacheKey || !billingRes.data) return;
+    if (isBillingSnapshotEntitled(billingRes.data)) {
+      const snap: CachedBillingSnapshot = {
+        subscription: billingRes.data.subscription,
+        entitlement: billingRes.data.entitlement,
+        defaultRegion: billingRes.data.defaultRegion,
+        gateways: billingRes.data.gateways,
+        cachedAt: Date.now(),
+      };
+      inMemoryBillingCache.set(cacheKey, snap);
+      setCachedBilling(snap);
+      void saveJson(cacheKey, snap);
+    } else {
+      inMemoryBillingCache.delete(cacheKey);
+      setCachedBilling(null);
+      void removeItem(cacheKey);
+    }
+  }, [cacheKey, billingRes.data]);
+
+  const effectiveBilling =
+    billingRes.data ??
+    (billingRes.loading && isCachedBillingFresh(cachedBilling) ? cachedBilling : null);
+
+  useEffect(() => {
+    if (effectiveBilling?.defaultRegion) {
+      setRegion(effectiveBilling.defaultRegion);
+    }
+  }, [effectiveBilling?.defaultRegion]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -127,21 +227,26 @@ export function PaywallGate({ children }: PaywallGateProps) {
     return () => sub.remove();
   }, [billingRes.refresh]);
 
-  const sub = billingRes.data?.subscription;
-  const ent = billingRes.data?.entitlement;
+  const sub = effectiveBilling?.subscription;
+  const ent = effectiveBilling?.entitlement;
 
-  // Block guarded UI with a loading spinner until initial entitlement check resolves
-  if (billingRes.loading && !billingRes.data) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F7FAF8', gap: 10 }}>
-        <ActivityIndicator size="large" color={colors.brand} />
-        <Text style={{ fontSize: 13, fontWeight: '600', color: '#64748B' }}>Loading workspace...</Text>
-      </View>
-    );
+  // Allow instant render from local SecureStore entitlement snapshot while background check runs
+  if (!effectiveBilling) {
+    if (!cacheHydrated && !billingRes.error) {
+      return <View style={{ flex: 1, backgroundColor: '#F7FAF8' }} />;
+    }
+    if (billingRes.loading) {
+      return (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F7FAF8', gap: 10 }}>
+          <ActivityIndicator size="large" color={colors.brand} />
+          <Text style={{ fontSize: 13, fontWeight: '600', color: '#64748B' }}>Loading workspace...</Text>
+        </View>
+      );
+    }
   }
 
   // Never show "Complete Payment to Continue" when billing could not be fetched/verified
-  if (!billingRes.data) {
+  if (!effectiveBilling) {
     return (
       <View style={styles.container}>
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>

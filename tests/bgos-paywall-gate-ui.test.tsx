@@ -193,4 +193,69 @@ describe('bgosmobile PaywallGate verification & paywall state safety', () => {
     expect(screen.getByText('$290')).toBeTruthy();
     expect(screen.getByText('$790')).toBeTruthy();
   });
+
+  it('renders protected children immediately from cached entitlement while billing revalidates on cold launch, and revokes if expired', () => {
+    mocks.authState.user = {
+      id: 'u_cold',
+      email: 'cold@example.com',
+      tenantId: 't_cold_cache',
+    };
+    mocks.billingState.data = {
+      subscription: { plan: 'growth', status: 'active' },
+      entitlement: {
+        entitled: true,
+        isTrial: false,
+        isPaid: true,
+        trialExpired: false,
+        trialDaysLeft: 0,
+        status: 'active',
+        plan: 'growth',
+      },
+      defaultRegion: 'india',
+    };
+
+    const first = render(
+      <PaywallGate>
+        <div data-testid="protected-app">Business Dashboard</div>
+      </PaywallGate>,
+    );
+    expect(screen.getByTestId('protected-app')).toBeTruthy();
+    first.unmount();
+
+    // Simulate cold launch: billing request still loading (data = null, loading = true)
+    mocks.billingState.data = null;
+    mocks.billingState.loading = true;
+    const cold = render(
+      <PaywallGate>
+        <div data-testid="protected-app">Business Dashboard</div>
+      </PaywallGate>,
+    );
+    expect(screen.getByTestId('protected-app')).toBeTruthy();
+    expect(screen.queryByText(/Loading workspace/i)).toBeNull();
+    cold.unmount();
+
+    // Simulate backend responding trial expired -> cache revoked and paywall enforces immediately
+    mocks.billingState.loading = false;
+    mocks.billingState.data = {
+      subscription: { plan: 'starter', status: 'expired' },
+      entitlement: {
+        entitled: false,
+        isTrial: false,
+        isPaid: false,
+        trialExpired: true,
+        trialDaysLeft: 0,
+        status: 'expired',
+        plan: 'starter',
+      },
+      defaultRegion: 'india',
+      gateways: { razorpay: true, creem: true },
+    };
+    render(
+      <PaywallGate>
+        <div data-testid="protected-app">Business Dashboard</div>
+      </PaywallGate>,
+    );
+    expect(screen.queryByTestId('protected-app')).toBeNull();
+    expect(screen.getByText(/Complete Payment to Continue/i)).toBeTruthy();
+  });
 });

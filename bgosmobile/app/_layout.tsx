@@ -1,6 +1,6 @@
 import '../src/lib/runtime-polyfills';
-import React, { useEffect, useRef } from 'react';
-import { Alert, AppState, Platform } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, AppState, Platform, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import * as SplashScreen from 'expo-splash-screen';
 import { Stack, useRouter } from 'expo-router';
@@ -67,12 +67,26 @@ export default function RootLayout() {
   const pendingDeepLinkRef = useRef<string | null>(null);
   const lastHandledUrlRef = useRef<string | null>(null);
   const splashHiddenRef = useRef(false);
+  const [rootLaidOut, setRootLaidOut] = useState(false);
 
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
 
-  // Keep the single native splash screen pinned seamlessly until fonts & session settle.
+  useEffect(() => {
+    const fallbackTimer = setTimeout(() => {
+      if (splashHiddenRef.current) return;
+      splashHiddenRef.current = true;
+      try {
+        SplashScreen.hide();
+      } catch {
+        void SplashScreen.hideAsync().catch(() => {});
+      }
+    }, 2500);
+    return () => clearTimeout(fallbackTimer);
+  }, []);
+
+  // Keep the single native splash pinned until fonts, session, and initial tab/PaywallGate paint settle.
   useEffect(() => {
     const hideNativeSplash = () => {
       if (splashHiddenRef.current) return;
@@ -84,14 +98,21 @@ export default function RootLayout() {
       }
     };
 
-    if ((fontsLoaded || !!fontError) && !isLoading) {
-      hideNativeSplash();
-      return;
+    if ((fontsLoaded || !!fontError) && !isLoading && rootLaidOut) {
+      const settleMs = isAuthenticated && !onboardingRequired ? 180 : 32;
+      let cancelled = false;
+      const settleTimer = setTimeout(() => {
+        if (cancelled) return;
+        requestAnimationFrame(() => {
+          if (!cancelled) hideNativeSplash();
+        });
+      }, settleMs);
+      return () => {
+        cancelled = true;
+        clearTimeout(settleTimer);
+      };
     }
-
-    const fallbackTimer = setTimeout(hideNativeSplash, 3500);
-    return () => clearTimeout(fallbackTimer);
-  }, [fontsLoaded, fontError, isLoading]);
+  }, [fontsLoaded, fontError, isLoading, isAuthenticated, onboardingRequired, rootLaidOut]);
 
   // Listen for non-`/open` Universal / App Links (e.g. `bgos://reviews`).
   // Links targeting `bgos://open` or `https://bgos.site/open` mount `app/open.tsx` directly.
@@ -355,15 +376,21 @@ export default function RootLayout() {
   }, [isLoading, isAuthenticated, onboardingRequired, router]);
 
   return (
-    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <RootErrorBoundary>
-        <StatusBar style="dark" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: '#F7FAF9' },
-          }}
-        >
+    <View
+      style={{ flex: 1, backgroundColor: '#F7FAF8' }}
+      onLayout={() => {
+        if (!rootLaidOut) setRootLaidOut(true);
+      }}
+    >
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+        <RootErrorBoundary>
+          <StatusBar style="dark" />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: '#F7FAF8' },
+            }}
+          >
           <Stack.Screen name="index" />
           <Stack.Screen name="login" />
           <Stack.Screen name="recover" />
@@ -402,5 +429,6 @@ export default function RootLayout() {
         </Stack>
       </RootErrorBoundary>
     </SafeAreaProvider>
+    </View>
   );
 }
