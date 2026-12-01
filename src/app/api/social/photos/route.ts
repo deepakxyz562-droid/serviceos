@@ -460,30 +460,40 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Fetch candidate queued/draft/failed posts and filter in JS so unmigrated Supabase schemas
-    // missing `gbpPostType` or `gbpOfferData` never drop scheduled/draft media items.
-    const candidatePosts = await db.socialPost.findMany({
-      where: {
-        tenantId: user.tenantId,
-        status: { in: ['scheduled', 'publishing', 'draft', 'failed'] },
-      },
-      orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'desc' }],
-      take: 150,
-      select: {
-        id: true,
-        mediaUrls: true,
-        scheduledAt: true,
-        createdAt: true,
-        content: true,
-        status: true,
-        gbpPostType: true,
-        gbpOfferData: true,
-        publishTargets: true,
-        designJson: true,
-        linkUrl: true,
-        failureReason: true,
-      },
-    });
+    // Fetch candidate queued/draft/failed posts and AI-generated library photos in parallel
+    // so generated AI photos remain visible under Not Posted / Drafts even if the modal is closed.
+    const [candidatePosts, aiLibraryRows] = await Promise.all([
+      db.socialPost.findMany({
+        where: {
+          tenantId: user.tenantId,
+          status: { in: ['scheduled', 'publishing', 'draft', 'failed'] },
+        },
+        orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'desc' }],
+        take: 150,
+        select: {
+          id: true,
+          mediaUrls: true,
+          scheduledAt: true,
+          createdAt: true,
+          content: true,
+          status: true,
+          gbpPostType: true,
+          gbpOfferData: true,
+          publishTargets: true,
+          designJson: true,
+          linkUrl: true,
+          failureReason: true,
+        },
+      }),
+      (
+        db.imageLibrary?.findMany?.({
+          where: { tenantId: user.tenantId, folder: 'bgos_ai_photos' },
+          orderBy: { createdAt: 'desc' },
+          take: 30,
+          select: { id: true, name: true, url: true, createdAt: true },
+        }) ?? Promise.resolve([])
+      ).catch(() => []),
+    ]);
 
     const scheduledPosts = candidatePosts.filter((p) => isPhotoMediaRow(p));
 
@@ -541,19 +551,53 @@ export async function GET(request: NextRequest) {
       })
       .filter(Boolean);
 
-    const scheduledCount = queuedPhotos.filter(
+    const knownMediaUrls = new Set<string>(
+      [...livePhotos, ...queuedPhotos]
+        .map((item: any) => (typeof item?.url === 'string' ? item.url.trim() : ''))
+        .filter(Boolean),
+    );
+    const aiLibraryDrafts = (aiLibraryRows as Array<{ id: string; name: string | null; url: string; createdAt?: Date | string }>)
+      .map((row) => {
+        const publicUrl = toPublicMediaUrl(row.url, request);
+        if (!publicUrl || knownMediaUrls.has(publicUrl) || knownMediaUrls.has(row.url)) {
+          return null;
+        }
+        knownMediaUrls.add(publicUrl);
+        return {
+          id: `lib-${row.id}`,
+          url: publicUrl,
+          thumbnailUrl: publicUrl,
+          title: row.name || 'AI Commercial Photo',
+          tags: [] as string[],
+          category: 'ADDITIONAL',
+          gbpCategory: 'ADDITIONAL',
+          mediaFormat: 'PHOTO',
+          createdAt: toIsoStringSafe(row.createdAt) || new Date().toISOString(),
+          scheduledFor: null,
+          source: 'queue' as const,
+          status: 'draft',
+          caption: row.name || 'AI Commercial Photo',
+          description: row.name || 'AI Commercial Photo',
+          isAiGenerated: true,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    const allQueuedPhotos = [...queuedPhotos, ...aiLibraryDrafts];
+
+    const scheduledCount = allQueuedPhotos.filter(
       (p) => p.status === 'scheduled' || p.status === 'publishing',
     ).length;
-    const notPostedCount = queuedPhotos.filter(
+    const notPostedCount = allQueuedPhotos.filter(
       (p) => p.status === 'draft' || p.status === 'failed',
     ).length;
     const hasInReviewPhoto = livePhotos.some((p: any) => p.reviewStatus === 'in_review');
     const hasActivePublishing = candidatePosts.some((p) => p.status === 'publishing');
 
     const responsePayload = {
-      photos: [...livePhotos, ...queuedPhotos],
+      photos: [...livePhotos, ...allQueuedPhotos],
       liveCount: livePhotos.length,
-      queuedCount: queuedPhotos.length,
+      queuedCount: allQueuedPhotos.length,
       scheduledCount,
       notPostedCount,
       hasInReviewPhoto,
@@ -1112,6 +1156,20 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (typeof body.draftPostId === 'string' && body.draftPostId.trim() && uploadedPhotos.length > 0) {
+      await db.socialPost
+        .deleteMany({
+          where: {
+            id: body.draftPostId.trim(),
+            tenantId: user.tenantId,
+            status: 'draft',
+          },
+        })
+        .catch(() => null);
+    }
+
+    cache.invalidateByPrefix(`social_photos:${user.tenantId}:`);
+
     const publishedCount = uploadedPhotos.filter(
       (p) => p.status === 'published' || p.status === 'partial',
     ).length;
@@ -1498,15 +1556,17 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: true, id: existing.id });
     }
 
-    // 3. Handle brand image library item if present
+    // 3. Handle brand / AI image library item if present (including lib-<id> drafts)
     if (db.imageLibrary?.findFirst) {
+      const rawLibId = id.startsWith('lib-') ? id.slice(4) : id;
       const libraryRow = await db.imageLibrary.findFirst({
-        where: { id, tenantId: user.tenantId },
+        where: { id: rawLibId, tenantId: user.tenantId },
         select: { id: true },
       }).catch(() => null);
       if (libraryRow) {
         await db.imageLibrary.delete({ where: { id: libraryRow.id } }).catch(() => null);
-        return NextResponse.json({ success: true, id: libraryRow.id });
+        cache.invalidateByPrefix(`social_photos:${user.tenantId}:`);
+        return NextResponse.json({ success: true, id });
       }
     }
 

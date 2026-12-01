@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   publishPost: vi.fn(),
   listGoogleBusinessMedia: vi.fn(),
   prepareGoogleAccount: vi.fn(),
+  imageLibraryFindMany: vi.fn(),
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -40,6 +41,7 @@ vi.mock('@/lib/db', () => ({
     },
     imageLibrary: {
       create: vi.fn(),
+      findMany: mocks.imageLibraryFindMany,
     },
   },
 }));
@@ -83,6 +85,7 @@ beforeEach(() => {
   });
   mocks.postFindFirst.mockResolvedValue(null);
   mocks.postFindMany.mockResolvedValue([]);
+  mocks.imageLibraryFindMany.mockResolvedValue([]);
   mocks.postCreate.mockImplementation(async ({ data }) => ({ ...data, id: 'post-new-1' }));
 });
 
@@ -251,5 +254,51 @@ describe('GBP Photos & Posts Separation, Concurrency & Review Status', () => {
     expect(throttleBody.message).toContain('An update was already published to Google today');
     expect(mocks.postCreate.mock.calls[0][0].data.status).toBe('scheduled');
     expect(mocks.publishPost).not.toHaveBeenCalled();
+  });
+
+  it('GET /api/social/photos merges unposted AI library photos as Media drafts without duplicating live URLs', async () => {
+    mocks.listGoogleBusinessMedia.mockResolvedValue({
+      mediaItems: [
+        {
+          name: 'accounts/112/locations/456/media/AF1QipLivePhoto',
+          googleUrl: 'https://cdn.example.com/ai-already-live.webp',
+          mediaFormat: 'PHOTO',
+          createTime: '2026-12-01T10:00:00Z',
+        },
+      ],
+    });
+    mocks.imageLibraryFindMany.mockResolvedValue([
+      {
+        id: 'lib-ai-1',
+        url: 'https://cdn.example.com/ai-already-live.webp',
+        name: 'Already live AI photo',
+        folder: 'bgos_ai_photos',
+        createdAt: new Date('2026-12-01T09:00:00Z'),
+      },
+      {
+        id: 'lib-ai-2',
+        url: 'https://cdn.example.com/ai-unsaved-draft.webp',
+        name: 'Fresh AI dental photo',
+        folder: 'bgos_ai_photos',
+        createdAt: new Date('2026-12-01T11:00:00Z'),
+      },
+    ]);
+
+    const res = await getPhotos(new NextRequest('https://serviceos.com/api/social/photos'));
+    expect(res.status).toBe(200);
+    const data = await res.json();
+
+    const queuedPhotos = (data.photos || []).filter((p: any) => p.source === 'queue');
+    expect(data.liveCount).toBe(1);
+    expect(data.notPostedCount).toBe(1);
+    expect(queuedPhotos).toHaveLength(1);
+    expect(queuedPhotos[0]).toMatchObject({
+      id: 'lib-lib-ai-2',
+      url: 'https://cdn.example.com/ai-unsaved-draft.webp',
+      title: 'Fresh AI dental photo',
+      source: 'queue',
+      status: 'draft',
+      isAiGenerated: true,
+    });
   });
 });

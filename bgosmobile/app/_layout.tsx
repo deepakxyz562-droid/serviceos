@@ -19,6 +19,7 @@ import { apiRequest } from '../src/lib/api';
 import { autoSyncPushToken, enablePush, isPushPermissionGranted } from '../src/lib/push';
 import { useAuthStore } from '../src/stores/auth-store';
 import { RootErrorBoundary } from '../src/components/navigation/error-boundary';
+import { AnimatedSplashOverlay } from '../src/components/navigation/animated-splash-overlay';
 import BgosDesignFont from '../assets/fonts/BgosDesign-Regular.ttf';
 import BgosDesignBoldFont from '../assets/fonts/BgosDesign-Bold.ttf';
 import BgosEditorialFont from '../assets/fonts/BgosEditorial.ttf';
@@ -68,25 +69,16 @@ export default function RootLayout() {
   const lastHandledUrlRef = useRef<string | null>(null);
   const splashHiddenRef = useRef(false);
   const [rootLaidOut, setRootLaidOut] = useState(false);
+  const [splashOverlayDone, setSplashOverlayDone] = useState(false);
+
+  const appReady = (fontsLoaded || !!fontError) && !isLoading && rootLaidOut;
 
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
 
-  useEffect(() => {
-    const fallbackTimer = setTimeout(() => {
-      if (splashHiddenRef.current) return;
-      splashHiddenRef.current = true;
-      try {
-        SplashScreen.hide();
-      } catch {
-        void SplashScreen.hideAsync().catch(() => {});
-      }
-    }, 2500);
-    return () => clearTimeout(fallbackTimer);
-  }, []);
-
-  // Keep the single native splash pinned until fonts, session, and initial tab/PaywallGate paint settle.
+  // Hand off from the static native splash to the React animated BGOS splash as soon as
+  // the root layout paints its first frame (with a 1.2s safety ceiling).
   useEffect(() => {
     const hideNativeSplash = () => {
       if (splashHiddenRef.current) return;
@@ -98,21 +90,20 @@ export default function RootLayout() {
       }
     };
 
-    if ((fontsLoaded || !!fontError) && !isLoading && rootLaidOut) {
-      const settleMs = isAuthenticated && !onboardingRequired ? 180 : 32;
+    if (rootLaidOut) {
       let cancelled = false;
-      const settleTimer = setTimeout(() => {
-        if (cancelled) return;
-        requestAnimationFrame(() => {
-          if (!cancelled) hideNativeSplash();
-        });
-      }, settleMs);
+      const frame = requestAnimationFrame(() => {
+        if (!cancelled) hideNativeSplash();
+      });
       return () => {
         cancelled = true;
-        clearTimeout(settleTimer);
+        cancelAnimationFrame(frame);
       };
     }
-  }, [fontsLoaded, fontError, isLoading, isAuthenticated, onboardingRequired, rootLaidOut]);
+
+    const fallbackTimer = setTimeout(hideNativeSplash, 1200);
+    return () => clearTimeout(fallbackTimer);
+  }, [rootLaidOut]);
 
   // Listen for non-`/open` Universal / App Links (e.g. `bgos://reviews`).
   // Links targeting `bgos://open` or `https://bgos.site/open` mount `app/open.tsx` directly.
@@ -429,6 +420,13 @@ export default function RootLayout() {
         </Stack>
       </RootErrorBoundary>
     </SafeAreaProvider>
+    {!splashOverlayDone && (
+      <AnimatedSplashOverlay
+        ready={appReady}
+        displayFontFamily={fontsLoaded ? 'BgosDisplay' : undefined}
+        onHidden={() => setSplashOverlayDone(true)}
+      />
+    )}
     </View>
   );
 }

@@ -11,6 +11,7 @@ import {
   type GeneratedSeoMetadata,
 } from '@/lib/designs/business-image-suggestions';
 import { optimizeAndCompressImage } from '@/lib/designs/image-compressor';
+import { cache } from '@/lib/cache';
 import crypto from 'crypto';
 
 async function loadTenantEntitlementInputs(tenantId: string) {
@@ -83,6 +84,54 @@ export const maxDuration = 120;
  * Zero-prompt commercial photography generation for the merchant's business.
  * Powered by Gemini prompt blueprints + Cloudflare Workers AI FLUX.2 + Sharp WebP compression.
  */
+async function saveGeneratedPhotoDraft(params: {
+  tenantId: string;
+  userId: string;
+  businessName: string;
+  activeSceneTitle?: string;
+  urls: string[];
+  seo: { title?: string; description?: string; tags?: string[] } | null | undefined;
+}): Promise<string | null> {
+  const primaryUrl = params.urls[0];
+  if (!primaryUrl || !db.socialPost?.create) return null;
+  try {
+    const draftPost = await db.socialPost
+      .create({
+        data: {
+          tenantId: params.tenantId,
+          status: 'draft',
+          content: params.seo?.description || `${params.businessName} AI Commercial Photo`,
+          mediaUrls: JSON.stringify(params.urls),
+          publishTargets: JSON.stringify([
+            {
+              platform: 'googlebusiness',
+              accountName: params.businessName,
+              gbpPostType: 'photo_media',
+              draftFromAiStudio: true,
+            },
+          ]),
+          scheduledAt: null,
+          gbpPostType: 'photo_media',
+          gbpOfferData: JSON.stringify({
+            gbpPostType: 'photo_media',
+            title: params.seo?.title || params.activeSceneTitle || `${params.businessName} AI Photo`,
+            tags: Array.isArray(params.seo?.tags) ? params.seo.tags : [],
+            category: 'ADDITIONAL',
+            mediaFormat: 'PHOTO',
+            thumbnailUrl: primaryUrl,
+          }),
+          createdById: params.userId || 'system',
+        },
+        select: { id: true },
+      })
+      .catch(() => null);
+    cache.invalidateByPrefix(`social_photos:${params.tenantId}:`);
+    return draftPost?.id || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const user = await getAuthUser(request);
@@ -359,12 +408,21 @@ export async function POST(request: NextRequest) {
       );
       const seo = await seoPromise;
       const newUsed = usedCount + mockUrls.length;
+      const draftPostId = await saveGeneratedPhotoDraft({
+        tenantId: user.tenantId,
+        userId: user.id,
+        businessName,
+        activeSceneTitle,
+        urls: mockUrls,
+        seo,
+      });
       return NextResponse.json({
         success: true,
         businessName,
         category,
         urls: mockUrls,
         url: mockUrls[0] || null,
+        draftPostId,
         count: mockUrls.length,
         seo,
         quota: {
@@ -509,12 +567,24 @@ export async function POST(request: NextRequest) {
     const seo = await seoPromise;
     const newUsed = usedCount + generatedUrls.length;
 
+    // Auto-save the primary generated AI photo as a Draft in SocialPost so closing the modal
+    // preserves the image with full SEO metadata inside Media -> Not Posted (Drafts).
+    const draftPostId = await saveGeneratedPhotoDraft({
+      tenantId: user.tenantId,
+      userId: user.id,
+      businessName,
+      activeSceneTitle,
+      urls: generatedUrls,
+      seo,
+    });
+
     return NextResponse.json({
       success: true,
       businessName,
       category,
       urls: generatedUrls,
       url: generatedUrls[0] || null,
+      draftPostId,
       count: generatedUrls.length,
       seo,
       quota: {

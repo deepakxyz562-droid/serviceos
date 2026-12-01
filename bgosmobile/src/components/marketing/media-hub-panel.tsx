@@ -280,6 +280,8 @@ export function MediaHubPanel({
           city={gbpPlace.data?.place?.city || (gbpPlace.data?.tenantFallback as any)?.city || 'Patna'}
           phone={gbpPlace.data?.place?.phone || gbpPlace.data?.tenantFallback?.phone || undefined}
           logoUrl={gbpPlace.data?.googlePicture || undefined}
+          savedAiDrafts={draftPhotos}
+          onPhotoGenerated={() => photosRes.refresh()}
           onSelectTemplate={handleSelectTemplate}
           onPublished={async (msg) => {
             setStatusBanner(msg);

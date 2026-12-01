@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const { mockGetAuthUser, tenantStore, countStore } = vi.hoisted(() => ({
+const { mockGetAuthUser, tenantStore, countStore, mockSocialPostCreate } = vi.hoisted(() => ({
   mockGetAuthUser: vi.fn(),
   tenantStore: {
     id: 'tenant-quota-test',
@@ -13,6 +13,10 @@ const { mockGetAuthUser, tenantStore, countStore } = vi.hoisted(() => ({
     settingsJson: '{}',
   },
   countStore: { value: 0 },
+  mockSocialPostCreate: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+    id: 'draft-post-1',
+    ...data,
+  })),
 }));
 
 vi.mock('@/lib/auth', () => ({
@@ -40,6 +44,9 @@ vi.mock('@/lib/db', () => ({
     imageLibrary: {
       count: vi.fn(async () => countStore.value),
       create: vi.fn(async () => ({ id: 'img-1' })),
+    },
+    socialPost: {
+      create: mockSocialPostCreate,
     },
   },
 }));
@@ -106,6 +113,16 @@ describe('AI Image Generation Quota Policy (/api/social/designs/business-images/
 
     const data = await res.json();
     expect(data.success).toBe(true);
+    expect(data.draftPostId).toBe('draft-post-1');
+    expect(mockSocialPostCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          tenantId: 'tenant-quota-test',
+          status: 'draft',
+          gbpPostType: 'photo_media',
+        }),
+      }),
+    );
     expect(data.quota.tier).toBe('trial');
     expect(data.quota.used).toBe(4);
     expect(data.quota.remaining).toBe(1);

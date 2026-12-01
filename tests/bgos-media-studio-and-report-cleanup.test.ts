@@ -50,8 +50,8 @@ describe('Report Rank by Location, Media & AI Creative Studio UI Cleanups & Spee
     expect(sheet).toContain('{!selectedTemplate && !editingItem && pendingAssets.length === 0 ? (');
     expect(sheet).toContain('Studio photo already carries creative & caption');
 
-    // Bottom center Posts icon is clean post-add rather than sparkle
-    expect(tabsLayout).toContain("['marketing', 'Posts', 'post-add']");
+    // Bottom center Marketing icon uses post-add rather than sparkle
+    expect(tabsLayout).toContain("['marketing', 'Marketing', 'post-add']");
   });
 
   it('uses keyless Esri/OSM street tiles in GeoGridMap and left-aligns Home Add Lead & Book Appt cards', () => {

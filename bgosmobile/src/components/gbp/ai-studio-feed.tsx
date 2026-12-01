@@ -56,6 +56,16 @@ export interface StudioTemplateItem {
   platforms?: string[];
 }
 
+export interface SavedAiDraftItem {
+  id: string;
+  url: string;
+  title?: string | null;
+  description?: string | null;
+  tags?: string[];
+  createdAt?: string | null;
+  isAiGenerated?: boolean;
+}
+
 interface AiStudioFeedProps {
   businessName: string;
   industry: string;
@@ -63,6 +73,8 @@ interface AiStudioFeedProps {
   phone?: string;
   logoUrl?: string | null;
   embedded?: boolean;
+  savedAiDrafts?: SavedAiDraftItem[];
+  onPhotoGenerated?: () => void | Promise<void>;
   onSelectTemplate: (template: StudioTemplateItem) => void;
   onPublished?: (message: string) => void | Promise<void>;
   onBack: () => void;
@@ -160,6 +172,8 @@ export function AiStudioFeed({
   city = 'Patna',
   phone,
   embedded = false,
+  savedAiDrafts = [],
+  onPhotoGenerated,
   onSelectTemplate,
   onPublished,
   onBack,
@@ -189,6 +203,8 @@ export function AiStudioFeed({
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [selectedAspectRatio, setSelectedAspectRatio] = useState<'4:5' | '1:1' | '9:16'>('4:5');
   const [generatedPhotoUrl, setGeneratedPhotoUrl] = useState<string | null>(null);
+  const [generatedDraftPostId, setGeneratedDraftPostId] = useState<string | null>(null);
+  const [localGeneratedPhotos, setLocalGeneratedPhotos] = useState<SavedAiDraftItem[]>([]);
   const [generatedSeo, setGeneratedSeo] = useState<{
     title: string;
     description: string;
@@ -460,6 +476,7 @@ export function AiStudioFeed({
         success: boolean;
         urls: string[];
         url?: string;
+        draftPostId?: string | null;
         seo?: {
           title: string;
           description: string;
@@ -515,21 +532,35 @@ export function AiStudioFeed({
 
       const finalUrl = res?.url || res?.urls?.[0];
       if (res?.success && finalUrl) {
+        const nextSeo = res.seo
+          ? res.seo
+          : {
+              title: `${params.sceneTitle || params.prompt.slice(0, 40)} | ${businessName}`,
+              description: `Quality ${industry} solutions at ${businessName}. Visit us in ${city} for expert service!`,
+              tags: [
+                `#${businessName.replace(/[^a-zA-Z0-9]/g, '')}`,
+                `#${industry.replace(/[^a-zA-Z0-9]/g, '')}`,
+                `#TopRated`,
+              ],
+            };
+        const draftId = typeof res.draftPostId === 'string' && res.draftPostId.trim() ? res.draftPostId : null;
         setGeneratedPhotoUrl(finalUrl);
-        if (res.seo) {
-          setGeneratedSeo(res.seo);
-        } else {
-          setGeneratedSeo({
-            title: `${params.sceneTitle || params.prompt.slice(0, 40)} | ${businessName}`,
-            description: `Quality ${industry} solutions at ${businessName}. Visit us in ${city} for expert service!`,
-            tags: [
-              `#${businessName.replace(/[^a-zA-Z0-9]/g, '')}`,
-              `#${industry.replace(/[^a-zA-Z0-9]/g, '')}`,
-              `#TopRated`,
-            ],
-          });
-        }
+        setGeneratedDraftPostId(draftId);
+        setGeneratedSeo(nextSeo);
+        setLocalGeneratedPhotos((prev) => [
+          {
+            id: draftId || `local-${Date.now()}`,
+            url: finalUrl,
+            title: nextSeo.title,
+            description: nextSeo.description,
+            tags: nextSeo.tags,
+            createdAt: new Date().toISOString(),
+            isAiGenerated: true,
+          },
+          ...prev.filter((item) => item.url !== finalUrl),
+        ]);
         await fetchTemplates();
+        void onPhotoGenerated?.();
       } else {
         const errorDetail =
           res?.message || res?.error || 'Generation encountered an issue. Please try another prompt or style.';
@@ -576,6 +607,7 @@ export function AiStudioFeed({
             photos: [generatedPhotoUrl],
             photoUrl: generatedPhotoUrl,
             scheduleMode: 'instant',
+            ...(generatedDraftPostId ? { draftPostId: generatedDraftPostId } : {}),
           },
         },
       );
@@ -584,8 +616,11 @@ export function AiStudioFeed({
         throw new Error(res.error);
       }
 
+      const publishedUrl = generatedPhotoUrl;
       const channelNames = selectedPlatforms.map((p) => getPlatformMeta(p).shortLabel).join(', ');
       const successMsg = res?.message || `Photo published live to ${channelNames}.`;
+      setGeneratedDraftPostId(null);
+      setLocalGeneratedPhotos((prev) => prev.filter((item) => item.url !== publishedUrl));
       setCreateModalVisible(false);
       await onPublished?.(successMsg);
       Alert.alert('Photo Published', successMsg);
@@ -614,6 +649,35 @@ export function AiStudioFeed({
       aspectRatio: selectedAspectRatio,
       photoUrl: generatedPhotoUrl,
       platforms: selectedPlatforms,
+    });
+  };
+
+  const savedAiPhotos = useMemo(() => {
+    const merged: SavedAiDraftItem[] = [];
+    const seen = new Set<string>();
+    for (const item of [...localGeneratedPhotos, ...savedAiDrafts]) {
+      const cleanUrl = (item?.url || '').trim();
+      if (!cleanUrl || seen.has(cleanUrl)) continue;
+      seen.add(cleanUrl);
+      merged.push(item);
+      if (merged.length >= 12) break;
+    }
+    return merged;
+  }, [localGeneratedPhotos, savedAiDrafts]);
+
+  const handleSelectSavedDraft = (draft: SavedAiDraftItem) => {
+    setGeneratedPhotoUrl(draft.url);
+    setGeneratedDraftPostId(
+      draft.id && !draft.id.startsWith('lib-') && !draft.id.startsWith('local-') ? draft.id : null,
+    );
+    setGeneratedSeo({
+      title: draft.title?.trim() || `${businessName} AI Photo`,
+      description:
+        draft.description?.trim() ||
+        `Fresh commercial photography for ${businessName}. Visit us in ${city} today!`,
+      tags: Array.isArray(draft.tags) && draft.tags.length > 0
+        ? draft.tags
+        : [`#${businessName.replace(/[^a-zA-Z0-9]/g, '') || 'Business'}`, '#LocalBusiness'],
     });
   };
 
@@ -1118,7 +1182,7 @@ export function AiStudioFeed({
                   <Image source={{ uri: generatedPhotoUrl }} style={styles.generatedImagePreview} resizeMode="cover" />
                   <View style={styles.imageSuccessBadge}>
                     <MaterialIcons name="check-circle" size={14} color="#22C55E" />
-                    <Text style={styles.imageSuccessBadgeText}>WebP Optimized (~180 KB)</Text>
+                    <Text style={styles.imageSuccessBadgeText}>Saved to Media Drafts</Text>
                   </View>
                 </View>
               ) : (
@@ -1133,6 +1197,48 @@ export function AiStudioFeed({
                 </View>
               )}
             </View>
+
+            {/* Saved AI Drafts Quick Strip — ensures generated images stay recoverable after closing */}
+            {!generatingImages && savedAiPhotos.length > 0 && (
+              <View style={styles.savedDraftsSection}>
+                <View style={styles.savedDraftsHeader}>
+                  <Text style={styles.savedDraftsTitle}>
+                    Saved AI Photos ({savedAiPhotos.length})
+                  </Text>
+                  <Text style={styles.savedDraftsHint}>Tap any draft to preview, schedule, or post</Text>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.savedDraftsRow}
+                >
+                  {savedAiPhotos.map((draft) => {
+                    const isSelected = generatedPhotoUrl === draft.url;
+                    return (
+                      <Pressable
+                        key={draft.id || draft.url}
+                        onPress={() => handleSelectSavedDraft(draft)}
+                        accessibilityRole="button"
+                        accessibilityLabel={draft.title || 'Saved AI photo draft'}
+                        style={[
+                          styles.savedDraftThumbCard,
+                          isSelected && styles.savedDraftThumbCardActive,
+                        ]}
+                      >
+                        <Image
+                          source={{ uri: draft.url }}
+                          style={styles.savedDraftThumbImage}
+                          resizeMode="cover"
+                        />
+                        <Text style={styles.savedDraftThumbLabel} numberOfLines={1}>
+                          {draft.title || 'AI Draft'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
 
             {/* SEO Content Section (Reveals once generated) */}
             {generatedSeo && (
@@ -2139,5 +2245,51 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#009F50',
     textDecorationLine: 'underline',
+  },
+  savedDraftsSection: {
+    gap: 8,
+  },
+  savedDraftsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  savedDraftsTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  savedDraftsHint: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  savedDraftsRow: {
+    gap: 8,
+    paddingRight: 8,
+  },
+  savedDraftThumbCard: {
+    width: 82,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  savedDraftThumbCardActive: {
+    borderColor: '#009F50',
+  },
+  savedDraftThumbImage: {
+    width: '100%',
+    height: 76,
+    backgroundColor: '#F1F5F9',
+  },
+  savedDraftThumbLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#334155',
+    paddingHorizontal: 5,
+    paddingVertical: 4,
   },
 });
