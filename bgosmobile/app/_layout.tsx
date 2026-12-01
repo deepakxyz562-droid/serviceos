@@ -2,11 +2,12 @@ import '../src/lib/runtime-polyfills';
 import React, { useEffect, useRef } from 'react';
 import { Alert, AppState, Platform } from 'react-native';
 import * as Linking from 'expo-linking';
+import * as SplashScreen from 'expo-splash-screen';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
-import { MaterialIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import type { NotificationResponse } from 'expo-notifications';
 import { getNotificationsModule, isExpoGoRuntime } from '../src/lib/notifications-runtime';
 import {
@@ -18,11 +19,17 @@ import { apiRequest } from '../src/lib/api';
 import { autoSyncPushToken, enablePush, isPushPermissionGranted } from '../src/lib/push';
 import { useAuthStore } from '../src/stores/auth-store';
 import { RootErrorBoundary } from '../src/components/navigation/error-boundary';
-import { AnimatedSplash } from '../src/components/navigation/animated-splash';
 import BgosDesignFont from '../assets/fonts/BgosDesign-Regular.ttf';
 import BgosDesignBoldFont from '../assets/fonts/BgosDesign-Bold.ttf';
 import BgosEditorialFont from '../assets/fonts/BgosEditorial.ttf';
 import BgosDisplayFont from '../assets/fonts/BgosDisplay.ttf';
+
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+try {
+  SplashScreen.setOptions({ duration: 280, fade: true });
+} catch {
+  // Ignore on runtimes that do not implement SplashScreen.setOptions
+}
 
 try {
   const Notifications = getNotificationsModule();
@@ -46,6 +53,7 @@ try {
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     ...MaterialIcons.font,
+    ...MaterialCommunityIcons.font,
     BgosDesign: BgosDesignFont,
     BgosDesignBold: BgosDesignBoldFont,
     BgosEditorial: BgosEditorialFont,
@@ -58,10 +66,32 @@ export default function RootLayout() {
   const pushSyncedRef = useRef(false);
   const pendingDeepLinkRef = useRef<string | null>(null);
   const lastHandledUrlRef = useRef<string | null>(null);
+  const splashHiddenRef = useRef(false);
 
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
+
+  // Keep the single native splash screen pinned seamlessly until fonts & session settle.
+  useEffect(() => {
+    const hideNativeSplash = () => {
+      if (splashHiddenRef.current) return;
+      splashHiddenRef.current = true;
+      try {
+        SplashScreen.hide();
+      } catch {
+        void SplashScreen.hideAsync().catch(() => {});
+      }
+    };
+
+    if ((fontsLoaded || !!fontError) && !isLoading) {
+      hideNativeSplash();
+      return;
+    }
+
+    const fallbackTimer = setTimeout(hideNativeSplash, 3500);
+    return () => clearTimeout(fallbackTimer);
+  }, [fontsLoaded, fontError, isLoading]);
 
   // Listen for non-`/open` Universal / App Links (e.g. `bgos://reviews`).
   // Links targeting `bgos://open` or `https://bgos.site/open` mount `app/open.tsx` directly.
@@ -370,7 +400,6 @@ export default function RootLayout() {
           <Stack.Screen name="help" />
           <Stack.Screen name="settings" />
         </Stack>
-        <AnimatedSplash ready={(fontsLoaded || !!fontError) && !isLoading} />
       </RootErrorBoundary>
     </SafeAreaProvider>
   );

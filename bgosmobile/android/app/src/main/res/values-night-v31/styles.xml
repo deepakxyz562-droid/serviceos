@@ -1,7 +1,2 @@
 <resources>
-  <style name="Theme.App.SplashScreen" parent="AppTheme">
-    <item name="android:windowSplashScreenBackground">@color/splashscreen_background</item>
-    <item name="android:windowSplashScreenAnimatedIcon">@drawable/android12_splash_icon</item>
-    <item name="android:postSplashScreenTheme">@style/AppTheme</item>
-  </style>
 </resources>

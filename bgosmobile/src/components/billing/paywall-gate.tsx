@@ -133,8 +133,9 @@ export function PaywallGate({ children }: PaywallGateProps) {
   // Block guarded UI with a loading spinner until initial entitlement check resolves
   if (billingRes.loading && !billingRes.data) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' }}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F7FAF8', gap: 10 }}>
         <ActivityIndicator size="large" color={colors.brand} />
+        <Text style={{ fontSize: 13, fontWeight: '600', color: '#64748B' }}>Loading workspace...</Text>
       </View>
     );
   }
