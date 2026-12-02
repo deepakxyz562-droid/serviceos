@@ -128,6 +128,7 @@ function withAndroidReleaseOptimizations(config) {
         '    <item name="windowSplashScreenAnimatedIcon">@drawable/splashscreen_logo</item>',
         '    <item name="postSplashScreenTheme">@style/AppTheme</item>',
         '    <item name="android:windowSplashScreenBehavior">icon_preferred</item>',
+        '    <item name="android:forceDarkAllowed">false</item>',
         '  </style>',
       ].join('\n');
 

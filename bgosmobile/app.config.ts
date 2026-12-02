@@ -21,7 +21,7 @@ export default ({ config, projectRoot }: ConfigContext): any => {
   owner: process.env.EXPO_PUBLIC_EAS_OWNER || 'deepakchandra076',
   version: '1.0.0',
   icon: './assets/icon.png',
-  splash: { image: './assets/brand-mark.png', resizeMode: 'contain', backgroundColor: '#F7FAF8' },
+  splash: { image: './assets/splash-icon.png', resizeMode: 'contain', backgroundColor: '#F7FAF8' },
   orientation: 'portrait',
   scheme: SCHEME,
   userInterfaceStyle: 'light',
@@ -38,7 +38,7 @@ export default ({ config, projectRoot }: ConfigContext): any => {
   },
   android: {
     package: 'com.fieseros.bgos',
-    versionCode: 65,
+    versionCode: 66,
     googleServicesFile: './google-services.json',
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: '#F7FAF8' },
     compileSdkVersion: 37,
@@ -73,8 +73,8 @@ export default ({ config, projectRoot }: ConfigContext): any => {
       'expo-splash-screen',
       {
         backgroundColor: '#F7FAF8',
-        image: './assets/brand-mark.png',
-        imageWidth: 160,
+        image: './assets/splash-icon.png',
+        imageWidth: 180,
         resizeMode: 'contain',
       },
     ],

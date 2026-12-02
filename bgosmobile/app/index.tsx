@@ -206,6 +206,7 @@ const styles = StyleSheet.create({
   icon: {
     width: 96,
     height: 96,
+    borderRadius: 22,
     resizeMode: 'contain',
   },
   wordmark: {

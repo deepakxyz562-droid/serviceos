@@ -56,7 +56,7 @@ export function Brand({ large = false, light = false }: { large?: boolean; light
     return (
       <Image
         source={light ? primaryLogoLight : primaryLogo}
-        style={{ width: 154, height: 139, resizeMode: 'contain' }}
+        style={{ width: 210, height: 102, resizeMode: 'contain' }}
         accessibilityIgnoresInvertColors
         alt="BGOS — Grow your local business"
       />
