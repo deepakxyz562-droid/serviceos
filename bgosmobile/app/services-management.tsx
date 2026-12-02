@@ -323,10 +323,14 @@ export default function ServicesManagementScreen() {
       });
       invalidateResourceScope();
       await placeRes.refresh();
-      const warningMsg =
-        res.googleWarnings && res.googleWarnings.length > 0
-          ? `\n\nGoogle notice: ${res.googleWarnings[0]}`
-          : '';
+      const rawWarning = res.googleWarnings?.[0]?.trim() || '';
+      const compactWarning = rawWarning
+        ? (() => {
+            const firstLine = rawWarning.split(/\r?\n/)[0]?.trim() || rawWarning;
+            return firstLine.length > 220 ? `${firstLine.slice(0, 217)}…` : firstLine;
+          })()
+        : '';
+      const warningMsg = compactWarning ? `\n\nGoogle notice: ${compactWarning}` : '';
       const optimizedCount = structuredPayload.filter(
         (s) => s.description && s.description.length >= 140 && s.description.length <= 290
       ).length;

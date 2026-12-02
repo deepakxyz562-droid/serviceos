@@ -1969,10 +1969,10 @@ export interface GbpProfileUpdateInput {
 }
 
 export function formatGoogleServiceDescription(raw: string): string {
-  let clean = raw.replace(/\s+/g, ' ').trim();
+  const clean = raw.replace(/\s+/g, ' ').trim();
   if (!clean) return '';
-  if (clean.length <= 280) return clean;
-  const slice = clean.slice(0, 278);
+  if (clean.length <= 250) return clean;
+  const slice = clean.slice(0, 248);
   const lastStop = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '));
   if (lastStop >= 120) {
     return slice.slice(0, lastStop + 1).trim();
@@ -2197,8 +2197,16 @@ export async function updateGoogleBusinessProfile(
         resolvedCategoryId = 'gcid:software_company';
       }
 
+      const seenServiceNames = new Set<string>();
       const formattedItems = updates.serviceItems
-        .filter((s) => s.name && s.name.trim())
+        .filter((s) => {
+          const name = s.name?.trim();
+          if (!name) return false;
+          const key = name.toLowerCase();
+          if (seenServiceNames.has(key)) return false;
+          seenServiceNames.add(key);
+          return true;
+        })
         .slice(0, 40)
         .map((s) => {
           const desc = s.description ? formatGoogleServiceDescription(s.description) : '';
@@ -2209,9 +2217,8 @@ export async function updateGoogleBusinessProfile(
               : resolvedCategoryId
             : resolvedCategoryId;
 
-          // Business Information API v1 FreeFormServiceItem expects `category` (`gcid:...`), not v4 `categoryId`.
+          // Business Information API v1 `ServiceItem` accepts `freeFormServiceItem` / `structuredServiceItem` / `price` (no `isOffered` field).
           return {
-            isOffered: true,
             freeFormServiceItem: {
               category: itemCatId,
               label: {

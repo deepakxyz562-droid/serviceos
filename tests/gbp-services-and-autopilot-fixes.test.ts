@@ -189,6 +189,15 @@ describe('FieserOS Services Sync, GBP serviceItems API & Growth Autopilot Detect
           name: 'Custom Web Application Development',
           description: 'End-to-end web apps built for businesses in Patna with local SEO optimization.',
         },
+        {
+          name: 'custom web application development',
+          description: 'Duplicate entry with different casing should be ignored.',
+        },
+        {
+          name: 'Long Description Service',
+          description:
+            'Enterprise workflow automation and custom CRM engineering built for scaling local service companies across India. Includes automated customer onboarding, live Google Business Profile updates, invoicing pipelines, and dedicated engineering support every week.',
+        },
       ],
     });
 
@@ -200,6 +209,8 @@ describe('FieserOS Services Sync, GBP serviceItems API & Growth Autopilot Detect
     );
     expect(patchCall).toBeDefined();
     const sentBody = JSON.parse(String(patchCall![1]!.body));
+    expect(sentBody.serviceItems).toHaveLength(2);
+    expect('isOffered' in sentBody.serviceItems[0]).toBe(false);
     expect(sentBody.serviceItems[0].freeFormServiceItem).toEqual({
       category: 'gcid:software_company',
       label: {
@@ -209,6 +220,7 @@ describe('FieserOS Services Sync, GBP serviceItems API & Growth Autopilot Detect
       },
     });
     expect(sentBody.serviceItems[0].freeFormServiceItem.categoryId).toBeUndefined();
+    expect(sentBody.serviceItems[1].freeFormServiceItem.label.description.length).toBeLessThanOrEqual(250);
 
     const details = await fetchGoogleBusinessPlaceDetails(account);
     expect(details.serviceItems).toEqual([
