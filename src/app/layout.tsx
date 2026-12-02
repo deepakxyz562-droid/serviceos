@@ -79,13 +79,13 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: "/favicon.ico", sizes: "32x32" },
-      { url: "/favicon-16.png", sizes: "16x16", type: "image/png" },
-      { url: "/favicon.png", sizes: "32x32", type: "image/png" },
-      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/favicon.ico?v=20261202", sizes: "32x32" },
+      { url: "/favicon-16.png?v=20261202", sizes: "16x16", type: "image/png" },
+      { url: "/favicon.png?v=20261202", sizes: "32x32", type: "image/png" },
+      { url: "/icon-192.png?v=20261202", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png?v=20261202", sizes: "512x512", type: "image/png" },
     ],
-    shortcut: "/favicon.ico",
+    shortcut: "/favicon.ico?v=20261202",
     apple: [
       { url: "/icon-180.png", sizes: "180x180", type: "image/png" },
       { url: "/icon-167.png", sizes: "167x167", type: "image/png" },
