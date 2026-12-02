@@ -29,7 +29,7 @@ import {
 } from '@/lib/designs/multi-source-creative-engine';
 import { getSeasonalOccasions } from '@/lib/designs/visual-query-builder';
 import { normalizeCategoryContext } from '@/lib/designs/category-taxonomy';
-import { generateCategoryBlueprints, getGbpCategoryByNameOrAlias } from '@/lib/gbp/master-category-catalog';
+import { generateCategoryBlueprints } from '@/lib/gbp/master-category-catalog';
 import { generateStructuredLocalSeoPost } from '@/lib/gbp/seo-copy-generator';
 import { POSTER_TEMPLATES, type PosterTemplate } from '../../../../../../shared/poster-templates';
 import {
@@ -546,16 +546,7 @@ export async function GET(request: NextRequest) {
       `${businessName} ${effectiveCategoryText} ${rawServiceTokens.join(' ')}`
     );
 
-  const gbpCat = isTextureOrPaintBusiness
-    ? getGbpCategoryByNameOrAlias('Painting contractor') || getGbpCategoryByNameOrAlias(effectiveCategoryText)
-    : getGbpCategoryByNameOrAlias(effectiveCategoryText);
-
-  const baseTradeProducts =
-    gbpCat?.coreProducts && gbpCat.coreProducts.length > 0 ? gbpCat.coreProducts : [industry];
-  const tradeProducts =
-    realServiceNames.length > 0
-      ? Array.from(new Set([...realServiceNames, ...baseTradeProducts]))
-      : baseTradeProducts;
+  const tradeProducts = realServiceNames.length > 0 ? realServiceNames : [industry];
 
   const isMerchantTrade = (word: string): boolean => {
     return new RegExp(`\\b(${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\b`, 'i').test(

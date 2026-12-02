@@ -3,7 +3,6 @@ import { getAuthUser } from '@/lib/auth';
 import { callAI } from '@/lib/ai-client';
 import { db } from '@/lib/db';
 import { safeParseJsonObject } from '@/lib/gbp/seo-context';
-import { getGbpCategoryByNameOrAlias } from '@/lib/gbp/master-category-catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -151,32 +150,6 @@ async function generateDynamicServices({
   exclude?: string[];
 }) {
   const excludeLower = new Set(exclude.map((e) => e.toLowerCase()));
-
-  // 1. Check Master Category Catalog for instant (<1ms) initial load (skip when user explicitly clicks Refresh AI Ideas)
-  const masterCat = getGbpCategoryByNameOrAlias(category);
-  if (!refresh && masterCat && masterCat.coreProducts.length > 0) {
-    if (!query) {
-      return NextResponse.json({
-        services: masterCat.coreProducts,
-        category: masterCat.displayName,
-        businessName,
-        source: 'master_catalog',
-      });
-    }
-    // If user is searching within the category
-    const qLower = query.toLowerCase();
-    const matchedProducts = masterCat.coreProducts.filter((p) =>
-      p.toLowerCase().includes(qLower)
-    );
-    if (matchedProducts.length > 0) {
-      return NextResponse.json({
-        services: matchedProducts,
-        category: masterCat.displayName,
-        businessName,
-        source: 'master_catalog',
-      });
-    }
-  }
 
   try {
     const searchHint = searchTerms.length > 0

@@ -113,8 +113,9 @@ export async function GET(request: NextRequest) {
     const tenantId = user.tenantId;
 
     const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const geoGridCutoffMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
 
-    const [autoPlan, mediaPosts7d, allPosts, allReviews, tenant] = await Promise.all([
+    const [autoPlan, mediaPosts7d, allPosts, allReviews, tenant, recentGeoGridScan] = await Promise.all([
       buildAutoOptimizePlan(tenantId, { syncCompetitors: false }).catch(() => null),
       db.socialPost.count({ where: { tenantId, mediaUrls: { not: '[]' }, createdAt: { gte: since7d } } }).catch(() => 0),
       db.socialPost.findMany({
@@ -142,6 +143,15 @@ export async function GET(request: NextRequest) {
           publicSlug: true,
         },
       }),
+      (db as any).rankGridScan?.findFirst
+        ? (db as any).rankGridScan
+            .findFirst({
+              where: { tenantId, scanType: 'maps_grid' },
+              orderBy: { createdAt: 'desc' },
+              select: { id: true, createdAt: true, keyword: true, avgRank: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
     ]);
 
     const audit = autoPlan?.audit ?? (await computeGbpAudit(tenantId).catch(() => null));
@@ -230,6 +240,20 @@ export async function GET(request: NextRequest) {
     try {
       tenantSettings = JSON.parse(tenant?.settingsJson || '{}');
     } catch {}
+
+    const dbGridTime = recentGeoGridScan?.createdAt ? new Date(recentGeoGridScan.createdAt).getTime() : 0;
+    const storedScans: any[] = Array.isArray(tenantSettings.measuredGridScans)
+      ? tenantSettings.measuredGridScans
+      : [];
+    const latestStoredGridTime = storedScans.reduce((latest, scan) => {
+      const ts = scan?.date || scan?.createdAt ? new Date(scan.date || scan.createdAt).getTime() : 0;
+      return Number.isFinite(ts) && ts > latest ? ts : latest;
+    }, 0);
+    const hasRecentGeoGridScan =
+      (Number.isFinite(dbGridTime) && dbGridTime >= geoGridCutoffMs) ||
+      latestStoredGridTime >= geoGridCutoffMs ||
+      Boolean(recentGeoGridScan?.id && !recentGeoGridScan?.createdAt) ||
+      (storedScans.length > 0 && latestStoredGridTime === 0);
 
     let waConfigPhone = '';
     try {
@@ -462,6 +486,7 @@ export async function GET(request: NextRequest) {
         phaseDays: 'Days 1–7',
         cta: 'Review AI Description',
         actionType: 'auto_optimize_seo',
+        stepId: 'description',
       });
     }
 
@@ -540,6 +565,7 @@ export async function GET(request: NextRequest) {
         phaseDays: 'Days 1–7',
         cta: 'Add Categories',
         actionType: 'auto_optimize_seo',
+        stepId: 'categories',
       });
     }
 
@@ -553,9 +579,11 @@ export async function GET(request: NextRequest) {
       confidence: 4,
       effort: 1,
       title: '5km Geo-Grid & Competitor Spy Scan',
-      finding: 'Audit your local Google Maps rankings across a 5km radius to discover competitor gaps.',
+      finding: hasRecentGeoGridScan
+        ? 'Recent 5km Geo-Grid scan completed — Maps coverage and competitor ranks updated.'
+        : 'Audit your local Google Maps rankings across a 5km radius to discover competitor gaps.',
       evidence: 'See exact rank positions #1-#20 across multiple GPS coordinates and analyze top competitors.',
-      status: 'ready_for_review',
+      status: hasRecentGeoGridScan ? 'completed' : 'ready_for_review',
       executionMode: 'automatic_preparation',
       phase: 'visibility',
       phaseDays: 'Days 31–60',
@@ -672,13 +700,18 @@ export async function GET(request: NextRequest) {
         phase: 3,
         title: 'Days 31–60: Expand Visibility',
         objective: 'Discover keyword search demand, localized 300-char service descriptions, and Geo-Grid rank monitoring.',
-        status: (hasServices && uncoveredSearchTerms.length === 0) ? 'completed' : 'in_progress',
+        status: (hasServices && uncoveredSearchTerms.length === 0 && hasRecentGeoGridScan) ? 'completed' : 'in_progress',
         itemsCount: 5,
-        completedCount: (hasServices ? 2 : 1) + (uncoveredSearchTerms.length === 0 ? 1 : 0),
+        completedCount:
+          (!autopilotActions.some((a) => a.id === 'categories_and_services') ? 1 : 0) +
+          (uncoveredSearchTerms.length === 0 ? 1 : 0) +
+          (hasRecentGeoGridScan ? 1 : 0) +
+          (hasDesc || state.dismissed.includes('business_description') || state.dismissed.includes('optimized_description') ? 1 : 0) +
+          1,
         tasks: [
           { id: 't_svc', label: '140–280 char localized service descriptions', done: !autopilotActions.some((a) => a.id === 'categories_and_services'), cta: 'Auto-Write', actionType: 'add_services' },
           { id: 't_kw', label: 'Target top nearby search queries in profile', done: !autopilotActions.some((a) => a.id === 'local_keywords'), cta: 'Optimize', actionType: 'add_services' },
-          { id: 't_grid', label: '5km Geo-Grid rank & competitor spy scan', done: false, cta: 'Scan Grid', actionType: 'scan_grid' },
+          { id: 't_grid', label: '5km Geo-Grid rank & competitor spy scan', done: hasRecentGeoGridScan, cta: 'Scan Grid', actionType: 'scan_grid' },
           { id: 't_desc', label: '750-char SEO description with city name', done: hasDesc || state.dismissed.includes('business_description') || state.dismissed.includes('optimized_description'), cta: 'AI Description', actionType: 'auto_optimize_seo' },
           { id: 't_nap', label: 'Website NAP (Name, Address, Phone) consistency', done: true },
         ],
@@ -1021,6 +1054,8 @@ export async function POST(request: NextRequest) {
       });
       const scoreDiff = result.scoreAfter - result.scoreBefore;
       const scoreNote = scoreDiff > 0 ? ` (+${scoreDiff}% SEO boost)` : '';
+      invalidatePlacePayloadCacheForTenant(user.tenantId);
+      invalidateBootstrapCache(user.tenantId);
       return NextResponse.json({
         ...result,
         message: `Applied ${result.appliedSteps.length} SEO fix(es)${result.syncedToGoogle ? ' and synced to Google Business Profile' : ''}.${scoreNote}`,
@@ -1053,7 +1088,10 @@ export async function POST(request: NextRequest) {
             ? 'Dedicated GBP landing page'
             : stepId === 'description'
               ? 'Local SEO description'
-              : stepId.replace('_', ' ');
+              : stepId === 'categories'
+                ? 'Secondary categories'
+                : stepId.replace('_', ' ');
+      invalidatePlacePayloadCacheForTenant(user.tenantId);
       invalidateBootstrapCache(user.tenantId);
       const scoreDiff = result.scoreAfter - result.scoreBefore;
       const scoreNote = scoreDiff > 0 ? ` (+${scoreDiff}% SEO boost)` : '';
@@ -1346,6 +1384,7 @@ export async function POST(request: NextRequest) {
         }).catch((err) => console.warn('[sendBgosGbpUpdatePendingEmail error]:', err));
       }
 
+      invalidatePlacePayloadCacheForTenant(user.tenantId);
       invalidateBootstrapCache(user.tenantId);
       return NextResponse.json({
         success: true,

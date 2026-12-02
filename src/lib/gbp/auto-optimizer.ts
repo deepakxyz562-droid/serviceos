@@ -10,8 +10,13 @@ import { generateLocalizedServiceDescriptions } from '@/lib/gbp/service-optimize
 import { buildCompetitorGapSummary, type CompetitorSpyProfile } from '@/lib/gbp/competitor-spy';
 import { ensureFreshCompetitorIntelligence } from '@/lib/gbp/competitor-intelligence';
 import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
-import { updateGoogleBusinessProfile } from '@/lib/social/adapters/googlebusiness';
+import {
+  resolveGoogleCategoryRefs,
+  searchGoogleCategories,
+  updateGoogleBusinessProfile,
+} from '@/lib/social/adapters/googlebusiness';
 import { invalidatePlacePayloadCache } from '@/app/api/gbp/place/route';
+import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
 import { applyHostedOrActivationSeoFix } from '@/lib/seo/website-audit';
 import {
   resolveTenantPublicUrls,
@@ -384,10 +389,11 @@ export async function buildAutoOptimizePlan(
         .slice(0, 5)
     : [];
 
+  const primaryCityToken = city ? city.split(',')[0].trim().toLowerCase() : '';
   const servicesNeedingSeo = services.filter(
     (s) =>
       !isServiceSeoDescriptionOptimal(s.description) ||
-      (city && !s.description.toLowerCase().includes(city.toLowerCase())) ||
+      (primaryCityToken && !s.description.toLowerCase().includes(primaryCityToken)) ||
       !s.syncedToGoogle,
   );
 
@@ -596,6 +602,7 @@ export async function rollbackAutoOptimize(tenantId: string) {
     },
   });
   invalidatePlacePayloadCache(tenantId);
+  invalidateBootstrapCache(tenantId);
   const auditAfter = await computeGbpAudit(tenantId);
   return {
     success: true as const,
@@ -604,6 +611,105 @@ export async function rollbackAutoOptimize(tenantId: string) {
     scoreAfter: auditAfter.score,
     gradeAfter: auditAfter.grade,
   };
+}
+
+async function discoverDynamicSecondaryCategories(params: {
+  tenantId: string;
+  businessName: string;
+  primaryCategory: string;
+  city: string;
+  services: string[];
+  existingCategories: string[];
+  regionCode: string;
+  maxCount: number;
+  accessToken?: string;
+}): Promise<string[]> {
+  if (params.maxCount <= 0) return [];
+
+  const blocked = new Set(
+    [params.primaryCategory, ...params.existingCategories]
+      .map((c) => c.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const picked: string[] = [];
+  const addCandidate = (raw?: string) => {
+    const clean = (raw || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (blocked.has(key)) return;
+    blocked.add(key);
+    picked.push(clean);
+  };
+
+  // Tier 1: Query live Google Business Information Categories API using business category/service terms
+  if (params.accessToken) {
+    const searchSeeds = Array.from(
+      new Set(
+        [params.primaryCategory, ...params.services.slice(0, 2)]
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 3),
+      ),
+    ).slice(0, 3);
+
+    for (const seed of searchSeeds) {
+      if (picked.length >= params.maxCount) break;
+      const liveMatches = await searchGoogleCategories(params.accessToken, seed, params.regionCode);
+      for (const m of liveMatches) {
+        addCandidate(m.displayName);
+        if (picked.length >= params.maxCount) break;
+      }
+    }
+  }
+
+  // Tier 2: Dynamic AI recommendation grounded on merchant context & verified against Google Categories API
+  if (picked.length < params.maxCount) {
+    try {
+      const prompt = `You are a Google Business Profile local SEO category expert.
+Business: "${params.businessName}"
+Primary Category: "${params.primaryCategory}"
+Location: "${params.city}"
+Existing Secondary Categories: ${params.existingCategories.join(', ') || 'None'}
+Key Services: ${params.services.slice(0, 8).join(', ') || params.primaryCategory}
+
+Return a JSON array of ${Math.min(4, params.maxCount + 1)} exact, official Google Business Profile secondary category titles that complement "${params.primaryCategory}".
+Rules:
+1. Exclude "${params.primaryCategory}" and any existing secondary categories.
+2. Output ONLY official Google Business Profile category names — no explanations, no markdown fences.`;
+
+      const aiRes = await callAI({
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.2,
+        usageContext: { tenantId: params.tenantId, feature: 'gbp_secondary_category_discovery' },
+      });
+      const raw = (aiRes?.content || '').replace(/```json/gi, '').replace(/```/g, '').trim();
+      const match = raw.match(/\[[\s\S]*\]/);
+      const parsed = JSON.parse(match ? match[0] : raw);
+      const aiCandidates = Array.isArray(parsed)
+        ? parsed.map((c) => String(c || '').trim()).filter(Boolean)
+        : [];
+
+      if (aiCandidates.length > 0 && params.accessToken) {
+        const { resolved } = await resolveGoogleCategoryRefs(
+          params.accessToken,
+          aiCandidates,
+          params.regionCode,
+        );
+        for (const item of resolved) {
+          addCandidate(item.displayName);
+          if (picked.length >= params.maxCount) break;
+        }
+      } else {
+        for (const candidate of aiCandidates) {
+          addCandidate(candidate);
+          if (picked.length >= params.maxCount) break;
+        }
+      }
+    } catch {
+      // Non-fatal: return whatever live Google categories were matched
+    }
+  }
+
+  return picked.slice(0, params.maxCount);
 }
 
 export async function executeAutoOptimize(
@@ -654,6 +760,8 @@ export async function executeAutoOptimize(
   const appliedMasks: string[] = [];
   let nextDescription: string | undefined;
 
+  const googleAccount = await prepareGoogleAccount(tenantId, opts.locationId).catch(() => null);
+
   // 1. SEO Business Description
   if (selectedSteps.has('description')) {
     nextDescription = await generateSearchTermBusinessDescription({
@@ -670,12 +778,33 @@ export async function executeAutoOptimize(
     appliedSteps.push('description');
   }
 
-  // 2. Missing Competitor Secondary Categories
-  if (selectedSteps.has('categories') && plan.suggestedCategories.length > 0) {
-    const mergedCats = [...(plan.seoCtx?.additionalCategories || []), ...plan.suggestedCategories].slice(0, 9);
-    freshSettings.additionalCategories = mergedCats;
-    googlePayload.additionalCategories = mergedCats;
-    appliedSteps.push('categories');
+  // 2. Secondary Categories (competitor-backed first, then live Google Categories + AI fallback)
+  let categoriesApplied: string[] = [];
+  if (selectedSteps.has('categories')) {
+    const existingCats = plan.seoCtx?.additionalCategories || [];
+    const remainingSlots = Math.max(0, 9 - existingCats.length);
+    categoriesApplied = [...plan.suggestedCategories];
+
+    if (categoriesApplied.length === 0 && existingCats.length < 2 && remainingSlots > 0) {
+      categoriesApplied = await discoverDynamicSecondaryCategories({
+        tenantId,
+        businessName: plan.businessName,
+        primaryCategory: plan.category,
+        city: plan.city,
+        services: plan.services.map((s) => s.name),
+        existingCategories: existingCats,
+        regionCode: (plan.tenant.country || 'IN').toUpperCase(),
+        maxCount: Math.min(3, Math.max(2 - existingCats.length, 1), remainingSlots),
+        accessToken: googleAccount?.accessToken,
+      });
+    }
+
+    if (categoriesApplied.length > 0) {
+      const mergedCats = Array.from(new Set([...existingCats, ...categoriesApplied])).slice(0, 9);
+      freshSettings.additionalCategories = mergedCats;
+      googlePayload.additionalCategories = mergedCats;
+      appliedSteps.push('categories');
+    }
   }
 
   // 3. Missing Competitor Attributes
@@ -744,7 +873,6 @@ export async function executeAutoOptimize(
   );
   if (pushToGoogle && hasGoogleMutations) {
     try {
-      const googleAccount = await prepareGoogleAccount(tenantId, opts.locationId);
       if (googleAccount?.accessToken) {
         const patchRes = await updateGoogleBusinessProfile(googleAccount, googlePayload);
         appliedMasks.push(...patchRes.appliedMasks);
@@ -825,13 +953,14 @@ export async function executeAutoOptimize(
   }
 
   invalidatePlacePayloadCache(tenantId);
+  invalidateBootstrapCache(tenantId);
   const auditAfter = await computeGbpAudit(tenantId);
 
   return {
     success: true as const,
     appliedSteps,
     upgradedServicesCount,
-    suggestedCategoriesApplied: selectedSteps.has('categories') ? plan.suggestedCategories : [],
+    suggestedCategoriesApplied: selectedSteps.has('categories') ? categoriesApplied : [],
     suggestedAttributesApplied: selectedSteps.has('attributes') ? plan.suggestedAttributes.map((a) => a.key) : [],
     generatedDescription: nextDescription,
     landingResult,

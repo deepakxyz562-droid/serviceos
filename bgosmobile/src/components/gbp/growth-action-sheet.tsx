@@ -18,6 +18,7 @@ import { PendingUpdateBanner } from './pending-update-banner';
 import { BookingLinkEditorContent } from './booking-link-modal';
 import type { PendingGoogleUpdate } from './types';
 import { apiRequest } from '../../lib/api';
+import { invalidateResourceScope } from '../../lib/resource-cache';
 
 export interface AutopilotGrowthActionItem {
   id: string;
@@ -50,6 +51,7 @@ export interface AutopilotGrowthActionItem {
     | 'scan_grid'
     | 'competitor_gap';
   readyCount?: number;
+  stepId?: string;
   whatsappUrl?: string;
   phone?: string;
   bookingUrl?: string;
@@ -184,6 +186,15 @@ export function GrowthActionSheet({
   const [activeBookingUrl, setActiveBookingUrl] = useState('');
 
   const [inAppNotice, setInAppNotice] = useState<{ title: string; message: string; type: 'success' | 'error' } | null>(null);
+  const [showCompletedActions, setShowCompletedActions] = useState(false);
+  const onRefreshRef = React.useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
+
+  useEffect(() => {
+    if (visible) {
+      void onRefreshRef.current();
+    }
+  }, [visible]);
 
   useEffect(() => {
     if (!inAppNotice) return;
@@ -210,6 +221,8 @@ export function GrowthActionSheet({
   const readinessScore = growthData?.readinessScore ?? 78;
   const readinessGrade = growthData?.readinessGrade ?? (readinessScore >= 80 ? 'A' : 'B');
   const autopilotActions = growthData?.autopilotActions || [];
+  const pendingAutopilotActions = autopilotActions.filter((a) => a.status !== 'completed');
+  const completedAutopilotActions = autopilotActions.filter((a) => a.status === 'completed');
   const totalApprovals = reviewItems.length + postItems.length;
 
   const defaultRoadmap: RoadmapPhase[] = [
@@ -253,7 +266,7 @@ export function GrowthActionSheet({
       tasks: [
         { id: 't_svc', label: '140–280 char localized service descriptions', done: !autopilotActions.some((a) => a.id === 'categories_and_services'), cta: 'Auto-Write', actionType: 'add_services' },
         { id: 't_kw', label: 'Target top nearby search queries in profile', done: !autopilotActions.some((a) => a.id === 'local_keywords'), cta: 'Optimize', actionType: 'add_services' },
-        { id: 't_grid', label: '5km Geo-Grid rank & competitor spy scan', done: false, cta: 'Scan Grid', actionType: 'scan_grid' },
+        { id: 't_grid', label: '5km Geo-Grid rank & competitor spy scan', done: !autopilotActions.some((a) => a.id === 'geogrid_scan' && a.status !== 'completed'), cta: 'Scan Grid', actionType: 'scan_grid' },
         { id: 't_desc', label: '750-char SEO description with city name', done: !autopilotActions.some((a) => a.id === 'business_description'), cta: 'AI Description', actionType: 'auto_optimize_seo' },
         { id: 't_nap', label: 'Website NAP (Name, Address, Phone) consistency', done: true },
       ],
@@ -329,12 +342,24 @@ export function GrowthActionSheet({
   const handleRunSeoStep = async (stepId: string) => {
     setApproving(`step_${stepId}`);
     try {
-      const res = await apiRequest<{ success: boolean; message?: string }>('/api/gbp/growth-actions', {
+      const res = await apiRequest<{
+        success: boolean;
+        message?: string;
+        syncedToGoogle?: boolean;
+        appliedSteps?: string[];
+        googleWarnings?: string[];
+      }>('/api/gbp/growth-actions', {
         method: 'POST',
         body: { action: 'apply_seo_step', stepId },
       });
-      showNotice('✓ Step Applied', res.message || `Applied ${stepId} to your profile.`, 'success');
+      invalidateResourceScope();
       await onRefresh();
+      const firstWarning = res.googleWarnings?.[0]?.split(/\r?\n/)[0]?.trim();
+      if (!res.syncedToGoogle && firstWarning) {
+        showNotice('Saved — Google Notice', firstWarning, 'error');
+      } else {
+        showNotice('✓ Step Applied', res.message || `Applied ${stepId} to your profile.`, 'success');
+      }
     } catch (e: any) {
       showNotice('Optimization Issue', e?.message || 'Could not apply step.', 'error');
     } finally {
@@ -460,12 +485,28 @@ export function GrowthActionSheet({
     const key = actionId || 'auto_write_all_services';
     setApproving(key);
     try {
-      const res = await apiRequest<{ success: boolean; services: any[]; syncedToGoogle: boolean; message: string }>('/api/gbp/growth-actions', {
+      const res = await apiRequest<{
+        success: boolean;
+        services: any[];
+        syncedToGoogle: boolean;
+        googleWarnings?: string[];
+        message: string;
+      }>('/api/gbp/growth-actions', {
         method: 'POST',
         body: { action: 'auto_write_all_services', pushToGoogle: true },
       });
-      showNotice('✓ Services Optimized', res.message || 'Generated 140–280 char localized SEO copy and synced to Google.', 'success');
+      invalidateResourceScope();
       await onRefresh();
+      const firstWarning = res.googleWarnings?.[0]?.split(/\r?\n/)[0]?.trim();
+      if (!res.syncedToGoogle && firstWarning) {
+        showNotice(
+          'Saved in BGOS — Google Notice',
+          `${res.message} (${firstWarning.length > 180 ? `${firstWarning.slice(0, 177)}…` : firstWarning})`,
+          'error',
+        );
+      } else {
+        showNotice('✓ Services Optimized', res.message || 'Generated 140–280 char localized SEO copy and synced to Google.', 'success');
+      }
     } catch (e: any) {
       showNotice('Service Optimization Issue', e?.message || 'Could not auto-write service copy.', 'error');
     } finally {
@@ -518,9 +559,13 @@ export function GrowthActionSheet({
       case 'approve_posts':
         await handleApproveSegment('posts');
         break;
-      case 'auto_optimize_seo':
-        await handleRunSeoStep('description');
+      case 'auto_optimize_seo': {
+        const targetStep =
+          action.stepId ||
+          (action.id === 'secondary_categories' ? 'categories' : 'description');
+        await handleRunSeoStep(targetStep);
         break;
+      }
       case 'add_services':
         await handleAutoWriteAllServices(action.id);
         break;
@@ -668,7 +713,7 @@ export function GrowthActionSheet({
             <View style={{ alignItems: 'center' }}>
               <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Action Plan</Text>
               <Text style={{ fontSize: 16, fontWeight: '900', color: colors.ink }}>
-                {autopilotActions.length} Actions
+                {pendingAutopilotActions.length} Actions
               </Text>
             </View>
             <View style={{ width: 1, backgroundColor: '#E2E8F0', marginVertical: 2 }} />
@@ -870,7 +915,7 @@ export function GrowthActionSheet({
             {/* 1. RECOMMENDED ACTIONS TAB */}
             {activeTab === 'actions' && (
               <View style={{ gap: 12 }}>
-                {autopilotActions.length === 0 ? (
+                {pendingAutopilotActions.length === 0 ? (
                   <View style={{ padding: 28, alignItems: 'center', gap: 10 }}>
                     <MaterialIcons name="verified" size={48} color="#16A34A" />
                     <Text style={{ fontSize: 15, fontWeight: '800', color: colors.ink }}>
@@ -881,12 +926,14 @@ export function GrowthActionSheet({
                     </Text>
                   </View>
                 ) : (
-                  autopilotActions.map((action) => {
+                  pendingAutopilotActions.map((action) => {
                     const isP0 = action.priorityLevel === 'P0';
                     const isCompleted = action.status === 'completed';
                     const isApprovingThis =
                       approving === action.id ||
-                      (action.actionType === 'add_services' && approving === 'auto_write_all_services');
+                      (action.actionType === 'add_services' && approving === 'auto_write_all_services') ||
+                      (action.actionType === 'auto_optimize_seo' &&
+                        approving === `step_${action.stepId || (action.id === 'secondary_categories' ? 'categories' : 'description')}`);
 
                     return (
                       <View
@@ -1025,6 +1072,64 @@ export function GrowthActionSheet({
                       </View>
                     );
                   })
+                )}
+
+                {completedAutopilotActions.length > 0 && (
+                  <View style={{ gap: 8, marginTop: 4 }}>
+                    <Pressable
+                      onPress={() => setShowCompletedActions((prev) => !prev)}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        backgroundColor: '#F0FDF4',
+                        borderWidth: 1,
+                        borderColor: '#BBF7D0',
+                        borderRadius: 12,
+                        paddingHorizontal: 12,
+                        paddingVertical: 9,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <MaterialIcons name="check-circle" size={16} color="#16A34A" />
+                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#15803D' }}>
+                          Completed Actions ({completedAutopilotActions.length})
+                        </Text>
+                      </View>
+                      <MaterialIcons
+                        name={showCompletedActions ? 'expand-less' : 'expand-more'}
+                        size={18}
+                        color="#15803D"
+                      />
+                    </Pressable>
+
+                    {showCompletedActions &&
+                      completedAutopilotActions.map((action) => (
+                        <View
+                          key={action.id}
+                          style={{
+                            backgroundColor: '#F8FAFC',
+                            borderRadius: 12,
+                            padding: 12,
+                            borderWidth: 1,
+                            borderColor: '#E2E8F0',
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 10,
+                          }}
+                        >
+                          <MaterialIcons name="verified" size={18} color="#16A34A" />
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.ink }}>
+                              {action.title}
+                            </Text>
+                            <Text style={{ fontSize: 11, color: '#64748B', marginTop: 1 }}>
+                              {action.finding}
+                            </Text>
+                          </View>
+                        </View>
+                      ))}
+                  </View>
                 )}
               </View>
             )}

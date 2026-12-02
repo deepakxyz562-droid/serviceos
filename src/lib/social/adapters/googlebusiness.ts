@@ -1987,7 +1987,38 @@ export interface GbpProfileUpdateResult {
   warnings: string[];
 }
 
-async function resolveGoogleCategoryRefs(
+/**
+ * Query Google Business Information API v1 for official categories matching `query`.
+ */
+export async function searchGoogleCategories(
+  accessToken: string,
+  query: string,
+  regionCode = 'IN',
+): Promise<Array<{ name: string; displayName: string }>> {
+  const clean = query.trim();
+  if (!accessToken || !clean) return [];
+  try {
+    const url = new URL(`${GBP_API_BASE}/categories`);
+    url.searchParams.set('regionCode', regionCode);
+    url.searchParams.set('languageCode', 'en');
+    url.searchParams.set('filter', `displayName=${clean}`);
+    url.searchParams.set('readMask', 'name,displayName');
+    const res = await fetch(url.toString(), {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => ({}))) as {
+      categories?: Array<{ name?: string; displayName?: string }>;
+    };
+    return (Array.isArray(data.categories) ? data.categories : [])
+      .filter((c): c is { name: string; displayName: string } => Boolean(c?.name && c?.displayName));
+  } catch {
+    return [];
+  }
+}
+
+export async function resolveGoogleCategoryRefs(
   accessToken: string,
   namesOrIds: string[],
   regionCode = 'IN',
@@ -2009,31 +2040,13 @@ async function resolveGoogleCategoryRefs(
       continue;
     }
 
-    try {
-      const url = new URL(`${GBP_API_BASE}/categories`);
-      url.searchParams.set('regionCode', regionCode);
-      url.searchParams.set('languageCode', 'en');
-      url.searchParams.set('filter', `displayName=${clean}`);
-      url.searchParams.set('readMask', 'name,displayName');
-      const res = await fetch(url.toString(), {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (res.ok) {
-        const data = (await res.json().catch(() => ({}))) as {
-          categories?: Array<{ name?: string; displayName?: string }>;
-        };
-        const list = Array.isArray(data.categories) ? data.categories : [];
-        const exact =
-          list.find((c) => c.displayName?.toLowerCase() === clean.toLowerCase()) || list[0];
-        if (exact?.name && !seen.has(exact.name)) {
-          seen.add(exact.name);
-          resolved.push({ name: exact.name, displayName: exact.displayName });
-          continue;
-        }
-      }
-    } catch {
-      // ignore lookup timeout, record unmatched
+    const list = await searchGoogleCategories(accessToken, clean, regionCode);
+    const exact =
+      list.find((c) => c.displayName.toLowerCase() === clean.toLowerCase()) || list[0];
+    if (exact?.name && !seen.has(exact.name)) {
+      seen.add(exact.name);
+      resolved.push({ name: exact.name, displayName: exact.displayName });
+      continue;
     }
     unmatched.push(clean);
   }

@@ -1,13 +1,21 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const h = vi.hoisted(() => ({
+  getAuthUser: vi.fn(),
+  prepareGoogleAccount: vi.fn(),
+  callAI: vi.fn(),
+}));
 
 vi.mock('@/lib/auth', () => ({
-  getAuthUser: vi.fn().mockResolvedValue({
-    id: 'user-1',
-    email: 'admin@fieseros.com',
-    tenantId: 'tenant-fieseros',
-    role: 'owner',
-  }),
+  getAuthUser: h.getAuthUser,
+}));
+vi.mock('@/lib/social/google-account-helper', () => ({
+  prepareGoogleAccount: h.prepareGoogleAccount,
+}));
+vi.mock('@/lib/ai-client', () => ({
+  callAI: h.callAI,
 }));
 
 import {
@@ -16,134 +24,100 @@ import {
   getGbpCategoryById,
   generateCategoryBlueprints,
 } from '@/lib/gbp/master-category-catalog';
-import { NextRequest } from 'next/server';
 
-describe('First-Class GBP Categories Architecture', () => {
-  it('instantly searches categories by prefix, token, and trade alias', () => {
-    // 1. Plywood search
-    const plyResults = searchGbpCategories('ply');
-    expect(plyResults.length).toBeGreaterThan(0);
-    expect(plyResults.some((c) => c.displayName === 'Plywood supplier')).toBe(true);
-
-    // 2. Sweet shop search
-    const sweetResults = searchGbpCategories('sweet');
-    expect(sweetResults.length).toBeGreaterThan(0);
-    expect(sweetResults.some((c) => c.displayName === 'Indian sweets shop')).toBe(true);
-
-    // 3. Saloon / Salon search
-    const salonResults = searchGbpCategories('saloon');
-    expect(salonResults.length).toBeGreaterThan(0);
-    expect(salonResults.some((c) => c.displayName === 'Beauty salon' || c.displayName === 'Hair salon')).toBe(true);
-
-    // 4. Solar search
-    const solarResults = searchGbpCategories('solar');
-    expect(solarResults.length).toBeGreaterThan(0);
-    expect(solarResults.some((c) => c.displayName === 'Solar energy contractor')).toBe(true);
-
-    // 5. CCTV search
-    const cctvResults = searchGbpCategories('cctv');
-    expect(cctvResults.length).toBeGreaterThan(0);
-    expect(cctvResults.some((c) => c.displayName === 'Security system supplier')).toBe(true);
+describe('Dynamic GBP Categories Architecture', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    h.getAuthUser.mockResolvedValue({
+      id: 'user-1',
+      email: 'admin@fieseros.com',
+      tenantId: 'tenant-fieseros',
+      role: 'owner',
+    });
+    h.prepareGoogleAccount.mockResolvedValue(null);
+    h.callAI.mockResolvedValue({ content: '' });
   });
 
-  it('resolves categories by common Indian SMB trade aliases', () => {
-    const plyShop = getGbpCategoryByNameOrAlias('ply shop');
-    expect(plyShop).toBeDefined();
-    expect(plyShop?.id).toBe('gcid:plywood_supplier');
+  it('dynamically synthesizes any category or GCID without static trade tables or hardcoded sample products', () => {
+    const dental = getGbpCategoryByNameOrAlias('Cosmetic dentist');
+    expect(dental).toBeDefined();
+    expect(dental?.id).toBe('gcid:cosmetic_dentist');
+    expect(dental?.displayName).toBe('Cosmetic dentist');
+    expect(dental?.pillar).toBe('health_medical_wellness');
+    expect(dental?.coreProducts).toEqual([]);
 
-    const mithai = getGbpCategoryByNameOrAlias('mithai shop');
-    expect(mithai).toBeDefined();
-    expect(mithai?.id).toBe('gcid:indian_sweets_shop');
+    const customById = getGbpCategoryById('gcid:abrasives_supplier');
+    expect(customById).toBeDefined();
+    expect(customById?.displayName).toBe('Abrasives supplier');
 
-    const saloon = getGbpCategoryByNameOrAlias('gents saloon');
-    expect(saloon).toBeDefined();
-    expect(saloon?.pillar).toBe('beauty_personal_care');
-
-    const ca = getGbpCategoryByNameOrAlias('ca firm');
-    expect(ca).toBeDefined();
-    expect(ca?.displayName).toBe('Chartered accountant');
+    // Empty query returns [] so API callers never short-circuit on fake static trades
+    expect(searchGbpCategories('')).toEqual([]);
   });
 
-  it('generates rich commercial creative blueprints with trade products and verified photos', () => {
-    // Test Plywood Supplier Blueprints
-    const plyBlueprints = generateCategoryBlueprints({
-      categoryOrTitle: 'Plywood supplier',
-      businessName: 'Shree Ram Plywood',
-      city: 'Patna',
-      phone: '+91 98765 43210',
+  it('builds dynamic creative blueprints solely from caller business context and real services without hardcoded city fallbacks', () => {
+    const blueprints = generateCategoryBlueprints({
+      categoryOrTitle: 'Cosmetic dentist',
+      businessName: 'BrightSmile Clinic',
+      city: 'Austin',
+      phone: '+1 512 555 0199',
+      realServices: ['Teeth Whitening', 'Porcelain Veneers'],
     });
 
-    expect(plyBlueprints.length).toBeGreaterThanOrEqual(3);
-    const plyPromo = plyBlueprints.find((b) => b.purpose === 'Promotion');
-    expect(plyPromo).toBeDefined();
-    expect(plyPromo?.headline).toContain('Marine Plywood');
-    expect(plyPromo?.bullets.some((b) => b.includes('IS:710 Marine Grade'))).toBe(true);
-    expect(plyPromo?.photoUrl).toMatch(/(\/images\/bgos\/templates\/|https?:\/\/)/);
-    expect(plyPromo?.photoUrl).not.toContain('photo-1605647540924-852290f6b0d5'); // Not the blonde woman!
+    expect(blueprints.length).toBeGreaterThanOrEqual(4);
+    expect(blueprints.some((b) => b.headline.includes('Teeth Whitening'))).toBe(true);
+    expect(blueprints.every((b) => !b.subtitle.includes('Patna'))).toBe(true);
 
-    // Test Indian Sweets Blueprints
-    const sweetBlueprints = generateCategoryBlueprints({
-      categoryOrTitle: 'Indian sweets shop',
-      businessName: 'Brijwasi Sweets',
-      city: 'Varanasi',
+    // Omitting city falls back to neutral "your area", never a hardcoded city
+    const neutral = generateCategoryBlueprints({
+      categoryOrTitle: 'Software company',
+      businessName: 'Acme Labs',
+    });
+    expect(neutral.every((b) => !b.subtitle.includes('Patna'))).toBe(true);
+    expect(neutral.some((b) => b.subtitle.includes('your area'))).toBe(true);
+  });
+
+  it('queries live Google v1/categories first in GET /api/gbp/categories before AI fallback', async () => {
+    h.prepareGoogleAccount.mockResolvedValue({
+      id: 'acc-1',
+      accessToken: 'tok-live-1',
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('/v1/categories')) {
+          return new Response(
+            JSON.stringify({
+              categories: [
+                { name: 'categories/gcid:software_company', displayName: 'Software company' },
+                { name: 'categories/gcid:computer_consultant', displayName: 'Computer consultant' },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response('{}', { status: 404 });
+      }),
+    );
+
+    const { GET } = await import('@/app/api/gbp/categories/route');
+    const res = await GET(new NextRequest('http://localhost:3000/api/gbp/categories?query=software'));
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.source).toBe('google_api');
+    expect(data.categories).toEqual(['Software company', 'Computer consultant']);
+  });
+
+  it('falls back to AI semantic synthesis when Google API is unavailable in GET /api/gbp/categories', async () => {
+    h.callAI.mockResolvedValue({
+      content: '["Dental clinic", "Cosmetic dentist", "Orthodontist"]',
     });
 
-    const sweetPromo = sweetBlueprints.find((b) => b.purpose === 'Promotion');
-    expect(sweetPromo).toBeDefined();
-    expect(sweetPromo?.headline).toContain('Pure Desi Ghee');
-    expect(sweetPromo?.bullets.some((b) => b.includes('Pure Desi Ghee'))).toBe(true);
-    expect(sweetPromo?.photoUrl).not.toContain('photo-1605647540924-852290f6b0d5');
-  });
-
-  it('serves master category dataset via /api/gbp/categories with sub-millisecond response', async () => {
     const { GET } = await import('@/app/api/gbp/categories/route');
-    const req = new NextRequest('http://localhost:3000/api/gbp/categories?query=ply');
-    const res = await GET(req);
-
+    const res = await GET(new NextRequest('http://localhost:3000/api/gbp/categories?query=dentist'));
     expect(res.status).toBe(200);
     const data = await res.json();
-    expect(data.source).toBe('master_catalog');
-    expect(data.categories).toBeDefined();
-    expect(data.categories).toContain('Plywood supplier');
-  });
-
-  it('resolves and autocompletes across the entire 4,000+ official GBP categories (Aadhaar center, Accountant, AC contractor, etc.)', async () => {
-    // 1. Aadhaar center
-    const aadharById = getGbpCategoryById('gcid:aadhar_center');
-    expect(aadharById).toBeDefined();
-    expect(aadharById?.displayName).toBe('Aadhaar center');
-
-    const aadharSearch = searchGbpCategories('aadhar');
-    expect(aadharSearch.length).toBeGreaterThan(0);
-    expect(aadharSearch[0].displayName.toLowerCase()).toContain('aadhaar');
-
-    // 2. Air conditioning contractor
-    const acContractor = getGbpCategoryByNameOrAlias('air conditioning contractor');
-    expect(acContractor).toBeDefined();
-    expect(acContractor?.id).toBe('gcid:air_conditioning_contractor');
-
-    const acSearch = searchGbpCategories('air cond', 5);
-    expect(acSearch.length).toBeGreaterThan(0);
-    expect(acSearch.some((c) => c.displayName.toLowerCase().includes('air conditioning'))).toBe(true);
-
-    // 3. Accountant
-    const accountant = getGbpCategoryByNameOrAlias('accountant');
-    expect(accountant).toBeDefined();
-    expect(accountant?.pillar).toBe('professional_legal_finance');
-
-    // 4. Abrasives supplier
-    const abrasive = getGbpCategoryById('abrasives_supplier');
-    expect(abrasive).toBeDefined();
-    expect(abrasive?.displayName).toBe('Abrasives supplier');
-
-    // 5. Test API route for official categories
-    const { GET } = await import('@/app/api/gbp/categories/route');
-    const req = new NextRequest('http://localhost:3000/api/gbp/categories?query=aadhar');
-    const res = await GET(req);
-
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.source).toBe('master_catalog');
-    expect(data.categories.some((c: string) => c.toLowerCase().includes('aadhaar'))).toBe(true);
+    expect(data.source).toBe('ai_dynamic');
+    expect(data.categories).toEqual(['Dental clinic', 'Cosmetic dentist', 'Orthodontist']);
   });
 });

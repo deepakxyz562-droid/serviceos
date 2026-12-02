@@ -18,6 +18,13 @@ const h = vi.hoisted(() => ({
     },
     socialPost: {
       count: vi.fn(),
+      findMany: vi.fn(),
+    },
+    rankGridScan: {
+      findFirst: vi.fn(),
+    },
+    trackedKeyword: {
+      findMany: vi.fn(),
     },
     booking: {
       findMany: vi.fn(),
@@ -89,6 +96,8 @@ import {
 } from '@/lib/social/adapters/googlebusiness';
 import { GET as getPublicServices } from '@/app/api/public/business/[slug]/services/route';
 import { GET as getBootstrap } from '@/app/api/bgos/dashboard/bootstrap/route';
+import { GET as getGrowthActions } from '@/app/api/gbp/growth-actions/route';
+import { buildAutoOptimizePlan, executeAutoOptimize } from '@/lib/gbp/auto-optimizer';
 
 describe('FieserOS Services Sync, GBP serviceItems API & Growth Autopilot Detection', () => {
   beforeEach(() => {
@@ -105,6 +114,9 @@ describe('FieserOS Services Sync, GBP serviceItems API & Growth Autopilot Detect
       { id: 'rev-1', rating: 5, comment: 'Great!', responseJson: '{}' },
     ]);
     h.db.socialPost.count.mockResolvedValue(4);
+    h.db.socialPost.findMany.mockResolvedValue([]);
+    h.db.rankGridScan.findFirst.mockResolvedValue(null);
+    h.db.trackedKeyword.findMany.mockResolvedValue([]);
     h.db.booking.findMany.mockResolvedValue([]);
     h.db.lead.count.mockResolvedValue(0);
     h.db.formResponse.count.mockResolvedValue(0);
@@ -324,5 +336,116 @@ describe('FieserOS Services Sync, GBP serviceItems API & Growth Autopilot Detect
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.services[0].description).toBe(fullDescription);
+  });
+
+  it('routes secondary_categories with stepId="categories", dynamically resolves Google categories without hardcoded lists, and marks geogrid_scan completed when scanned', async () => {
+    const fullCopy =
+      'FieserOS provides tailored software architecture and automation engineering in Patna with fast turnarounds, clear pricing, and dedicated local support for growing teams.';
+
+    h.db.tenant.findUnique.mockResolvedValue({
+      id: 't-fieseros',
+      name: 'FieserOS',
+      industry: 'Software company',
+      city: 'Patna, Bihar',
+      country: 'IN',
+      phone: '+918505945123',
+      address: '80 Murlichak, Patna, Bihar',
+      website: 'https://bgos.site/fieseros',
+      description: fullCopy,
+      businessHoursJson: JSON.stringify({ Monday: { open: true, openTime: '09:00', closeTime: '18:00' } }),
+      serviceAreasJson: JSON.stringify(['Patna']),
+      publicProfileEnabled: true,
+      claimed: true,
+      seoTitle: 'FieserOS — Software & Automation in Patna',
+      settingsJson: JSON.stringify({
+        additionalCategories: [],
+        bookingLink: 'https://bgos.site/fieseros/book',
+        seoServices: [
+          { id: '1', name: 'Web Development', description: fullCopy, syncedToGoogle: true },
+          { id: '2', name: 'CRM Automation', description: fullCopy, syncedToGoogle: true },
+          { id: '3', name: 'AI Chatbots', description: fullCopy, syncedToGoogle: true },
+        ],
+      }),
+      brandProfile: {
+        id: 'bp-1',
+        businessName: 'FieserOS',
+        industry: 'Software company',
+        location: 'Patna, Bihar',
+        serviceArea: 'Patna',
+        aiGeneratedSummary: fullCopy,
+      },
+    });
+    h.db.service.count.mockResolvedValue(3);
+    h.db.service.findMany.mockResolvedValue([]);
+    h.db.rankGridScan.findFirst.mockResolvedValue({
+      id: 'grid-1',
+      createdAt: new Date(),
+      keyword: 'software company Patna',
+      avgRank: 3.2,
+    });
+
+    const plan = await buildAutoOptimizePlan('t-fieseros', { syncCompetitors: false });
+    expect(plan.servicesNeedingSeo).toHaveLength(0);
+
+    const res = await getGrowthActions(new NextRequest('http://localhost/api/gbp/growth-actions'));
+    expect(res.status).toBe(200);
+    const data = await res.json();
+
+    const secondaryCatAction = data.autopilotActions.find((a: any) => a.id === 'secondary_categories');
+    expect(secondaryCatAction).toBeDefined();
+    expect(secondaryCatAction.stepId).toBe('categories');
+
+    const geoAction = data.autopilotActions.find((a: any) => a.id === 'geogrid_scan');
+    expect(geoAction?.status).toBe('completed');
+
+    const phase3 = data.roadmap.find((p: any) => p.phase === 3);
+    const tGrid = phase3?.tasks?.find((t: any) => t.id === 't_grid');
+    expect(tGrid?.done).toBe(true);
+
+    // Dynamic secondary category discovery queries live Google Business Information v1 /categories
+    h.prepareGoogleAccount.mockResolvedValue({
+      id: 'sa-1',
+      accountId: 'loc-fieseros-1',
+      accountName: 'accounts/acc-1',
+      accessToken: 'tok-live',
+      metadata: {
+        accountName: 'accounts/acc-1',
+        locationId: 'loc-fieseros-1',
+        locationName: 'accounts/acc-1/locations/loc-fieseros-1',
+      },
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/v1/categories')) {
+        return new Response(
+          JSON.stringify({
+            categories: [
+              { name: 'categories/gcid:software_company', displayName: 'Software company' },
+              { name: 'categories/gcid:computer_consultant', displayName: 'Computer consultant' },
+              { name: 'categories/gcid:website_designer', displayName: 'Website designer' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (init?.method === 'PATCH' && url.includes('updateMask=categories.additionalCategories')) {
+        return new Response(JSON.stringify({ name: 'locations/loc-fieseros-1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const optRes = await executeAutoOptimize('t-fieseros', {
+      steps: ['categories'],
+      syncCompetitors: false,
+      pushToGoogle: true,
+    });
+    expect(optRes.appliedSteps).toContain('categories');
+    expect(optRes.suggestedCategoriesApplied).toEqual(['Computer consultant', 'Website designer']);
+    expect(optRes.appliedMasks).toContain('categories.additionalCategories');
+    expect(h.db.tenant.update).toHaveBeenCalled();
   });
 });

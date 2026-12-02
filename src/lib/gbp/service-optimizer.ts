@@ -11,7 +11,6 @@ import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { updateGoogleBusinessProfile } from '@/lib/social/adapters/googlebusiness';
 import { invalidatePlacePayloadCache } from '@/app/api/gbp/place/route';
 import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
-import { getGbpCategoryByNameOrAlias } from '@/lib/gbp/master-category-catalog';
 
 export interface ServiceOptimizeItemInput {
   id?: string;
@@ -86,15 +85,43 @@ export async function generateLocalizedServiceDescriptions(params: {
     }));
   }
 
-  // If still empty, seed recommendations from verified master category catalog
+  // If still empty, dynamically infer core offerings from search terms / AI / category
   if (servicesInput.length === 0) {
-    const masterCat = getGbpCategoryByNameOrAlias(ctx.category || 'Local Services');
-    if (masterCat && masterCat.coreProducts.length > 0) {
-      servicesInput = masterCat.coreProducts.slice(0, 8).map((p) => ({
-        name: p,
-        category: masterCat.displayName,
-      }));
+    const cleanCat = (ctx.category || '').trim() || 'Local Services';
+    const seedNames: string[] = [];
+    try {
+      const seedPrompt = `Return a JSON array of 5 concise service/product titles typically offered by "${ctx.businessName}" (category: "${cleanCat}"${ctx.searchTerms.length > 0 ? `, search terms: ${ctx.searchTerms.slice(0, 6).map((s) => s.keyword).join(', ')}` : ''}). Return ONLY a valid JSON array of strings.`;
+      const seedRes = await callAI({
+        messages: [{ role: 'user', content: seedPrompt }],
+        temperature: 0.3,
+        usageContext: { tenantId: params.tenantId, feature: 'gbp_service_seed' },
+      });
+      const raw = (seedRes?.content || '').replace(/```json/gi, '').replace(/```/g, '').trim();
+      const match = raw.match(/\[[\s\S]*\]/);
+      const parsed = JSON.parse(match ? match[0] : raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          const cleanName = String(item || '').trim();
+          if (cleanName) seedNames.push(cleanName);
+        }
+      }
+    } catch {
+      // Fallback gracefully below if AI is unavailable
     }
+
+    if (seedNames.length === 0) {
+      for (const term of ctx.searchTerms.slice(0, 4)) {
+        if (term.keyword?.trim()) seedNames.push(term.keyword.trim());
+      }
+    }
+    if (seedNames.length === 0) {
+      seedNames.push(cleanCat);
+    }
+
+    servicesInput = seedNames.slice(0, 6).map((name) => ({
+      name,
+      category: cleanCat,
+    }));
   }
 
   const targets = servicesInput
