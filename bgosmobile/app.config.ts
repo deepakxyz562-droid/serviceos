@@ -38,7 +38,7 @@ export default ({ config, projectRoot }: ConfigContext): any => {
   },
   android: {
     package: 'com.fieseros.bgos',
-    versionCode: 64,
+    versionCode: 65,
     googleServicesFile: './google-services.json',
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: '#F7FAF8' },
     compileSdkVersion: 37,
