@@ -89,4 +89,35 @@ describe('Subscription & Entitlement Active Status Safety', () => {
     expect(result.status).toBe('trial');
     expect(result.trialDaysLeft).toBeGreaterThan(0);
   });
+
+  it('denies access when Subscription or ProductSubscription paid period has expired even if tenant.planStatus is still active', () => {
+    const now = new Date('2026-12-10T00:00:00Z');
+    const pastEnd = new Date('2026-12-01T00:00:00Z');
+    const result = evaluateBgosEntitlement({
+      tenant: {
+        plan: 'starter',
+        planStatus: 'active',
+        trialEndsAt: null,
+        planEndsAt: pastEnd,
+      },
+      subscription: {
+        plan: 'starter',
+        status: 'active',
+        endDate: pastEnd,
+        trialEndsAt: null,
+      },
+      productSubscription: {
+        plan: 'starter',
+        status: 'active',
+        currentPeriodEnd: pastEnd,
+        trialEndsAt: null,
+        billingSource: 'product',
+      },
+      now,
+    });
+
+    expect(result.entitled).toBe(false);
+    expect(result.isPaid).toBe(false);
+    expect(result.trialExpired).toBe(true);
+  });
 });

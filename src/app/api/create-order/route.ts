@@ -89,6 +89,8 @@ export async function POST(request: NextRequest) {
 
     let isIntroOffer = false;
     let introMonths = 0;
+    let introLabel = '';
+    let ongoingAmountPaise = amount;
     if (
       !externalMeta &&
       normalizedPlanCode === 'starter' &&
@@ -100,20 +102,23 @@ export async function POST(request: NextRequest) {
       const introEligible = authUser?.tenantId
         ? await isTenantEligibleForIntroOffer(authUser.tenantId)
         : true;
+      ongoingAmountPaise = launchOffer.effectiveStarterMonthlyInr * 100;
       if (wantsIntro && launchOffer.introActiveNow && introEligible) {
         isIntroOffer = true;
         introMonths = launchOffer.introMonths;
+        introLabel = `BGOS Starter (${launchOffer.introLabel})`;
         amount = launchOffer.introPriceInr * 100;
         notes.introOffer = 'true';
         notes.introMonths = String(launchOffer.introMonths);
+        notes.introAmountPaise = String(amount);
+        notes.ongoingAmountPaise = String(ongoingAmountPaise);
       } else {
-        amount = launchOffer.effectiveStarterMonthlyInr * 100;
+        amount = ongoingAmountPaise;
       }
     }
 
     const shouldUseRecurringSubscription =
       !externalMeta &&
-      !isIntroOffer &&
       body.recurring !== false &&
       currency === 'INR' &&
       amount >= 10000 && // exclude ₹1 verification micro-payments
@@ -128,23 +133,33 @@ export async function POST(request: NextRequest) {
           planCode: normalizedPlanCode,
           planName: normalizedPlanCode.charAt(0).toUpperCase() + normalizedPlanCode.slice(1),
           billingCycle,
-          amountPaise: amount,
+          amountPaise: isIntroOffer ? ongoingAmountPaise : amount,
           tenantId: authUser?.tenantId || notes.tenantId,
           customerEmail: authUser?.email || undefined,
           notes: {
             ...Object.fromEntries(Object.entries(notes).map(([k, v]) => [k, String(v ?? '')])),
             platform: 'bgos',
           },
+          ...(isIntroOffer
+            ? {
+                introAmountPaise: amount,
+                introMonths,
+                introLabel,
+              }
+            : {}),
         });
         return NextResponse.json({
           subscription_id: sub.subscriptionId,
           plan_id: sub.planId,
           short_url: sub.shortUrl,
           payment_link_url: sub.shortUrl,
-          amount,
+          amount: sub.amountPaise,
+          recurringAmount: sub.recurringAmountPaise,
           currency: 'INR',
           key_id: keyId,
           isRecurring: true,
+          isIntroOffer,
+          ...(isIntroOffer ? { introMonths } : {}),
         });
       } catch (subErr: any) {
         console.warn('[create-order] Subscription auto-pay creation failed, falling back to order:', subErr?.message || subErr);
@@ -244,6 +259,8 @@ export async function POST(request: NextRequest) {
       currency: order.currency,
       key_id: keyId,
       receipt: order.receipt,
+      isRecurring: false,
+      autoPayFallback: shouldUseRecurringSubscription,
       payment_link_url: paymentLinkUrl,
     });
   } catch (error: any) {

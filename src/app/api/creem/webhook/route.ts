@@ -143,6 +143,7 @@ export async function POST(request: NextRequest) {
         break;
       case 'subscription.updated':
       case 'subscription.renewed':
+      case 'subscription.paid':
         await handleSubscriptionUpdated(event);
         break;
       case 'subscription.canceled':
@@ -649,15 +650,40 @@ async function handleSubscriptionUpdated(event: NormalisedEvent) {
     (event.object.endDate as string | undefined);
   const newEndDate = periodEndRaw ? new Date(periodEndRaw) : null;
 
+  const prevEndMs = local.endDate ? new Date(local.endDate).getTime() : 0;
+  const nextEndMs = newEndDate && !Number.isNaN(newEndDate.getTime()) ? newEndDate.getTime() : 0;
+  const isRenewal =
+    newStatus === 'active' &&
+    (event.type === 'subscription.renewed' ||
+      event.type === 'subscription.paid' ||
+      (nextEndMs > prevEndMs && prevEndMs > 0));
+
   await db.subscription.update({
     where: { id: local.id },
     data: {
       status: newStatus,
-      ...(newEndDate && !Number.isNaN(newEndDate.getTime())
-        ? { endDate: newEndDate }
-        : {}),
+      ...(nextEndMs > 0 ? { endDate: newEndDate! } : {}),
+      ...(isRenewal ? { aiUsageCount: 0 } : {}),
     },
   });
+
+  if (isRenewal) {
+    await logBillingEvent({
+      tenantId: local.tenantId,
+      subscriptionId: local.id,
+      type: 'capture',
+      status: 'success',
+      amount: local.amount,
+      currency: local.currency || 'USD',
+      paymentProvider: 'creem',
+      description: `Creem subscription renewed (${event.type}): ${local.plan} (${local.billingCycle})`,
+      metadata: {
+        creemSubscriptionId: creemSubId,
+        eventType: event.type,
+        nextPeriodEnd: newEndDate ? newEndDate.toISOString() : null,
+      },
+    }).catch(() => {});
+  }
 
   // Sync tenant.planStatus for the major transitions.
   const tenantStatusMap: Record<string, string> = {

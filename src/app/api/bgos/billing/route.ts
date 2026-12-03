@@ -196,6 +196,11 @@ export async function GET(request: NextRequest) {
           razorpay: hasRazorpay,
           creem: hasCreem,
         },
+        customer: {
+          name: (user as any).name || access.tenant?.name || null,
+          email: user.email || null,
+          phone: access.tenant?.phone || null,
+        },
         portalEnabled: false,
       },
       { headers: { 'Cache-Control': 'private, no-store' } },
@@ -394,12 +399,10 @@ export async function POST(request: NextRequest) {
 
       const starterMonthlyInr = launchOffer.effectiveStarterMonthlyInr;
       const baseMonthlyInr = planCode === 'starter' ? starterMonthlyInr : chosenPlan.priceInr;
-      const inrMajor = isIntroOffer
-        ? launchOffer.introPriceInr
-        : billingCycle === 'yearly'
-          ? baseMonthlyInr * 10
-          : baseMonthlyInr;
-      const amountPaise = inrMajor * 100;
+      const ongoingInrMajor = billingCycle === 'yearly' ? baseMonthlyInr * 10 : baseMonthlyInr;
+      const ongoingAmountPaise = ongoingInrMajor * 100;
+      const introAmountPaise = isIntroOffer ? launchOffer.introPriceInr * 100 : 0;
+      const amountPaise = isIntroOffer ? introAmountPaise : ongoingAmountPaise;
       const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
       const notes: Record<string, string> = {
         tenantId: user.tenantId,
@@ -408,42 +411,55 @@ export async function POST(request: NextRequest) {
         billingCycle,
         platform: 'bgos',
         ...(isIntroOffer
-          ? { introOffer: 'true', introMonths: String(launchOffer.introMonths) }
+          ? {
+              introOffer: 'true',
+              introMonths: String(launchOffer.introMonths),
+              introAmountPaise: String(introAmountPaise),
+              ongoingAmountPaise: String(ongoingAmountPaise),
+            }
           : {}),
       };
 
-      // Primary path (standard plans only): Razorpay Recurring Subscription.
-      // Intro offers use a one-time order/link so Razorpay doesn't lock future months at the intro price.
-      if (!isIntroOffer) {
-        try {
-          const sub = await createRazorpaySubscription({
-            keyId: keyId!,
-            keySecret: keySecret!,
-            planCode,
-            planName: chosenPlan.name,
-            billingCycle,
-            amountPaise,
-            tenantId: user.tenantId,
-            customerEmail: user.email,
-            notes,
-          });
-          return NextResponse.json({
-            gateway: 'razorpay',
-            isRecurring: true,
-            subscription_id: sub.subscriptionId,
-            plan_id: sub.planId,
-            short_url: sub.shortUrl,
-            payment_link_url: sub.shortUrl,
-            amount: amountPaise,
-            currency: 'INR',
-            key_id: keyId,
-            plan: planCode,
-            planName: chosenPlan.name,
-            billingCycle,
-          });
-        } catch (subErr: any) {
-          console.warn('[bgos/billing] Razorpay Subscription fallback to one-time order:', subErr?.message || subErr);
-        }
+      // Primary path (all BGOS plans, including Intro Offer via start_at + upfront addon):
+      // Razorpay Recurring Subscription so UPI AutoPay / e-Mandate / Card mandate is active from Day 1.
+      try {
+        const sub = await createRazorpaySubscription({
+          keyId: keyId!,
+          keySecret: keySecret!,
+          planCode,
+          planName: chosenPlan.name,
+          billingCycle,
+          amountPaise: ongoingAmountPaise,
+          tenantId: user.tenantId,
+          customerEmail: user.email,
+          notes,
+          ...(isIntroOffer
+            ? {
+                introAmountPaise,
+                introMonths: launchOffer.introMonths,
+                introLabel: `BGOS ${chosenPlan.name} (${launchOffer.introLabel})`,
+              }
+            : {}),
+        });
+        return NextResponse.json({
+          gateway: 'razorpay',
+          isRecurring: true,
+          subscription_id: sub.subscriptionId,
+          plan_id: sub.planId,
+          short_url: sub.shortUrl,
+          payment_link_url: sub.shortUrl,
+          amount: sub.amountPaise,
+          recurringAmount: sub.recurringAmountPaise,
+          currency: 'INR',
+          key_id: keyId,
+          plan: planCode,
+          planName: chosenPlan.name,
+          billingCycle,
+          isIntroOffer,
+          ...(isIntroOffer ? { introMonths: launchOffer.introMonths } : {}),
+        });
+      } catch (subErr: any) {
+        console.warn('[bgos/billing] Razorpay Subscription fallback to one-time order:', subErr?.message || subErr);
       }
 
       // One-time order (used for Intro Offer and fallback if Subscriptions aren't enabled)
@@ -506,6 +522,8 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json({
         gateway: 'razorpay',
+        isRecurring: false,
+        autoPayFallback: true,
         order_id: order.id,
         amount: order.amount,
         currency: order.currency,

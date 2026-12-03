@@ -18,6 +18,14 @@ export interface CreateRazorpaySubscriptionInput extends RazorpayPlanInput {
   tenantId?: string;
   customerEmail?: string;
   notes?: Record<string, string>;
+  /**
+   * Optional upfront introductory offer charged immediately while deferring
+   * the ongoing plan auto-debit to `start_at = now + introMonths` months.
+   * Ensures UPI AutoPay / e-Mandate / Card mandate is created on Day 1.
+   */
+  introAmountPaise?: number;
+  introMonths?: number;
+  introLabel?: string;
 }
 
 export interface CreateRazorpaySubscriptionResult {
@@ -26,7 +34,21 @@ export interface CreateRazorpaySubscriptionResult {
   shortUrl: string | null;
   status: string;
   amountPaise: number;
+  recurringAmountPaise: number;
   currency: 'INR';
+  isIntroOffer?: boolean;
+  introMonths?: number;
+  startAt?: number | null;
+}
+
+/**
+ * Computes a future subscription start date `months` calendar months from `now`.
+ */
+export function computeStartAtAfterMonths(months: number, now = new Date()): Date {
+  const safeMonths = Math.max(1, Math.min(24, Math.floor(months)));
+  const d = new Date(now);
+  d.setMonth(d.getMonth() + safeMonths);
+  return d;
 }
 
 const cachedPlanIds = new Map<string, string>();
@@ -123,6 +145,20 @@ export async function createRazorpaySubscription(
   const planId = await getOrCreateRazorpayPlan(input);
   const auth = buildAuthHeader(input.keyId, input.keySecret);
 
+  const hasIntro =
+    typeof input.introAmountPaise === 'number' &&
+    Number.isFinite(input.introAmountPaise) &&
+    input.introAmountPaise >= 100 &&
+    typeof input.introMonths === 'number' &&
+    Number.isFinite(input.introMonths) &&
+    input.introMonths >= 1;
+
+  const introMonths = hasIntro ? Math.min(24, Math.floor(input.introMonths!)) : 0;
+  const introAmountPaise = hasIntro ? Math.round(input.introAmountPaise!) : 0;
+  const startAtSec = hasIntro
+    ? Math.floor(computeStartAtAfterMonths(introMonths).getTime() / 1000)
+    : null;
+
   const totalCount = input.billingCycle === 'yearly' ? 20 : 120;
   const notes: Record<string, string> = {
     ...(input.notes || {}),
@@ -131,7 +167,36 @@ export async function createRazorpaySubscription(
     billingCycle: input.billingCycle,
     platform: 'bgos',
     ...(input.tenantId ? { tenantId: input.tenantId } : {}),
+    ...(hasIntro
+      ? {
+          introOffer: 'true',
+          introMonths: String(introMonths),
+          introAmountPaise: String(introAmountPaise),
+          ongoingAmountPaise: String(input.amountPaise),
+        }
+      : {}),
   };
+
+  const payload: Record<string, any> = {
+    plan_id: planId,
+    total_count: totalCount,
+    quantity: 1,
+    customer_notify: 1,
+    notes,
+  };
+
+  if (hasIntro && startAtSec) {
+    payload.start_at = startAtSec;
+    payload.addons = [
+      {
+        item: {
+          name: input.introLabel || `BGOS ${input.planName} (${introMonths} Months Intro Offer)`,
+          amount: introAmountPaise,
+          currency: 'INR',
+        },
+      },
+    ];
+  }
 
   const subRes = await fetch('https://api.razorpay.com/v1/subscriptions', {
     method: 'POST',
@@ -139,13 +204,7 @@ export async function createRazorpaySubscription(
       Authorization: auth,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      plan_id: planId,
-      total_count: totalCount,
-      quantity: 1,
-      customer_notify: 1,
-      notes,
-    }),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(15_000),
   });
 
@@ -160,8 +219,10 @@ export async function createRazorpaySubscription(
     planId,
     shortUrl: typeof subJson.short_url === 'string' ? subJson.short_url : null,
     status: String(subJson.status || 'created'),
-    amountPaise: input.amountPaise,
+    amountPaise: hasIntro ? introAmountPaise : input.amountPaise,
+    recurringAmountPaise: input.amountPaise,
     currency: 'INR',
+    ...(hasIntro ? { isIntroOffer: true, introMonths, startAt: startAtSec } : {}),
   };
 }
 

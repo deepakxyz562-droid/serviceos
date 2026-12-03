@@ -443,6 +443,52 @@ export async function createCreemCheckoutSession(
   return { checkoutUrl, sessionId };
 }
 
+/**
+ * Best-effort cancellation of an existing Creem subscription (e.g. on plan upgrade
+ * or manual cancel auto-pay) so the customer is not double-billed next cycle.
+ */
+export async function cancelCreemSubscription(
+  subscriptionId: string,
+): Promise<{ cancelled: boolean; status: string; error?: string }> {
+  const cleanId = String(subscriptionId || '').trim();
+  if (!cleanId) return { cancelled: false, status: 'missing_id' };
+  const cfg = await getCreemConfig();
+  if (!cfg) return { cancelled: false, status: 'not_configured' };
+
+  try {
+    const res = await fetch(
+      `${getBaseUrl(cfg.apiKey, cfg.testMode)}/v1/subscriptions/${encodeURIComponent(cleanId)}/cancel`,
+      {
+        method: 'POST',
+        headers: {
+          'x-api-key': cfg.apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        cancelled: false,
+        status: 'error',
+        error: String(data?.message || data?.error || `HTTP ${res.status}`),
+      };
+    }
+    return {
+      cancelled: true,
+      status: String(data?.status || 'canceled'),
+    };
+  } catch (err: any) {
+    return {
+      cancelled: false,
+      status: 'error',
+      error: err?.message || 'Creem cancel request failed',
+    };
+  }
+}
+
 // ─── Webhook signature verification ──────────────────────────────────────────
 
 /**

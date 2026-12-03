@@ -246,6 +246,7 @@ function RazorpayCheckoutContent() {
   const [error, setError] = useState<string | null>(null);
   const [paymentSuccess, setPaymentSuccess] = useState<any>(null);
   const [paymentLinkUrl, setPaymentLinkUrl] = useState<string | null>(null);
+  const [autoPayFallback, setAutoPayFallback] = useState(false);
 
   const authHeaders: Record<string, string> = React.useMemo(
     () => ({
@@ -398,6 +399,7 @@ function RazorpayCheckoutContent() {
       if (orderData.payment_link_url) {
         setPaymentLinkUrl(orderData.payment_link_url);
       }
+      setAutoPayFallback(Boolean(orderData.autoPayFallback || (orderData.isRecurring === false && !orderData.subscription_id)));
 
       // Instant sandbox flow if test keys are used
       if (orderData.isSandbox) {
@@ -456,12 +458,15 @@ function RazorpayCheckoutContent() {
         process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ||
         'rzp_live_Tvlk7fEiubLEkh';
 
+      const isSub = Boolean(orderData.subscription_id);
       const options: Record<string, any> = {
         key: keyId,
         name: externalMeta ? externalMeta.brandName : 'BGOS / FieserOS',
         description: externalMeta
           ? `${externalMeta.brandName}${externalOrderId ? ` · Order ${externalOrderId}` : ''} · ₹${formattedPriceInr}`
-          : `${plan.name} (${billingCycle === 'yearly' ? 'Yearly Auto-Pay' : 'Monthly Auto-Pay'}) · ₹${formattedPriceInr}`,
+          : isSub
+            ? `${plan.name} (${billingCycle === 'yearly' ? 'Yearly Auto-Pay' : 'Monthly Auto-Pay'}) · ₹${formattedPriceInr}`
+            : `${plan.name} (One-Time Payment) · ₹${formattedPriceInr}`,
         theme: { color: '#009F50' },
         prefill: {
           name: userPrefill.name || '',
@@ -493,6 +498,7 @@ function RazorpayCheckoutContent() {
                 planCode,
                 billingCycle,
                 product,
+                ...(isStarterIntro ? { introOffer: true, introMonths: resolvedIntroMonths } : {}),
                 ...(externalOrderId ? { orderId: externalOrderId } : {}),
                 amount: amountPaise,
                 currency: 'INR',
@@ -713,7 +719,11 @@ function RazorpayCheckoutContent() {
                   <ShieldCheck className="size-5 text-[#009F50] shrink-0" />
                   <div>
                     <span className="font-bold">
-                      {isExternalProduct ? 'One-Time Instant Checkout' : 'UPI AutoPay & Card Auto-Renewal'}
+                      {isExternalProduct
+                        ? 'One-Time Instant Checkout'
+                        : autoPayFallback
+                          ? 'One-Time Payment (Auto-Pay Unavailable for This Order)'
+                          : 'UPI AutoPay & Card Auto-Renewal'}
                     </span>
                     <p className="text-[11px] text-emerald-700">Google Pay, PhonePe, Paytm, RuPay, Visa, MC</p>
                   </div>

@@ -43,6 +43,8 @@ export async function POST(request: NextRequest) {
       eventType === 'subscription.activated' ||
       eventType === 'subscription.charged' ||
       eventType === 'subscription.pending' ||
+      eventType === 'subscription.paused' ||
+      eventType === 'subscription.completed' ||
       eventType === 'subscription.halted' ||
       eventType === 'subscription.cancelled'
     ) {
@@ -84,23 +86,117 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ status: 'ignored', reason: 'tenant_not_found' });
       }
 
+      // Guard against stale/superseded subscriptions overwriting or cancelling a newer active plan
+      const latestTenantSub =
+        existingSub ||
+        (await db.subscription
+          .findFirst({ where: { tenantId }, orderBy: { createdAt: 'desc' } })
+          .catch(() => null));
+      const activeSubIdOnTenant =
+        latestTenantSub?.status === 'active' && latestTenantSub?.paypalSubscriptionId
+          ? String(latestTenantSub.paypalSubscriptionId)
+          : null;
+      const isSupersededSub = Boolean(
+        activeSubIdOnTenant && subId && activeSubIdOnTenant !== subId,
+      );
+
+      if (
+        eventType === 'subscription.halted' ||
+        eventType === 'subscription.cancelled' ||
+        eventType === 'subscription.paused' ||
+        eventType === 'subscription.completed'
+      ) {
+        if (isSupersededSub) {
+          return NextResponse.json({ status: 'ignored', reason: 'superseded_subscription' });
+        }
+      }
+
+      if (eventType === 'subscription.pending') {
+        if (!isSupersededSub) {
+          await logBillingEvent({
+            tenantId,
+            subscriptionId: latestTenantSub?.id ?? null,
+            type: 'fail',
+            status: 'pending',
+            paymentProvider: 'razorpay',
+            description: `Razorpay auto-pay pending retry (${subId || 'unknown'})`,
+            metadata: { razorpaySubscriptionId: subId, eventType },
+          }).catch(() => {});
+          try {
+            cache.invalidateByPrefix(`subscription:${tenantId}`);
+          } catch {}
+        }
+        return NextResponse.json({ status: 'ok', event: eventType });
+      }
+
       if (
         eventType === 'subscription.authenticated' ||
         eventType === 'subscription.activated' ||
         eventType === 'subscription.charged'
       ) {
+        if (isSupersededSub && latestTenantSub?.startDate) {
+          const subCreatedMs = Number(subEntity?.created_at || 0) * 1000;
+          const activeStartMs = new Date(latestTenantSub.startDate).getTime();
+          if (subCreatedMs > 0 && subCreatedMs + 60_000 < activeStartMs) {
+            // Stale older subscription attempted a renewal after upgrade — cancel it and ignore
+            const keyId = process.env.RAZORPAY_KEY_ID;
+            const keySecret = process.env.RAZORPAY_KEY_SECRET;
+            if (keyId && keySecret && subId) {
+              const { cancelRazorpaySubscription } = await import('@/lib/razorpay-subscriptions');
+              await cancelRazorpaySubscription(keyId, keySecret, subId, false).catch(() => {});
+            }
+            return NextResponse.json({ status: 'ignored', reason: 'superseded_subscription' });
+          }
+        }
+
+        // Skip duplicate activation work when subscription.authenticated fires without paymentId
+        // for a subscription that verify-payment already marked active
+        if (
+          eventType === 'subscription.authenticated' &&
+          !paymentEntity?.id &&
+          latestTenantSub?.status === 'active' &&
+          latestTenantSub?.paypalSubscriptionId === subId
+        ) {
+          return NextResponse.json({ status: 'ok', event: eventType, alreadyActive: true });
+        }
+
         const planCode = String(mergedNotes.planCode || mergedNotes.plan || existingSub?.plan || 'starter');
         const billingCycle =
           mergedNotes.billingCycle === 'yearly' || existingSub?.billingCycle === 'yearly'
             ? 'yearly'
             : 'monthly';
-        const amountPaise = Number(paymentEntity?.amount || 0);
+        const isIntroOffer = mergedNotes.introOffer === 'true';
+        const parsedIntroMonths = Number(mergedNotes.introMonths);
+        const introMonths =
+          isIntroOffer && Number.isFinite(parsedIntroMonths) && parsedIntroMonths >= 1
+            ? Math.floor(parsedIntroMonths)
+            : undefined;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const startAtSec = Number(subEntity?.start_at || 0);
+        const currentEndSec = Number(subEntity?.current_end || 0);
+        const periodEnd =
+          isIntroOffer && eventType !== 'subscription.charged' && startAtSec > nowSec + 3600
+            ? new Date(startAtSec * 1000)
+            : currentEndSec > nowSec
+              ? new Date(currentEndSec * 1000)
+              : undefined;
+        const amountPaise = Number(
+          paymentEntity?.amount ||
+            (isIntroOffer && eventType !== 'subscription.charged'
+              ? mergedNotes.introAmountPaise
+              : 0) ||
+            0,
+        );
 
         await activateBgosSubscription({
           tenantId,
           planCode,
           provider: 'razorpay',
           billingCycle,
+          ...(isIntroOffer && introMonths && eventType !== 'subscription.charged'
+            ? { periodMonths: introMonths, isIntroOffer: true }
+            : {}),
+          ...(periodEnd ? { periodEnd } : {}),
           currency: paymentEntity?.currency || 'INR',
           amount: amountPaise > 0 ? Math.round(amountPaise / 100) : undefined,
           providerSubscriptionId: subId,
@@ -122,8 +218,20 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ status: 'ok', event: eventType, activated: true });
       }
 
-      if (eventType === 'subscription.halted' || eventType === 'subscription.cancelled') {
-        const nextStatus = eventType === 'subscription.cancelled' ? 'cancelled' : 'past_due';
+      if (
+        eventType === 'subscription.halted' ||
+        eventType === 'subscription.cancelled' ||
+        eventType === 'subscription.paused' ||
+        eventType === 'subscription.completed'
+      ) {
+        const nextStatus =
+          eventType === 'subscription.cancelled'
+            ? 'cancelled'
+            : eventType === 'subscription.completed'
+              ? 'expired'
+              : eventType === 'subscription.paused'
+                ? 'suspended'
+                : 'past_due';
         if (existingSub) {
           await db.subscription
             .update({ where: { id: existingSub.id }, data: { status: nextStatus } })

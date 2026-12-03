@@ -49,6 +49,27 @@ function getPlanRank(plan: string | null | undefined): number {
   return BGOS_PLAN_RANK[normalized] ?? 0;
 }
 
+function isPaidPeriodExpired(
+  row: EntitlementSourceRow | null | undefined,
+  nowMs: number,
+): boolean {
+  if (!row) return false;
+  if (row.billingSource === 'legacy') return false;
+  const plan = normalizeBgosPlanCode(row.plan);
+  if (!plan || plan === 'free') return false;
+  const status = String(row.status || '').trim().toLowerCase();
+  if (['expired', 'cancelled', 'canceled', 'past_due', 'suspended'].includes(status)) {
+    return true;
+  }
+  if (status !== 'active') return false;
+  const periodEnd = toValidDate(row.currentPeriodEnd ?? row.endDate);
+  if (!periodEnd || periodEnd.getTime() > nowMs) return false;
+  const trialEnd = toValidDate(row.trialEndsAt);
+  const copiedFromTrial =
+    trialEnd !== null && Math.abs(periodEnd.getTime() - trialEnd.getTime()) <= 120_000;
+  return !copiedFromTrial;
+}
+
 function isSourcePaidActive(
   row: EntitlementSourceRow | null | undefined,
   nowMs: number,
@@ -154,10 +175,19 @@ export function evaluateBgosEntitlement(params: {
   // If multiple sources show an active paid status (for example when Tenant was upgraded
   // to Business while a legacy/trial Subscription row still says Starter), prefer the
   // highest active plan tier so upgrades are never masked by stale rows.
+  // However, if a real Subscription or ProductSubscription paid period has expired
+  // (or turned terminal: cancelled/past_due/expired), do NOT let a stale tenant.planStatus='active'
+  // row resurrect expired access indefinitely.
+  const hasAuthoritativeExpiredSub =
+    (prodRow && prodRow.billingSource !== 'legacy' ? isPaidPeriodExpired(prodRow, nowMs) : false) ||
+    (subRow ? isPaidPeriodExpired(subRow, nowMs) : false);
+
   const paidCandidates: EntitlementSourceRow[] = [];
   if (isSourcePaidActive(prodRow, nowMs, false) && prodRow) paidCandidates.push(prodRow);
   if (isSourcePaidActive(subRow, nowMs, false) && subRow) paidCandidates.push(subRow);
-  if (isSourcePaidActive(tenantRow, nowMs, true) && tenantRow) paidCandidates.push(tenantRow);
+  if (!hasAuthoritativeExpiredSub && isSourcePaidActive(tenantRow, nowMs, true) && tenantRow) {
+    paidCandidates.push(tenantRow);
+  }
   paidCandidates.sort((a, b) => getPlanRank(b.plan) - getPlanRank(a.plan));
   const paidCandidate = paidCandidates[0] ?? null;
 
@@ -225,8 +255,13 @@ export function evaluateBgosEntitlement(params: {
     toValidDate(subRow?.endDate) ??
     toValidDate(tenantRow?.currentPeriodEnd);
 
-  // If primary status was explicitly active on a paid plan, do not falsely report as expired trial
-  if (primaryStatus === 'active' && normalizeBgosPlanCode(effectivePrimary?.plan) !== 'free') {
+  // If primary status was explicitly active on a paid plan WITHOUT an expired billing period,
+  // do not falsely report as expired trial.
+  if (
+    !hasAuthoritativeExpiredSub &&
+    primaryStatus === 'active' &&
+    normalizeBgosPlanCode(effectivePrimary?.plan) !== 'free'
+  ) {
     return {
       entitled: true,
       isTrial: false,
@@ -247,7 +282,7 @@ export function evaluateBgosEntitlement(params: {
     trialExpired: true,
     trialDaysLeft: 0,
     status:
-      primaryStatus === 'trial'
+      primaryStatus === 'trial' || (primaryStatus === 'active' && hasAuthoritativeExpiredSub)
         ? 'expired'
         : primaryStatus || 'expired',
     plan: normalizeBgosPlanCode(effectivePrimary?.plan) || 'free',
@@ -565,6 +600,8 @@ export interface ActivateBgosSubscriptionInput {
   provider: 'razorpay' | 'creem';
   billingCycle?: 'monthly' | 'yearly';
   periodMonths?: number;
+  /** Optional authoritative period end from provider (e.g. Razorpay current_end or start_at). */
+  periodEnd?: Date | string | null;
   isIntroOffer?: boolean;
   currency?: string;
   amount?: number;
@@ -591,18 +628,24 @@ export async function activateBgosSubscription(input: ActivateBgosSubscriptionIn
 
   const cycle = input.billingCycle === 'yearly' ? 'yearly' : 'monthly';
   const now = new Date();
-  const endDate = new Date(now);
+  const explicitPeriodEnd = toValidDate(input.periodEnd);
+  const endDate =
+    explicitPeriodEnd && explicitPeriodEnd.getTime() > now.getTime()
+      ? explicitPeriodEnd
+      : new Date(now);
   const customMonths =
     typeof input.periodMonths === 'number' && Number.isFinite(input.periodMonths) && input.periodMonths >= 1
       ? Math.min(24, Math.floor(input.periodMonths))
       : null;
 
-  if (customMonths !== null) {
-    endDate.setMonth(endDate.getMonth() + customMonths);
-  } else if (cycle === 'yearly') {
-    endDate.setFullYear(endDate.getFullYear() + 1);
-  } else {
-    endDate.setMonth(endDate.getMonth() + 1);
+  if (!explicitPeriodEnd || explicitPeriodEnd.getTime() <= now.getTime()) {
+    if (customMonths !== null) {
+      endDate.setMonth(endDate.getMonth() + customMonths);
+    } else if (cycle === 'yearly') {
+      endDate.setFullYear(endDate.getFullYear() + 1);
+    } else {
+      endDate.setMonth(endDate.getMonth() + 1);
+    }
   }
 
   const defaultInr = isBgosPlan(effectivePlan) ? BGOS_PLANS[effectivePlan as BgosPlan].priceInr : 499;
@@ -658,6 +701,15 @@ export async function activateBgosSubscription(input: ActivateBgosSubscriptionIn
   }
 
   let subscriptionId: string | null = existingSub?.id ?? null;
+  const supersededSubscriptionIds = new Set<string>();
+  if (
+    input.providerSubscriptionId &&
+    existingSub?.paypalSubscriptionId &&
+    existingSub.paypalSubscriptionId !== input.providerSubscriptionId &&
+    ['active', 'past_due', 'trial'].includes(String(existingSub.status || '').toLowerCase())
+  ) {
+    supersededSubscriptionIds.add(String(existingSub.paypalSubscriptionId));
+  }
 
   if (existingSub) {
     await db.subscription.update({
@@ -726,6 +778,14 @@ export async function activateBgosSubscription(input: ActivateBgosSubscriptionIn
       const existingProdSub = await db.productSubscription
         .findUnique({ where: { workspaceId: wsId } })
         .catch(() => null);
+      if (
+        input.providerSubscriptionId &&
+        existingProdSub?.providerSubscriptionId &&
+        existingProdSub.providerSubscriptionId !== input.providerSubscriptionId &&
+        ['active', 'past_due', 'trial'].includes(String(existingProdSub.status || '').toLowerCase())
+      ) {
+        supersededSubscriptionIds.add(String(existingProdSub.providerSubscriptionId));
+      }
       if (existingProdSub) {
         await db.productSubscription.update({
           where: { workspaceId: wsId },
@@ -765,6 +825,40 @@ export async function activateBgosSubscription(input: ActivateBgosSubscriptionIn
     cache.invalidateByPrefix('subscription:');
   } catch {
     // best-effort
+  }
+
+  // Cancel any superseded recurring subscription so plan upgrades/switches never double-charge next month
+  if (supersededSubscriptionIds.size > 0) {
+    for (const oldSubId of supersededSubscriptionIds) {
+      try {
+        if (oldSubId.startsWith('sub_')) {
+          const keyId = process.env.RAZORPAY_KEY_ID;
+          const keySecret = process.env.RAZORPAY_KEY_SECRET;
+          if (keyId && keySecret) {
+            const { cancelRazorpaySubscription } = await import('@/lib/razorpay-subscriptions');
+            await cancelRazorpaySubscription(keyId, keySecret, oldSubId, false);
+          }
+        } else if (input.provider === 'creem') {
+          const { cancelCreemSubscription } = await import('@/lib/creem');
+          await cancelCreemSubscription(oldSubId);
+        }
+        await logBillingEvent({
+          tenantId: input.tenantId,
+          subscriptionId,
+          type: 'cancel',
+          status: 'success',
+          paymentProvider: input.provider,
+          description: `Cancelled superseded auto-pay subscription (${oldSubId}) after switching to ${effectivePlan.toUpperCase()}`,
+          metadata: {
+            supersededSubscriptionId: oldSubId,
+            newSubscriptionId: input.providerSubscriptionId ?? null,
+            newPlan: effectivePlan,
+          },
+        }).catch(() => {});
+      } catch (cancelErr) {
+        console.warn(`[activateBgosSubscription] Could not cancel superseded subscription ${oldSubId}:`, cancelErr);
+      }
+    }
   }
 
   await logBillingEvent({

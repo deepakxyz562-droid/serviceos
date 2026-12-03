@@ -189,6 +189,7 @@ export async function POST(request: NextRequest) {
       let resolvedIntroMonths = Number.isFinite(Number(bodyIntroMonths)) && Number(bodyIntroMonths) >= 1
         ? Math.floor(Number(bodyIntroMonths))
         : undefined;
+      let resolvedPeriodEnd: Date | undefined;
 
       const keyId = process.env.RAZORPAY_KEY_ID;
       const shouldQueryRazorpay =
@@ -196,6 +197,7 @@ export async function POST(request: NextRequest) {
         Boolean(keyId) &&
         (isExternalBridgeProduct(resolvedProduct) ||
           isPaymentLink ||
+          isSubscription ||
           resolvedIntroOffer ||
           !resolvedTenantId ||
           !resolvedPlanCode ||
@@ -217,6 +219,19 @@ export async function POST(request: NextRequest) {
                 resolvedPlanCode = subNotes.planCode || subNotes.plan;
               }
               if (subNotes.billingCycle === 'yearly') resolvedCycle = 'yearly';
+              if (subNotes.introOffer === 'true') resolvedIntroOffer = true;
+              if (subNotes.introMonths) {
+                const m = Number(subNotes.introMonths);
+                if (Number.isFinite(m) && m >= 1) resolvedIntroMonths = Math.floor(m);
+              }
+              const nowSec = Math.floor(Date.now() / 1000);
+              const startAtSec = Number(subEntity?.start_at || 0);
+              const currentEndSec = Number(subEntity?.current_end || 0);
+              if (resolvedIntroOffer && startAtSec > nowSec + 3600) {
+                resolvedPeriodEnd = new Date(startAtSec * 1000);
+              } else if (currentEndSec > nowSec) {
+                resolvedPeriodEnd = new Date(currentEndSec * 1000);
+              }
             }
           } catch {}
         }
@@ -291,6 +306,7 @@ export async function POST(request: NextRequest) {
           ...(resolvedIntroOffer && resolvedIntroMonths
             ? { periodMonths: resolvedIntroMonths, isIntroOffer: true }
             : {}),
+          ...(resolvedPeriodEnd ? { periodEnd: resolvedPeriodEnd } : {}),
           ...(verifiedAmountMajor ? { amount: verifiedAmountMajor } : {}),
           currency: 'INR',
           providerSubscriptionId: razorpay_subscription_id ? String(razorpay_subscription_id) : null,

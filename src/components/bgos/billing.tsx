@@ -86,6 +86,11 @@ type Billing = {
     razorpay: boolean;
     creem: boolean;
   };
+  customer?: {
+    name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+  };
 };
 
 const USD_PRICES: Record<string, number> = {
@@ -244,11 +249,23 @@ export function BgosBilling() {
           throw new Error('Could not load secure checkout script.');
         }
 
+        const customerPrefill = query.data?.customer;
         const options: Record<string, any> = {
           key: data.key_id || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_TuLATkapPzzHZc',
           name: 'BGOS / FieserOS',
-          description: `${data.planName || planCode} (${billingCycle === 'yearly' ? 'Yearly Auto-Pay' : 'Monthly Auto-Pay'})`,
+          description: data.autoPayFallback
+            ? `${data.planName || planCode} (One-Time Payment)`
+            : `${data.planName || planCode} (${billingCycle === 'yearly' ? 'Yearly Auto-Pay' : 'Monthly Auto-Pay'})`,
           theme: { color: '#009F50' },
+          ...(customerPrefill && (customerPrefill.name || customerPrefill.email || customerPrefill.phone)
+            ? {
+                prefill: {
+                  name: customerPrefill.name || '',
+                  email: customerPrefill.email || '',
+                  contact: customerPrefill.phone || '',
+                },
+              }
+            : {}),
           modal: {
             ondismiss: () => {
               setBusy(false);
@@ -276,7 +293,11 @@ export function BgosBilling() {
               });
               const verifyData = await verifyRes.json();
               if (verifyRes.ok && verifyData.success) {
-                toast.success('Payment verified! Plan activated successfully.');
+                toast.success(
+                  data.autoPayFallback
+                    ? 'Payment verified! Plan activated for this billing period (auto-pay fallback: one-time charge).'
+                    : 'Payment verified! Plan & auto-pay activated successfully.',
+                );
                 await query.refetch();
                 if (typeof window !== 'undefined') {
                   window.dispatchEvent(new Event('bgos:billing-updated'));

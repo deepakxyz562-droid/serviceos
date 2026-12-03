@@ -44,6 +44,11 @@ interface BillingResponse {
     razorpay: boolean;
     creem: boolean;
   };
+  customer?: {
+    name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+  };
   launchOffer?: {
     enabled: boolean;
     isActiveNow: boolean;
@@ -383,8 +388,15 @@ export function PaywallGate({ children }: PaywallGateProps) {
         if (opts?.introMonths) params.set('introMonths', String(opts.introMonths));
       }
       if (ticket) params.set('ticket', ticket);
-      if (user?.email) params.set('email', user.email);
-      if (user?.name) params.set('name', user.name);
+      if (user?.email || billingRes.data?.customer?.email) {
+        params.set('email', user?.email || billingRes.data?.customer?.email || '');
+      }
+      if (user?.name || billingRes.data?.customer?.name) {
+        params.set('name', user?.name || billingRes.data?.customer?.name || '');
+      }
+      if (billingRes.data?.customer?.phone) {
+        params.set('phone', billingRes.data.customer.phone);
+      }
       const checkoutUrl = `${PAYMENT_WEB_URL}/checkout/razorpay?${params.toString()}`;
 
       await WebBrowser.openBrowserAsync(checkoutUrl, {
