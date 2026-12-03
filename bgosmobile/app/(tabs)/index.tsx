@@ -458,6 +458,8 @@ export default function HomeScreen() {
   const [showAllCompetitors, setShowAllCompetitors] = useState(false);
   const [actionsExpanded, setActionsExpanded] = useState(false);
   const [logoLoadError, setLogoLoadError] = useState(false);
+  const [launchOfferPopupOpen, setLaunchOfferPopupOpen] = useState(false);
+  const offerPopupAutoShownRef = useRef(false);
   // ── Consolidated Dashboard Bootstrap (1 single network call replacing 14 waterfalls) ──
   const bootstrap = useResource<HomeBootstrapResponse>('/api/bgos/dashboard/bootstrap');
   const detailedGrowthActions = useResource<GrowthActionsResponse>('/api/gbp/growth-actions', 0, growthModalOpen);
@@ -468,6 +470,23 @@ export default function HomeScreen() {
       seedResourceEntry(user, '/api/bgos/workspace', bootstrap.data.workspace);
     }
   }, [bootstrap.data?.workspace, user]);
+
+  const launchOffer = bootstrap.data?.workspace?.launchOffer ?? null;
+  const planStatusLower = String(bootstrap.data?.workspace?.plan?.status || '').toLowerCase();
+  const planCodeLower = String(bootstrap.data?.workspace?.plan?.code || '').toLowerCase();
+  const isPaidActivePlan = planStatusLower === 'active' && planCodeLower !== 'free';
+
+  useEffect(() => {
+    if (
+      !offerPopupAutoShownRef.current &&
+      !isPaidActivePlan &&
+      launchOffer?.isActiveNow &&
+      launchOffer?.showPopupOnHome
+    ) {
+      offerPopupAutoShownRef.current = true;
+      setLaunchOfferPopupOpen(true);
+    }
+  }, [isPaidActivePlan, launchOffer?.isActiveNow, launchOffer?.showPopupOnHome]);
 
   const workspace = {
     data: bootstrap.data?.workspace ?? null,
@@ -1026,32 +1045,45 @@ export default function HomeScreen() {
         onRefresh={refresh}
         floatingAction={growthActionFloatingDock}
       >
-      {/* Sleek Trial Promotional Banner — only shown when workspace is on trial */}
-      {workspace.data?.plan?.status === 'trial' ? (
+      {/* Sleek Anchored Launch Offer & Trial Promotional Banner */}
+      {!isPaidActivePlan &&
+      ((launchOffer?.isActiveNow && launchOffer?.showBanner) ||
+        workspace.data?.plan?.status === 'trial') ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="7 Days Free Trial Active. Tap to upgrade."
-          onPress={() => router.push('/my-plan')}
+          accessibilityLabel={
+            launchOffer?.isActiveNow
+              ? `${launchOffer.headline}. Tap to view special offer.`
+              : '7 Days Free Trial Active. Tap to upgrade.'
+          }
+          onPress={() => {
+            if (launchOffer?.isActiveNow) {
+              setLaunchOfferPopupOpen(true);
+            } else {
+              router.push('/my-plan');
+            }
+          }}
           style={({ pressed }) => ({
             backgroundColor: '#FFFBEB',
             borderColor: '#FDE68A',
             borderWidth: 1,
             borderRadius: 14,
             paddingHorizontal: 14,
-            paddingVertical: 10,
+            paddingVertical: 11,
             marginBottom: 10,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
-            opacity: pressed ? 0.8 : 1,
+            gap: 10,
+            opacity: pressed ? 0.85 : 1,
           })}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
             <View
               style={{
-                width: 32,
-                height: 32,
-                borderRadius: 16,
+                width: 34,
+                height: 34,
+                borderRadius: 17,
                 backgroundColor: '#FEF3C7',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1060,23 +1092,53 @@ export default function HomeScreen() {
               <MaterialIcons name="local-offer" size={18} color="#D97706" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: '#92400E', fontSize: 13, fontWeight: '800' }}>
-                7 Days Free Trial Active
+              {launchOffer?.isActiveNow ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <View
+                    style={{
+                      backgroundColor: '#D97706',
+                      paddingHorizontal: 6,
+                      paddingVertical: 1.5,
+                      borderRadius: 6,
+                    }}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 9, fontWeight: '900' }}>
+                      {launchOffer.badgeText}
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      color: '#94A3B8',
+                      fontSize: 11,
+                      fontWeight: '700',
+                      textDecorationLine: 'line-through',
+                    }}
+                  >
+                    ₹{launchOffer.regularPriceInr}/mo
+                  </Text>
+                </View>
+              ) : null}
+              <Text style={{ color: '#92400E', fontSize: 13, fontWeight: '800', marginTop: launchOffer?.isActiveNow ? 2 : 0 }}>
+                {launchOffer?.isActiveNow ? launchOffer.headline : '7 Days Free Trial Active'}
               </Text>
-              <Text style={{ color: '#B45309', fontSize: 11, fontWeight: '500', marginTop: 1 }}>
-                Full access to Google Growth &amp; AI · Upgrade anytime
+              <Text style={{ color: '#B45309', fontSize: 11, fontWeight: '600', marginTop: 1 }}>
+                {launchOffer?.isActiveNow
+                  ? launchOffer.subheadline
+                  : 'Full access to Google Growth & AI · Upgrade anytime'}
               </Text>
             </View>
           </View>
           <View
             style={{
-              backgroundColor: '#F59E0B',
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              borderRadius: 8,
+              backgroundColor: '#009F50',
+              paddingHorizontal: 11,
+              paddingVertical: 7,
+              borderRadius: 9,
             }}
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>Upgrade →</Text>
+            <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>
+              {launchOffer?.isActiveNow ? 'Offer →' : 'Upgrade →'}
+            </Text>
           </View>
         </Pressable>
       ) : null}
@@ -2088,6 +2150,165 @@ export default function HomeScreen() {
 
       {/* Push Notification First-Launch Prompt */}
       <PushPromptModal />
+
+      {/* Anchored Launch Offer Pop-up Modal */}
+      {launchOffer?.isActiveNow ? (
+        <Modal
+          visible={launchOfferPopupOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setLaunchOfferPopupOpen(false)}
+        >
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: 'rgba(15, 23, 42, 0.58)',
+              justifyContent: 'center',
+              alignItems: 'center',
+              padding: 20,
+            }}
+          >
+            <View
+              style={{
+                width: '100%',
+                maxWidth: 400,
+                backgroundColor: '#FFFFFF',
+                borderRadius: 24,
+                padding: 22,
+                gap: 14,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View
+                  style={{
+                    backgroundColor: '#FEF3C7',
+                    borderColor: '#FDE68A',
+                    borderWidth: 1,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text style={{ color: '#92400E', fontSize: 10, fontWeight: '900', letterSpacing: 0.4 }}>
+                    {launchOffer.badgeText}
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close offer popup"
+                  onPress={() => setLaunchOfferPopupOpen(false)}
+                  hitSlop={10}
+                >
+                  <MaterialIcons name="close" size={22} color="#64748B" />
+                </Pressable>
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <Text style={{ fontSize: 20, fontWeight: '900', color: '#0F172A', letterSpacing: -0.3 }}>
+                  {launchOffer.popupTitle}
+                </Text>
+                <Text style={{ fontSize: 13, color: '#475569', lineHeight: 19 }}>
+                  {launchOffer.popupSubtitle}
+                </Text>
+              </View>
+
+              <View
+                style={{
+                  backgroundColor: '#ECFDF5',
+                  borderColor: '#A7F3D0',
+                  borderWidth: 1,
+                  borderRadius: 16,
+                  padding: 15,
+                  gap: 8,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#065F46' }}>
+                    STARTER GROWTH OFFER
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: '#64748B',
+                      textDecorationLine: 'line-through',
+                    }}
+                  >
+                    Reg. ₹{launchOffer.regularPriceInr}/mo
+                  </Text>
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+                  <Text style={{ fontSize: 30, fontWeight: '900', color: '#009F50' }}>
+                    ₹{launchOffer.introActiveNow ? launchOffer.introPriceInr : launchOffer.ongoingPriceInr}
+                  </Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#065F46' }}>
+                    {launchOffer.introActiveNow
+                      ? `for ${launchOffer.introMonths} ${launchOffer.introMonths === 1 ? 'month' : 'months'} · then ₹${launchOffer.ongoingPriceInr}/mo`
+                      : '/month'}
+                  </Text>
+                </View>
+
+                <View style={{ gap: 5, marginTop: 2 }}>
+                  {launchOffer.trialDays > 0 ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <MaterialIcons name="check-circle" size={15} color="#009F50" />
+                      <Text style={{ fontSize: 12, color: '#064E3B', fontWeight: '600' }}>
+                        {launchOffer.trialDays}-Day Free Trial included first
+                      </Text>
+                    </View>
+                  ) : null}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <MaterialIcons name="check-circle" size={15} color="#009F50" />
+                    <Text style={{ fontSize: 12, color: '#064E3B', fontWeight: '600' }}>
+                      Google Profile SEO, AI Reviews &amp; Customer Chatbot
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <MaterialIcons name="check-circle" size={15} color="#009F50" />
+                    <Text style={{ fontSize: 12, color: '#064E3B', fontWeight: '600' }}>
+                      Save {launchOffer.savingsPercentInr}% vs. standard ₹{launchOffer.regularPriceInr}/mo plan
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Pressable
+                  onPress={() => setLaunchOfferPopupOpen(false)}
+                  style={{
+                    flex: 1,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: '#CBD5E1',
+                    paddingVertical: 12,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ fontSize: 13.5, fontWeight: '700', color: '#475569' }}>Later</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setLaunchOfferPopupOpen(false);
+                    router.push('/my-plan');
+                  }}
+                  style={{
+                    flex: 2,
+                    borderRadius: 12,
+                    backgroundColor: '#009F50',
+                    paddingVertical: 12,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#FFFFFF' }}>
+                    Claim Offer Now →
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
     </>
   );
 }

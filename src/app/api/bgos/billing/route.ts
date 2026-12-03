@@ -13,6 +13,7 @@ import {
   activateBgosSubscription,
   getTenantBgosEntitlement,
 } from '@/lib/bgos-entitlement';
+import { getBgosLaunchOffer, isTenantEligibleForIntroOffer } from '@/lib/bgos-launch-offer';
 import { evaluateRepeatCampaignsAccess } from '@/lib/bgos-plan-access';
 import { db } from '@/lib/db';
 import { isCreemConfigured, createCreemCheckoutSession } from '@/lib/creem';
@@ -97,6 +98,11 @@ export async function GET(request: NextRequest) {
       request,
       tenant: access.tenant,
     });
+    const [launchOffer, introEligible] = await Promise.all([
+      getBgosLaunchOffer(),
+      isTenantEligibleForIntroOffer(user.tenantId),
+    ]);
+    const launchOfferSummary = { ...launchOffer, introEligible };
     const defaultRegion = locationBilling.defaultRegion;
     const providerSubscriptionId =
       prodSubRow?.providerSubscriptionId ||
@@ -142,7 +148,11 @@ export async function GET(request: NextRequest) {
         defaultRegion,
         billingCountry: locationBilling.countryCode,
         currency: locationBilling.currency,
-        startingPriceLabel: locationBilling.startingPriceLabel,
+        startingPriceLabel:
+          locationBilling.currency === 'INR'
+            ? `₹${launchOffer.effectiveStarterMonthlyInr}/mo`
+            : `$${launchOffer.effectiveStarterMonthlyUsd}/mo`,
+        launchOffer: launchOfferSummary,
         usage: {
           contacts,
           forms,
@@ -150,19 +160,38 @@ export async function GET(request: NextRequest) {
           leadCreditLimit:
             (entitlement.plan || access.subscription.plan) === 'business' ? 2500 : 0,
         },
-        plans: Object.entries(BGOS_PLANS).map(([code, plan]) => ({
-          code,
-          ...plan,
-          yearlyPriceInr: plan.priceInr * 10,
-          priceUsd: BGOS_USD_PRICES[code as BgosPlan] ?? 0,
-          yearlyPriceUsd: (BGOS_USD_PRICES[code as BgosPlan] ?? 0) * 10,
-          price:
-            locationBilling.currency === 'INR'
-              ? plan.priceInr
+        plans: Object.entries(BGOS_PLANS).map(([code, plan]) => {
+          const isStarter = code === 'starter';
+          const effectiveInr = isStarter ? launchOffer.effectiveStarterMonthlyInr : plan.priceInr;
+          const effectiveUsd = isStarter
+            ? launchOffer.effectiveStarterMonthlyUsd
+            : (BGOS_USD_PRICES[code as BgosPlan] ?? 0);
+          return {
+            code,
+            ...plan,
+            priceInr: effectiveInr,
+            regularPriceInr: isStarter ? launchOffer.regularPriceInr : plan.priceInr,
+            yearlyPriceInr: effectiveInr * 10,
+            priceUsd: effectiveUsd,
+            regularPriceUsd: isStarter
+              ? launchOffer.regularPriceUsd
               : (BGOS_USD_PRICES[code as BgosPlan] ?? 0),
-          currency: locationBilling.currency,
-          checkoutEnabled: hasRazorpay || hasCreem,
-        })),
+            yearlyPriceUsd: effectiveUsd * 10,
+            price: locationBilling.currency === 'INR' ? effectiveInr : effectiveUsd,
+            currency: locationBilling.currency,
+            checkoutEnabled: hasRazorpay || hasCreem,
+            ...(isStarter && launchOffer.introActiveNow && introEligible
+              ? {
+                  introOffer: {
+                    priceInr: launchOffer.introPriceInr,
+                    priceUsd: launchOffer.introPriceUsd,
+                    months: launchOffer.introMonths,
+                    label: launchOffer.introLabel,
+                  },
+                }
+              : {}),
+          };
+        }),
         gateways: {
           razorpay: hasRazorpay,
           creem: hasCreem,
@@ -274,6 +303,16 @@ export async function POST(request: NextRequest) {
       request,
       tenant: access.tenant,
     });
+    const [launchOffer, introEligible] = await Promise.all([
+      getBgosLaunchOffer(),
+      isTenantEligibleForIntroOffer(user.tenantId),
+    ]);
+    const isIntroOffer =
+      planCode === 'starter' &&
+      billingCycle === 'monthly' &&
+      body.introOffer === true &&
+      launchOffer.introActiveNow &&
+      introEligible;
     const explicitGateway =
       body.gateway === 'creem' || body.gateway === 'razorpay' ? body.gateway : null;
     const resolvedGateway: 'razorpay' | 'creem' =
@@ -292,7 +331,23 @@ export async function POST(request: NextRequest) {
         planCode,
         provider: resolvedGateway,
         billingCycle,
+        ...(isIntroOffer ? { periodMonths: launchOffer.introMonths, isIntroOffer: true } : {}),
         currency: resolvedGateway === 'creem' ? 'USD' : 'INR',
+        ...(isIntroOffer
+          ? {
+              amount:
+                resolvedGateway === 'creem'
+                  ? launchOffer.introPriceUsd
+                  : launchOffer.introPriceInr,
+            }
+          : planCode === 'starter'
+            ? {
+                amount:
+                  resolvedGateway === 'creem'
+                    ? launchOffer.effectiveStarterMonthlyUsd * (billingCycle === 'yearly' ? 10 : 1)
+                    : launchOffer.effectiveStarterMonthlyInr * (billingCycle === 'yearly' ? 10 : 1),
+              }
+            : {}),
         payerEmail: user.email,
         description: `Dev sandbox activation for BGOS ${chosenPlan.name}`,
       });
@@ -328,7 +383,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // ── 2. Razorpay India Recurring Auto-Pay Subscription (UPI AutoPay / Cards) ──
+    // ── 2. Razorpay India Recurring Auto-Pay Subscription or Intro Order ──
     if (resolvedGateway === 'razorpay') {
       if (!hasRazorpay) {
         return NextResponse.json(
@@ -337,49 +392,61 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const inrMajor = billingCycle === 'yearly' ? chosenPlan.priceInr * 10 : chosenPlan.priceInr;
+      const starterMonthlyInr = launchOffer.effectiveStarterMonthlyInr;
+      const baseMonthlyInr = planCode === 'starter' ? starterMonthlyInr : chosenPlan.priceInr;
+      const inrMajor = isIntroOffer
+        ? launchOffer.introPriceInr
+        : billingCycle === 'yearly'
+          ? baseMonthlyInr * 10
+          : baseMonthlyInr;
       const amountPaise = inrMajor * 100;
       const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-      const notes = {
+      const notes: Record<string, string> = {
         tenantId: user.tenantId,
         planCode,
         plan: planCode,
         billingCycle,
         platform: 'bgos',
+        ...(isIntroOffer
+          ? { introOffer: 'true', introMonths: String(launchOffer.introMonths) }
+          : {}),
       };
 
-      // Primary path: Razorpay Recurring Subscription (monthly / yearly auto-pay)
-      try {
-        const sub = await createRazorpaySubscription({
-          keyId: keyId!,
-          keySecret: keySecret!,
-          planCode,
-          planName: chosenPlan.name,
-          billingCycle,
-          amountPaise,
-          tenantId: user.tenantId,
-          customerEmail: user.email,
-          notes,
-        });
-        return NextResponse.json({
-          gateway: 'razorpay',
-          isRecurring: true,
-          subscription_id: sub.subscriptionId,
-          plan_id: sub.planId,
-          short_url: sub.shortUrl,
-          payment_link_url: sub.shortUrl,
-          amount: amountPaise,
-          currency: 'INR',
-          key_id: keyId,
-          plan: planCode,
-          planName: chosenPlan.name,
-          billingCycle,
-        });
-      } catch (subErr: any) {
-        console.warn('[bgos/billing] Razorpay Subscription fallback to one-time order:', subErr?.message || subErr);
+      // Primary path (standard plans only): Razorpay Recurring Subscription.
+      // Intro offers use a one-time order/link so Razorpay doesn't lock future months at the intro price.
+      if (!isIntroOffer) {
+        try {
+          const sub = await createRazorpaySubscription({
+            keyId: keyId!,
+            keySecret: keySecret!,
+            planCode,
+            planName: chosenPlan.name,
+            billingCycle,
+            amountPaise,
+            tenantId: user.tenantId,
+            customerEmail: user.email,
+            notes,
+          });
+          return NextResponse.json({
+            gateway: 'razorpay',
+            isRecurring: true,
+            subscription_id: sub.subscriptionId,
+            plan_id: sub.planId,
+            short_url: sub.shortUrl,
+            payment_link_url: sub.shortUrl,
+            amount: amountPaise,
+            currency: 'INR',
+            key_id: keyId,
+            plan: planCode,
+            planName: chosenPlan.name,
+            billingCycle,
+          });
+        } catch (subErr: any) {
+          console.warn('[bgos/billing] Razorpay Subscription fallback to one-time order:', subErr?.message || subErr);
+        }
       }
 
-      // Fallback path if Razorpay Subscriptions feature isn't enabled on merchant key
+      // One-time order (used for Intro Offer and fallback if Subscriptions aren't enabled)
       const orderRes = await fetch('https://api.razorpay.com/v1/orders', {
         method: 'POST',
         headers: {
@@ -403,6 +470,14 @@ export async function POST(request: NextRequest) {
 
       let paymentLinkUrl: string | null = null;
       try {
+        const callbackQuery = new URLSearchParams({
+          plan: planCode,
+          billingCycle,
+          status: 'success',
+          ...(isIntroOffer
+            ? { introOffer: '1', introMonths: String(launchOffer.introMonths) }
+            : {}),
+        });
         const plinkRes = await fetch('https://api.razorpay.com/v1/payment_links', {
           method: 'POST',
           headers: {
@@ -412,9 +487,11 @@ export async function POST(request: NextRequest) {
           body: JSON.stringify({
             amount: amountPaise,
             currency: 'INR',
-            description: `BGOS ${chosenPlan.name} (${billingCycle}) Plan`,
+            description: isIntroOffer
+              ? `BGOS ${chosenPlan.name} (${launchOffer.introLabel})`
+              : `BGOS ${chosenPlan.name} (${billingCycle}) Plan`,
             notes,
-            callback_url: `${appBaseUrl}/checkout/razorpay?plan=${encodeURIComponent(planCode)}&billingCycle=${encodeURIComponent(billingCycle)}&status=success`,
+            callback_url: `${appBaseUrl}/checkout/razorpay?${callbackQuery.toString()}`,
             callback_method: 'get',
           }),
           signal: AbortSignal.timeout(10_000),
@@ -435,6 +512,8 @@ export async function POST(request: NextRequest) {
         key_id: keyId,
         plan: planCode,
         planName: chosenPlan.name,
+        isIntroOffer,
+        introMonths: isIntroOffer ? launchOffer.introMonths : undefined,
         payment_link_url: paymentLinkUrl,
       });
     }

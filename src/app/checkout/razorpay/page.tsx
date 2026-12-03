@@ -97,10 +97,41 @@ function RazorpayCheckoutContent() {
   const rawRedirectUrl = (searchParams.get('redirectUrl') || '').trim();
   const planCode = (searchParams.get('plan') || (isExternalProduct ? 'order' : 'starter')).toLowerCase();
   const billingCycle = searchParams.get('billingCycle') === 'yearly' ? 'yearly' : 'monthly';
+  const introOfferParam =
+    searchParams.get('introOffer') === '1' || searchParams.get('introOffer') === 'true';
+  const introMonthsParam = Number(searchParams.get('introMonths') || 0);
   const token = searchParams.get('token');
   const ticket = searchParams.get('ticket');
   const parsedAmount = Number(searchParams.get('amount'));
   const customAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
+
+  const [launchOffer, setLaunchOffer] = useState<{
+    isActiveNow?: boolean;
+    introActiveNow?: boolean;
+    introEligible?: boolean;
+    regularPriceInr?: number;
+    introPriceInr?: number;
+    introMonths?: number;
+    introLabel?: string;
+    ongoingPriceInr?: number;
+    effectiveStarterMonthlyInr?: number;
+    badgeText?: string;
+    trialDays?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (isExternalProduct || planCode !== 'starter') return;
+    let cancelled = false;
+    fetch('/api/bgos/launch-offer', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.offer) setLaunchOffer(json.offer);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isExternalProduct, planCode]);
 
   const successRedirectUrl = React.useMemo(
     () =>
@@ -144,6 +175,23 @@ function RazorpayCheckoutContent() {
     void ensureTicketExchanged();
   }, [ensureTicketExchanged]);
 
+  const isStarterIntro =
+    !isExternalProduct &&
+    planCode === 'starter' &&
+    billingCycle === 'monthly' &&
+    introOfferParam &&
+    Boolean(launchOffer?.introActiveNow) &&
+    launchOffer?.introEligible !== false;
+
+  const resolvedIntroMonths = isStarterIntro
+    ? (introMonthsParam >= 1 ? introMonthsParam : launchOffer?.introMonths || 3)
+    : 0;
+
+  const baseStarterMonthlyInr =
+    !isExternalProduct && planCode === 'starter' && launchOffer?.effectiveStarterMonthlyInr
+      ? launchOffer.effectiveStarterMonthlyInr
+      : (PLAN_INFO[planCode]?.priceInr ?? 499);
+
   const plan = isExternalProduct && externalMeta
     ? {
         name: externalOrderId ? `Order ${externalOrderId}` : externalMeta.brandName,
@@ -155,19 +203,26 @@ function RazorpayCheckoutContent() {
           'Supports UPI, QR, Cards & Netbanking',
         ],
       }
-    : PLAN_INFO[planCode] || {
-        name: `${planCode.toUpperCase()} Plan`,
-        priceInr: customAmount > 0 ? customAmount : 499,
-        desc: 'BGOS / FieserOS Subscription Plan',
-        features: ['Instant activation', 'Full system features included'],
-      };
+    : PLAN_INFO[planCode]
+      ? {
+          ...PLAN_INFO[planCode],
+          priceInr: planCode === 'starter' ? baseStarterMonthlyInr : PLAN_INFO[planCode].priceInr,
+        }
+      : {
+          name: `${planCode.toUpperCase()} Plan`,
+          priceInr: customAmount > 0 ? customAmount : 499,
+          desc: 'BGOS / FieserOS Subscription Plan',
+          features: ['Instant activation', 'Full system features included'],
+        };
 
   const finalPriceInr =
     customAmount > 0
       ? customAmount
-      : !isExternalProduct && billingCycle === 'yearly'
-        ? plan.priceInr * 10
-        : plan.priceInr;
+      : isStarterIntro && launchOffer?.introPriceInr
+        ? launchOffer.introPriceInr
+        : !isExternalProduct && billingCycle === 'yearly'
+          ? plan.priceInr * 10
+          : plan.priceInr;
   const amountPaise = Math.round(finalPriceInr * 100);
   const formattedPriceInr = finalPriceInr.toLocaleString('en-IN', {
     minimumFractionDigits: Number.isInteger(finalPriceInr) ? 0 : 2,
@@ -243,6 +298,7 @@ function RazorpayCheckoutContent() {
             planCode,
             billingCycle,
             product,
+            ...(isStarterIntro ? { introOffer: true, introMonths: resolvedIntroMonths } : {}),
             ...(externalOrderId ? { orderId: externalOrderId } : {}),
             amount: amountPaise,
             currency: 'INR',
@@ -316,14 +372,18 @@ function RazorpayCheckoutContent() {
           planCode,
           billingCycle,
           product,
+          ...(isStarterIntro ? { introOffer: true, introMonths: resolvedIntroMonths } : {}),
           ...(externalOrderId ? { orderId: externalOrderId } : {}),
           ...(rawRedirectUrl ? { redirectUrl: rawRedirectUrl } : {}),
-          recurring: !isExternalProduct,
+          recurring: !isExternalProduct && !isStarterIntro,
           notes: {
             plan: planCode,
             planCode,
             billingCycle,
             product,
+            ...(isStarterIntro
+              ? { introOffer: 'true', introMonths: String(resolvedIntroMonths) }
+              : {}),
             ...(externalOrderId ? { orderId: externalOrderId } : {}),
           },
         }),
@@ -354,6 +414,7 @@ function RazorpayCheckoutContent() {
             planCode,
             billingCycle,
             product,
+            ...(isStarterIntro ? { introOffer: true, introMonths: resolvedIntroMonths } : {}),
             ...(externalOrderId ? { orderId: externalOrderId } : {}),
             amount: amountPaise,
             currency: 'INR',
@@ -596,17 +657,37 @@ function RazorpayCheckoutContent() {
               )}
               {/* Plan / Order Card */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                {!isExternalProduct && planCode === 'starter' && launchOffer?.isActiveNow && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-1.5 text-[11px] font-bold text-amber-900">
+                    <span>{launchOffer.badgeText || 'LIMITED-TIME LAUNCH OFFER'}</span>
+                    <span className="line-through text-amber-700/80">
+                      Reg. ₹{launchOffer.regularPriceInr || 999}/mo
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between items-baseline">
                   <div>
                     <h3 className="font-bold text-slate-900 text-lg">{plan.name}</h3>
-                    <p className="text-xs text-muted-foreground">{plan.desc}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {isStarterIntro
+                        ? `${launchOffer?.introLabel || `${resolvedIntroMonths} Months Intro Offer`} · Then ₹${launchOffer?.ongoingPriceInr || 499}/mo`
+                        : plan.desc}
+                    </p>
                   </div>
                   <div className="text-right">
                     <span className="text-2xl font-black text-[#009F50]">
                       ₹{formattedPriceInr}
                     </span>
                     {!isExternalProduct ? (
-                      <span className="text-xs text-muted-foreground"> / {billingCycle === 'yearly' ? 'year' : 'month'}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {' '}
+                        /{' '}
+                        {isStarterIntro
+                          ? `${resolvedIntroMonths} mo`
+                          : billingCycle === 'yearly'
+                            ? 'year'
+                            : 'month'}
+                      </span>
                     ) : null}
                   </div>
                 </div>

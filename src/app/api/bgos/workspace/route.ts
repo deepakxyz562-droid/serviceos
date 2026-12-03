@@ -21,6 +21,7 @@ import { buildWhatsAppChatLink } from '@/lib/whatsapp/identity-sync';
 import { syncWorkspaceBusinessIdentity } from '@/lib/bgos-workspace-identity-sync';
 import { isFieserosHostedUrl } from '@/lib/seo/presence-mode';
 import { revalidatePublicBusiness } from '@/lib/public-business';
+import { getBgosLaunchOffer, isTenantEligibleForIntroOffer } from '@/lib/bgos-launch-offer';
 import type { BgosPageVisibility, BgosWorkspace } from '../../../../../shared/bgos-contracts';
 
 const pageVisibilityPatchSchema = z.object({
@@ -338,6 +339,13 @@ export async function resolveWorkspaceData(
         },
       },
       plan: { code: resolvedPlan, status: resolvedStatus },
+      launchOffer: await (async () => {
+        const [offer, introEligible] = await Promise.all([
+          getBgosLaunchOffer(),
+          isTenantEligibleForIntroOffer(user.tenantId),
+        ]);
+        return { ...offer, introEligible };
+      })(),
       features: authPlanState.features,
       billing: {
         region: locationBilling.defaultRegion,

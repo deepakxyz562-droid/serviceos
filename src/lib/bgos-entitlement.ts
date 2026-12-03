@@ -564,6 +564,8 @@ export interface ActivateBgosSubscriptionInput {
   planCode: string;
   provider: 'razorpay' | 'creem';
   billingCycle?: 'monthly' | 'yearly';
+  periodMonths?: number;
+  isIntroOffer?: boolean;
   currency?: string;
   amount?: number;
   providerSubscriptionId?: string | null;
@@ -590,7 +592,14 @@ export async function activateBgosSubscription(input: ActivateBgosSubscriptionIn
   const cycle = input.billingCycle === 'yearly' ? 'yearly' : 'monthly';
   const now = new Date();
   const endDate = new Date(now);
-  if (cycle === 'yearly') {
+  const customMonths =
+    typeof input.periodMonths === 'number' && Number.isFinite(input.periodMonths) && input.periodMonths >= 1
+      ? Math.min(24, Math.floor(input.periodMonths))
+      : null;
+
+  if (customMonths !== null) {
+    endDate.setMonth(endDate.getMonth() + customMonths);
+  } else if (cycle === 'yearly') {
     endDate.setFullYear(endDate.getFullYear() + 1);
   } else {
     endDate.setMonth(endDate.getMonth() + 1);
@@ -771,10 +780,12 @@ export async function activateBgosSubscription(input: ActivateBgosSubscriptionIn
     payerEmail: input.payerEmail ?? null,
     description:
       input.description ||
-      `BGOS ${effectivePlan.toUpperCase()} (${cycle}) activated via ${input.provider === 'razorpay' ? 'Razorpay' : 'Creem'}`,
+      `BGOS ${effectivePlan.toUpperCase()} (${input.isIntroOffer && customMonths ? `${customMonths}mo intro` : cycle}) activated via ${input.provider === 'razorpay' ? 'Razorpay' : 'Creem'}`,
     metadata: {
       plan: effectivePlan,
       billingCycle: cycle,
+      ...(customMonths ? { periodMonths: customMonths } : {}),
+      ...(input.isIntroOffer ? { isIntroOffer: true } : {}),
       provider: input.provider,
       providerSubscriptionId: input.providerSubscriptionId ?? null,
     },

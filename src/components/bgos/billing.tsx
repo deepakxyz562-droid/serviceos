@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Check, Loader2 } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { authFetch, detectClientDeviceLocale } from '@/lib/client-auth';
 import { toast } from 'sonner';
@@ -41,13 +41,44 @@ type Billing = {
     leadCreditLimit: number;
   };
   portalEnabled: boolean;
+  launchOffer?: {
+    enabled: boolean;
+    isActiveNow: boolean;
+    introActiveNow: boolean;
+    introEligible: boolean;
+    badgeText: string;
+    headline: string;
+    subheadline: string;
+    regularPriceInr: number;
+    regularPriceUsd: number;
+    trialDays: number;
+    introPriceInr: number;
+    introPriceUsd: number;
+    introMonths: number;
+    introLabel: string;
+    ongoingPriceInr: number;
+    ongoingPriceUsd: number;
+    savingsPercentInr: number;
+    popupTitle: string;
+    popupSubtitle: string;
+    showBanner: boolean;
+    showPopupOnHome: boolean;
+  };
   plans: {
     code: string;
     name: string;
     priceInr: number;
+    regularPriceInr?: number;
     yearlyPriceInr?: number;
     priceUsd?: number;
+    regularPriceUsd?: number;
     yearlyPriceUsd?: number;
+    introOffer?: {
+      priceInr: number;
+      priceUsd: number;
+      months: number;
+      label: string;
+    };
     features: string[];
     checkoutEnabled: boolean;
   }[];
@@ -171,7 +202,7 @@ export function BgosBilling() {
     }
   }
 
-  async function handleCheckout(planCode: string) {
+  async function handleCheckout(planCode: string, useIntroOffer = false) {
     setBusy(true);
     setError('');
 
@@ -182,6 +213,7 @@ export function BgosBilling() {
         body: JSON.stringify({
           plan: planCode,
           billingCycle,
+          ...(useIntroOffer ? { introOffer: true } : {}),
         }),
       });
 
@@ -239,6 +271,7 @@ export function BgosBilling() {
                   razorpay_signature: response.razorpay_signature,
                   planCode,
                   billingCycle,
+                  ...(data.isIntroOffer ? { introOffer: true, introMonths: data.introMonths } : {}),
                 }),
               });
               const verifyData = await verifyRes.json();
@@ -442,17 +475,70 @@ export function BgosBilling() {
             )}
           </section>
 
+          {query.data.launchOffer?.isActiveNow && (
+            <div className="rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-emerald-50/70 to-amber-50 dark:from-amber-950/40 dark:via-emerald-950/30 dark:to-amber-950/40 dark:border-amber-800/60 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                    <Sparkles className="size-3" />
+                    {query.data.launchOffer.badgeText}
+                  </span>
+                  {region === 'india' && (
+                    <span className="text-xs font-semibold text-muted-foreground line-through">
+                      Regular ₹{query.data.launchOffer.regularPriceInr}/mo
+                    </span>
+                  )}
+                </div>
+                <p className="text-base font-extrabold text-slate-900 dark:text-slate-100">
+                  {query.data.launchOffer.headline}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {query.data.launchOffer.subheadline}
+                </p>
+              </div>
+              {region === 'india' &&
+                !isPaid &&
+                query.data.launchOffer.introActiveNow &&
+                query.data.launchOffer.introEligible && (
+                  <Button
+                    disabled={busy}
+                    className="bg-[#009F50] hover:bg-[#008A45] text-white font-bold"
+                    onClick={() => handleCheckout('starter', true)}
+                  >
+                    Claim ₹{query.data.launchOffer.introPriceInr} ({query.data.launchOffer.introMonths} Mo Intro)
+                  </Button>
+                )}
+            </div>
+          )}
+
           <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {query.data.plans.map((plan) => {
               const baseInrPrice = plan.priceInr;
               const inrPrice =
                 billingCycle === 'yearly' ? (plan.yearlyPriceInr ?? baseInrPrice * 10) : baseInrPrice;
+              const regularInrPrice =
+                billingCycle === 'yearly'
+                  ? (plan.regularPriceInr ?? baseInrPrice) * 10
+                  : (plan.regularPriceInr ?? baseInrPrice);
               const baseUsdPrice = plan.priceUsd ?? USD_PRICES[plan.code] ?? Math.round(baseInrPrice / 50);
               const usdPrice =
                 billingCycle === 'yearly' ? (plan.yearlyPriceUsd ?? baseUsdPrice * 10) : baseUsdPrice;
+              const regularUsdPrice =
+                billingCycle === 'yearly'
+                  ? (plan.regularPriceUsd ?? baseUsdPrice) * 10
+                  : (plan.regularPriceUsd ?? baseUsdPrice);
+              const isCurrentPaid = isPaid && sub?.plan === plan.code;
+              const hasIntroOnCard =
+                region === 'india' &&
+                billingCycle === 'monthly' &&
+                Boolean(plan.introOffer) &&
+                !isCurrentPaid;
+              const showDiscountAnchor =
+                region === 'india'
+                  ? regularInrPrice > inrPrice
+                  : regularUsdPrice > usdPrice;
               const cycleSuffix = billingCycle === 'yearly' ? 'year' : 'month';
               const shortCycle = billingCycle === 'yearly' ? 'yr' : 'mo';
-              const isCurrentPaid = isPaid && sub?.plan === plan.code;
               const isGatewayReady =
                 region === 'india'
                   ? query.data.gateways?.razorpay !== false
@@ -460,33 +546,56 @@ export function BgosBilling() {
 
               return (
                 <div key={plan.code} className="flex flex-col rounded-2xl border bg-card p-6 shadow-sm">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h2 className="font-semibold text-lg">{plan.name}</h2>
-                    {plan.code === 'growth' && (
+                    {hasIntroOnCard && plan.introOffer ? (
+                      <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 px-2 py-0.5 rounded-full">
+                        {plan.introOffer.label}
+                      </span>
+                    ) : plan.code === 'growth' ? (
                       <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 px-2 py-0.5 rounded-full">
                         Recommended
                       </span>
-                    )}
+                    ) : null}
                   </div>
 
-                  <p className="mt-5 text-3xl font-semibold tracking-tight">
-                    {region === 'india' ? (
-                      <>
-                        ₹{inrPrice.toLocaleString('en-IN')}
-                        <span className="text-xs font-normal text-muted-foreground"> / {cycleSuffix}</span>
-                      </>
-                    ) : (
-                      <>
-                        ${usdPrice}
-                        <span className="text-xs font-normal text-muted-foreground"> USD / {cycleSuffix}</span>
-                      </>
+                  <div className="mt-5">
+                    {showDiscountAnchor && (
+                      <p className="text-xs font-semibold text-muted-foreground line-through">
+                        {region === 'india'
+                          ? `₹${regularInrPrice.toLocaleString('en-IN')} / ${cycleSuffix}`
+                          : `$${regularUsdPrice} / ${cycleSuffix}`}
+                      </p>
                     )}
-                  </p>
+                    <p className="text-3xl font-semibold tracking-tight">
+                      {hasIntroOnCard && plan.introOffer ? (
+                        <>
+                          ₹{plan.introOffer.priceInr.toLocaleString('en-IN')}
+                          <span className="text-xs font-normal text-muted-foreground">
+                            {' '}
+                            / {plan.introOffer.months} mo intro
+                          </span>
+                        </>
+                      ) : region === 'india' ? (
+                        <>
+                          ₹{inrPrice.toLocaleString('en-IN')}
+                          <span className="text-xs font-normal text-muted-foreground"> / {cycleSuffix}</span>
+                        </>
+                      ) : (
+                        <>
+                          ${usdPrice}
+                          <span className="text-xs font-normal text-muted-foreground"> USD / {cycleSuffix}</span>
+                        </>
+                      )}
+                    </p>
+                  </div>
 
                   <p className="text-[11px] text-muted-foreground mt-1">
-                    {region === 'india'
-                      ? 'Auto-renews via UPI AutoPay or Card'
-                      : 'Auto-renews via Card, Apple Pay or Google Pay'}
+                    {hasIntroOnCard && plan.introOffer
+                      ? `Then ₹${inrPrice.toLocaleString('en-IN')}/mo after intro · Reg. ₹${regularInrPrice.toLocaleString('en-IN')}/mo`
+                      : region === 'india'
+                        ? 'Auto-renews via UPI AutoPay or Card'
+                        : 'Auto-renews via Card, Apple Pay or Google Pay'}
                   </p>
 
                   <ul className="my-6 flex-1 space-y-3">
@@ -500,9 +609,13 @@ export function BgosBilling() {
 
                   <Button
                     disabled={busy || !plan.checkoutEnabled || !isGatewayReady || isCurrentPaid || plan.code === 'free'}
-                    variant={plan.code === 'growth' ? 'default' : 'outline'}
-                    className={plan.code === 'growth' ? 'bg-[#009F50] hover:bg-[#008A45] text-white font-bold' : ''}
-                    onClick={() => handleCheckout(plan.code)}
+                    variant={plan.code === 'growth' || hasIntroOnCard ? 'default' : 'outline'}
+                    className={
+                      plan.code === 'growth' || hasIntroOnCard
+                        ? 'bg-[#009F50] hover:bg-[#008A45] text-white font-bold'
+                        : ''
+                    }
+                    onClick={() => handleCheckout(plan.code, hasIntroOnCard)}
                   >
                     {busy ? (
                       <Loader2 className="size-4 animate-spin" />
@@ -512,6 +625,8 @@ export function BgosBilling() {
                       'Included in 7-day trial'
                     ) : !isGatewayReady ? (
                       'Checkout unavailable'
+                    ) : hasIntroOnCard && plan.introOffer ? (
+                      `Start ${plan.introOffer.months} Mo Intro — ₹${plan.introOffer.priceInr}`
                     ) : (
                       `Subscribe — ${region === 'india' ? `₹${inrPrice.toLocaleString('en-IN')}/${shortCycle}` : `$${usdPrice}/${shortCycle}`}`
                     )}

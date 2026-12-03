@@ -233,18 +233,27 @@ export async function POST(request: NextRequest) {
         const planCode = String(mergedNotes.planCode || mergedNotes.plan || 'starter');
         const billingCycle = mergedNotes.billingCycle === 'yearly' ? 'yearly' : 'monthly';
         const amountPaise = Number(paymentEntity?.amount || orderEntity?.amount || 0);
+        const isIntroOffer = mergedNotes.introOffer === 'true';
+        const parsedIntroMonths = Number(mergedNotes.introMonths);
+        const periodMonths =
+          isIntroOffer && Number.isFinite(parsedIntroMonths) && parsedIntroMonths >= 1
+            ? Math.floor(parsedIntroMonths)
+            : undefined;
 
         await activateBgosSubscription({
           tenantId: String(tenantId),
           planCode,
           provider: 'razorpay',
           billingCycle,
+          ...(periodMonths ? { periodMonths, isIntroOffer: true } : {}),
           currency: paymentEntity?.currency || 'INR',
           amount: amountPaise > 0 ? Math.round(amountPaise / 100) : undefined,
           providerOrderId: orderId ? String(orderId) : null,
           providerPaymentId: paymentId !== 'unknown' ? String(paymentId) : null,
           payerEmail: paymentEntity?.email || null,
-          description: `Razorpay webhook activated ${planCode.toUpperCase()} (${billingCycle})`,
+          description: isIntroOffer && periodMonths
+            ? `Razorpay webhook activated ${planCode.toUpperCase()} (${periodMonths}mo intro offer)`
+            : `Razorpay webhook activated ${planCode.toUpperCase()} (${billingCycle})`,
         });
 
         return NextResponse.json({ status: 'ok', activated: true });

@@ -53,6 +53,8 @@ export async function POST(request: NextRequest) {
       orderId: bodyOrderId,
       amount: bodyAmountPaise,
       currency: bodyCurrency,
+      introOffer: bodyIntroOffer,
+      introMonths: bodyIntroMonths,
     } = body;
 
     const isPaymentLink = Boolean(razorpay_payment_link_id);
@@ -182,6 +184,11 @@ export async function POST(request: NextRequest) {
           ? bodyCurrency.trim().toUpperCase()
           : 'INR';
       let resolvedRzpOrderId = razorpay_order_id ? String(razorpay_order_id) : '';
+      let resolvedIntroOffer =
+        bodyIntroOffer === true || bodyIntroOffer === 'true' || bodyIntroOffer === '1';
+      let resolvedIntroMonths = Number.isFinite(Number(bodyIntroMonths)) && Number(bodyIntroMonths) >= 1
+        ? Math.floor(Number(bodyIntroMonths))
+        : undefined;
 
       const keyId = process.env.RAZORPAY_KEY_ID;
       const shouldQueryRazorpay =
@@ -189,8 +196,10 @@ export async function POST(request: NextRequest) {
         Boolean(keyId) &&
         (isExternalBridgeProduct(resolvedProduct) ||
           isPaymentLink ||
+          resolvedIntroOffer ||
           !resolvedTenantId ||
-          !resolvedPlanCode);
+          !resolvedPlanCode ||
+          (resolvedProduct === 'bgos' && Boolean(razorpay_order_id)));
 
       if (shouldQueryRazorpay && keyId) {
         if (razorpay_subscription_id) {
@@ -237,6 +246,11 @@ export async function POST(request: NextRequest) {
           resolvedPlanCode = rzpDetails.notes.planCode || rzpDetails.notes.plan;
         }
         if (rzpDetails.notes.billingCycle === 'yearly') resolvedCycle = 'yearly';
+        if (rzpDetails.notes.introOffer === 'true') resolvedIntroOffer = true;
+        if (rzpDetails.notes.introMonths) {
+          const m = Number(rzpDetails.notes.introMonths);
+          if (Number.isFinite(m) && m >= 1) resolvedIntroMonths = Math.floor(m);
+        }
       }
 
       if (isExternalBridgeProduct(resolvedProduct)) {
@@ -263,11 +277,21 @@ export async function POST(request: NextRequest) {
           webhookError = dispatchRes.error;
         }
       } else if (resolvedTenantId && resolvedPlanCode) {
+        const verifiedAmountMajor =
+          resolvedAmountPaise !== null && resolvedAmountPaise > 0
+            ? Math.round(resolvedAmountPaise / 100)
+            : typeof bodyAmountPaise === 'number' && Number.isFinite(bodyAmountPaise) && bodyAmountPaise > 0
+              ? Math.round(bodyAmountPaise / 100)
+              : undefined;
         await activateBgosSubscription({
           tenantId: resolvedTenantId,
           planCode: resolvedPlanCode,
           provider: 'razorpay',
           billingCycle: resolvedCycle,
+          ...(resolvedIntroOffer && resolvedIntroMonths
+            ? { periodMonths: resolvedIntroMonths, isIntroOffer: true }
+            : {}),
+          ...(verifiedAmountMajor ? { amount: verifiedAmountMajor } : {}),
           currency: 'INR',
           providerSubscriptionId: razorpay_subscription_id ? String(razorpay_subscription_id) : null,
           providerOrderId: razorpay_order_id || razorpay_payment_link_id || null,

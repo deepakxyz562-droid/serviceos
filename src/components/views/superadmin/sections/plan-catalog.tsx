@@ -54,6 +54,7 @@ import {
   SectionHeader, KpiCard, EmptyState, KPISkeleton,
   getPlanBadgeClasses, formatCurrency,
 } from '@/components/views/superadmin/_shared';
+import { BgosLaunchOfferCard } from '@/components/views/superadmin/sections/bgos-launch-offer-card';
 import { authFetch } from '@/lib/api';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -405,6 +406,9 @@ export function PlanCatalogSection() {
           </Button>
         }
       />
+
+      {/* BGOS Anchored Pricing, Intro Offer & Sales Banner Config */}
+      <BgosLaunchOfferCard />
 
       {/* KPI cards */}
       {isLoading ? (

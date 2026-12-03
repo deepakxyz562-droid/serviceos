@@ -70,6 +70,35 @@ export interface BgosProductOrder {
   updatedAt: string;
 }
 
+export interface BgosLaunchOfferSummary {
+  enabled: boolean;
+  isActiveNow: boolean;
+  introActiveNow: boolean;
+  introEligible: boolean;
+  targetPlan: 'starter';
+  badgeText: string;
+  headline: string;
+  subheadline: string;
+  regularPriceInr: number;
+  regularPriceUsd: number;
+  trialDays: number;
+  introOfferEnabled: boolean;
+  introPriceInr: number;
+  introPriceUsd: number;
+  introMonths: number;
+  introLabel: string;
+  ongoingPriceInr: number;
+  ongoingPriceUsd: number;
+  effectiveStarterMonthlyInr: number;
+  effectiveStarterMonthlyUsd: number;
+  savingsPercentInr: number;
+  popupTitle: string;
+  popupSubtitle: string;
+  showBanner: boolean;
+  showPopupOnHome: boolean;
+  expiresAt: string | null;
+}
+
 export interface BgosWorkspace {
   name: string;
   mode: 'local' | 'agency';
@@ -115,6 +144,7 @@ export interface BgosWorkspace {
   socialProfiles?: BgosSocialProfiles;
   intakeForm?: { id: string; name: string; slug: string } | null;
   plan: { code: string; status: string };
+  launchOffer?: BgosLaunchOfferSummary;
   features?: { whatsappRepeatCampaigns: boolean };
   billing?: {
     region: 'india' | 'international';

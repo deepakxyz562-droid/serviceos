@@ -54,11 +54,38 @@ interface BillingResponse {
     leadCreditLimit: number;
   };
   portalEnabled: boolean;
+  launchOffer?: {
+    enabled: boolean;
+    isActiveNow: boolean;
+    introActiveNow: boolean;
+    introEligible: boolean;
+    badgeText: string;
+    headline: string;
+    subheadline: string;
+    regularPriceInr: number;
+    regularPriceUsd: number;
+    trialDays: number;
+    introPriceInr: number;
+    introPriceUsd: number;
+    introMonths: number;
+    introLabel: string;
+    ongoingPriceInr: number;
+    ongoingPriceUsd: number;
+    savingsPercentInr: number;
+  };
   plans: {
     code: string;
     name: string;
     priceInr: number;
+    regularPriceInr?: number;
     priceUsd?: number;
+    regularPriceUsd?: number;
+    introOffer?: {
+      priceInr: number;
+      priceUsd: number;
+      months: number;
+      label: string;
+    };
     features: string[];
     checkoutEnabled: boolean;
   }[];
@@ -182,15 +209,19 @@ export default function MyPlanScreen() {
     );
   }
 
-  async function handleActivatePlan(planCode: string) {
+  async function handleActivatePlan(
+    planCode: string,
+    opts?: { introOffer?: boolean; introMonths?: number },
+  ) {
     setActivatingPlan(planCode);
+    const useIntro = Boolean(opts?.introOffer);
     try {
       if (region === 'international') {
         const res = await apiRequest<{ url?: string; error?: string }>(
           '/api/bgos/billing',
           {
             method: 'POST',
-            body: { plan: planCode, billingCycle },
+            body: { plan: planCode, billingCycle, ...(useIntro ? { introOffer: true } : {}) },
           },
         );
         if (!res?.url) {
@@ -209,6 +240,10 @@ export default function MyPlanScreen() {
       params.set('plan', planCode);
       params.set('billingCycle', billingCycle);
       params.set('product', 'bgos');
+      if (useIntro) {
+        params.set('introOffer', '1');
+        if (opts?.introMonths) params.set('introMonths', String(opts.introMonths));
+      }
       if (ticket) params.set('ticket', ticket);
       if (user?.email) params.set('email', user.email);
       if (user?.name) params.set('name', user.name);
@@ -227,6 +262,10 @@ export default function MyPlanScreen() {
           fallbackParams.set('plan', planCode);
           fallbackParams.set('billingCycle', billingCycle);
           fallbackParams.set('product', 'bgos');
+          if (useIntro) {
+            fallbackParams.set('introOffer', '1');
+            if (opts?.introMonths) fallbackParams.set('introMonths', String(opts.introMonths));
+          }
           if (user?.email) fallbackParams.set('email', user.email);
           await Linking.openURL(`${PAYMENT_WEB_URL}/checkout/razorpay?${fallbackParams.toString()}`);
           return;
@@ -397,12 +436,66 @@ export default function MyPlanScreen() {
           })}
         </View>
 
+        {billingRes.data?.launchOffer?.isActiveNow && !isPaid ? (
+          <View
+            style={{
+              backgroundColor: '#FFFBEB',
+              borderColor: '#FDE68A',
+              borderWidth: 1,
+              borderRadius: 14,
+              padding: 14,
+              gap: 6,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <View style={{ backgroundColor: '#D97706', paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 999 }}>
+                <Text style={{ fontSize: 9.5, fontWeight: '900', color: '#FFFFFF' }}>
+                  {billingRes.data.launchOffer.badgeText}
+                </Text>
+              </View>
+              {region === 'india' ? (
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#94A3B8', textDecorationLine: 'line-through' }}>
+                  Reg. ₹{billingRes.data.launchOffer.regularPriceInr}/mo
+                </Text>
+              ) : null}
+            </View>
+            <Text style={{ fontSize: 15, fontWeight: '900', color: '#92400E' }}>
+              {billingRes.data.launchOffer.headline}
+            </Text>
+            <Text style={{ fontSize: 11.5, color: '#B45309', fontWeight: '600' }}>
+              {billingRes.data.launchOffer.subheadline}
+            </Text>
+          </View>
+        ) : null}
+
         {BGOS_DEFAULT_PLANS.map((plan) => {
+          const apiPlan = billingRes.data?.plans?.find((p) => p.code === plan.code);
           const isCurrentPaid = isPaid && (ent?.plan || sub?.plan)?.toLowerCase() === plan.code;
           const isBusy = activatingPlan === plan.code;
-          const amountInr = billingCycle === 'yearly' ? plan.priceInr * 10 : plan.priceInr;
-          const amountUsd = billingCycle === 'yearly' ? plan.priceUsd * 10 : plan.priceUsd;
-          const priceDisplay = region === 'india' ? `₹${amountInr.toLocaleString('en-IN')}` : `$${amountUsd}`;
+          const baseInr = apiPlan?.priceInr ?? plan.priceInr;
+          const regularInr = apiPlan?.regularPriceInr ?? plan.priceInr;
+          const baseUsd = apiPlan?.priceUsd ?? plan.priceUsd;
+          const regularUsd = apiPlan?.regularPriceUsd ?? plan.priceUsd;
+          const amountInr = billingCycle === 'yearly' ? baseInr * 10 : baseInr;
+          const regularAmountInr = billingCycle === 'yearly' ? regularInr * 10 : regularInr;
+          const amountUsd = billingCycle === 'yearly' ? baseUsd * 10 : baseUsd;
+          const regularAmountUsd = billingCycle === 'yearly' ? regularUsd * 10 : regularUsd;
+          const hasIntroOffer =
+            region === 'india' &&
+            billingCycle === 'monthly' &&
+            Boolean(apiPlan?.introOffer) &&
+            !isCurrentPaid;
+          const showAnchor =
+            region === 'india' ? regularAmountInr > amountInr : regularAmountUsd > amountUsd;
+          const priceDisplay = hasIntroOffer && apiPlan?.introOffer
+            ? `₹${apiPlan.introOffer.priceInr.toLocaleString('en-IN')}`
+            : region === 'india'
+              ? `₹${amountInr.toLocaleString('en-IN')}`
+              : `$${amountUsd}`;
+          const regularDisplay =
+            region === 'india'
+              ? `₹${regularAmountInr.toLocaleString('en-IN')}`
+              : `$${regularAmountUsd}`;
           const cycleShort = billingCycle === 'yearly' ? 'yr' : 'mo';
           const cycleLong = billingCycle === 'yearly' ? 'year' : 'month';
           const gatewayReady =
@@ -416,26 +509,42 @@ export default function MyPlanScreen() {
               style={{
                 padding: 16,
                 gap: 12,
-                borderColor: plan.highlight ? colors.brand : colors.line,
-                borderWidth: plan.highlight ? 2 : 1,
-                backgroundColor: plan.highlight ? '#F8FAFC' : colors.surface,
+                borderColor: plan.highlight || hasIntroOffer ? colors.brand : colors.line,
+                borderWidth: plan.highlight || hasIntroOffer ? 2 : 1,
+                backgroundColor: plan.highlight || hasIntroOffer ? '#F8FAFC' : colors.surface,
               }}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 18, fontWeight: '900', color: colors.ink }}>
                     {plan.name}
                   </Text>
                   <Text style={{ fontSize: 11, color: colors.brand, fontWeight: '700', marginTop: 2 }}>
-                    {plan.badge}
+                    {hasIntroOffer && apiPlan?.introOffer ? apiPlan.introOffer.label : plan.badge}
                   </Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={{ fontSize: 24, fontWeight: '900', color: colors.ink }}>
+                  {showAnchor ? (
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        color: colors.muted,
+                        fontWeight: '700',
+                        textDecorationLine: 'line-through',
+                      }}
+                    >
+                      {regularDisplay}/{cycleShort}
+                    </Text>
+                  ) : null}
+                  <Text style={{ fontSize: 24, fontWeight: '900', color: hasIntroOffer ? colors.brand : colors.ink }}>
                     {priceDisplay}
                   </Text>
                   <Text style={{ fontSize: 10, color: colors.muted, fontWeight: '600' }}>
-                    {region === 'india' ? `per ${cycleLong} · auto-pay` : `USD / ${cycleLong}`}
+                    {hasIntroOffer && apiPlan?.introOffer
+                      ? `for ${apiPlan.introOffer.months} mo · then ₹${amountInr}/mo`
+                      : region === 'india'
+                        ? `per ${cycleLong} · auto-pay`
+                        : `USD / ${cycleLong}`}
                   </Text>
                 </View>
               </View>
@@ -458,11 +567,20 @@ export default function MyPlanScreen() {
                       ? 'Current Active Plan'
                       : !gatewayReady
                         ? 'Checkout Unavailable'
-                        : `Subscribe ${priceDisplay}/${cycleShort}`
+                        : hasIntroOffer && apiPlan?.introOffer
+                          ? `Claim Intro Offer — ${priceDisplay} (${apiPlan.introOffer.months} Mo)`
+                          : `Subscribe ${priceDisplay}/${cycleShort}`
                 }
                 disabled={isBusy || isCurrentPaid || !gatewayReady}
-                icon={plan.highlight ? 'flash-on' : 'check'}
-                onPress={() => handleActivatePlan(plan.code)}
+                icon={plan.highlight || hasIntroOffer ? 'flash-on' : 'check'}
+                onPress={() =>
+                  handleActivatePlan(
+                    plan.code,
+                    hasIntroOffer && apiPlan?.introOffer
+                      ? { introOffer: true, introMonths: apiPlan.introOffer.months }
+                      : undefined,
+                  )
+                }
               />
             </Card>
           );

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import Razorpay from 'razorpay';
 import { getAuthUser, getProductAppUrl } from '@/lib/auth';
 import { createRazorpaySubscription } from '@/lib/razorpay-subscriptions';
+import { getBgosLaunchOffer, isTenantEligibleForIntroOffer } from '@/lib/bgos-launch-offer';
 import {
   getExternalProductUiMeta,
   normalizeCheckoutProduct,
@@ -85,8 +86,34 @@ export async function POST(request: NextRequest) {
 
     const normalizedPlanCode = String(notes.planCode || '').toLowerCase();
     const billingCycle = notes.billingCycle === 'yearly' || body.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+
+    let isIntroOffer = false;
+    let introMonths = 0;
+    if (
+      !externalMeta &&
+      normalizedPlanCode === 'starter' &&
+      billingCycle === 'monthly' &&
+      (resolvedProduct === 'bgos' || body.product === 'bgos')
+    ) {
+      const launchOffer = await getBgosLaunchOffer();
+      const wantsIntro = body.introOffer === true || body.introOffer === '1' || notes.introOffer === 'true';
+      const introEligible = authUser?.tenantId
+        ? await isTenantEligibleForIntroOffer(authUser.tenantId)
+        : true;
+      if (wantsIntro && launchOffer.introActiveNow && introEligible) {
+        isIntroOffer = true;
+        introMonths = launchOffer.introMonths;
+        amount = launchOffer.introPriceInr * 100;
+        notes.introOffer = 'true';
+        notes.introMonths = String(launchOffer.introMonths);
+      } else {
+        amount = launchOffer.effectiveStarterMonthlyInr * 100;
+      }
+    }
+
     const shouldUseRecurringSubscription =
       !externalMeta &&
+      !isIntroOffer &&
       body.recurring !== false &&
       currency === 'INR' &&
       amount >= 10000 && // exclude ₹1 verification micro-payments
@@ -168,8 +195,13 @@ export async function POST(request: NextRequest) {
       );
       const callbackParams = new URLSearchParams({
         plan: String(notes.planCode || 'starter'),
+        billingCycle,
         status: 'success',
       });
+      if (isIntroOffer) {
+        callbackParams.set('introOffer', '1');
+        callbackParams.set('introMonths', String(introMonths));
+      }
       if (resolvedProduct !== 'bgos') {
         callbackParams.set('product', resolvedProduct);
         callbackParams.set('amount', (amount / 100).toFixed(2));
@@ -179,7 +211,9 @@ export async function POST(request: NextRequest) {
 
       const linkDescription = externalMeta
         ? `${externalMeta.brandName} Order${externalOrderId ? ` ${externalOrderId}` : ''}`
-        : `BGOS ${notes.planCode ? String(notes.planCode).toUpperCase() : 'Subscription'} Plan`;
+        : isIntroOffer
+          ? `BGOS STARTER Intro Offer (${introMonths} mo)`
+          : `BGOS ${notes.planCode ? String(notes.planCode).toUpperCase() : 'Subscription'} Plan`;
 
       const plinkRes = await fetch('https://api.razorpay.com/v1/payment_links', {
         method: 'POST',

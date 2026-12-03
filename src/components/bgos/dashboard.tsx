@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useAppStore } from '@/store/app-store';
+import { BgosLaunchOfferBanner } from '@/components/bgos/launch-offer-banner';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -629,6 +630,19 @@ const DEMO_SOURCE_BREAKDOWN = [
           </button>
         </div>
       </div>
+
+      {/* ═══════════════════════════════════════════════════════════════════════
+          1B. ANCHORED LAUNCH OFFER BANNER & ON-DEMAND POP-UP
+         ═══════════════════════════════════════════════════════════════════════ */}
+      {!isDemo && (
+        <BgosLaunchOfferBanner
+          isPaidUser={
+            String((auth?.tenant as any)?.planStatus || '').toLowerCase() === 'active' &&
+            String((auth?.tenant as any)?.plan || '').toLowerCase() !== 'free'
+          }
+          onOpenBilling={() => setCurrentView('billing' as any)}
+        />
+      )}
 
       {/* ═══════════════════════════════════════════════════════════════════════
           GOOGLE BUSINESS PROFILE OPTIMIZING TIMELINE (Screenshot 5)

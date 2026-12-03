@@ -44,6 +44,37 @@ interface BillingResponse {
     razorpay: boolean;
     creem: boolean;
   };
+  launchOffer?: {
+    enabled: boolean;
+    isActiveNow: boolean;
+    introActiveNow: boolean;
+    introEligible: boolean;
+    badgeText: string;
+    headline: string;
+    subheadline: string;
+    regularPriceInr: number;
+    regularPriceUsd: number;
+    trialDays: number;
+    introPriceInr: number;
+    introPriceUsd: number;
+    introMonths: number;
+    introLabel: string;
+    ongoingPriceInr: number;
+    ongoingPriceUsd: number;
+  };
+  plans?: Array<{
+    code: string;
+    priceInr: number;
+    regularPriceInr?: number;
+    priceUsd?: number;
+    regularPriceUsd?: number;
+    introOffer?: {
+      priceInr: number;
+      priceUsd: number;
+      months: number;
+      label: string;
+    };
+  }>;
 }
 
 const PLANS = [
@@ -319,13 +350,17 @@ export function PaywallGate({ children }: PaywallGateProps) {
     }
   }
 
-  async function handleCheckout(planCode: string) {
+  async function handleCheckout(
+    planCode: string,
+    opts?: { introOffer?: boolean; introMonths?: number },
+  ) {
     setActivatingPlan(planCode);
+    const useIntro = Boolean(opts?.introOffer);
     try {
       if (region === 'international') {
         const res = await apiRequest<{ url?: string; error?: string }>('/api/bgos/billing', {
           method: 'POST',
-          body: { plan: planCode, billingCycle },
+          body: { plan: planCode, billingCycle, ...(useIntro ? { introOffer: true } : {}) },
         });
         if (!res?.url) {
           throw new Error(res?.error || 'Could not start online checkout. Please try again.');
@@ -343,6 +378,10 @@ export function PaywallGate({ children }: PaywallGateProps) {
       params.set('plan', planCode);
       params.set('billingCycle', billingCycle);
       params.set('product', 'bgos');
+      if (useIntro) {
+        params.set('introOffer', '1');
+        if (opts?.introMonths) params.set('introMonths', String(opts.introMonths));
+      }
       if (ticket) params.set('ticket', ticket);
       if (user?.email) params.set('email', user.email);
       if (user?.name) params.set('name', user.name);
@@ -361,6 +400,10 @@ export function PaywallGate({ children }: PaywallGateProps) {
           fallbackParams.set('plan', planCode);
           fallbackParams.set('billingCycle', billingCycle);
           fallbackParams.set('product', 'bgos');
+          if (useIntro) {
+            fallbackParams.set('introOffer', '1');
+            if (opts?.introMonths) fallbackParams.set('introMonths', String(opts.introMonths));
+          }
           if (user?.email) fallbackParams.set('email', user.email);
           await Linking.openURL(`${PAYMENT_WEB_URL}/checkout/razorpay?${fallbackParams.toString()}`);
           return;
@@ -441,18 +484,68 @@ export function PaywallGate({ children }: PaywallGateProps) {
 
         {/* Pricing Cards */}
         <View style={styles.cardsContainer}>
+          {billingRes.data?.launchOffer?.isActiveNow ? (
+            <View
+              style={{
+                backgroundColor: '#FFFBEB',
+                borderColor: '#FDE68A',
+                borderWidth: 1,
+                borderRadius: 14,
+                padding: 13,
+                gap: 4,
+              }}
+            >
+              <Text style={{ fontSize: 10, fontWeight: '900', color: '#D97706' }}>
+                {billingRes.data.launchOffer.badgeText}
+                {region === 'india'
+                  ? ` · REG. ₹${billingRes.data.launchOffer.regularPriceInr}/MO`
+                  : ''}
+              </Text>
+              <Text style={{ fontSize: 14.5, fontWeight: '900', color: '#92400E' }}>
+                {billingRes.data.launchOffer.headline}
+              </Text>
+              <Text style={{ fontSize: 11.5, color: '#B45309', fontWeight: '600' }}>
+                {billingRes.data.launchOffer.subheadline}
+              </Text>
+            </View>
+          ) : null}
+
           {PLANS.map((plan) => {
+            const apiPlan = billingRes.data?.plans?.find((p) => p.code === plan.code);
             const isBusy = activatingPlan === plan.code;
-            const amount =
+            const baseInr = apiPlan?.priceInr ?? plan.priceInr;
+            const regularInr = apiPlan?.regularPriceInr ?? plan.priceInr;
+            const baseUsd = apiPlan?.priceUsd ?? plan.priceUsd;
+            const regularUsd = apiPlan?.regularPriceUsd ?? plan.priceUsd;
+            const hasIntroOffer =
+              region === 'india' &&
+              billingCycle === 'monthly' &&
+              Boolean(apiPlan?.introOffer);
+            const amount = hasIntroOffer && apiPlan?.introOffer
+              ? apiPlan.introOffer.priceInr
+              : region === 'india'
+                ? billingCycle === 'yearly'
+                  ? baseInr * 10
+                  : baseInr
+                : billingCycle === 'yearly'
+                  ? baseUsd * 10
+                  : baseUsd;
+            const regularAmount =
               region === 'india'
                 ? billingCycle === 'yearly'
-                  ? plan.priceInr * 10
-                  : plan.priceInr
+                  ? regularInr * 10
+                  : regularInr
                 : billingCycle === 'yearly'
-                  ? plan.priceUsd * 10
-                  : plan.priceUsd;
+                  ? regularUsd * 10
+                  : regularUsd;
+            const showAnchor =
+              region === 'india'
+                ? regularAmount > (billingCycle === 'yearly' ? baseInr * 10 : baseInr)
+                : regularAmount > amount;
             const priceText =
               region === 'india' ? `₹${amount.toLocaleString('en-IN')}` : `$${amount}`;
+            const regularText =
+              region === 'india' ? `₹${regularAmount.toLocaleString('en-IN')}` : `$${regularAmount}`;
             const gatewayReady =
               region === 'india'
                 ? billingRes.data?.gateways?.razorpay !== false
@@ -463,7 +556,7 @@ export function PaywallGate({ children }: PaywallGateProps) {
                 key={plan.code}
                 style={[
                   styles.planCard,
-                  plan.highlight && styles.planCardHighlight,
+                  (plan.highlight || hasIntroOffer) && styles.planCardHighlight,
                 ]}
               >
                 {plan.highlight && (
@@ -475,18 +568,34 @@ export function PaywallGate({ children }: PaywallGateProps) {
                 <View style={styles.planHeader}>
                   <View>
                     <Text style={styles.planName}>{plan.name}</Text>
-                    <Text style={styles.planBadge}>{plan.badge}</Text>
+                    <Text style={styles.planBadge}>
+                      {hasIntroOffer && apiPlan?.introOffer ? apiPlan.introOffer.label : plan.badge}
+                    </Text>
                   </View>
                   <View style={styles.priceContainer}>
+                    {showAnchor ? (
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: '700',
+                          color: '#94A3B8',
+                          textDecorationLine: 'line-through',
+                        }}
+                      >
+                        {regularText}/{billingCycle === 'yearly' ? 'yr' : 'mo'}
+                      </Text>
+                    ) : null}
                     <Text style={styles.priceText}>{priceText}</Text>
                     <Text style={styles.periodText}>
-                      {billingCycle === 'yearly'
-                        ? region === 'india'
-                          ? '/ year'
-                          : 'USD / year'
-                        : region === 'india'
-                          ? '/ month'
-                          : 'USD / month'}
+                      {hasIntroOffer && apiPlan?.introOffer
+                        ? `for ${apiPlan.introOffer.months} mo · then ₹${baseInr}/mo`
+                        : billingCycle === 'yearly'
+                          ? region === 'india'
+                            ? '/ year'
+                            : 'USD / year'
+                          : region === 'india'
+                            ? '/ month'
+                            : 'USD / month'}
                     </Text>
                   </View>
                 </View>
@@ -504,11 +613,18 @@ export function PaywallGate({ children }: PaywallGateProps) {
                 <Pressable
                   style={[
                     styles.payButton,
-                    plan.highlight && styles.payButtonHighlight,
+                    (plan.highlight || hasIntroOffer) && styles.payButtonHighlight,
                     (isBusy || !gatewayReady) && styles.payButtonDisabled,
                   ]}
                   disabled={isBusy || !gatewayReady}
-                  onPress={() => void handleCheckout(plan.code)}
+                  onPress={() =>
+                    void handleCheckout(
+                      plan.code,
+                      hasIntroOffer && apiPlan?.introOffer
+                        ? { introOffer: true, introMonths: apiPlan.introOffer.months }
+                        : undefined,
+                    )
+                  }
                 >
                   {isBusy ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
@@ -516,9 +632,11 @@ export function PaywallGate({ children }: PaywallGateProps) {
                     <View style={styles.buttonInner}>
                       <MaterialIcons name="payment" size={18} color="#FFFFFF" />
                       <Text style={styles.payButtonText}>
-                        {gatewayReady
-                          ? `Subscribe for ${priceText}/${billingCycle === 'yearly' ? 'yr' : 'mo'}`
-                          : 'Checkout Unavailable'}
+                        {!gatewayReady
+                          ? 'Checkout Unavailable'
+                          : hasIntroOffer && apiPlan?.introOffer
+                            ? `Claim Intro Offer — ${priceText} (${apiPlan.introOffer.months} Mo)`
+                            : `Subscribe for ${priceText}/${billingCycle === 'yearly' ? 'yr' : 'mo'}`}
                       </Text>
                     </View>
                   )}
