@@ -30,6 +30,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { authFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { useAppStore } from '@/store/app-store';
+import { isBgosWorkspace } from '../../../../shared/product-context';
 
 /**
  * Social Analytics View
@@ -232,6 +234,8 @@ function KpiCard({ label, value, icon: Icon, hint }: KpiProps) {
 // ─── Component ─────────────────────────────────────────────────────────────
 
 export function SocialAnalyticsView({ embedded = false }: { embedded?: boolean } = {}) {
+  const auth = useAppStore((s) => s.auth);
+  const showGoogleBusiness = embedded || isBgosWorkspace(auth);
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -324,7 +328,9 @@ export function SocialAnalyticsView({ embedded = false }: { embedded?: boolean }
               <SelectItem value="all">All platforms</SelectItem>
               <SelectItem value="facebook">Facebook</SelectItem>
               <SelectItem value="instagram">Instagram</SelectItem>
-              <SelectItem value="googlebusiness">Google Business</SelectItem>
+              {showGoogleBusiness && (
+                <SelectItem value="googlebusiness">Google Business</SelectItem>
+              )}
               <SelectItem value="linkedin">LinkedIn</SelectItem>
               <SelectItem value="pinterest">Pinterest</SelectItem>
               <SelectItem value="twitter">X</SelectItem>
@@ -362,7 +368,9 @@ export function SocialAnalyticsView({ embedded = false }: { embedded?: boolean }
                 <SelectItem value="all">All platforms</SelectItem>
                 <SelectItem value="facebook">Facebook</SelectItem>
                 <SelectItem value="instagram">Instagram</SelectItem>
-                <SelectItem value="googlebusiness">Google Business</SelectItem>
+                {showGoogleBusiness && (
+                  <SelectItem value="googlebusiness">Google Business</SelectItem>
+                )}
                 <SelectItem value="linkedin">LinkedIn</SelectItem>
                 <SelectItem value="pinterest">Pinterest</SelectItem>
                 <SelectItem value="twitter">X</SelectItem>

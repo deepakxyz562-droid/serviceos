@@ -148,14 +148,6 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     keywords: ['expenses', 'receipts', 'mileage', 'vendor', 'export', 'tax'],
   },
   {
-    id: 'google-business-profile',
-    label: 'Google Business Profile',
-    icon: 'Search',
-    description: 'Create or connect your Google Business Profile to reach 3x more leads',
-    group: 'integrations',
-    keywords: ['google', 'business profile', 'leads', 'seo', 'local search', 'ranking'],
-  },
-  {
     id: 'finance',
     label: 'Finance',
     icon: 'DollarSign',

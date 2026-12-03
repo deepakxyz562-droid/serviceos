@@ -45,6 +45,8 @@ import {
 import { toast } from 'sonner';
 import { authFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { useAppStore } from '@/store/app-store';
+import { isBgosWorkspace } from '../../../../shared/product-context';
 
 /**
  * Post Composer View
@@ -161,6 +163,8 @@ interface SocialAccount {
 // ─── Component ─────────────────────────────────────────────────────────────
 
 export function PostComposerView({ embedded = false }: { embedded?: boolean } = {}) {
+  const auth = useAppStore((s) => s.auth);
+  const showGoogleBusiness = embedded || isBgosWorkspace(auth);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
 
@@ -242,12 +246,13 @@ export function PostComposerView({ embedded = false }: { embedded?: boolean } = 
     const map = new Map<string, SocialAccount[]>();
     for (const a of accounts) {
       if (!a.isActive) continue;
+      if (!showGoogleBusiness && a.platform === 'googlebusiness') continue;
       const list = map.get(a.platform) || [];
       list.push(a);
       map.set(a.platform, list);
     }
     return map;
-  }, [accounts]);
+  }, [accounts, showGoogleBusiness]);
 
   const selectedPlatforms = useMemo(() => {
     const set = new Set<string>();
@@ -353,7 +358,9 @@ export function PostComposerView({ embedded = false }: { embedded?: boolean } = 
       toast.error('Enter a topic for the AI to write about');
       return;
     }
-    const platformsToTarget = selectedPlatforms.length > 0 ? selectedPlatforms : ['googlebusiness', 'facebook', 'instagram'];
+    const platformsToTarget = selectedPlatforms.length > 0
+      ? selectedPlatforms
+      : (showGoogleBusiness ? ['googlebusiness', 'facebook', 'instagram'] : ['facebook', 'instagram']);
     setIsGenerating(true);
     try {
       const res = await authFetch('/api/social/ai-generate-post', {

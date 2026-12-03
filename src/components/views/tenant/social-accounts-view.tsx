@@ -44,6 +44,8 @@ import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { authFetch, getAuthToken } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { useAppStore } from '@/store/app-store';
+import { isBgosWorkspace } from '../../../../shared/product-context';
 
 /**
  * Social Accounts View
@@ -150,6 +152,11 @@ interface SocialAccount {
 // ─── Component ─────────────────────────────────────────────────────────────
 
 export function SocialAccountsView({ embedded = false }: { embedded?: boolean } = {}) {
+  const auth = useAppStore((s) => s.auth);
+  const showGoogleBusiness = embedded || isBgosWorkspace(auth);
+  const visiblePlatforms = showGoogleBusiness
+    ? PLATFORMS
+    : PLATFORMS.filter((p) => p.key !== 'googlebusiness');
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [manageAccount, setManageAccount] = useState<SocialAccount | null>(null);
@@ -335,7 +342,7 @@ export function SocialAccountsView({ embedded = false }: { embedded?: boolean } 
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {PLATFORMS.map((platform) => {
+          {visiblePlatforms.map((platform) => {
             const account = accounts.find(
               (a) => a.platform === platform.key && a.isActive,
             );

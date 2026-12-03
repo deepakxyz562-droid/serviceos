@@ -70,7 +70,6 @@ import { AutomationsSettings } from '@/components/settings/sections/automations-
 import { SecuritySettings } from '@/components/settings/sections/security-settings';
 import { DeveloperSettings } from '@/components/settings/sections/developer-settings';
 import { BillingSettings } from '@/components/settings/sections/billing-settings';
-import { GoogleBusinessProfileSettings } from '@/components/settings/sections/google-business-profile-settings';
 import { DedicatedPhoneSettings } from '@/components/settings/sections/dedicated-phone-settings';
 import { WorkSettings } from '@/components/settings/sections/work-settings';
 import { TimesheetSettings } from '@/components/settings/sections/timesheet-settings';
@@ -593,8 +592,6 @@ export function SettingsView() {
       case 'billing':
       case 'subscription':
         return <BillingView />;
-      case 'google-business-profile':
-        return <GoogleBusinessProfileSettings />;
       case 'dedicated-phone':
         return <DedicatedPhoneSettings onNavigateSection={setActiveSection} />;
 

@@ -57,6 +57,8 @@ import {
 import { toast } from 'sonner';
 import { authFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { useAppStore } from '@/store/app-store';
+import { isBgosWorkspace } from '../../../../shared/product-context';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -206,6 +208,8 @@ export function PostsListView({
   focusedPostId?: string | null;
   onClearFocusedPost?: () => void;
 } = {}) {
+  const auth = useAppStore((s) => s.auth);
+  const showGoogleBusiness = embedded || isBgosWorkspace(auth);
   const [posts, setPosts] = useState<SocialPost[]>([]);
   const [pagination, setPagination] = useState<Pagination | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -478,7 +482,9 @@ export function PostsListView({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Channels</SelectItem>
-            <SelectItem value="googlebusiness">Google Business</SelectItem>
+            {showGoogleBusiness && (
+              <SelectItem value="googlebusiness">Google Business</SelectItem>
+            )}
             <SelectItem value="instagram">Instagram</SelectItem>
             <SelectItem value="facebook">Facebook</SelectItem>
           </SelectContent>
