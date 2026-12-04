@@ -9,7 +9,12 @@ import {
   resolveTenantFallbackUpiId,
   sanitizeCustomLinkUrl,
 } from '@/lib/bgos-smart-page';
-import { buildUpiDeepLink, parseUpiDeepLink } from '@/lib/upi-qr';
+import {
+  buildAppSpecificUpiLinks,
+  buildUpiDeepLink,
+  detectUpiPlatform,
+  parseUpiDeepLink,
+} from '@/lib/upi-qr';
 import {
   classifyTrafficSource,
   getBgosPageAnalyticsSummary,
@@ -138,6 +143,31 @@ describe('BGOS Smart Business Page helpers', () => {
     ]);
     expect(links).toHaveLength(1);
     expect(links[0].url).toBe('upi://pay?pa=salon%40okicici&cu=INR');
+
+    expect(
+      detectUpiPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)', 5),
+    ).toBe('ios');
+    expect(detectUpiPlatform('Mozilla/5.0 (Linux; Android 14; Pixel 8)', 5)).toBe('android');
+
+    const iosApps = buildAppSpecificUpiLinks(
+      { upiId: 'salon@okhdfcbank', payeeName: 'Rahul Salon', amount: 100 },
+      'ios',
+    );
+    expect(iosApps.map((a) => a.href)).toEqual([
+      'tez://upi/pay?pa=salon%40okhdfcbank&pn=Rahul%20Salon&am=100.00&cu=INR',
+      'phonepe://pay?pa=salon%40okhdfcbank&pn=Rahul%20Salon&am=100.00&cu=INR',
+      'paytmmp://pay?pa=salon%40okhdfcbank&pn=Rahul%20Salon&am=100.00&cu=INR',
+      'bhim://upi/pay?pa=salon%40okhdfcbank&pn=Rahul%20Salon&am=100.00&cu=INR',
+    ]);
+    expect(iosApps.some((a) => a.href.startsWith('upi://'))).toBe(false);
+
+    const androidApps = buildAppSpecificUpiLinks(
+      { upiId: 'salon@okhdfcbank', payeeName: 'Rahul Salon', amount: 100 },
+      'android',
+    );
+    expect(androidApps[0].href).toContain('package=com.google.android.apps.nbu.paisa.user');
+    expect(androidApps[1].href).toContain('package=com.phonepe.app');
+    expect(androidApps[2].href).toContain('package=net.one97.paytm');
   });
 
   it('includes Linktree visibility defaults in resolveBgosPageVisibility', () => {

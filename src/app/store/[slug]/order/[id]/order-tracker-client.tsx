@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { qrSvgMarkup } from '@/lib/qr-svg';
+import { UpiAppButtons } from '@/components/payments/upi-app-buttons';
 import {
   CheckCircle2,
   Clock,
@@ -495,14 +496,18 @@ export function OrderTrackerClient({
                 <p className="text-[11px] text-stone-500">
                   {t('tracker.autoMatchExplainer', "Once your payment goes through, the vendor's POS device auto-matches the notification and confirms your order.", 'पेमेंट होते ही दुकानदार की POS मशीन स्वचालित मिलान कर आपके ऑर्डर की पुष्टि करेगी।')}
                 </p>
-                {upiUri && (
-                  <a
-                    href={upiUri}
-                    className="mt-2 w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition"
-                  >
-                    <Smartphone className="h-3.5 w-3.5" />
-                    <span>{t('tracker.openUpiApp', 'Open / Re-open UPI App', 'UPI ऐप खोलें')}</span>
-                  </a>
+                {upiUri && upiId && (
+                  <div className="mt-2">
+                    <UpiAppButtons
+                      upiId={upiId}
+                      payeeName={order.businessName}
+                      amount={order.total}
+                      note={`Order #${order.orderNumber}`}
+                      title={t('tracker.openUpiApp', 'Open UPI App to Pay', 'पेमेंट के लिए UPI ऐप चुनें')}
+                      accent="#059669"
+                      accentText="#ffffff"
+                    />
+                  </div>
                 )}
               </div>
 

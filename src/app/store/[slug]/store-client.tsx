@@ -1,6 +1,7 @@
 'use client';
 import { RequestTracker } from '../../../../shared/money';
 import { isValidUpiId, sanitizeUpiId } from '@/lib/upi-qr';
+import { UpiAppButtons } from '@/components/payments/upi-app-buttons';
 import { qrSvgMarkup } from '@/lib/qr-svg';
 import { getBosText, detectRegionalDefaultLanguage, type BosLanguage } from '@/components/bos/i18n/bos-translations';
 import { formatStoreAddress } from '@/lib/format-utils';
@@ -2201,17 +2202,17 @@ export function StoreClient({
                                 </div>
                               )}
 
-                              {/* Mobile 1-Tap Pay Button */}
-                              {upiUri && (
-                                <a
-                                  href={upiUri}
-                                  className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] transition cursor-pointer"
-                                >
-                                  <Smartphone className="size-4" />
-                                  <span>
-                                    {t('store.tapToOpenUpi', 'Tap to Open UPI App', 'UPI ऐप में खोलें')} ({currencySymbol}{grandTotal.toFixed(2)})
-                                  </span>
-                                </a>
+                              {/* Mobile 1-Tap Pay Buttons */}
+                              {upiUri && effectiveUpiId && (
+                                <UpiAppButtons
+                                  upiId={effectiveUpiId}
+                                  payeeName={businessName}
+                                  amount={grandTotal}
+                                  note={`Order at ${businessName}`}
+                                  title={`${t('store.tapToOpenUpi', 'Tap to Pay via UPI App', 'UPI ऐप में खोलें')} (${currencySymbol}${grandTotal.toFixed(2)})`}
+                                  accent="#059669"
+                                  accentText="#ffffff"
+                                />
                               )}
 
                               <div className="flex items-center justify-between pt-1 border-t border-stone-200/60 text-[10px] text-stone-500">
@@ -2476,29 +2477,16 @@ export function StoreClient({
                       ) : null}
 
                       {/* 1-Tap Mobile UPI Switcher */}
-                      {liveUpiUri && (
-                        <div className="space-y-1.5">
-                          <p className="text-[10.5px] font-bold text-stone-500 uppercase tracking-wide">
-                            {t('store.tapToPayApp', 'Or 1-Tap Pay via App:', 'या ऐप से 1-टैप में भुगतान करें:')}
-                          </p>
-                          <div className="grid grid-cols-4 gap-1.5">
-                            {[
-                              { label: 'GPay', color: 'text-stone-900 border-stone-300 bg-white' },
-                              { label: 'PhonePe', color: 'text-purple-700 border-purple-200 bg-purple-50/50' },
-                              { label: 'Paytm', color: 'text-blue-700 border-blue-200 bg-blue-50/50' },
-                              { label: 'BHIM', color: 'text-emerald-700 border-emerald-200 bg-emerald-50/50' },
-                            ].map((app) => (
-                              <a
-                                key={app.label}
-                                href={liveUpiUri}
-                                className={`py-2 px-1 text-center rounded-xl border text-[11px] font-black transition active:scale-95 flex flex-col items-center justify-center ${app.color}`}
-                              >
-                                <Smartphone className="size-3.5 mb-0.5" />
-                                <span>{app.label}</span>
-                              </a>
-                            ))}
-                          </div>
-                        </div>
+                      {liveUpiUri && upiTarget && (
+                        <UpiAppButtons
+                          upiId={upiTarget}
+                          payeeName={businessName}
+                          amount={orderSuccess.total ?? grandTotal}
+                          note={`Order #${orderSuccess.orderNumber}`}
+                          title={t('store.tapToPayApp', 'Or 1-Tap Pay via App:', 'या ऐप से 1-टैप में भुगतान करें:')}
+                          accent="#059669"
+                          accentText="#ffffff"
+                        />
                       )}
                     </div>
                   );

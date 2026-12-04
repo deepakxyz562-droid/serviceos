@@ -29,6 +29,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { UpiAppButtons } from '@/components/payments/upi-app-buttons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -846,23 +847,18 @@ export default function PublicInvoicePayPage() {
                             </Button>
                           </div>
 
-                          {/* Mobile 1-Tap Intent Button */}
-                          {upiUri && (
-                            <div className="space-y-1">
-                              <a
-                                href={upiUri}
-                                onClick={handleOpenUpiApp}
-                                className="w-full bg-gradient-to-r from-[#0A6847] via-[#0D7A54] to-[#0A6847] hover:from-[#085238] hover:to-[#085238] text-white py-3 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] transition cursor-pointer"
-                              >
-                                <Smartphone className="size-4" />
-                                <span>
-                                  Tap to Open UPI App ({currencySymbol}{invoice.total.toFixed(2)})
-                                </span>
-                              </a>
-                              <p className="text-center text-[10px] text-stone-400">
-                                Launches Google Pay, PhonePe, Paytm, or BHIM directly on your mobile device.
-                              </p>
-                            </div>
+                          {/* Mobile 1-Tap UPI App Launch Buttons */}
+                          {upiUri && paymentMethods?.upi?.upiId && (
+                            <UpiAppButtons
+                              upiId={paymentMethods.upi.upiId.trim()}
+                              payeeName={paymentMethods.upi.merchantName || branding?.businessName || 'Merchant'}
+                              amount={invoice.total}
+                              note={`Invoice ${invoice.number}`}
+                              onAppClick={handleOpenUpiApp}
+                              accent="#0A6847"
+                              accentText="#ffffff"
+                              title={`Tap to Pay (${currencySymbol}${invoice.total.toFixed(2)})`}
+                            />
                           )}
                         </div>
 

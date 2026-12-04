@@ -72,10 +72,10 @@ export function isValidUpiId(text?: string | null): boolean {
 }
 
 /**
- * Build the upi:// deep-link URL according to NPCI UPI specifications.
- * Uses encodeURIComponent so spaces become %20 (NPCI-compliant) instead of '+'.
+ * Build NPCI UPI query parameter string (`pa=...&pn=...&am=...&cu=INR&tn=...`)
+ * using encodeURIComponent so spaces become %20 instead of '+'.
  */
-export function buildUpiDeepLink(params: UpiQrParams): string {
+export function buildUpiQueryString(params: UpiQrParams): string {
   const { upiId, payeeName, amount, currency = 'INR', note } = params;
   const cleanUpi = sanitizeUpiId(upiId);
   const pairs: string[] = [`pa=${encodeURIComponent(cleanUpi)}`];
@@ -90,7 +90,92 @@ export function buildUpiDeepLink(params: UpiQrParams): string {
   if (note?.trim()) {
     pairs.push(`tn=${encodeURIComponent(note.trim())}`);
   }
-  return `upi://pay?${pairs.join('&')}`;
+  return pairs.join('&');
+}
+
+/**
+ * Build the upi:// deep-link URL according to NPCI UPI specifications.
+ */
+export function buildUpiDeepLink(params: UpiQrParams): string {
+  return `upi://pay?${buildUpiQueryString(params)}`;
+}
+
+export type UpiDevicePlatform = 'ios' | 'android' | 'other';
+
+/**
+ * Detect whether the visitor's browser is on iOS, Android, or desktop/other.
+ * iOS lacks a generic `upi://` picker and frequently hands `upi://` to WhatsApp,
+ * so callers should target app-specific schemes (`tez://`, `phonepe://`, `paytmmp://`, `bhim://`).
+ */
+export function detectUpiPlatform(userAgent?: string, maxTouchPoints?: number): UpiDevicePlatform {
+  const ua =
+    userAgent ??
+    (typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string'
+      ? navigator.userAgent
+      : '');
+  const touchPoints =
+    maxTouchPoints ??
+    (typeof navigator !== 'undefined' && typeof navigator.maxTouchPoints === 'number'
+      ? navigator.maxTouchPoints
+      : 0);
+
+  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touchPoints > 1)) {
+    return 'ios';
+  }
+  if (/Android/i.test(ua)) {
+    return 'android';
+  }
+  return 'other';
+}
+
+export interface UpiAppLinkOption {
+  id: 'gpay' | 'phonepe' | 'paytm' | 'bhim';
+  label: string;
+  href: string;
+  iosHref: string;
+  androidIntentHref: string;
+}
+
+/**
+ * Build direct per-app UPI deep links for GPay, PhonePe, Paytm, and BHIM so iOS
+ * does not intercept generic `upi://pay` with WhatsApp.
+ */
+export function buildAppSpecificUpiLinks(
+  params: UpiQrParams,
+  platform: UpiDevicePlatform = 'other',
+): UpiAppLinkOption[] {
+  const query = buildUpiQueryString(params);
+  const apps: Array<Omit<UpiAppLinkOption, 'href'>> = [
+    {
+      id: 'gpay',
+      label: 'GPay',
+      iosHref: `tez://upi/pay?${query}`,
+      androidIntentHref: `intent://pay?${query}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end;`,
+    },
+    {
+      id: 'phonepe',
+      label: 'PhonePe',
+      iosHref: `phonepe://pay?${query}`,
+      androidIntentHref: `intent://pay?${query}#Intent;scheme=upi;package=com.phonepe.app;end;`,
+    },
+    {
+      id: 'paytm',
+      label: 'Paytm',
+      iosHref: `paytmmp://pay?${query}`,
+      androidIntentHref: `intent://pay?${query}#Intent;scheme=upi;package=net.one97.paytm;end;`,
+    },
+    {
+      id: 'bhim',
+      label: 'BHIM',
+      iosHref: `bhim://upi/pay?${query}`,
+      androidIntentHref: `intent://pay?${query}#Intent;scheme=upi;package=in.org.npci.upiapp;end;`,
+    },
+  ];
+
+  return apps.map((app) => ({
+    ...app,
+    href: platform === 'android' ? app.androidIntentHref : app.iosHref,
+  }));
 }
 
 export interface ParsedUpiDeepLink {

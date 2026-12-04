@@ -409,45 +409,91 @@ describe('BGOS Public Business Page (Mobile-First UI/UX)', () => {
 
     render(<BgosPublicBusinessPage profile={upiProfile} />);
 
-    // 1. Clicking Hero Pay Now / UPI opens UPI modal (not WhatsApp)
-    fireEvent.click(screen.getByRole('button', { name: /pay now \/ upi/i }));
-    const upiAppLink = await screen.findByRole('link', {
-      name: /pay via gpay \/ phonepe \/ paytm/i,
-    });
-    expect(upiAppLink.getAttribute('href')).toContain('pa=fieseros%40okhdfcbank');
-    expect(upiAppLink.getAttribute('href')).toContain('pn=Fieseros%20Home%20Services');
-    expect(upiAppLink.getAttribute('href')).toContain('am=299.00');
-    fireEvent.click(screen.getByRole('button', { name: /close payment sheet/i }));
+    // 1. Clicking Hero Pay Now / UPI on iPhone Safari opens dedicated GPay/PhonePe/Paytm/BHIM schemes (never generic upi:// to WhatsApp)
+    const uaGetter = vi
+      .spyOn(window.navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15');
 
-    // 2. Clicking custom upi:// link opens UPI modal parsed with that link's VPA & amount
-    fireEvent.click(screen.getByRole('link', { name: /advance booking upi/i }));
-    const customUpiLink = await screen.findByRole('link', {
-      name: /pay via gpay \/ phonepe \/ paytm/i,
-    });
-    expect(customUpiLink.getAttribute('href')).toContain('pa=advance%40okaxis');
-    expect(customUpiLink.getAttribute('href')).toContain('am=150.00');
-    fireEvent.click(screen.getByRole('button', { name: /close payment sheet/i }));
+    try {
+      fireEvent.click(screen.getByRole('button', { name: /pay now \/ upi/i }));
+      const gpayLink = await screen.findByRole('link', { name: /pay with gpay/i });
+      const phonePeLink = screen.getByRole('link', { name: /pay with phonepe/i });
+      const paytmLink = screen.getByRole('link', { name: /pay with paytm/i });
+      const bhimLink = screen.getByRole('link', { name: /pay with bhim/i });
 
-    // 3. Placing a product bag order reveals UPI payment option on confirmation screen alongside WhatsApp copy
-    fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
-    fireEvent.click(screen.getByRole('button', { name: /review bag \(1 item\)/i }));
+      expect(gpayLink.getAttribute('href')).toMatch(/^tez:\/\/upi\/pay\?/);
+      expect(gpayLink.getAttribute('href')).toContain('pa=fieseros%40okhdfcbank');
+      expect(gpayLink.getAttribute('href')).toContain('pn=Fieseros%20Home%20Services');
+      expect(gpayLink.getAttribute('href')).toContain('am=299.00');
+      expect(phonePeLink.getAttribute('href')).toMatch(/^phonepe:\/\/pay\?/);
+      expect(paytmLink.getAttribute('href')).toMatch(/^paytmmp:\/\/pay\?/);
+      expect(bhimLink.getAttribute('href')).toMatch(/^bhim:\/\/upi\/pay\?/);
+      expect(screen.queryByRole('link', { name: /other upi app/i })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /close payment sheet/i }));
 
-    const orderDialog = screen.getByRole('dialog');
-    fireEvent.change(within(orderDialog).getByPlaceholderText('Full name'), {
-      target: { value: 'Rahul Sharma' },
-    });
-    fireEvent.change(within(orderDialog).getByPlaceholderText('+91 98765 43210'), {
-      target: { value: '+919876543210' },
-    });
-    fireEvent.click(within(orderDialog).getByRole('button', { name: /place order & pay/i }));
+      // 2. Clicking custom upi:// link opens UPI modal parsed with that link's VPA & amount
+      fireEvent.click(screen.getByRole('link', { name: /advance booking upi/i }));
+      const customGpayLink = await screen.findByRole('link', { name: /pay with gpay/i });
+      expect(customGpayLink.getAttribute('href')).toContain('pa=advance%40okaxis');
+      expect(customGpayLink.getAttribute('href')).toContain('am=150.00');
+      fireEvent.click(screen.getByRole('button', { name: /close payment sheet/i }));
 
-    expect(await within(orderDialog).findByText(/complete payment via upi/i)).toBeInTheDocument();
-    const orderUpiLink = within(orderDialog).getByRole('link', {
-      name: /pay via gpay \/ phonepe \/ paytm/i,
-    });
-    expect(orderUpiLink.getAttribute('href')).toContain('pa=fieseros%40okhdfcbank');
-    expect(orderUpiLink.getAttribute('href')).toContain('am=249.00');
-    expect(orderUpiLink.getAttribute('href')).toContain('tn=Order%20ORD-789123');
-    expect(within(orderDialog).getByRole('link', { name: /send copy on whatsapp/i })).toBeInTheDocument();
+      // 3. Placing a product bag order reveals UPI payment option on confirmation screen alongside WhatsApp copy
+      fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /review bag \(1 item\)/i }));
+
+      const orderDialog = screen.getByRole('dialog');
+      fireEvent.change(within(orderDialog).getByPlaceholderText('Full name'), {
+        target: { value: 'Rahul Sharma' },
+      });
+      fireEvent.change(within(orderDialog).getByPlaceholderText('+91 98765 43210'), {
+        target: { value: '+919876543210' },
+      });
+      fireEvent.click(within(orderDialog).getByRole('button', { name: /place order & pay/i }));
+
+      expect(await within(orderDialog).findByText(/complete payment via upi/i)).toBeInTheDocument();
+      const orderGpayLink = within(orderDialog).getByRole('link', { name: /pay with gpay/i });
+      expect(orderGpayLink.getAttribute('href')).toMatch(/^tez:\/\/upi\/pay\?/);
+      expect(orderGpayLink.getAttribute('href')).toContain('pa=fieseros%40okhdfcbank');
+      expect(orderGpayLink.getAttribute('href')).toContain('am=249.00');
+      expect(orderGpayLink.getAttribute('href')).toContain('tn=Order%20ORD-789123');
+      expect(within(orderDialog).getByRole('link', { name: /send copy on whatsapp/i })).toBeInTheDocument();
+    } finally {
+      uaGetter.mockRestore();
+    }
+  });
+
+  it('uses Android package Intent URIs and OS chooser link on Android browsers', async () => {
+    const uaGetter = vi
+      .spyOn(window.navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36');
+
+    try {
+      render(
+        <BgosPublicBusinessPage
+          profile={{
+            ...baseProfile,
+            paymentConfig: {
+              enabled: true,
+              label: 'Pay Now / UPI',
+              upiId: 'fieseros@okhdfcbank',
+            },
+          }}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /pay now \/ upi/i }));
+      const gpayLink = await screen.findByRole('link', { name: /pay with gpay/i });
+      expect(gpayLink.getAttribute('href')).toContain(
+        'intent://pay?pa=fieseros%40okhdfcbank',
+      );
+      expect(gpayLink.getAttribute('href')).toContain(
+        'package=com.google.android.apps.nbu.paisa.user',
+      );
+      const otherUpi = screen.getByRole('link', { name: /other upi app/i });
+      expect(otherUpi.getAttribute('href')).toMatch(/^upi:\/\/pay\?/);
+    } finally {
+      uaGetter.mockRestore();
+    }
   });
 });
