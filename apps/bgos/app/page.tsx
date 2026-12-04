@@ -3,8 +3,9 @@ import { redirect } from 'next/navigation';
 import Landing from './landing';
 
 export const metadata: Metadata = {
-  title: 'BGOS — Grow Your Local Business on Autopilot',
-  description: 'Rank #1 on Google Maps, answer customer inquiries 24/7 with an AI sales receptionist, and launch an instant booking website at bgos.site/yourname.',
+  title: 'BGOS — Grow Your Local Business on Autopilot | Free Link in Bio & Maps SEO',
+  description:
+    'Rank #1 on Google Maps, reply to reviews in 12s, and launch a free Link in Bio & booking page at bgos.site/yourname with Bio Card wallpapers, UPI QR pay, VIP alerts & CTR analytics.',
   alternates: { canonical: 'https://bgos.site/' },
   icons: {
     icon: [
@@ -20,8 +21,9 @@ export const metadata: Metadata = {
   },
   manifest: '/bgos/manifest.webmanifest?v=20261202',
   openGraph: {
-    title: 'BGOS — Grow Your Local Business on Autopilot',
-    description: 'Autonomous Google Maps SEO, 24/7 AI Receptionist, QR Review Standees, and Instant Booking Website.',
+    title: 'BGOS — Grow Your Local Business on Autopilot | Free Link in Bio & Maps SEO',
+    description:
+      'Autonomous Google Maps SEO, 24/7 AI Receptionist, and a Free Link in Bio hub at bgos.site/yourname with UPI QR pay, 1-Tap VIP capture, and analytics.',
     url: 'https://bgos.site/',
     images: [
       {
@@ -34,8 +36,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'BGOS — Grow Your Local Business on Autopilot',
-    description: 'Rank #1 on Google Maps, 24/7 AI Receptionist, and instant short booking website.',
+    title: 'BGOS — Grow Your Local Business on Autopilot | Free Link in Bio & Maps SEO',
+    description:
+      'Rank #1 on Google Maps, automate review replies, and publish a Free Link in Bio with UPI QR & analytics at bgos.site/yourname.',
     images: ['https://bgos.site/bgos/og-image.png?v=20261202'],
   },
 };
@@ -92,8 +95,16 @@ export default async function Page({ searchParams }: {
         highPrice: '3999',
         offerCount: '4',
       },
+      featureList: [
+        'Free Link in Bio & Bio Card at bgos.site/yourname with wallpapers & QR',
+        'Direct 0% fee UPI QR pay (GPay, PhonePe, Paytm)',
+        '1-Tap VIP WhatsApp & email lead capture',
+        '14-day Views vs. Clicks & per-link CTR analytics',
+        '12-second AI Google Business Profile review replies',
+        '3x3 & 5x5 Local Map Pack geo-grid rank tracking',
+      ],
       description:
-        'Autonomous AI local growth OS for Google Business Profile SEO, 12-second AI review replies, 3x3 geo-grid tracking, missed-call WhatsApp rescue, and instant bgos.site storefront links.',
+        'Autonomous AI local growth OS and Free Linktree alternative: Google Business Profile SEO, 12-second AI review replies, 3x3 geo-grid tracking, missed-call WhatsApp rescue, and bgos.site Bio Cards with UPI QR & analytics.',
     },
     {
       '@context': 'https://schema.org',
@@ -123,6 +134,22 @@ export default async function Page({ searchParams }: {
             text: 'Yes. Manage one storefront or multiple branches from Google Play Android and the web studio dashboard.',
           },
         },
+        {
+          '@type': 'Question',
+          name: 'Can I use BGOS as a free Linktree alternative for my business or creator bio?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. BGOS Free Forever includes an instant Bio Card at bgos.site/yourname with wallpapers, drag-and-drop unlimited links, App Store and social icons, per-link share actions, and PNG QR download.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Can customers pay via UPI and join VIP updates directly from my BGOS bio link?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. Starter and above unlock a direct UPI QR and GPay/PhonePe/Paytm pay modal with zero BGOS commission, 1-Tap VIP WhatsApp or email capture into CRM, and platform-tagged analytics.',
+          },
+        },
       ],
     },
   ];
@@ -131,7 +158,9 @@ export default async function Page({ searchParams }: {
     <div>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(structuredData).replace(/</g, '\\u003c'),
+        }}
       />
       <Landing />
     </div>

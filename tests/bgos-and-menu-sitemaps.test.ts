@@ -154,6 +154,8 @@ describe('Fieseros menu-wise sitemaps & BGOS host-aware SEO routes', () => {
     const pagesXml = await (await pagesGet()).text();
     expect(pagesXml).toContain('<loc>https://bgos.site</loc>');
     expect(pagesXml).toContain('<loc>https://bgos.site/features</loc>');
+    expect(pagesXml).toContain('<loc>https://bgos.site/link-in-bio</loc>');
+    expect(pagesXml).toContain('<loc>https://bgos.site/linktree-alternative</loc>');
     expect(pagesXml).toContain('<loc>https://bgos.site/industries</loc>');
     expect(pagesXml).toContain('<loc>https://bgos.site/pricing</loc>');
     expect(pagesXml).toContain('<loc>https://bgos.site/about</loc>');
@@ -190,6 +192,18 @@ describe('Fieseros menu-wise sitemaps & BGOS host-aware SEO routes', () => {
     });
     const bgosAboutRes = await proxy(bgosAboutReq);
     expect(bgosAboutRes.headers.get('x-middleware-rewrite')).toContain('/bgos-site/about');
+
+    const bgosLinkBioReq = new NextRequest('https://bgos.site/link-in-bio', {
+      headers: { host: 'bgos.site' },
+    });
+    const bgosLinkBioRes = await proxy(bgosLinkBioReq);
+    expect(bgosLinkBioRes.headers.get('x-middleware-rewrite')).toContain('/bgos-site/link-in-bio');
+
+    const bgosAltReq = new NextRequest('https://bgos.site/linktree-alternative', {
+      headers: { host: 'bgos.site' },
+    });
+    const bgosAltRes = await proxy(bgosAltReq);
+    expect(bgosAltRes.headers.get('x-middleware-rewrite')).toContain('/bgos-site/linktree-alternative');
 
     const fieserosPricingReq = new NextRequest('https://fieseros.com/pricing', {
       headers: { host: 'fieseros.com' },

@@ -15,6 +15,7 @@ export const VALID_PAGE_EVENT_TYPES = [
   'chat_open',
   'upi_open',
   'inquiry_submit',
+  'vip_signup',
   'share_click',
 ] as const;
 
@@ -251,7 +252,7 @@ export async function getBgosPageAnalyticsSummary(params: {
       else if (evt === 'book_open') bookingClicks += val;
       else if (evt === 'directions_click') directionsClicks += val;
       else if (evt === 'upi_open') upiClicks += val;
-      else if (evt === 'inquiry_submit') inquirySubmissions += val;
+      else if (evt === 'inquiry_submit' || evt === 'vip_signup') inquirySubmissions += val;
     } else if (metric.startsWith('bgos_lnk:')) {
       const linkId = metric.slice('bgos_lnk:'.length);
       if (linkId) {

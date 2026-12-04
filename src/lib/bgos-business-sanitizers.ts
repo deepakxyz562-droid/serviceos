@@ -29,6 +29,7 @@ export function resolveBgosPageVisibility(
     showSocialLinks: raw.showSocialLinks !== false,
     showMediaEmbeds: raw.showMediaEmbeds !== false,
     showPayments: raw.showPayments !== false,
+    showVipSignup: raw.showVipSignup !== false,
   };
 }
 

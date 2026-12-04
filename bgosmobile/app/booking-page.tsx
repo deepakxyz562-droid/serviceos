@@ -34,6 +34,7 @@ import type {
   BgosButtonStyle,
   BgosPageTheme,
   BgosPageVisibility,
+  BgosPageWallpaper,
   BgosSocialProfiles,
   BgosWorkspace,
 } from '../../shared/bgos-contracts';
@@ -54,9 +55,18 @@ type PageConfig = NonNullable<BgosWorkspace['bookingPageConfig']>;
 
 const THEME_PRESETS: Array<{ id: BgosPageTheme; label: string }> = [
   { id: 'classic', label: 'Classic Hub' },
-  { id: 'link_hub', label: 'Link Hub (Linktree)' },
+  { id: 'bio_card', label: 'Bio Card (Linktree)' },
+  { id: 'link_hub', label: 'Link Hub + Store' },
   { id: 'dark_luxe', label: 'Dark Luxe' },
   { id: 'minimal_warm', label: 'Minimal Warm' },
+];
+
+const WALLPAPER_PRESETS: Array<{ id: BgosPageWallpaper; label: string }> = [
+  { id: 'default', label: 'Default' },
+  { id: 'lavender_aura', label: 'Lavender Aura' },
+  { id: 'emerald_glow', label: 'Emerald Mint' },
+  { id: 'sunset_blush', label: 'Sunset Blush' },
+  { id: 'midnight_glass', label: 'Midnight Glass' },
 ];
 
 const BUTTON_PRESETS: Array<{ id: BgosButtonStyle; label: string }> = [
@@ -92,6 +102,7 @@ const DEFAULT_VISIBILITY: BgosPageVisibility = {
   showSocialLinks: true,
   showMediaEmbeds: true,
   showPayments: true,
+  showVipSignup: true,
 };
 
 const EMPTY_SERVICE = {
@@ -199,6 +210,7 @@ export default function BusinessPageSettingsScreen() {
         onlineBookingEnabled: true,
         accentColor: '#009F50',
         theme: 'classic',
+        wallpaper: 'default',
         buttonStyle: 'rounded',
         customLinks: [],
         mediaEmbeds: [],
@@ -301,6 +313,7 @@ export default function BusinessPageSettingsScreen() {
       onlineBookingEnabled: true,
       accentColor: '#009F50',
       theme: 'classic',
+      wallpaper: 'default',
       buttonStyle: 'rounded',
       customLinks: [],
       mediaEmbeds: [],
@@ -936,6 +949,31 @@ export default function BusinessPageSettingsScreen() {
                   })}
                 </View>
 
+                <Text style={[ui.label, { marginTop: 8 }]}>Backdrop Wallpaper</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {WALLPAPER_PRESETS.map((w) => {
+                    const active = (config.wallpaper || 'default') === w.id;
+                    return (
+                      <Pressable
+                        key={w.id}
+                        onPress={() => setField('wallpaper', w.id)}
+                        style={{
+                          borderRadius: 12,
+                          borderWidth: 1.5,
+                          borderColor: active ? resolvedAccent : '#E2E8F0',
+                          backgroundColor: active ? `${resolvedAccent}15` : '#FFFFFF',
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? resolvedAccent : colors.muted }}>
+                          {w.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
                 <Text style={[ui.label, { marginTop: 8 }]}>Button Style</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {BUTTON_PRESETS.map((b) => {
@@ -1298,6 +1336,36 @@ export default function BusinessPageSettingsScreen() {
                   placeholder="https://facebook.com/..."
                   autoCapitalize="none"
                 />
+                <Field
+                  label="Threads URL"
+                  value={socialProfiles.threads || ''}
+                  onChangeText={(v) => {
+                    setDirty(true);
+                    setSocialProfiles((prev) => ({ ...prev, threads: v }));
+                  }}
+                  placeholder="https://threads.net/@..."
+                  autoCapitalize="none"
+                />
+                <Field
+                  label="Spotify / Podcast URL"
+                  value={socialProfiles.spotify || ''}
+                  onChangeText={(v) => {
+                    setDirty(true);
+                    setSocialProfiles((prev) => ({ ...prev, spotify: v }));
+                  }}
+                  placeholder="https://open.spotify.com/..."
+                  autoCapitalize="none"
+                />
+                <Field
+                  label="Pinterest URL"
+                  value={socialProfiles.pinterest || ''}
+                  onChangeText={(v) => {
+                    setDirty(true);
+                    setSocialProfiles((prev) => ({ ...prev, pinterest: v }));
+                  }}
+                  placeholder="https://pinterest.com/..."
+                  autoCapitalize="none"
+                />
               </Card>
             </>
           ) : null}
@@ -1449,6 +1517,7 @@ export default function BusinessPageSettingsScreen() {
                     ['showReviews', 'Google Reviews & Rating', 'Shows star rating, reviews & Write a Review link'],
                     ['showFaqs', 'FAQs Accordion', 'Displays owner-configured FAQs'],
                     ['showInquiryForm', 'Inquiry / Callback Form', 'Lets visitors send instant quote or callback requests'],
+                    ['showVipSignup', '1-Tap VIP / Offer Alerts', 'Lets visitors subscribe via WhatsApp or email in 1 tap'],
                     ['showHours', 'Business Hours', 'Shows live Open/Closed status and weekly schedule'],
                   ] as [keyof BgosPageVisibility, string, string][]
                 ).map(([key, title, desc]) => (

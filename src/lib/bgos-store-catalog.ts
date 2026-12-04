@@ -133,6 +133,9 @@ export function parseSocialProfiles(
     linkedin: pick('linkedin'),
     twitter: pick('twitter'),
     youtube: pick('youtube'),
+    threads: pick('threads'),
+    spotify: pick('spotify'),
+    pinterest: pick('pinterest'),
   };
 }
 
@@ -144,7 +147,7 @@ export async function persistStoreCatalogAndSync(params: {
   socialProfiles: BgosSocialProfiles;
 }): Promise<void> {
   const cleanSocial: Record<string, string> = {};
-  for (const key of ['facebook', 'instagram', 'linkedin', 'twitter', 'youtube'] as const) {
+  for (const key of ['facebook', 'instagram', 'linkedin', 'twitter', 'youtube', 'threads', 'spotify', 'pinterest'] as const) {
     const url = normalizeSocialUrl(params.socialProfiles[key]);
     if (url) cleanSocial[key] = url;
   }

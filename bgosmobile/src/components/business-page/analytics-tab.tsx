@@ -55,20 +55,50 @@ export function MobilePageAnalyticsTab({
             ))}
           </View>
 
+          {stats.dailySeries?.length > 0 ? (
+            <Card>
+              <Text style={ui.heading}>Daily Views &amp; Clicks (Last 10 Days)</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 84, gap: 6, marginTop: 10 }}>
+                {(() => {
+                  const recent = stats.dailySeries.slice(-10);
+                  const maxVal = Math.max(1, ...recent.map((d) => Math.max(d.views || 0, d.clicks || 0)));
+                  return recent.map((d) => {
+                    const vH = Math.max(4, Math.round(((d.views || 0) / maxVal) * 64));
+                    const cH = Math.max(d.clicks > 0 ? 6 : 2, Math.round(((d.clicks || 0) / maxVal) * 64));
+                    return (
+                      <View key={d.date} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 64 }}>
+                          <View style={{ width: 6, height: vH, borderRadius: 3, backgroundColor: '#CBD5E1' }} />
+                          <View style={{ width: 6, height: cH, borderRadius: 3, backgroundColor: accent }} />
+                        </View>
+                        <Text style={{ fontSize: 9, color: colors.muted }}>{d.date.slice(8)}</Text>
+                      </View>
+                    );
+                  });
+                })()}
+              </View>
+            </Card>
+          ) : null}
+
           <Card>
-            <Text style={ui.heading}>Top Clicked Links</Text>
+            <Text style={ui.heading}>Top Clicked Links (CTR)</Text>
             {stats.topLinks.length === 0 ? (
               <Text style={{ fontSize: 12.5, color: colors.muted }}>No custom link clicks recorded yet.</Text>
             ) : (
-              stats.topLinks.map((lnk) => (
-                <View
-                  key={lnk.linkId}
-                  style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}
-                >
-                  <Text style={{ fontSize: 13, fontWeight: '600', color: colors.ink, flex: 1 }}>{lnk.title}</Text>
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: accent }}>{lnk.clicks}</Text>
-                </View>
-              ))
+              stats.topLinks.map((lnk) => {
+                const ctr = stats.views > 0 ? Math.min(100, Math.round((lnk.clicks / stats.views) * 1000) / 10) : 0;
+                return (
+                  <View
+                    key={lnk.linkId}
+                    style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: colors.ink, flex: 1 }}>{lnk.title}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: accent }}>
+                      {lnk.clicks}{stats.views > 0 ? ` (${ctr}%)` : ''}
+                    </Text>
+                  </View>
+                );
+              })
             )}
           </Card>
 

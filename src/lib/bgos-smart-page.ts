@@ -7,13 +7,23 @@ import type {
   BgosMediaEmbed,
   BgosPagePaymentConfig,
   BgosPageTheme,
+  BgosPageWallpaper,
 } from '../../shared/bgos-contracts';
 
 export const BGOS_PAGE_THEMES: readonly BgosPageTheme[] = [
   'classic',
   'link_hub',
+  'bio_card',
   'dark_luxe',
   'minimal_warm',
+];
+
+export const BGOS_PAGE_WALLPAPERS: readonly BgosPageWallpaper[] = [
+  'default',
+  'lavender_aura',
+  'emerald_glow',
+  'sunset_blush',
+  'midnight_glass',
 ];
 
 export const BGOS_BUTTON_STYLES: readonly BgosButtonStyle[] = [
@@ -39,9 +49,18 @@ export const BGOS_CUSTOM_LINK_ICONS: readonly BgosCustomLinkIcon[] = [
   'globe',
   'mail',
   'utensils',
+  'app_store',
+  'play_store',
+  'app_gallery',
+  'spotify',
+  'threads',
+  'pinterest',
+  'instagram',
+  'youtube',
 ];
 
 const THEME_SET = new Set<string>(BGOS_PAGE_THEMES);
+const WALLPAPER_SET = new Set<string>(BGOS_PAGE_WALLPAPERS);
 const BUTTON_SET = new Set<string>(BGOS_BUTTON_STYLES);
 const ICON_SET = new Set<string>(BGOS_CUSTOM_LINK_ICONS);
 
@@ -49,6 +68,12 @@ const ICON_SET = new Set<string>(BGOS_CUSTOM_LINK_ICONS);
 export function normalizeBgosPageTheme(raw: unknown): BgosPageTheme {
   const val = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
   return THEME_SET.has(val) ? (val as BgosPageTheme) : 'classic';
+}
+
+/** Normalize Smart Business Page backdrop wallpaper with `'default'` fallback. */
+export function normalizeBgosPageWallpaper(raw: unknown): BgosPageWallpaper {
+  const val = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return WALLPAPER_SET.has(val) ? (val as BgosPageWallpaper) : 'default';
 }
 
 /** Normalize Smart Business Page link button shape/variant with `'rounded'` fallback. */

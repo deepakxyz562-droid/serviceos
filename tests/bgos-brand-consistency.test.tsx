@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { BgosBrand, BgosRibbonIcon } from '@/components/bgos/brand';
 import Landing from '../apps/bgos/app/landing';
+import BgosLinkInBioPage from '@/app/bgos-site/link-in-bio/page';
+import BgosLinktreeAlternativePage from '@/app/bgos-site/linktree-alternative/page';
 
 vi.mock('next/dynamic', () => ({
   default: () => function MockDynamic() {
@@ -86,5 +88,27 @@ describe('BGOS unified brand logo and website header', () => {
     // Verify annual pricing toggle updates displayed INR prices cleanly
     fireEvent.click(screen.getByRole('button', { name: /annual/i }));
     expect(screen.getByText('₹1,199')).toBeInTheDocument();
+
+    // Verify Link-in-Bio showcase tab & SEO cross-links
+    fireEvent.click(screen.getByRole('tab', { name: /link in bio \+ upi/i }));
+    expect(screen.getByText(/bgos\.site\/fest-club \(Bio Card\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /explore link in bio/i })).toHaveAttribute('href', '/link-in-bio');
+    const vsLinks = screen.getAllByRole('link', { name: /bgos vs\. linktree/i });
+    expect(vsLinks.length).toBeGreaterThanOrEqual(2);
+    expect(vsLinks[0]).toHaveAttribute('href', '/linktree-alternative');
+  });
+
+  it('renders dedicated /link-in-bio and /linktree-alternative SEO marketing pages cleanly', () => {
+    render(<BgosLinkInBioPage />);
+    expect(
+      screen.getByRole('heading', { level: 1, name: /one link in bio for your content/i }),
+    ).toBeInTheDocument();
+    cleanup();
+
+    render(<BgosLinktreeAlternativePage />);
+    expect(
+      screen.getByRole('heading', { level: 1, name: /free linktree alternative/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /bgos free card/i })).toBeInTheDocument();
   });
 });

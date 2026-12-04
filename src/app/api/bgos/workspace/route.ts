@@ -19,8 +19,10 @@ import {
   BGOS_BUTTON_STYLES,
   BGOS_CUSTOM_LINK_ICONS,
   BGOS_PAGE_THEMES,
+  BGOS_PAGE_WALLPAPERS,
   normalizeBgosButtonStyle,
   normalizeBgosPageTheme,
+  normalizeBgosPageWallpaper,
   normalizeCustomLinks,
   normalizeMediaEmbeds,
   normalizePaymentConfig,
@@ -51,6 +53,7 @@ const pageVisibilityPatchSchema = z.object({
   showSocialLinks: z.boolean().optional(),
   showMediaEmbeds: z.boolean().optional(),
   showPayments: z.boolean().optional(),
+  showVipSignup: z.boolean().optional(),
 });
 
 const customLinkSchema = z.object({
@@ -93,6 +96,9 @@ const socialProfilesSchema = z.object({
   linkedin: z.string().max(300).optional().or(z.literal('')),
   twitter: z.string().max(300).optional().or(z.literal('')),
   youtube: z.string().max(300).optional().or(z.literal('')),
+  threads: z.string().max(300).optional().or(z.literal('')),
+  spotify: z.string().max(300).optional().or(z.literal('')),
+  pinterest: z.string().max(300).optional().or(z.literal('')),
 });
 
 const patch = z.object({
@@ -124,6 +130,7 @@ const patch = z.object({
     publicSlug: z.string().optional(),
     onlineBookingEnabled: z.boolean().optional(),
     theme: z.enum(BGOS_PAGE_THEMES as unknown as [string, ...string[]]).optional(),
+    wallpaper: z.enum(BGOS_PAGE_WALLPAPERS as unknown as [string, ...string[]]).optional(),
     buttonStyle: z.enum(BGOS_BUTTON_STYLES as unknown as [string, ...string[]]).optional(),
     customLinks: z.array(customLinkSchema).max(50).optional(),
     mediaEmbeds: z.array(mediaEmbedSchema).max(16).optional(),
@@ -370,6 +377,7 @@ export async function resolveWorkspaceData(
         publicSlug: businessSlug,
         onlineBookingEnabled: bookingPageConfig.onlineBookingEnabled ?? true,
         theme: normalizeBgosPageTheme(bookingPageConfig.theme),
+        wallpaper: normalizeBgosPageWallpaper(bookingPageConfig.wallpaper),
         buttonStyle: normalizeBgosButtonStyle(bookingPageConfig.buttonStyle),
         customLinks: normalizeCustomLinks(bookingPageConfig.customLinks),
         mediaEmbeds: normalizeMediaEmbeds(bookingPageConfig.mediaEmbeds),
@@ -671,6 +679,7 @@ export async function PATCH(request: NextRequest) {
       if (cfg.tagline !== undefined) updateData.tagline = cfg.tagline.trim() || null;
       if (cfg.seoDescription !== undefined) updateData.description = cfg.seoDescription.trim() || null;
       if (cfg.theme !== undefined) nextCfg.theme = normalizeBgosPageTheme(cfg.theme);
+      if (cfg.wallpaper !== undefined) nextCfg.wallpaper = normalizeBgosPageWallpaper(cfg.wallpaper);
       if (cfg.buttonStyle !== undefined) nextCfg.buttonStyle = normalizeBgosButtonStyle(cfg.buttonStyle);
       if (cfg.customLinks !== undefined) nextCfg.customLinks = normalizeCustomLinks(cfg.customLinks);
       if (cfg.mediaEmbeds !== undefined) nextCfg.mediaEmbeds = normalizeMediaEmbeds(cfg.mediaEmbeds);
@@ -690,7 +699,7 @@ export async function PATCH(request: NextRequest) {
     if (input.data.socialProfiles) {
       const currentSocial = parseSocialProfiles(tenant.socialLinksJson, settings);
       const nextSocial: Record<string, string> = {};
-      for (const key of ['facebook', 'instagram', 'linkedin', 'twitter', 'youtube'] as const) {
+      for (const key of ['facebook', 'instagram', 'linkedin', 'twitter', 'youtube', 'threads', 'spotify', 'pinterest'] as const) {
         const raw = input.data.socialProfiles[key] !== undefined
           ? input.data.socialProfiles[key]
           : currentSocial[key];

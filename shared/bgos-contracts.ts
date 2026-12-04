@@ -13,9 +13,16 @@ export interface BgosPageVisibility {
   showSocialLinks?: boolean;
   showMediaEmbeds?: boolean;
   showPayments?: boolean;
+  showVipSignup?: boolean;
 }
 
-export type BgosPageTheme = 'classic' | 'link_hub' | 'dark_luxe' | 'minimal_warm';
+export type BgosPageTheme = 'classic' | 'link_hub' | 'bio_card' | 'dark_luxe' | 'minimal_warm';
+export type BgosPageWallpaper =
+  | 'default'
+  | 'lavender_aura'
+  | 'emerald_glow'
+  | 'sunset_blush'
+  | 'midnight_glass';
 export type BgosButtonStyle = 'rounded' | 'pill' | 'outline' | 'soft';
 export type BgosCustomLinkIcon =
   | 'link'
@@ -32,7 +39,15 @@ export type BgosCustomLinkIcon =
   | 'star'
   | 'globe'
   | 'mail'
-  | 'utensils';
+  | 'utensils'
+  | 'app_store'
+  | 'play_store'
+  | 'app_gallery'
+  | 'spotify'
+  | 'threads'
+  | 'pinterest'
+  | 'instagram'
+  | 'youtube';
 
 export interface BgosCustomLink {
   id: string;
@@ -114,6 +129,9 @@ export interface BgosSocialProfiles {
   linkedin?: string;
   twitter?: string;
   youtube?: string;
+  threads?: string;
+  spotify?: string;
+  pinterest?: string;
 }
 
 export type BgosOrderStatus = 'pending' | 'confirmed' | 'ready' | 'completed' | 'cancelled';
@@ -210,6 +228,7 @@ export interface BgosWorkspace {
     publicSlug?: string;
     onlineBookingEnabled?: boolean;
     theme?: BgosPageTheme;
+    wallpaper?: BgosPageWallpaper;
     buttonStyle?: BgosButtonStyle;
     customLinks?: BgosCustomLink[];
     mediaEmbeds?: BgosMediaEmbed[];

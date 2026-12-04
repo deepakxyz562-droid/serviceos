@@ -4,16 +4,20 @@ import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowRight,
+  BarChart3,
   Building2,
   Check,
   CheckCircle2,
   Clock,
+  CreditCard,
+  Link2,
   MapPin,
   Menu,
   MessageSquare,
   Play,
   QrCode,
   Search,
+  Share2,
   ShieldCheck,
   Sparkles,
   Star,
@@ -115,7 +119,7 @@ const AUDIT_PRESETS = [
   },
 ] as const;
 
-type AgentKey = 'reviews' | 'geogrid' | 'offers' | 'whatsapp' | 'competitors';
+type AgentKey = 'reviews' | 'geogrid' | 'offers' | 'whatsapp' | 'competitors' | 'linkinbio';
 
 const AGENTS: Array<{
   key: AgentKey;
@@ -188,6 +192,19 @@ const AGENTS: Array<{
       { bold: 'Live Local Leaderboard:', text: 'Compare ratings, total reviews, and response speeds against nearby listings.' },
       { bold: 'Hidden Category Discovery:', text: 'Uncover the exact primary & secondary GBP categories helping rivals rank.' },
       { bold: '1-Click Counter Actions:', text: 'Generate fresh posts and review sprints automatically when a rival surges.' },
+    ],
+  },
+  {
+    key: 'linkinbio',
+    tabLabel: 'Link in Bio + UPI',
+    tag: 'FREE BIO CARD • LINKTREE ALTERNATIVE',
+    headline: 'One Smart Link in Bio for Links, 0% Fee UPI Pay & VIP Capture',
+    subcopy:
+      'Replace paid link-in-bio tools with a centered bgos.site/yourname Bio Card featuring wallpapers, drag-and-drop links, App Store & Threads icons, direct UPI QR pay, and click attribution.',
+    checklist: [
+      { bold: 'Centered Bio Card & Wallpapers:', text: 'Free Link Card with per-link ⋮ share menu, drag-and-drop order, and PNG QR download.' },
+      { bold: 'Direct UPI Pay + 1-Tap VIP Capture:', text: 'Collect GPay/PhonePe payments with 0% commission and save VIP WhatsApp/email subscribers to CRM.' },
+      { bold: '14-Day Views vs. Clicks & CTR:', text: 'Track per-link CTR % and separate Instagram (?src=ig), WhatsApp (?src=wa), YouTube & Google Maps clicks.' },
     ],
   },
 ];
@@ -263,6 +280,18 @@ const FAQS = [
   {
     q: '5. Can I manage BGOS from Android, web, and across multiple branches?',
     a: 'Yes. Manage 1 storefront or multi-location teams from the BGOS Android app on Google Play and our unified web studio dashboard using a single login.',
+  },
+  {
+    q: '6. Can I use BGOS as a free Link in Bio / Linktree alternative?',
+    a: 'Yes. Every BGOS Free Forever workspace gives you an instant Bio Card and Link Hub at bgos.site/yourname with wallpapers, drag-and-drop unlimited links, App Store and social icons, per-link share actions, and QR export with no card required.',
+  },
+  {
+    q: '7. Can customers pay me via UPI and join VIP updates from my bio link?',
+    a: 'Yes. Starter plans (₹499/mo) and above unlock Direct UPI QR & GPay/PhonePe/Paytm buttons with 0% BGOS platform fees plus 1-Tap VIP WhatsApp/email signup that writes straight into your CRM.',
+  },
+  {
+    q: '8. How do I track Instagram, WhatsApp, and Google Maps link clicks separately?',
+    a: 'Inside Business Page Studio under QR & Sharing, copy one-click tagged URLs (?src=ig, ?src=wa, ?src=gbp, ?src=youtube) and view daily Views vs. Clicks trends plus per-link CTR %.',
   },
 ] as const;
 
@@ -476,10 +505,10 @@ export default function Landing() {
       price: '₹0',
       note: 'Free forever • No card needed',
       features: [
-        'Digital business card & QR',
-        'Google Maps Growth Audit',
-        '1 hosted intake form • 100 contacts',
-        'QR review collector short link',
+        'Free Bio Card & Link in Bio (bgos.site/yourname)',
+        'Unlimited links, wallpapers & per-link ⋮ share QR',
+        'Google Maps Growth Audit score',
+        '1 hosted intake form • QR review collector link',
       ],
       cta: 'Start Free',
       featured: false,
@@ -492,8 +521,9 @@ export default function Landing() {
       price: annualBilling ? '₹399' : '₹499',
       note: annualBilling ? 'Billed annually (Save ₹1,200/yr)' : 'Billed monthly',
       features: [
+        'Direct UPI Pay & QR, 1-Tap VIP alerts & CTR analytics',
         'AI chatbot & shared inbox',
-        'Unlimited forms & booking',
+        'Unlimited forms & appointment booking',
         'GBP posts, SEO audit & 3×3 grid',
         '200 AI studio images/mo • 1,000 contacts',
       ],
@@ -551,6 +581,7 @@ export default function Landing() {
             <a href="#audit">
               Live Audit <span className={s.navBadgeFree}>Free</span>
             </a>
+            <a href="/link-in-bio">Link in Bio</a>
             <a href="/features">AI Agents</a>
             <a href="/industries">Industries</a>
             <a href="/pricing">Pricing</a>
@@ -592,6 +623,14 @@ export default function Landing() {
             </a>
             <a className={s.mobileNavLink} href="#audit" onClick={() => setMobileNavOpen(false)}>
               <span>Free Google Score Audit</span>
+              <ArrowRight size={15} />
+            </a>
+            <a className={s.mobileNavLink} href="/link-in-bio" onClick={() => setMobileNavOpen(false)}>
+              <span>Free Link in Bio Card</span>
+              <ArrowRight size={15} />
+            </a>
+            <a className={s.mobileNavLink} href="/linktree-alternative" onClick={() => setMobileNavOpen(false)}>
+              <span>BGOS vs. Linktree</span>
               <ArrowRight size={15} />
             </a>
             <a className={s.mobileNavLink} href="/features" onClick={() => setMobileNavOpen(false)}>
@@ -1241,6 +1280,161 @@ export default function Landing() {
                     </div>
                   </>
                 )}
+
+                {activeAgent === 'linkinbio' && (
+                  <>
+                    <div className={s.agentMockHeader}>
+                      <span>bgos.site/fest-club (Bio Card)</span>
+                      <span className={s.agentStatusPill}>Free Forever</span>
+                    </div>
+                    <div
+                      style={{
+                        borderRadius: 16,
+                        padding: 16,
+                        background: 'linear-gradient(155deg, #f5f3ff 0%, #eef2ff 55%, #ffffff 100%)',
+                        border: '1px solid #e2e8f0',
+                        textAlign: 'center',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: 42,
+                          height: 42,
+                          borderRadius: 999,
+                          background: '#5b21b6',
+                          color: '#fff',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: 800,
+                          fontSize: 15,
+                        }}
+                      >
+                        FC
+                      </div>
+                      <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c', marginTop: 6 }}>
+                        Fest Club
+                      </div>
+                      <div style={{ fontSize: 11.5, color: '#64748b', marginBottom: 10 }}>
+                        Be first. Be special. • Instagram / Threads
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7, textAlign: 'left' }}>
+                        {[
+                          'Fest Club on App Store',
+                          'Pay Direct via UPI QR (0% Fee)',
+                          '1-Tap VIP WhatsApp Updates',
+                        ].map((row) => (
+                          <div
+                            key={row}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              borderRadius: 999,
+                              background: '#ffffff',
+                              border: '1px solid #e2e8f0',
+                              padding: '8px 12px',
+                              fontSize: 12,
+                              fontWeight: 700,
+                              color: '#1a2b3c',
+                            }}
+                          >
+                            <span>{row}</span>
+                            <Share2 size={12} color="#64748b" />
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ marginTop: 10, fontSize: 11, fontWeight: 700, color: '#007339' }}>
+                        Tracked via ?src=ig • 14-day Views &amp; CTR %
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* ── Link-in-Bio & Linktree Alternative SEO Spotlight ─────────── */}
+            <div
+              id="link-in-bio"
+              style={{
+                marginTop: 44,
+                borderRadius: 24,
+                border: '1px solid #cbd5e1',
+                background: 'linear-gradient(135deg, #f8fafc 0%, #f0fdf4 100%)',
+                padding: '28px 24px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'flex-end',
+                  justifyContent: 'space-between',
+                  gap: 16,
+                  marginBottom: 20,
+                }}
+              >
+                <div style={{ maxWidth: 660 }}>
+                  <div className={s.badge}>FREE LINK IN BIO • LINKTREE ALTERNATIVE</div>
+                  <h3 className={s.agentTitle} style={{ marginBottom: 6 }}>
+                    One Free Bio Link at bgos.site/yourname — Built for Conversion
+                  </h3>
+                  <p style={{ fontSize: 14, color: '#475569', lineHeight: 1.55 }}>
+                    Launch a centered Bio Card with wallpapers, drag-and-drop links, App Store &amp; social icons, direct UPI QR pay, and 1-Tap VIP capture in minutes.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  <a href="/link-in-bio" className={s.demoBtn}>
+                    <Link2 size={15} color="#00a854" />
+                    <span>Explore Link in Bio</span>
+                  </a>
+                  <a href="/linktree-alternative" className={s.primaryBtn}>
+                    <span>BGOS vs. Linktree</span>
+                    <ArrowRight size={15} />
+                  </a>
+                </div>
+              </div>
+
+              <div className={s.metricsGrid}>
+                <div className={s.metricCard}>
+                  <div className={s.metricIconWrap} style={{ background: '#f3e8ff', color: '#6b21a8' }}>
+                    <Link2 size={18} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>Bio Card &amp; Wallpapers</div>
+                    <div className={s.metricLabel}>Drag-drop links &amp; per-link ⋮ share</div>
+                  </div>
+                </div>
+
+                <div className={s.metricCard}>
+                  <div className={s.metricIconWrap} style={{ background: '#e6f7ee', color: '#007339' }}>
+                    <CreditCard size={18} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>0% Fee UPI QR Pay</div>
+                    <div className={s.metricLabel}>GPay, PhonePe &amp; Paytm in 1 tap</div>
+                  </div>
+                </div>
+
+                <div className={s.metricCard}>
+                  <div className={s.metricIconWrap} style={{ background: '#e0f2fe', color: '#0369a1' }}>
+                    <Share2 size={18} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>1-Tap VIP Alerts</div>
+                    <div className={s.metricLabel}>WhatsApp/email signup to CRM</div>
+                  </div>
+                </div>
+
+                <div className={s.metricCard}>
+                  <div className={s.metricIconWrap} style={{ background: '#fef3c7', color: '#b45309' }}>
+                    <BarChart3 size={18} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>Views, CTR &amp; ?src=</div>
+                    <div className={s.metricLabel}>Track IG, WhatsApp &amp; Maps clicks</div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1529,6 +1723,8 @@ export default function Landing() {
               <div className={s.footerLinks}>
                 <a href="#how-it-works">How It Works</a>
                 <a href="#audit">Live Growth Audit</a>
+                <a href="/link-in-bio">Free Link in Bio</a>
+                <a href="/linktree-alternative">BGOS vs. Linktree</a>
                 <a href="/features">5 AI Agents</a>
                 <a href="/pricing">Pricing</a>
                 <button type="button" className={s.footerLinkBtn} onClick={() => setQrModalOpen(true)}>

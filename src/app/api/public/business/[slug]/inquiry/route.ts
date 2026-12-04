@@ -32,8 +32,9 @@ const orderItemSchema = z.object({
 });
 
 const inquirySchema = z.object({
-  name: z.string().trim().min(2, 'Please enter your name').max(160),
-  phone: z.string().trim().min(7, 'Please enter a valid phone number').max(40),
+  mode: z.enum(['inquiry', 'vip_signup', 'order']).optional(),
+  name: z.string().trim().min(2, 'Please enter your name').max(160).optional().or(z.literal('')),
+  phone: z.string().trim().max(40).optional().or(z.literal('')),
   email: z
     .string()
     .trim()
@@ -115,14 +116,49 @@ export async function POST(
       );
     }
 
-    const { name, phone, email, serviceId, serviceName, address, message, order } = parsed.data;
-    const phoneDigits = phone.replace(/[^0-9]/g, '');
-    if (phoneDigits.length < 7 || phoneDigits.length > 15) {
-      return NextResponse.json(
-        { error: 'Please enter a valid 7 to 15 digit phone number' },
-        { status: 400 },
-      );
+    const {
+      mode,
+      name: rawName,
+      phone: rawPhone,
+      email: rawEmail,
+      serviceId,
+      serviceName,
+      address,
+      message,
+      order,
+    } = parsed.data;
+    const isVipSignup = mode === 'vip_signup';
+    const cleanPhone = (rawPhone || '').trim();
+    const cleanEmail = (rawEmail || '').trim() || undefined;
+    const phoneDigits = cleanPhone.replace(/[^0-9]/g, '');
+    const hasValidPhone = phoneDigits.length >= 7 && phoneDigits.length <= 15;
+
+    if (isVipSignup) {
+      if (!hasValidPhone && !cleanEmail) {
+        return NextResponse.json(
+          { error: 'Please enter a valid WhatsApp number or email address' },
+          { status: 400 },
+        );
+      }
+    } else {
+      if (!rawName || rawName.trim().length < 2) {
+        return NextResponse.json(
+          { error: 'Please enter your name' },
+          { status: 400 },
+        );
+      }
+      if (!hasValidPhone) {
+        return NextResponse.json(
+          { error: 'Please enter a valid 7 to 15 digit phone number' },
+          { status: 400 },
+        );
+      }
     }
+
+    const name =
+      rawName?.trim() ||
+      (cleanEmail ? cleanEmail.split('@')[0].slice(0, 80) : 'VIP Subscriber');
+    const phone = cleanPhone || (cleanEmail ? `email:${cleanEmail}` : '');
 
     const tenant = await db.tenant.findFirst({
       where: {
@@ -172,7 +208,6 @@ export async function POST(
         .catch(() => null);
     }
 
-    const cleanEmail = email || undefined;
     const cleanAddress = address || undefined;
     const cleanMessage = message || undefined;
     const currency = tenant.currency || (tenant.country === 'IN' ? 'INR' : 'USD');
@@ -194,17 +229,24 @@ export async function POST(
       : '';
     const effectiveServiceName = resolvedOrder
       ? `[Order ${resolvedOrder.items.reduce((s, i) => s + i.quantity, 0)}x] ${resolvedOrder.items[0]?.name || 'Order'}${resolvedOrder.items.length > 1 ? ` +${resolvedOrder.items.length - 1} more` : ''}`.slice(0, 160)
-      : resolvedService?.name || serviceName || undefined;
+      : isVipSignup
+        ? 'VIP / Offer Alerts Signup'
+        : resolvedService?.name || serviceName || undefined;
 
     let customer: { id: string; name: string; phone: string; email: string | null } | null = null;
     try {
-      customer = await db.customer.findFirst({
-        where: {
-          tenantId: tenant.id,
-          OR: [{ phone }, ...(cleanEmail ? [{ email: cleanEmail }] : [])],
-        },
-        select: { id: true, name: true, phone: true, email: true },
-      });
+      const orClauses: Array<Record<string, string>> = [];
+      if (hasValidPhone && cleanPhone) orClauses.push({ phone: cleanPhone });
+      if (cleanEmail) orClauses.push({ email: cleanEmail });
+      customer = orClauses.length
+        ? await db.customer.findFirst({
+            where: {
+              tenantId: tenant.id,
+              OR: orClauses,
+            },
+            select: { id: true, name: true, phone: true, email: true },
+          })
+        : null;
       if (!customer) {
         customer = await db.customer.create({
           data: {
@@ -226,7 +268,9 @@ export async function POST(
       ? `[Product Order] ${name} — ${orderItemsText}`.slice(0, 180)
       : isProductOrder
         ? `[Product Order] ${name} — ${effectiveServiceName}`
-        : `[Callback / Quote] ${name}${effectiveServiceName ? ` — ${effectiveServiceName}` : ''}`;
+        : isVipSignup
+          ? `[VIP Subscriber] ${cleanEmail || cleanPhone || name}`
+          : `[Callback / Quote] ${name}${effectiveServiceName ? ` — ${effectiveServiceName}` : ''}`;
 
     const descParts: string[] = [];
     if (resolvedOrder) {
@@ -251,7 +295,9 @@ export async function POST(
 
     const tags = isProductOrder
       ? ['product_order', fulfillmentMode, 'order_status:pending']
-      : [];
+      : isVipSignup
+        ? ['vip_subscriber', 'bgos_business_page']
+        : [];
     const leadValue = resolvedOrder ? resolvedOrder.totalAmount : resolvedService?.basePrice || 0;
 
     const lead = await db.lead.create({
@@ -316,7 +362,7 @@ export async function POST(
     if (typeof (db as any).analyticsSnapshot?.findFirst === 'function') {
       recordBgosPublicPageEvent({
         tenantId: tenant.id,
-        eventType: isProductOrder ? 'order_open' : 'inquiry_submit',
+        eventType: isProductOrder ? 'order_open' : isVipSignup ? 'vip_signup' : 'inquiry_submit',
       }).catch(() => {});
     }
 
@@ -350,7 +396,9 @@ export async function POST(
       customerId: customer?.id || null,
       message: isProductOrder
         ? `Order ${orderNumber} received! ${tenant.name} will confirm shortly.`
-        : `Thank you! ${tenant.name} received your request and will contact you shortly.`,
+        : isVipSignup
+          ? `Subscribed! You'll receive updates and offers from ${tenant.name}.`
+          : `Thank you! ${tenant.name} received your request and will contact you shortly.`,
     });
   } catch (err) {
     console.error('[bgos/inquiry] Error:', err);

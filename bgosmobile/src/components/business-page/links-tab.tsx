@@ -20,6 +20,14 @@ const ICON_PRESETS: Array<{ value: BgosCustomLinkIcon; label: string }> = [
   { value: 'video', label: 'Video' },
   { value: 'credit_card', label: 'Pay/UPI' },
   { value: 'star', label: 'Review' },
+  { value: 'app_store', label: 'App Store' },
+  { value: 'play_store', label: 'Google Play' },
+  { value: 'app_gallery', label: 'AppGallery' },
+  { value: 'spotify', label: 'Spotify' },
+  { value: 'instagram', label: 'Instagram' },
+  { value: 'youtube', label: 'YouTube' },
+  { value: 'threads', label: 'Threads' },
+  { value: 'pinterest', label: 'Pinterest' },
 ];
 
 export function MobileLinksAndUpiTab({

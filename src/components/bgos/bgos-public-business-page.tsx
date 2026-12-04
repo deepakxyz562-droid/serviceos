@@ -75,6 +75,7 @@ import {
   HeroSocialIconStrip,
   MediaEmbedsSection,
   UpiPaymentModal,
+  VipSignupSection,
   getBgosThemeTokens,
 } from '@/components/bgos/public-page/smart-links-sections';
 import { parseUpiDeepLink } from '@/lib/upi-qr';
@@ -110,8 +111,8 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
 
   const isFreeLinkMode = Boolean(profile.trialExpired);
   const tokens = useMemo(
-    () => getBgosThemeTokens(profile.theme, isFreeLinkMode),
-    [profile.theme, isFreeLinkMode],
+    () => getBgosThemeTokens(profile.theme, isFreeLinkMode, profile.wallpaper),
+    [profile.theme, isFreeLinkMode, profile.wallpaper],
   );
 
   const showCustomLinks = profile.pageVisibility?.showCustomLinks !== false;
@@ -125,6 +126,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   const showReviews = !isFreeLinkMode && profile.pageVisibility?.showReviews !== false;
   const showFaqs = !isFreeLinkMode && profile.pageVisibility?.showFaqs !== false;
   const showInquiryForm = !isFreeLinkMode && profile.pageVisibility?.showInquiryForm !== false;
+  const showVipSignup = !isFreeLinkMode && profile.pageVisibility?.showVipSignup !== false;
   const showHours = profile.pageVisibility?.showHours !== false;
   const showChatbot = !isFreeLinkMode && profile.pageVisibility?.showChatbot !== false;
 
@@ -298,6 +300,8 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         | 'directions_click'
         | 'chat_open'
         | 'upi_open'
+        | 'inquiry_submit'
+        | 'vip_signup'
         | 'share_click',
       linkId?: string,
     ) => {
@@ -700,13 +704,17 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   };
 
   const bottomPaddingClass = bagSummary.count > 0 ? 'pb-40 sm:pb-14' : 'pb-24 sm:pb-14';
-  const mainContainerWidth =
-    isFreeLinkMode || tokens.isLinkHub ? 'max-w-2xl' : 'max-w-5xl';
+  const mainContainerWidth = tokens.isBioCard
+    ? 'max-w-lg'
+    : isFreeLinkMode || tokens.isLinkHub
+      ? 'max-w-2xl'
+      : 'max-w-5xl';
 
   return (
     <div className={`min-h-screen transition-colors ${tokens.pageBgClass} ${bottomPaddingClass}`}>
-      {/* Sticky App Header + Quick Section Jump Bar */}
-      <header className={`sticky top-0 z-30 border-b backdrop-blur-md ${tokens.headerBgClass}`}>
+      {/* Sticky App Header + Quick Section Jump Bar (hidden in minimal Bio Card mode) */}
+      {!tokens.isBioCard && (
+        <header className={`sticky top-0 z-30 border-b backdrop-blur-md ${tokens.headerBgClass}`}>
         <div className={`mx-auto flex ${mainContainerWidth} items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-2.5 sm:px-6`}>
           <button
             type="button"
@@ -823,10 +831,186 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
           </nav>
         )}
       </header>
+      )}
 
       {/* Main Content Container */}
-      <main className={`mx-auto ${mainContainerWidth} px-3.5 pt-3.5 sm:px-6 sm:pt-6`}>
-        {/* Hero Profile Card */}
+      <main className={`mx-auto ${mainContainerWidth} px-3.5 ${tokens.isBioCard ? 'pt-6 sm:pt-10' : 'pt-3.5 sm:px-6 sm:pt-6'}`}>
+        {tokens.isBioCard ? (
+          <section
+            id="overview"
+            className={`scroll-mt-16 overflow-hidden rounded-[2rem] border p-5 sm:p-7 ${tokens.cardBgClass}`}
+          >
+            {/* Minimal Linktree-style top controls */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                aria-label="Open page QR code"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200/80 bg-white/80 text-slate-800 shadow-2xs hover:bg-white transition-colors"
+              >
+                <QrCode className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleTriggerShare}
+                aria-label={`Share ${profile.businessName}`}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200/80 bg-white/80 text-slate-800 shadow-2xs hover:bg-white transition-colors"
+              >
+                <Share2 className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Centered Circular Avatar + Name + Short Bio */}
+            <div className="mt-2 flex flex-col items-center text-center">
+              {profile.logoUrl && !logoError ? (
+                <div className="h-20 w-20 overflow-hidden rounded-full border-2 border-white bg-white shadow-md">
+                  <img
+                    src={profile.logoUrl}
+                    alt={`${profile.businessName} logo`}
+                    onError={() => setLogoError(true)}
+                    className="h-full w-full object-contain p-1"
+                  />
+                </div>
+              ) : (
+                <div
+                  className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-white text-2xl font-extrabold shadow-md"
+                  style={{ backgroundColor: accent, color: accentText }}
+                >
+                  {getInitials(profile.businessName)}
+                </div>
+              )}
+
+              <div className="mt-3.5 flex items-center justify-center gap-1.5">
+                <h1 className={`text-xl font-extrabold tracking-tight sm:text-2xl ${tokens.headingTextClass}`}>
+                  {profile.businessName}
+                </h1>
+                {profile.isGoogleVerified && (
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" aria-label="Google Verified" />
+                )}
+              </div>
+
+              {profile.tagline && (
+                <p className={`mt-1 max-w-sm text-sm leading-relaxed ${tokens.bodyTextClass}`}>
+                  {profile.tagline}
+                </p>
+              )}
+
+              {showSocialLinks && (
+                <HeroSocialIconStrip
+                  socialEntries={activeSocialEntries}
+                  email={profile.email}
+                  website={profile.website}
+                  isDark={tokens.isDark}
+                  centered
+                  onTrackSocialClick={() => trackEvent('custom_link')}
+                />
+              )}
+            </div>
+
+            {/* Direct Business Action Pills (Booking / WhatsApp / Call / Pay UPI) */}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              {!isFreeLinkMode && profile.bookingEnabled && (
+                <button
+                  type="button"
+                  onClick={() => openBookingModal()}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold shadow-xs hover:opacity-95"
+                  style={{ backgroundColor: accent, color: accentText }}
+                >
+                  <Calendar className="h-3.5 w-3.5" />
+                  Book Now
+                </button>
+              )}
+              {whatsappDirectUrl && (
+                <a
+                  href={whatsappDirectUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackEvent('whatsapp_click')}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  WhatsApp
+                </a>
+              )}
+              {showPayments && profile.paymentConfig?.enabled && (
+                <button
+                  type="button"
+                  onClick={() => openPayModal()}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-bold text-indigo-900 hover:bg-indigo-100"
+                >
+                  <CreditCard className="h-3.5 w-3.5 text-indigo-700" />
+                  {profile.paymentConfig.label || 'Pay Now / UPI'}
+                </button>
+              )}
+              {profile.phone && (
+                <a
+                  href={`tel:${profile.phone}`}
+                  onClick={() => trackEvent('call_click')}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                >
+                  <Phone className="h-3.5 w-3.5 text-slate-600" />
+                  Call
+                </a>
+              )}
+            </div>
+
+            {/* Stacked Linktree-style Links inside the Card */}
+            {showCustomLinks && (profile.customLinks?.length || 0) > 0 && (
+              <div className="mt-5">
+                <CustomLinksSection
+                  links={profile.customLinks || []}
+                  accent={accent}
+                  accentText={accentText}
+                  buttonStyle={profile.buttonStyle}
+                  tokens={tokens}
+                  embeddedInCard
+                  onLinkClick={(link) => trackEvent('custom_link', link.id)}
+                  onUpiLinkClick={handleOpenUpiCustomLink}
+                />
+              </div>
+            )}
+
+            {/* Minimal Privacy / Utility Links Footer */}
+            <div className={`mt-6 flex flex-wrap items-center justify-center gap-2 text-[11px] ${tokens.mutedTextClass}`}>
+              <a href={vcardUrl} className="hover:underline">
+                Save Contact
+              </a>
+              {profile.mapsUrl && (
+                <>
+                  <span>·</span>
+                  <a href={profile.mapsUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                    Directions
+                  </a>
+                </>
+              )}
+              {!isFreeLinkMode && profile.reviewUrl && (
+                <>
+                  <span>·</span>
+                  <a href={profile.reviewUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                    Reviews
+                  </a>
+                </>
+              )}
+            </div>
+
+            {isFreeLinkMode && (
+              <div className="mt-5 flex flex-col items-center gap-1.5 text-center">
+                <a
+                  href="https://bgos.site?utm_source=bio_card&utm_medium=free_link_card"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-bold text-slate-900 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
+                >
+                  <span>bgos.site/{profile.slug}</span>
+                </a>
+                <span className={`text-[11px] font-medium ${tokens.mutedTextClass}`}>
+                  Get your own BGOS Business Page
+                </span>
+              </div>
+            )}
+          </section>
+        ) : (
+        /* Hero Profile Card */
         <section
           id="overview"
           className={`scroll-mt-32 overflow-hidden rounded-3xl border shadow-sm ${tokens.cardBgClass}`}
@@ -1222,9 +1406,10 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
             </div>
           </div>
         </section>
+        )}
 
         {/* Linktree-priority placement when Free Link Card mode OR Link Hub template is active */}
-        {(isFreeLinkMode || tokens.isLinkHub) && showCustomLinks && (profile.customLinks?.length || 0) > 0 && (
+        {!tokens.isBioCard && (isFreeLinkMode || tokens.isLinkHub) && showCustomLinks && (profile.customLinks?.length || 0) > 0 && (
           <div className="mt-5">
             <CustomLinksSection
               links={profile.customLinks || []}
@@ -1239,7 +1424,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         )}
 
         {/* Mobile At-a-Glance Location & Hours Quick Cards (Avoids scrolling to bottom sidebar) */}
-        {(profile.address || todayHours.todayRangeLabel) && (
+        {!tokens.isBioCard && (profile.address || todayHours.todayRangeLabel) && (
           <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:hidden">
             {todayHours.todayRangeLabel && (
               <button
@@ -2119,6 +2304,18 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
 
           {/* Right Sidebar: Quick Inquiry + Hours + Map + Share */}
           <aside className={`space-y-5 lg:space-y-6 ${isFreeLinkMode || tokens.isLinkHub ? '' : 'lg:col-span-5'}`}>
+            {/* 1-Tap VIP / Newsletter Offers Signup */}
+            {showVipSignup && (
+              <VipSignupSection
+                slug={profile.slug}
+                businessName={profile.businessName}
+                accent={accent}
+                accentText={accentText}
+                tokens={tokens}
+                onSuccess={() => trackEvent('vip_signup')}
+              />
+            )}
+
             {/* Instant Lead / Callback Form */}
             {showInquiryForm && (
               <section
@@ -2480,6 +2677,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
             )}
 
             {/* Quick Share Card */}
+            {!tokens.isBioCard && (
             <section className={`rounded-2xl border p-4 shadow-sm sm:p-6 ${tokens.cardBgClass}`}>
               <h2 className={`text-sm font-bold ${tokens.headingTextClass}`}>Share This Business Card</h2>
               <p className={`mt-1 text-xs ${tokens.mutedTextClass}`}>
@@ -2526,11 +2724,12 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                 </button>
               </div>
             </section>
+            )}
           </aside>
         </div>
 
         {/* Option B Viral Growth Footer on Free Basic Link Card */}
-        {isFreeLinkMode && (
+        {isFreeLinkMode && !tokens.isBioCard && (
           <div className="mt-6 rounded-2xl border border-emerald-200/90 bg-gradient-to-r from-emerald-50 via-white to-teal-50 p-4 text-center shadow-xs">
             <p className="text-xs font-bold text-slate-900">
               Powered by <span className="text-emerald-700">BGOS</span> — One link. Your entire business.

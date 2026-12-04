@@ -16,10 +16,10 @@ const PLANS = [
     tag: '1 Location',
     note: 'No credit card required',
     features: [
-      'Instant digital business card & QR code at bgos.site/yourname',
+      'Free Bio Card & Link-in-Bio at bgos.site/yourname (wallpapers & QR)',
+      'Unlimited links, App Store & social icons + per-link share',
       'Live Google Maps Growth Audit score',
-      '1 hosted intake form & 100 contacts',
-      'QR review collector short link',
+      '1 hosted intake form & QR review collector short link',
     ],
     cta: 'Start Free',
   },
@@ -30,6 +30,7 @@ const PLANS = [
     tag: '1 Location (₹399/mo annual)',
     note: '7-day free trial included',
     features: [
+      'Direct UPI Pay & QR, 1-Tap VIP alerts & Views/Clicks CTR',
       'AI chatbot & unified customer inbox',
       'Unlimited intake forms & appointment booking',
       'Google Business Profile posts, SEO audit & 3×3 geo-grid',
@@ -150,6 +151,31 @@ export default function BgosPricingPage() {
               </a>
             </article>
           ))}
+        </div>
+
+        <div className="mt-10 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Looking for a free Linktree alternative in India?
+            </h2>
+            <p className="mt-1 text-xs sm:text-sm text-slate-600">
+              Keep your Bio Card, wallpapers, unlimited links, and PNG QR free forever on BGOS, or upgrade from ₹499/mo for zero-fee UPI QR &amp; VIP capture.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5 shrink-0">
+            <a
+              href="/link-in-bio"
+              className="rounded-full bg-white border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              Link in Bio Guide
+            </a>
+            <a
+              href="/linktree-alternative"
+              className="rounded-full bg-[#009F50] px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              BGOS vs. Linktree →
+            </a>
+          </div>
         </div>
       </section>
     </BgosMarketingShell>

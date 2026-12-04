@@ -2,9 +2,9 @@ import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 
 export const metadata = buildBgosPageMetadata({
-  title: 'AI Growth Agents & Features — BGOS',
+  title: 'AI Growth Agents, Free Link in Bio & Storefront Features — BGOS',
   description:
-    'Automate Google Maps ranking, 12-second review replies, weekly Google Business posts, WhatsApp missed-call rescue, and your instant bgos.site booking page.',
+    'Automate Google Maps ranking, 12-second review replies, WhatsApp missed-call rescue, and launch your free bgos.site/yourname Link in Bio card with UPI QR, VIP alerts & analytics.',
   path: '/features',
 });
 
@@ -22,8 +22,8 @@ const CAPABILITIES = [
     body: 'Keep your Google Business listing active with scheduled updates, service highlights, and seasonal offers synced via official Google OAuth.',
   },
   {
-    title: 'Instant Booking Page (bgos.site/yourname)',
-    body: 'Launch a fast, mobile-ready business website with services, store hours, Google reviews, WhatsApp chat, directions, and QR standees.',
+    title: 'Smart Link-in-Bio Hub & Booking Page (bgos.site/yourname)',
+    body: 'Launch a Bio Card with wallpapers, drag-and-drop links, App Store/Threads/Spotify icons, 0% fee UPI QR pay, 1-Tap VIP alerts, QR export, and CTR analytics.',
   },
   {
     title: 'Missed-Call WhatsApp Rescue & Unified Inbox',
@@ -71,6 +71,12 @@ export default function BgosFeaturesPage() {
               className="rounded-full bg-[#009F50] px-6 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600"
             >
               Start 7-Day Free Trial
+            </a>
+            <a
+              href="/link-in-bio"
+              className="rounded-full border border-slate-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+            >
+              Explore Link in Bio
             </a>
             <a
               href="/pricing"

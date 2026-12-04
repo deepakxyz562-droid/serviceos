@@ -92,6 +92,8 @@ export const BGOS_RESERVED_SLUGS = new Set([
   'about',
   'contact',
   'contact-us',
+  'link-in-bio',
+  'linktree-alternative',
   'sitemap-pages.xml',
   'sitemap-industries.xml',
   'sitemap-blog.xml',

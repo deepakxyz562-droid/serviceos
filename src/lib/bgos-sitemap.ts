@@ -32,6 +32,8 @@ export function buildBgosPagesSitemapEntries(): MetadataRoute.Sitemap {
   const routes = [
     '',
     '/features',
+    '/link-in-bio',
+    '/linktree-alternative',
     '/industries',
     '/pricing',
     '/about',

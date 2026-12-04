@@ -14,6 +14,7 @@ interface BgosMarketingShellProps {
 
 const NAV_ITEMS = [
   { href: '/', label: 'Home' },
+  { href: '/link-in-bio', label: 'Link in Bio' },
   { href: '/features', label: 'AI Agents' },
   { href: '/industries', label: 'Industries' },
   { href: '/pricing', label: 'Pricing' },
@@ -41,7 +42,7 @@ export function BgosMarketingShell({
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(schemas) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(schemas).replace(/</g, '\\u003c') }}
       />
 
       <div className="h-1.5 w-full bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500" />
@@ -120,6 +121,8 @@ export function BgosMarketingShell({
               </div>
               <ul className="mt-3 space-y-2 text-sm">
                 <li><a href="/" className="hover:text-white">Home &amp; Live Growth Audit</a></li>
+                <li><a href="/link-in-bio" className="hover:text-white">Free Link in Bio</a></li>
+                <li><a href="/linktree-alternative" className="hover:text-white">BGOS vs. Linktree</a></li>
                 <li><a href="/features" className="hover:text-white">5 AI Growth Agents</a></li>
                 <li><a href="/pricing" className="hover:text-white">Pricing Plans</a></li>
               </ul>

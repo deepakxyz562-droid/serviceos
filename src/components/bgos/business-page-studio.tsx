@@ -3,8 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
-  ArrowDown,
-  ArrowUp,
   BarChart3,
   Check,
   Copy,
@@ -30,9 +28,14 @@ import {
 import { toast } from 'sonner';
 import { authFetch } from '@/lib/client-auth';
 import { buildUpiDeepLink, isValidUpiId, sanitizeUpiId } from '@/lib/upi-qr';
+import {
+  BioSetupGuideCard,
+  PageAnalyticsChartAndLinks,
+  SortableLinksList,
+} from '@/components/bgos/studio-dnd-and-analytics';
 import { useAppStore } from '@/store/app-store';
-import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import type {
@@ -44,6 +47,7 @@ import type {
   BgosPagePaymentConfig,
   BgosPageTheme,
   BgosPageVisibility,
+  BgosPageWallpaper,
   BgosSocialProfiles,
   BgosWorkspace,
 } from '../../../shared/bgos-contracts';
@@ -65,9 +69,16 @@ const THEME_OPTIONS: Array<{
     previewCard: '#ffffff',
   },
   {
+    id: 'bio_card',
+    name: 'Bio Card (Linktree)',
+    desc: 'Centered avatar, gradient backdrop & clean link pills',
+    previewBg: '#f3e8ff',
+    previewCard: '#ffffff',
+  },
+  {
     id: 'link_hub',
-    name: 'Link Hub (Linktree)',
-    desc: 'Mobile-first link stack prioritized at top',
+    name: 'Link Hub + Store',
+    desc: 'Mobile-first link stack above your business storefront',
     previewBg: '#ecfdf5',
     previewCard: '#ffffff',
   },
@@ -85,6 +96,14 @@ const THEME_OPTIONS: Array<{
     previewBg: '#faf7f2',
     previewCard: '#ffffff',
   },
+];
+
+const WALLPAPER_OPTIONS: Array<{ id: BgosPageWallpaper; label: string; swatch: string }> = [
+  { id: 'default', label: 'Theme Default', swatch: '#f1f5f9' },
+  { id: 'lavender_aura', label: 'Soft Lavender Aura', swatch: '#ede9fe' },
+  { id: 'emerald_glow', label: 'Emerald Mint', swatch: '#d1fae5' },
+  { id: 'sunset_blush', label: 'Sunset Blush', swatch: '#ffedd5' },
+  { id: 'midnight_glass', label: 'Midnight Indigo', swatch: '#1e1b4b' },
 ];
 
 const BUTTON_STYLES: Array<{ id: BgosButtonStyle; label: string }> = [
@@ -121,6 +140,14 @@ const ICON_OPTIONS: Array<{ value: BgosCustomLinkIcon; label: string }> = [
   { value: 'sparkles', label: 'Highlight' },
   { value: 'globe', label: 'Website' },
   { value: 'mail', label: 'Email' },
+  { value: 'app_store', label: 'App Store' },
+  { value: 'play_store', label: 'Google Play' },
+  { value: 'app_gallery', label: 'AppGallery' },
+  { value: 'spotify', label: 'Spotify / Audio' },
+  { value: 'instagram', label: 'Instagram' },
+  { value: 'youtube', label: 'YouTube' },
+  { value: 'threads', label: 'Threads' },
+  { value: 'pinterest', label: 'Pinterest' },
 ];
 
 const DEFAULT_VISIBILITY: BgosPageVisibility = {
@@ -138,6 +165,7 @@ const DEFAULT_VISIBILITY: BgosPageVisibility = {
   showSocialLinks: true,
   showMediaEmbeds: true,
   showPayments: true,
+  showVipSignup: true,
 };
 
 export function BgosBusinessPageStudio() {
@@ -160,6 +188,7 @@ export function BgosBusinessPageStudio() {
   const [slugCheckMsg, setSlugCheckMsg] = useState<string | null>(null);
   const [accentColor, setAccentColor] = useState('#009F50');
   const [theme, setTheme] = useState<BgosPageTheme>('classic');
+  const [wallpaper, setWallpaper] = useState<BgosPageWallpaper>('default');
   const [buttonStyle, setButtonStyle] = useState<BgosButtonStyle>('rounded');
   const [onlineBookingEnabled, setOnlineBookingEnabled] = useState(true);
   const [visibility, setVisibility] = useState<BgosPageVisibility>(DEFAULT_VISIBILITY);
@@ -213,6 +242,7 @@ export function BgosBusinessPageStudio() {
     setPublicSlug(cfg.publicSlug || ws.publicSlug || '');
     setAccentColor(cfg.accentColor || '#009F50');
     setTheme(cfg.theme || 'classic');
+    setWallpaper(cfg.wallpaper || 'default');
     setButtonStyle(cfg.buttonStyle || 'rounded');
     setOnlineBookingEnabled(cfg.onlineBookingEnabled ?? true);
     setVisibility({ ...DEFAULT_VISIBILITY, ...(cfg.pageVisibility || {}) });
@@ -290,6 +320,9 @@ export function BgosBusinessPageStudio() {
           facebook: socialProfiles.facebook || '',
           linkedin: socialProfiles.linkedin || '',
           twitter: socialProfiles.twitter || '',
+          threads: socialProfiles.threads || '',
+          spotify: socialProfiles.spotify || '',
+          pinterest: socialProfiles.pinterest || '',
         },
         bookingPageConfig: {
           businessName: businessName.trim() || undefined,
@@ -302,6 +335,7 @@ export function BgosBusinessPageStudio() {
           address: address.trim(),
           accentColor,
           theme,
+          wallpaper,
           buttonStyle,
           onlineBookingEnabled,
           ...(publicSlug.trim() && publicSlug.trim() !== workspace?.publicSlug
@@ -469,8 +503,9 @@ export function BgosBusinessPageStudio() {
   }
 
   const activeLinksPreview = customLinks.filter((l) => l.enabled !== false).slice(0, 6);
-  const isPreviewDark = !isTrialOrFreeExpired && theme === 'dark_luxe';
+  const isPreviewDark = (!isTrialOrFreeExpired && theme === 'dark_luxe') || wallpaper === 'midnight_glass';
   const isPreviewWarm = !isTrialOrFreeExpired && theme === 'minimal_warm';
+  const isPreviewBioCard = theme === 'bio_card';
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
@@ -746,50 +781,26 @@ export function BgosBusinessPageStudio() {
               <div className="rounded-2xl border border-border bg-card p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-bold text-foreground">Your Links ({customLinks.length})</h2>
-                  <span className="text-xs text-muted-foreground">Click Save Changes to publish edits</span>
+                  <span className="text-xs text-muted-foreground">Drag grip handle to reorder · Save Changes to publish</span>
                 </div>
                 {customLinks.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
                     No custom links yet. Add links above or use 1-Click Quick Buttons.
                   </p>
                 ) : (
-                  <div className="space-y-2.5">
-                    {customLinks.map((lnk, idx) => (
-                      <div key={lnk.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/25 p-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-foreground truncate">{lnk.title}</span>
-                            {lnk.featured && <Badge className="bg-emerald-600 text-[10px]">Featured</Badge>}
-                            {lnk.badge && <Badge variant="secondary" className="text-[10px]">{lnk.badge}</Badge>}
-                          </div>
-                          <p className="truncate text-xs text-muted-foreground">{lnk.url}</p>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Switch
-                            checked={lnk.enabled !== false}
-                            onCheckedChange={(val) =>
-                              setCustomLinks((prev) =>
-                                prev.map((it) => (it.id === lnk.id ? { ...it, enabled: val } : it)),
-                              )
-                            }
-                          />
-                          <Button size="icon" variant="ghost" disabled={idx === 0} onClick={() => handleMoveLink(idx, -1)}>
-                            <ArrowUp className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button size="icon" variant="ghost" disabled={idx === customLinks.length - 1} onClick={() => handleMoveLink(idx, 1)}>
-                            <ArrowDown className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => setCustomLinks((prev) => prev.filter((it) => it.id !== lnk.id))}
-                          >
-                            <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <SortableLinksList
+                    links={customLinks}
+                    onReorder={(next) => setCustomLinks(next)}
+                    onMove={handleMoveLink}
+                    onToggle={(id, val) =>
+                      setCustomLinks((prev) =>
+                        prev.map((it) => (it.id === id ? { ...it, enabled: val } : it)),
+                      )
+                    }
+                    onDelete={(id) =>
+                      setCustomLinks((prev) => prev.filter((it) => it.id !== id))
+                    }
+                  />
                 )}
               </div>
 
@@ -869,6 +880,27 @@ export function BgosBusinessPageStudio() {
                 </div>
 
                 <div>
+                  <label className="mb-2 block text-xs font-bold text-foreground">Backdrop Wallpaper</label>
+                  <div className="flex flex-wrap gap-2">
+                    {WALLPAPER_OPTIONS.map((w) => (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={() => setWallpaper(w.id)}
+                        className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                          wallpaper === w.id
+                            ? 'border-[#009F50] ring-2 ring-[#009F50]/20 bg-emerald-50/40'
+                            : 'border-border bg-background text-foreground'
+                        }`}
+                      >
+                        <span className="h-3.5 w-3.5 rounded-full border border-slate-300" style={{ backgroundColor: w.swatch }} />
+                        {w.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
                   <label className="mb-2 block text-xs font-bold text-foreground">Button Style</label>
                   <div className="flex flex-wrap gap-2">
                     {BUTTON_STYLES.map((b) => (
@@ -934,6 +966,7 @@ export function BgosBusinessPageStudio() {
                       ['showReviews', 'Google Reviews'],
                       ['showPhotos', 'Photo Gallery'],
                       ['showInquiryForm', 'Lead & Quote Form'],
+                      ['showVipSignup', '1-Tap VIP / Offer Alerts'],
                       ['showChatbot', 'AI Business Assistant'],
                       ['showHours', 'Business Hours'],
                     ] as Array<[keyof BgosPageVisibility, string]>
@@ -1008,6 +1041,9 @@ export function BgosBusinessPageStudio() {
                   <Input value={socialProfiles.facebook || ''} onChange={(e) => setSocialProfiles((s) => ({ ...s, facebook: e.target.value }))} placeholder="Facebook URL" />
                   <Input value={socialProfiles.linkedin || ''} onChange={(e) => setSocialProfiles((s) => ({ ...s, linkedin: e.target.value }))} placeholder="LinkedIn URL" />
                   <Input value={socialProfiles.twitter || ''} onChange={(e) => setSocialProfiles((s) => ({ ...s, twitter: e.target.value }))} placeholder="X / Twitter URL" />
+                  <Input value={socialProfiles.threads || ''} onChange={(e) => setSocialProfiles((s) => ({ ...s, threads: e.target.value }))} placeholder="Threads URL" />
+                  <Input value={socialProfiles.spotify || ''} onChange={(e) => setSocialProfiles((s) => ({ ...s, spotify: e.target.value }))} placeholder="Spotify / Podcast URL" />
+                  <Input value={socialProfiles.pinterest || ''} onChange={(e) => setSocialProfiles((s) => ({ ...s, pinterest: e.target.value }))} placeholder="Pinterest URL" />
                 </div>
               </div>
 
@@ -1119,35 +1155,7 @@ export function BgosBusinessPageStudio() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="rounded-xl border border-border p-3.5 space-y-2">
-                      <p className="text-xs font-bold text-foreground">Top Clicked Links</p>
-                      {analytics.topLinks.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">No custom link clicks recorded yet.</p>
-                      ) : (
-                        analytics.topLinks.map((item) => (
-                          <div key={item.linkId} className="flex items-center justify-between text-xs">
-                            <span className="truncate font-medium text-foreground">{item.title}</span>
-                            <span className="font-bold text-emerald-600">{item.clicks}</span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-
-                    <div className="rounded-xl border border-border p-3.5 space-y-2">
-                      <p className="text-xs font-bold text-foreground">Traffic Sources</p>
-                      {analytics.sources.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">No visits tracked yet.</p>
-                      ) : (
-                        analytics.sources.map((s) => (
-                          <div key={s.source} className="flex items-center justify-between text-xs capitalize">
-                            <span className="font-medium text-foreground">{s.source}</span>
-                            <span className="font-bold text-foreground">{s.count}</span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
+                  <PageAnalyticsChartAndLinks analytics={analytics} />
                 </>
               ) : (
                 <p className="text-xs text-muted-foreground">Loading analytics...</p>
@@ -1156,6 +1164,7 @@ export function BgosBusinessPageStudio() {
           )}
 
           {tab === 'share' && (
+            <div className="space-y-5">
             <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
               <h2 className="text-sm font-bold text-foreground">Share Your Business QR &amp; Link</h2>
               <div className="flex flex-col items-center gap-4 sm:flex-row">
@@ -1198,6 +1207,8 @@ export function BgosBusinessPageStudio() {
                 </div>
               </div>
             </div>
+            <BioSetupGuideCard liveUrl={liveUrl} />
+            </div>
           )}
         </div>
 
@@ -1215,13 +1226,25 @@ export function BgosBusinessPageStudio() {
                   ? 'bg-slate-950 text-white'
                   : isPreviewWarm
                     ? 'bg-[#faf7f2] text-stone-900'
-                    : 'bg-slate-50 text-slate-900'
+                    : wallpaper === 'lavender_aura' || isPreviewBioCard
+                      ? 'bg-gradient-to-br from-purple-100 via-white to-indigo-100 text-slate-900'
+                      : wallpaper === 'emerald_glow'
+                        ? 'bg-gradient-to-br from-emerald-50 via-white to-teal-100 text-slate-900'
+                        : wallpaper === 'sunset_blush'
+                          ? 'bg-gradient-to-br from-rose-50 via-amber-50 to-orange-100 text-slate-900'
+                          : 'bg-slate-50 text-slate-900'
               }`}
             >
-              <div className="h-16 w-full" style={{ background: `linear-gradient(135deg, ${accentColor}, #0f172a)` }} />
-              <div className="px-4 pb-5">
+              {!isPreviewBioCard && (
+                <div className="h-16 w-full" style={{ background: `linear-gradient(135deg, ${accentColor}, #0f172a)` }} />
+              )}
+              <div className={isPreviewBioCard ? 'px-4 pb-5 pt-5 text-center' : 'px-4 pb-5'}>
                 <div
-                  className="-mt-7 flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-white text-lg font-extrabold text-white shadow-sm"
+                  className={`${
+                    isPreviewBioCard
+                      ? 'mx-auto flex h-14 w-14 items-center justify-center rounded-full border-2 border-white text-lg font-extrabold text-white shadow-sm'
+                      : '-mt-7 flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-white text-lg font-extrabold text-white shadow-sm'
+                  }`}
                   style={{ backgroundColor: accentColor }}
                 >
                   {(businessName || 'B').slice(0, 2).toUpperCase()}
@@ -1233,7 +1256,7 @@ export function BgosBusinessPageStudio() {
 
                 {/* Mini Social Row */}
                 {visibility.showSocialLinks !== false && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <div className={`mt-2.5 flex flex-wrap gap-1.5 ${isPreviewBioCard ? 'justify-center' : ''}`}>
                     {Object.entries(socialProfiles)
                       .filter(([, u]) => Boolean(u && u.trim()))
                       .map(([k]) => (

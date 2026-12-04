@@ -3,12 +3,14 @@ import {
   filterActiveScheduledLinks,
   normalizeBgosButtonStyle,
   normalizeBgosPageTheme,
+  normalizeBgosPageWallpaper,
   normalizeCustomLinks,
   normalizeMediaEmbeds,
   normalizePaymentConfig,
   resolveTenantFallbackUpiId,
   sanitizeCustomLinkUrl,
 } from '@/lib/bgos-smart-page';
+import { parseSocialProfiles } from '@/lib/bgos-store-catalog';
 import {
   buildAppSpecificUpiLinks,
   buildUpiDeepLink,
@@ -41,10 +43,13 @@ describe('BGOS Smart Business Page helpers', () => {
     vi.clearAllMocks();
   });
 
-  it('normalizes themes and button styles with safe fallbacks', () => {
+  it('normalizes themes, wallpapers, and button styles with safe fallbacks', () => {
     expect(normalizeBgosPageTheme('link_hub')).toBe('link_hub');
+    expect(normalizeBgosPageTheme('bio_card')).toBe('bio_card');
     expect(normalizeBgosPageTheme('dark_luxe')).toBe('dark_luxe');
     expect(normalizeBgosPageTheme('unknown')).toBe('classic');
+    expect(normalizeBgosPageWallpaper('lavender_aura')).toBe('lavender_aura');
+    expect(normalizeBgosPageWallpaper('invalid')).toBe('default');
     expect(normalizeBgosButtonStyle('pill')).toBe('pill');
     expect(normalizeBgosButtonStyle('weird')).toBe('rounded');
   });
@@ -170,12 +175,33 @@ describe('BGOS Smart Business Page helpers', () => {
     expect(androidApps[2].href).toContain('package=net.one97.paytm');
   });
 
-  it('includes Linktree visibility defaults in resolveBgosPageVisibility', () => {
+  it('includes Linktree visibility defaults, extended social profiles, and new link icons', () => {
     const vis = resolveBgosPageVisibility({});
     expect(vis.showCustomLinks).toBe(true);
     expect(vis.showSocialLinks).toBe(true);
     expect(vis.showMediaEmbeds).toBe(true);
     expect(vis.showPayments).toBe(true);
+    expect(vis.showVipSignup).toBe(true);
+
+    const socials = parseSocialProfiles(
+      JSON.stringify({
+        instagram: 'https://instagram.com/festclub',
+        threads: 'https://threads.net/@festclub',
+        spotify: 'https://open.spotify.com/artist/1',
+        pinterest: 'https://pinterest.com/festclub',
+      }),
+    );
+    expect(socials.threads).toBe('https://threads.net/@festclub');
+    expect(socials.spotify).toBe('https://open.spotify.com/artist/1');
+    expect(socials.pinterest).toBe('https://pinterest.com/festclub');
+
+    const links = normalizeCustomLinks([
+      { id: 'ios', title: 'App Store', url: 'https://apps.apple.com/app/fest', icon: 'app_store', order: 0 },
+      { id: 'gp', title: 'Google Play', url: 'https://play.google.com/store/apps/details?id=fest', icon: 'play_store', order: 1 },
+      { id: 'ag', title: 'AppGallery', url: 'https://appgallery.huawei.com', icon: 'app_gallery', order: 2 },
+    ]);
+    expect(links.map((l) => l.icon)).toEqual(['app_store', 'play_store', 'app_gallery']);
+    expect(isValidBgosPageEventType('vip_signup')).toBe(true);
   });
 
   it('classifies traffic sources accurately without PII', () => {

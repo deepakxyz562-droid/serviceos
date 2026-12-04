@@ -234,8 +234,9 @@ export default async function ShortBusinessUrlPage({
       bookingEnabled: false,
       intakeFormSlug: null,
       hideFieserosBranding: false,
-      theme: 'classic' as const,
-      buttonStyle: 'rounded' as const,
+      theme: profile.theme === 'bio_card' || profile.theme === 'link_hub' ? profile.theme : ('classic' as const),
+      wallpaper: profile.wallpaper || 'default',
+      buttonStyle: profile.buttonStyle === 'pill' ? ('pill' as const) : ('rounded' as const),
       paymentConfig: { enabled: false, label: 'Pay Now / UPI' },
       pageVisibility: {
         published: profile.pageVisibility.published,
@@ -252,6 +253,7 @@ export default async function ShortBusinessUrlPage({
         showSocialLinks: true,
         showMediaEmbeds: false,
         showPayments: false,
+        showVipSignup: false,
       },
     };
     return <BgosPublicBusinessPage profile={freeLinkCardProfile} chatbotMeta={null} />;

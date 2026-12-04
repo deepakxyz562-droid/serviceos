@@ -496,4 +496,76 @@ describe('BGOS Public Business Page (Mobile-First UI/UX)', () => {
       uaGetter.mockRestore();
     }
   });
+
+  it('renders centered Bio Card layout with per-link share actions, VIP alerts signup, and Free Bio Card pill', async () => {
+    global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/inquiry')) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            message: 'Subscribed! You will receive updates.',
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ slots: [] }) };
+    }) as any;
+
+    const bioProfile: BgosPublicBusinessProfile = {
+      ...baseProfile,
+      businessName: 'Fest Club',
+      tagline: 'Be first. Be special.',
+      theme: 'bio_card',
+      wallpaper: 'lavender_aura',
+      buttonStyle: 'pill',
+      socialLinks: {
+        instagram: 'https://instagram.com/festclub',
+        threads: 'https://threads.net/@festclub',
+      },
+      customLinks: [
+        {
+          id: 'lnk_ios',
+          title: 'Fest Club on App Store',
+          url: 'https://apps.apple.com/app/fest-club',
+          icon: 'app_store',
+          enabled: true,
+          order: 0,
+        },
+        {
+          id: 'lnk_gp',
+          title: 'Fest Club on Google Play',
+          url: 'https://play.google.com/store/apps/details?id=club.fest',
+          icon: 'play_store',
+          enabled: true,
+          order: 1,
+        },
+      ],
+    };
+
+    const { rerender } = render(<BgosPublicBusinessPage profile={bioProfile} />);
+
+    // Bio Card omits the chunky top nav bar & renders centered heading + stacked pill links + share button
+    expect(screen.queryByRole('navigation', { name: /page sections/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: /fest club/i })).toBeInTheDocument();
+    expect(screen.getByText('Be first. Be special.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /fest club on app store/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /copy or share fest club on app store/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /threads/i })[0]).toHaveAttribute(
+      'href',
+      'https://threads.net/@festclub',
+    );
+
+    // 1-Tap VIP Signup submits without requiring Name + Phone together
+    fireEvent.change(screen.getByLabelText(/whatsapp number or email for vip updates/i), {
+      target: { value: 'vip@festclub.in' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /join free/i }));
+    expect(await screen.findByText(/subscribed!/i)).toBeInTheDocument();
+
+    // Option B Free Link Card in Bio Card mode keeps link stack + floating bgos.site/slug pill, hides VIP Alerts
+    rerender(<BgosPublicBusinessPage profile={{ ...bioProfile, trialExpired: true }} />);
+    expect(screen.getByText(`bgos.site/${bioProfile.slug}`)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/whatsapp number or email for vip updates/i)).not.toBeInTheDocument();
+  });
 });

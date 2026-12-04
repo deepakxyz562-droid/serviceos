@@ -34,6 +34,7 @@ import {
   filterActiveScheduledLinks,
   normalizeBgosButtonStyle,
   normalizeBgosPageTheme,
+  normalizeBgosPageWallpaper,
   normalizeCustomLinks,
   normalizeMediaEmbeds,
   normalizePaymentConfig,
@@ -46,6 +47,7 @@ import type {
   BgosMediaEmbed,
   BgosPagePaymentConfig,
   BgosPageTheme,
+  BgosPageWallpaper,
   BgosPageVisibility,
   BgosProduct,
   BgosStoreSettings,
@@ -136,6 +138,7 @@ export interface BgosPublicBusinessProfile {
   bookingEnabled: boolean;
   pageVisibility: BgosPageVisibility;
   theme?: BgosPageTheme;
+  wallpaper?: BgosPageWallpaper;
   buttonStyle?: BgosButtonStyle;
   customLinks?: BgosCustomLink[];
   mediaEmbeds?: BgosMediaEmbed[];
@@ -1051,6 +1054,7 @@ export async function getBgosPublicBusinessProfileUncached(
     );
 
     const theme = normalizeBgosPageTheme(bookingConfig?.theme);
+    const wallpaper = normalizeBgosPageWallpaper(bookingConfig?.wallpaper);
     const buttonStyle = normalizeBgosButtonStyle(bookingConfig?.buttonStyle);
     const allCustomLinks = normalizeCustomLinks(bookingConfig?.customLinks);
     const customLinks = filterActiveScheduledLinks(allCustomLinks, new Date(), timeZone);
@@ -1108,6 +1112,7 @@ export async function getBgosPublicBusinessProfileUncached(
       bookingEnabled: bookingConfig.onlineBookingEnabled !== false,
       pageVisibility,
       theme,
+      wallpaper,
       buttonStyle,
       customLinks,
       mediaEmbeds,
