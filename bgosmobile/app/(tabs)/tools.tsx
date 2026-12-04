@@ -227,8 +227,8 @@ export default function ToolsScreen() {
           onPress={() => router.push('/qr-standee')}
         />
         <MenuRow
-          title="Booking & Business Web Page"
-          detail="Public scheduling page, digital card & WhatsApp chat link"
+          title="Business Page, Links &amp; Booking"
+          detail="Links, themes, UPI QR, analytics, digital card &amp; bookings"
           icon="language"
           onPress={() => router.push('/booking-page')}
         />

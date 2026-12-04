@@ -318,6 +318,9 @@ export interface ProfileSectionNavItem {
 
 export function getProfileSectionNavItems(params: {
   profile: BgosPublicBusinessProfile;
+  isFreeLinkMode?: boolean;
+  showCustomLinks?: boolean;
+  showMediaEmbeds?: boolean;
   showAbout?: boolean;
   hasDescription: boolean;
   showServices: boolean;
@@ -328,7 +331,21 @@ export function getProfileSectionNavItems(params: {
   showInquiryForm: boolean;
 }): ProfileSectionNavItem[] {
   const { profile } = params;
+  const freeMode = Boolean(params.isFreeLinkMode);
   const items: ProfileSectionNavItem[] = [{ id: 'overview', label: 'Overview' }];
+
+  if ((params.showCustomLinks ?? true) && (profile.customLinks?.length || 0) > 0) {
+    items.push({ id: 'links', label: 'Links' });
+  }
+
+  if (freeMode) {
+    items.push({ id: 'contact', label: 'Hours & Info' });
+    return items;
+  }
+
+  if ((params.showMediaEmbeds ?? true) && (profile.mediaEmbeds?.length || 0) > 0) {
+    items.push({ id: 'videos', label: 'Videos' });
+  }
 
   if (params.showAbout ?? true) {
     items.push({ id: 'about', label: 'About Us' });

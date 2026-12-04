@@ -311,4 +311,63 @@ describe('BGOS Public Business Page (Mobile-First UI/UX)', () => {
     expect(screen.getByRole('heading', { level: 2, name: /about caken crust/i })).toBeInTheDocument();
     expect(screen.getByText(/caken crust is a trusted cake shop serving patna/i)).toBeInTheDocument();
   });
+
+  it('renders custom links, hero social icons, UPI payment sheet trigger, and Option B free fallback cleanly', () => {
+    const richProfile: BgosPublicBusinessProfile = {
+      ...baseProfile,
+      theme: 'link_hub',
+      buttonStyle: 'pill',
+      customLinks: [
+        {
+          id: 'lnk_rate',
+          title: 'View Our Rate Card',
+          subtitle: 'Updated packages',
+          url: 'https://example.com/rates',
+          icon: 'file_text',
+          badge: 'NEW',
+          featured: true,
+          enabled: true,
+          order: 0,
+        },
+      ],
+      paymentConfig: {
+        enabled: true,
+        label: 'Pay via UPI',
+        upiId: 'fieseros@okhdfcbank',
+      },
+      socialLinks: {
+        instagram: 'https://instagram.com/fieseros',
+        youtube: 'https://youtube.com/@fieseros',
+      },
+    };
+
+    const { rerender } = render(<BgosPublicBusinessPage profile={richProfile} />);
+
+    expect(screen.getByRole('heading', { level: 2, name: /important links/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /view our rate card/i })).toHaveAttribute(
+      'href',
+      'https://example.com/rates',
+    );
+    expect(screen.getAllByRole('link', { name: /instagram/i })[0]).toHaveAttribute(
+      'href',
+      'https://instagram.com/fieseros',
+    );
+    expect(screen.getByRole('button', { name: /pay via upi/i })).toBeInTheDocument();
+
+    // Option B: expired trial downgrades public page to Free Basic Link Card
+    rerender(
+      <BgosPublicBusinessPage
+        profile={{
+          ...richProfile,
+          trialExpired: true,
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: /view our rate card/i })).toBeInTheDocument();
+    expect(screen.getByText(/powered by/i)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: /about fieseros/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /pay via upi/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: /request a callback/i })).not.toBeInTheDocument();
+  });
 });

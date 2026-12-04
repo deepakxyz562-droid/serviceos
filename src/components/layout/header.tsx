@@ -129,6 +129,7 @@ const viewLabels: Record<ViewType, string> = {
   appointmentTypes: 'Appointment Types',
   creatorProfile: 'Creator Profile',
   creatorOffers: 'Creator Offers',
+  businessPage: 'Business Page',
   realtimeStatus: 'Realtime Status',
   employeePerformance: 'Employee Performance',
   timesheet: 'Timesheet',

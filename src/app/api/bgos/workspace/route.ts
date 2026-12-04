@@ -10,10 +10,21 @@ import {
   sanitizePublicImageUrl,
 } from '@/lib/bgos-business-sanitizers';
 import {
+  normalizeSocialUrl,
   parseBgosProducts,
   parseBgosStoreSettings,
   parseSocialProfiles,
 } from '@/lib/bgos-store-catalog';
+import {
+  BGOS_BUTTON_STYLES,
+  BGOS_CUSTOM_LINK_ICONS,
+  BGOS_PAGE_THEMES,
+  normalizeBgosButtonStyle,
+  normalizeBgosPageTheme,
+  normalizeCustomLinks,
+  normalizeMediaEmbeds,
+  normalizePaymentConfig,
+} from '@/lib/bgos-smart-page';
 import { checkBgosSlugAvailability, normalizeBgosSlug } from '@/lib/bgos-slug-service';
 import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
 import { resolveAuthoritativeBgosPlanState } from '@/lib/bgos-plan-access';
@@ -35,6 +46,52 @@ const pageVisibilityPatchSchema = z.object({
   showInquiryForm: z.boolean().optional(),
   showHours: z.boolean().optional(),
   showChatbot: z.boolean().optional(),
+  showCustomLinks: z.boolean().optional(),
+  showSocialLinks: z.boolean().optional(),
+  showMediaEmbeds: z.boolean().optional(),
+  showPayments: z.boolean().optional(),
+});
+
+const customLinkSchema = z.object({
+  id: z.string().max(48).optional(),
+  title: z.string().max(80),
+  subtitle: z.string().max(110).optional(),
+  url: z.string().max(500),
+  icon: z.enum(BGOS_CUSTOM_LINK_ICONS as unknown as [string, ...string[]]).optional(),
+  badge: z.string().max(24).optional(),
+  featured: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+  startAt: z.string().max(24).nullable().optional(),
+  endAt: z.string().max(24).nullable().optional(),
+  order: z.number().optional(),
+});
+
+const mediaEmbedSchema = z.object({
+  id: z.string().max(48).optional(),
+  type: z.enum(['youtube', 'instagram', 'vimeo']).optional(),
+  title: z.string().max(80).optional(),
+  url: z.string().max(500),
+  embedUrl: z.string().max(600).optional(),
+  thumbnailUrl: z.string().max(600).nullable().optional(),
+  enabled: z.boolean().optional(),
+  order: z.number().optional(),
+});
+
+const paymentConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  label: z.string().max(60).optional(),
+  upiId: z.string().max(120).optional().or(z.literal('')),
+  paymentUrl: z.string().max(500).optional().or(z.literal('')),
+  note: z.string().max(120).optional(),
+  suggestedAmount: z.number().min(0).max(10_000_000).nullable().optional(),
+});
+
+const socialProfilesSchema = z.object({
+  facebook: z.string().max(300).optional().or(z.literal('')),
+  instagram: z.string().max(300).optional().or(z.literal('')),
+  linkedin: z.string().max(300).optional().or(z.literal('')),
+  twitter: z.string().max(300).optional().or(z.literal('')),
+  youtube: z.string().max(300).optional().or(z.literal('')),
 });
 
 const patch = z.object({
@@ -49,6 +106,7 @@ const patch = z.object({
     postingSchedule: z.boolean().optional(),
     mediaSchedule: z.boolean().optional(),
   }).optional(),
+  socialProfiles: socialProfilesSchema.optional(),
   bookingPageConfig: z.object({
     businessName: z.string().optional(),
     phone: z.string().optional(),
@@ -64,6 +122,11 @@ const patch = z.object({
     accentColor: z.string().optional(),
     publicSlug: z.string().optional(),
     onlineBookingEnabled: z.boolean().optional(),
+    theme: z.enum(BGOS_PAGE_THEMES as unknown as [string, ...string[]]).optional(),
+    buttonStyle: z.enum(BGOS_BUTTON_STYLES as unknown as [string, ...string[]]).optional(),
+    customLinks: z.array(customLinkSchema).max(50).optional(),
+    mediaEmbeds: z.array(mediaEmbedSchema).max(16).optional(),
+    paymentConfig: paymentConfigSchema.optional(),
     pageVisibility: pageVisibilityPatchSchema.optional(),
   }).optional(),
   intakeFormId: z.string().optional(),
@@ -94,7 +157,7 @@ function normalizePublicSlugInput(raw: string): string {
 }
 
 export async function resolveWorkspaceData(
-  user: { tenantId: string; workspaceId?: string; role?: string },
+  user: { tenantId: string; workspaceId?: string | null; role?: string },
   request?: NextRequest,
 ): Promise<BgosWorkspace | null> {
   try {
@@ -186,6 +249,9 @@ export async function resolveWorkspaceData(
 
     const profile = settings.creatorProfile;
     const subscription = user.workspaceId ? await db.productSubscription.findUnique({ where: { workspaceId: user.workspaceId } }) : null;
+    const commerceCfg = typeof (db as any).gptformCommerceConfig?.findFirst === 'function'
+      ? await (db as any).gptformCommerceConfig.findFirst({ where: { tenantId: user.tenantId }, select: { upiId: true } }).catch(() => null)
+      : null;
     const bookingPageConfig = settings.bookingPageConfig || {};
     const brandDetails = settings.brandBrain?.brandDetails || {};
     const branding = settings.branding || {};
@@ -302,6 +368,11 @@ export async function resolveWorkspaceData(
         accentColor: resolvedAccentColor,
         publicSlug: businessSlug,
         onlineBookingEnabled: bookingPageConfig.onlineBookingEnabled ?? true,
+        theme: normalizeBgosPageTheme(bookingPageConfig.theme),
+        buttonStyle: normalizeBgosButtonStyle(bookingPageConfig.buttonStyle),
+        customLinks: normalizeCustomLinks(bookingPageConfig.customLinks),
+        mediaEmbeds: normalizeMediaEmbeds(bookingPageConfig.mediaEmbeds),
+        paymentConfig: normalizePaymentConfig(bookingPageConfig.paymentConfig, commerceCfg?.upiId ?? null),
         pageVisibility,
       },
       gbpServices,
@@ -368,7 +439,10 @@ export async function GET(request?: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'Workspace authentication required' }, { status: 401 });
   }
   try {
-    const data = await resolveWorkspaceData(user, request);
+    const data = await resolveWorkspaceData(
+      { tenantId: user.tenantId, workspaceId: user.workspaceId, role: user.role },
+      request,
+    );
     if (!data) return NextResponse.json({ error: 'Workspace not found' }, { status: 404 });
     return NextResponse.json(data, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
@@ -385,7 +459,7 @@ export async function PATCH(request: NextRequest) {
     // Compare-and-swap preserves unrelated settings when another editor saves concurrently.
     const tenant = await db.tenant.findUnique({
       where: { id: user.tenantId },
-      select: { settingsJson: true, name: true, slug: true, publicSlug: true, city: true, website: true },
+      select: { settingsJson: true, socialLinksJson: true, name: true, slug: true, publicSlug: true, city: true, website: true },
     });
     if (!tenant) return NextResponse.json({ error: 'Workspace not found' }, { status: 404 });
     const settings = parse(tenant.settingsJson);
@@ -592,8 +666,32 @@ export async function PATCH(request: NextRequest) {
       if (cfg.address !== undefined) updateData.address = cfg.address.trim() || null;
       if (cfg.tagline !== undefined) updateData.tagline = cfg.tagline.trim() || null;
       if (cfg.seoDescription !== undefined) updateData.description = cfg.seoDescription.trim() || null;
+      if (cfg.theme !== undefined) nextCfg.theme = normalizeBgosPageTheme(cfg.theme);
+      if (cfg.buttonStyle !== undefined) nextCfg.buttonStyle = normalizeBgosButtonStyle(cfg.buttonStyle);
+      if (cfg.customLinks !== undefined) nextCfg.customLinks = normalizeCustomLinks(cfg.customLinks);
+      if (cfg.mediaEmbeds !== undefined) nextCfg.mediaEmbeds = normalizeMediaEmbeds(cfg.mediaEmbeds);
+      if (cfg.paymentConfig !== undefined) {
+        const commerceFallback = typeof (db as any).gptformCommerceConfig?.findFirst === 'function'
+          ? await (db as any).gptformCommerceConfig.findFirst({ where: { tenantId: user.tenantId }, select: { upiId: true } }).catch(() => null)
+          : null;
+        nextCfg.paymentConfig = normalizePaymentConfig(cfg.paymentConfig, commerceFallback?.upiId ?? null);
+      }
 
       settings.bookingPageConfig = nextCfg;
+    }
+
+    if (input.data.socialProfiles) {
+      const currentSocial = parseSocialProfiles(tenant.socialLinksJson, settings);
+      const nextSocial: Record<string, string> = {};
+      for (const key of ['facebook', 'instagram', 'linkedin', 'twitter', 'youtube'] as const) {
+        const raw = input.data.socialProfiles[key] !== undefined
+          ? input.data.socialProfiles[key]
+          : currentSocial[key];
+        const clean = normalizeSocialUrl(raw);
+        if (clean) nextSocial[key] = clean;
+      }
+      settings.socialProfiles = nextSocial;
+      updateData.socialLinksJson = JSON.stringify(nextSocial);
     }
 
     if (input.data.intakeFormId !== undefined) {
@@ -623,6 +721,8 @@ export async function PATCH(request: NextRequest) {
       await db.workspace
         .updateMany({ where: { tenantId: user.tenantId }, data: { slug: updateData.slug } })
         .catch(() => {});
+    }
+    if (cfg || input.data.socialProfiles) {
       for (const s of [tenant.slug, tenant.publicSlug, settings.bookingPageConfig?.publicSlug, updateData.slug]) {
         if (typeof s === 'string' && s) {
           try { revalidatePublicBusiness(s); } catch {}

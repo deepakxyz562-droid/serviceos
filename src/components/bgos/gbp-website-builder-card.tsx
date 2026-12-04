@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { authFetch } from '@/lib/client-auth';
+import { useAppStore } from '@/store/app-store';
 
 interface GbpWebsiteBuilderCardProps {
   businessSlug?: string;
@@ -40,6 +41,7 @@ export function GbpWebsiteBuilderCard({
   websiteScore,
   onOpenSeoAudit,
 }: GbpWebsiteBuilderCardProps) {
+  const setCurrentView = useAppStore((s) => s.setCurrentView);
   const [generating, setGenerating] = useState(false);
   const [enriching, setEnriching] = useState(false);
   const [websiteUrl, setWebsiteUrl] = useState(`https://bgos.site/${businessSlug}`);
@@ -209,6 +211,15 @@ export function GbpWebsiteBuilderCard({
             className="h-8 text-xs gap-1 font-semibold"
           >
             <QrCode className="size-3" /> QR
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setCurrentView('businessPage')}
+            className="h-8 text-xs gap-1 font-semibold border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+          >
+            <Globe className="size-3" /> Links, Themes &amp; Analytics
           </Button>
 
           {onOpenSeoAudit && (

@@ -27,8 +27,16 @@ import { BGOS_PUBLIC_WEB_URL } from '../src/lib/constants';
 import { normalizePendingUpload, uploadFileToStorage } from '../src/lib/upload';
 import { BookingLinkModal } from '../src/components/gbp/booking-link-modal';
 import { WhatsAppNumberField } from '../src/components/whatsapp-number-field';
+import { MobileLinksAndUpiTab } from '../src/components/business-page/links-tab';
+import { MobilePageAnalyticsTab } from '../src/components/business-page/analytics-tab';
 import type { GbpPlaceResult } from '../src/components/gbp/types';
-import type { BgosPageVisibility, BgosWorkspace } from '../../shared/bgos-contracts';
+import type {
+  BgosButtonStyle,
+  BgosPageTheme,
+  BgosPageVisibility,
+  BgosSocialProfiles,
+  BgosWorkspace,
+} from '../../shared/bgos-contracts';
 
 interface ServiceItem {
   id: string;
@@ -41,8 +49,22 @@ interface ServiceItem {
   isActive?: boolean;
 }
 
-type StudioTab = 'design' | 'info' | 'services' | 'controls';
+type StudioTab = 'design' | 'links' | 'info' | 'services' | 'analytics' | 'controls';
 type PageConfig = NonNullable<BgosWorkspace['bookingPageConfig']>;
+
+const THEME_PRESETS: Array<{ id: BgosPageTheme; label: string }> = [
+  { id: 'classic', label: 'Classic Hub' },
+  { id: 'link_hub', label: 'Link Hub (Linktree)' },
+  { id: 'dark_luxe', label: 'Dark Luxe' },
+  { id: 'minimal_warm', label: 'Minimal Warm' },
+];
+
+const BUTTON_PRESETS: Array<{ id: BgosButtonStyle; label: string }> = [
+  { id: 'rounded', label: 'Rounded' },
+  { id: 'pill', label: 'Full Pill' },
+  { id: 'outline', label: 'Outline' },
+  { id: 'soft', label: 'Soft Tint' },
+];
 
 const ACCENT_PRESETS = [
   '#009F50',
@@ -66,6 +88,10 @@ const DEFAULT_VISIBILITY: BgosPageVisibility = {
   showInquiryForm: true,
   showHours: true,
   showChatbot: true,
+  showCustomLinks: true,
+  showSocialLinks: true,
+  showMediaEmbeds: true,
+  showPayments: true,
 };
 
 const EMPTY_SERVICE = {
@@ -126,6 +152,7 @@ export default function BusinessPageSettingsScreen() {
   const [bookingLinkModalOpen, setBookingLinkModalOpen] = useState(false);
 
   const [config, setConfig] = useState<PageConfig>({});
+  const [socialProfiles, setSocialProfiles] = useState<BgosSocialProfiles>({});
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -154,7 +181,13 @@ export default function BusinessPageSettingsScreen() {
   const [form, setForm] = useState(EMPTY_SERVICE);
 
   useEffect(() => {
-    if (params.tab === 'design' || params.tab === 'info' || params.tab === 'services' || params.tab === 'controls') {
+    if (
+      params.tab === 'links' ||
+      params.tab === 'info' ||
+      params.tab === 'services' ||
+      params.tab === 'analytics' ||
+      params.tab === 'controls'
+    ) {
       setTab(params.tab);
     }
   }, [params.tab]);
@@ -165,6 +198,11 @@ export default function BusinessPageSettingsScreen() {
         businessName: workspace.data.name,
         onlineBookingEnabled: true,
         accentColor: '#009F50',
+        theme: 'classic',
+        buttonStyle: 'rounded',
+        customLinks: [],
+        mediaEmbeds: [],
+        paymentConfig: { enabled: false, label: 'Pay Now / UPI' },
         publicSlug: workspace.data.publicSlug || '',
         ...workspace.data.bookingPageConfig,
         pageVisibility: {
@@ -172,6 +210,7 @@ export default function BusinessPageSettingsScreen() {
           ...(workspace.data.bookingPageConfig?.pageVisibility || {}),
         },
       });
+      setSocialProfiles(workspace.data.socialProfiles || {});
       setCoverLoadError(false);
       setLogoLoadError(false);
     }
@@ -261,6 +300,11 @@ export default function BusinessPageSettingsScreen() {
       businessName: workspace.data.name,
       onlineBookingEnabled: true,
       accentColor: '#009F50',
+      theme: 'classic',
+      buttonStyle: 'rounded',
+      customLinks: [],
+      mediaEmbeds: [],
+      paymentConfig: { enabled: false, label: 'Pay Now / UPI' },
       publicSlug: workspace.data.publicSlug || '',
       ...workspace.data.bookingPageConfig,
       pageVisibility: {
@@ -268,6 +312,7 @@ export default function BusinessPageSettingsScreen() {
         ...(workspace.data.bookingPageConfig?.pageVisibility || {}),
       },
     });
+    setSocialProfiles(workspace.data.socialProfiles || {});
     setCoverLoadError(false);
     setLogoLoadError(false);
     setDirty(false);
@@ -369,6 +414,7 @@ export default function BusinessPageSettingsScreen() {
       await apiRequest('/api/bgos/workspace', {
         method: 'PATCH',
         body: {
+          socialProfiles,
           bookingPageConfig: {
             ...config,
             publicSlug: normalizeSlugPreview(config.publicSlug) || undefined,
@@ -594,7 +640,7 @@ export default function BusinessPageSettingsScreen() {
   const hasDummyServices = Boolean(
     workspace.data?.hasSeededDummyServices || services.data?.hasSeededDummyServices,
   );
-  const showStickySave = dirty && tab !== 'services';
+  const showStickySave = dirty && tab !== 'services' && tab !== 'analytics';
 
   return (
     <Screen
@@ -721,34 +767,38 @@ export default function BusinessPageSettingsScreen() {
             </View>
           </Card>
 
-          {/* Segmented 4-Tab Bar */}
+          {/* Segmented Horizontal Tab Bar */}
           <View style={styles.segmentedBar}>
-            {(
-              [
-                ['design', 'Design'],
-                ['info', 'Details'],
-                ['services', 'Services'],
-                ['controls', 'Controls'],
-              ] as [StudioTab, string][]
-            ).map(([key, label]) => {
-              const active = tab === key;
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => {
-                    setError(null);
-                    setTab(key);
-                  }}
-                  style={[styles.segmentedBtn, active && styles.segmentedBtnActive]}
-                >
-                  <Text style={[styles.segmentedText, active && { color: resolvedAccent, fontWeight: '800' }]}>
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4, flexGrow: 1 }}>
+              {(
+                [
+                  ['design', 'Design'],
+                  ['links', 'Links & UPI'],
+                  ['info', 'Details'],
+                  ['services', 'Services'],
+                  ['analytics', 'Stats'],
+                  ['controls', 'Controls'],
+                ] as [StudioTab, string][]
+              ).map(([key, label]) => {
+                const active = tab === key;
+                return (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      setError(null);
+                      setTab(key);
+                    }}
+                    style={[styles.segmentedBtn, { paddingHorizontal: 12 }, active && styles.segmentedBtnActive]}
+                  >
+                    <Text style={[styles.segmentedText, active && { color: resolvedAccent, fontWeight: '800' }]}>
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           </View>
 
           <ErrorNotice message={error || workspace.error} retry={workspace.refresh} />
@@ -859,7 +909,74 @@ export default function BusinessPageSettingsScreen() {
                   autoCapitalize="none"
                 />
               </Card>
+
+              <Card>
+                <Text style={ui.heading}>Page Theme &amp; Button Shape</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {THEME_PRESETS.map((t) => {
+                    const active = (config.theme || 'classic') === t.id;
+                    return (
+                      <Pressable
+                        key={t.id}
+                        onPress={() => setField('theme', t.id)}
+                        style={{
+                          borderRadius: 12,
+                          borderWidth: 1.5,
+                          borderColor: active ? resolvedAccent : '#E2E8F0',
+                          backgroundColor: active ? `${resolvedAccent}15` : '#FFFFFF',
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: active ? resolvedAccent : colors.ink }}>
+                          {t.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Text style={[ui.label, { marginTop: 8 }]}>Button Style</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {BUTTON_PRESETS.map((b) => {
+                    const active = (config.buttonStyle || 'rounded') === b.id;
+                    return (
+                      <Pressable
+                        key={b.id}
+                        onPress={() => setField('buttonStyle', b.id)}
+                        style={{
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderColor: active ? resolvedAccent : '#E2E8F0',
+                          backgroundColor: active ? resolvedAccent : '#FFFFFF',
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#FFFFFF' : colors.muted }}>
+                          {b.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </Card>
             </>
+          ) : null}
+
+          {/* TAB: CUSTOM LINKS, REELS & UPI PAY */}
+          {tab === 'links' ? (
+            <MobileLinksAndUpiTab
+              customLinks={Array.isArray(config.customLinks) ? config.customLinks : []}
+              mediaEmbeds={Array.isArray(config.mediaEmbeds) ? config.mediaEmbeds : []}
+              paymentConfig={config.paymentConfig || { enabled: false, label: 'Pay Now / UPI' }}
+              accent={resolvedAccent}
+              publicSlug={normalizeSlugPreview(config.publicSlug) || workspace.data?.publicSlug}
+              whatsappNumber={config.whatsapp || config.phone}
+              onChangeLinks={(next) => setField('customLinks', next)}
+              onChangeEmbeds={(next) => setField('mediaEmbeds', next)}
+              onChangePayment={(next) => setField('paymentConfig', next)}
+            />
           ) : null}
 
           {/* TAB 2: DETAILS, CONTACT & URL */}
@@ -1148,6 +1265,40 @@ export default function BusinessPageSettingsScreen() {
                   multiline
                 />
               </Card>
+
+              <Card>
+                <Text style={ui.heading}>Social Media Profiles</Text>
+                <Field
+                  label="Instagram URL"
+                  value={socialProfiles.instagram || ''}
+                  onChangeText={(v) => {
+                    setDirty(true);
+                    setSocialProfiles((prev) => ({ ...prev, instagram: v }));
+                  }}
+                  placeholder="https://instagram.com/..."
+                  autoCapitalize="none"
+                />
+                <Field
+                  label="YouTube URL"
+                  value={socialProfiles.youtube || ''}
+                  onChangeText={(v) => {
+                    setDirty(true);
+                    setSocialProfiles((prev) => ({ ...prev, youtube: v }));
+                  }}
+                  placeholder="https://youtube.com/@..."
+                  autoCapitalize="none"
+                />
+                <Field
+                  label="Facebook URL"
+                  value={socialProfiles.facebook || ''}
+                  onChangeText={(v) => {
+                    setDirty(true);
+                    setSocialProfiles((prev) => ({ ...prev, facebook: v }));
+                  }}
+                  placeholder="https://facebook.com/..."
+                  autoCapitalize="none"
+                />
+              </Card>
             </>
           ) : null}
 
@@ -1273,6 +1424,11 @@ export default function BusinessPageSettingsScreen() {
             </>
           ) : null}
 
+          {/* TAB: PAGE ANALYTICS */}
+          {tab === 'analytics' ? (
+            <MobilePageAnalyticsTab accent={resolvedAccent} active={tab === 'analytics'} />
+          ) : null}
+
           {/* TAB 4: VISIBILITY, BOOKING & SHARE CONTROLS */}
           {tab === 'controls' ? (
             <>
@@ -1281,6 +1437,10 @@ export default function BusinessPageSettingsScreen() {
                 {(
                   [
                     ['published', 'Publish Public Website', 'When off, visitors see a temporary paused notice'],
+                    ['showCustomLinks', 'Custom Links Section', 'Displays your Linktree-style action links'],
+                    ['showSocialLinks', 'Hero Social Icons', 'Shows Instagram, YouTube, Facebook & email pills'],
+                    ['showPayments', 'Pay / UPI Button', 'Shows instant UPI QR & payment sheet'],
+                    ['showMediaEmbeds', 'Videos & Reels Embeds', 'Displays embedded YouTube & Instagram videos'],
                     ['showAbout', 'About Us Section', 'Highlights your business story, specialties, and overview'],
                     ['showChatbot', 'AI Assistant & Owner Chat', 'Auto-trained floating chat widget on every page'],
                     ['showServices', 'Services Section', 'Displays your synced & bookable services menu'],

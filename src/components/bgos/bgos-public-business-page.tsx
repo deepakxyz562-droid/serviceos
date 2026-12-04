@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  CreditCard,
   ExternalLink,
   FileText,
   Globe,
@@ -69,6 +70,13 @@ import {
   ShareQrModal,
   type BookingSlotOption,
 } from '@/components/bgos/public-page/public-business-modals';
+import {
+  CustomLinksSection,
+  HeroSocialIconStrip,
+  MediaEmbedsSection,
+  UpiPaymentModal,
+  getBgosThemeTokens,
+} from '@/components/bgos/public-page/smart-links-sections';
 
 interface BgosPublicBusinessPageProps {
   profile: BgosPublicBusinessProfile;
@@ -84,6 +92,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   const [bookingOpen, setBookingOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [upiOpen, setUpiOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [selectedActivity, setSelectedActivity] = useState<BgosPublicActivity | null>(null);
   const [showMapEmbed, setShowMapEmbed] = useState(false);
@@ -96,15 +105,25 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   const [coverError, setCoverError] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('overview');
 
-  const showAbout = profile.pageVisibility?.showAbout !== false;
-  const showServices = profile.pageVisibility?.showServices !== false;
-  const showProducts = profile.pageVisibility?.showProducts !== false;
-  const showPhotos = profile.pageVisibility?.showPhotos !== false;
-  const showReviews = profile.pageVisibility?.showReviews !== false;
-  const showFaqs = profile.pageVisibility?.showFaqs !== false;
-  const showInquiryForm = profile.pageVisibility?.showInquiryForm !== false;
+  const isFreeLinkMode = Boolean(profile.trialExpired);
+  const tokens = useMemo(
+    () => getBgosThemeTokens(profile.theme, isFreeLinkMode),
+    [profile.theme, isFreeLinkMode],
+  );
+
+  const showCustomLinks = profile.pageVisibility?.showCustomLinks !== false;
+  const showSocialLinks = profile.pageVisibility?.showSocialLinks !== false;
+  const showMediaEmbeds = !isFreeLinkMode && profile.pageVisibility?.showMediaEmbeds !== false;
+  const showPayments = !isFreeLinkMode && profile.pageVisibility?.showPayments !== false;
+  const showAbout = !isFreeLinkMode && profile.pageVisibility?.showAbout !== false;
+  const showServices = !isFreeLinkMode && profile.pageVisibility?.showServices !== false;
+  const showProducts = !isFreeLinkMode && profile.pageVisibility?.showProducts !== false;
+  const showPhotos = !isFreeLinkMode && profile.pageVisibility?.showPhotos !== false;
+  const showReviews = !isFreeLinkMode && profile.pageVisibility?.showReviews !== false;
+  const showFaqs = !isFreeLinkMode && profile.pageVisibility?.showFaqs !== false;
+  const showInquiryForm = !isFreeLinkMode && profile.pageVisibility?.showInquiryForm !== false;
   const showHours = profile.pageVisibility?.showHours !== false;
-  const showChatbot = profile.pageVisibility?.showChatbot !== false;
+  const showChatbot = !isFreeLinkMode && profile.pageVisibility?.showChatbot !== false;
 
   // Inline / quick inquiry state
   const [inqName, setInqName] = useState('');
@@ -183,6 +202,9 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
     () =>
       getProfileSectionNavItems({
         profile,
+        isFreeLinkMode,
+        showCustomLinks,
+        showMediaEmbeds,
         showAbout,
         hasDescription: aboutSummaryParagraphs.length > 0,
         showServices,
@@ -194,6 +216,9 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
       }),
     [
       profile,
+      isFreeLinkMode,
+      showCustomLinks,
+      showMediaEmbeds,
       showAbout,
       aboutSummaryParagraphs.length,
       showServices,
@@ -257,6 +282,50 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
   }, []);
+
+  const trackEvent = useCallback(
+    (
+      eventType:
+        | 'page_view'
+        | 'custom_link'
+        | 'whatsapp_click'
+        | 'call_click'
+        | 'book_open'
+        | 'order_open'
+        | 'directions_click'
+        | 'chat_open'
+        | 'upi_open'
+        | 'share_click',
+      linkId?: string,
+    ) => {
+      if (typeof window === 'undefined') return;
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        const src = sp.get('src') || sp.get('utm_source') || undefined;
+        const payload = JSON.stringify({ eventType, linkId, src });
+        const endpoint = `/api/public/business/${encodeURIComponent(profile.slug)}/event`;
+        if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          const blob = new Blob([payload], { type: 'application/json' });
+          navigator.sendBeacon(endpoint, blob);
+        } else {
+          void fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: payload,
+            keepalive: true,
+          });
+        }
+      } catch {
+        // non-blocking analytics
+      }
+    },
+    [profile.slug],
+  );
+
+  // Record anonymous page_view once per page visit
+  useEffect(() => {
+    trackEvent('page_view');
+  }, [trackEvent]);
 
   // Ensure document head icons and theme-color stay white-labeled to this business
   useEffect(() => {
@@ -416,6 +485,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   }, []);
 
   const handleTriggerShare = useCallback(async () => {
+    trackEvent('share_click');
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
@@ -431,7 +501,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
       }
     }
     setShareOpen(true);
-  }, [profile.businessName, profile.tagline, locationLabel, shareUrl]);
+  }, [profile.businessName, profile.tagline, locationLabel, shareUrl, trackEvent]);
 
   const scrollToSection = useCallback((sectionId: string) => {
     setActiveSection(sectionId);
@@ -454,11 +524,12 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   }, []);
 
   const openBookingModal = useCallback((serviceId?: string) => {
+    trackEvent('book_open');
     if (serviceId) setSelectedServiceId(serviceId);
     setBookSuccess(null);
     setBookError(null);
     setBookingOpen(true);
-  }, []);
+  }, [trackEvent]);
 
   const openActionForService = useCallback(
     (svc: BgosPublicService) => {
@@ -602,12 +673,14 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   };
 
   const bottomPaddingClass = bagSummary.count > 0 ? 'pb-40 sm:pb-14' : 'pb-24 sm:pb-14';
+  const mainContainerWidth =
+    isFreeLinkMode || tokens.isLinkHub ? 'max-w-2xl' : 'max-w-5xl';
 
   return (
-    <div className={`min-h-screen bg-slate-50/90 text-slate-900 ${bottomPaddingClass}`}>
+    <div className={`min-h-screen transition-colors ${tokens.pageBgClass} ${bottomPaddingClass}`}>
       {/* Sticky App Header + Quick Section Jump Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-2.5 sm:px-6">
+      <header className={`sticky top-0 z-30 border-b backdrop-blur-md ${tokens.headerBgClass}`}>
+        <div className={`mx-auto flex ${mainContainerWidth} items-center justify-between gap-2 px-3.5 py-2.5 sm:gap-2.5 sm:px-6`}>
           <button
             type="button"
             onClick={() => scrollToSection('overview')}
@@ -630,7 +703,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <p className="truncate text-sm font-bold text-slate-900 leading-tight">
+                <p className={`truncate text-sm font-bold leading-tight ${tokens.headingTextClass}`}>
                   {profile.businessName}
                 </p>
                 {profile.isGoogleVerified && (
@@ -640,7 +713,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                   />
                 )}
               </div>
-              <p className="truncate text-[11px] text-slate-500">
+              <p className={`truncate text-[11px] ${tokens.mutedTextClass}`}>
                 {todayHours.statusLabel
                   ? `${todayHours.statusLabel}${todayHours.detailLabel ? ` · ${todayHours.detailLabel}` : ''}`
                   : locationLabel || profile.category}
@@ -652,6 +725,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
             {profile.phone && (
               <a
                 href={`tel:${profile.phone}`}
+                onClick={() => trackEvent('call_click')}
                 aria-label={`Call ${profile.businessName}`}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 sm:hidden"
               >
@@ -667,7 +741,10 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
             </a>
             <button
               type="button"
-              onClick={() => setShareOpen(true)}
+              onClick={() => {
+                trackEvent('share_click');
+                setShareOpen(true);
+              }}
               aria-label="Open QR code and share options"
               className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
             >
@@ -690,7 +767,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         {sectionNavItems.length > 1 && (
           <nav
             aria-label="Page sections"
-            className="mx-auto flex max-w-5xl items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-3.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-6"
+            className={`mx-auto flex ${mainContainerWidth} items-center gap-1.5 overflow-x-auto border-t ${tokens.borderClass} px-3.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-6`}
           >
             {sectionNavItems.map((item) => {
               const isActive = activeSection === item.id;
@@ -702,7 +779,9 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                   className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                     isActive
                       ? 'shadow-xs'
-                      : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+                      : tokens.isDark
+                        ? 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
                   }`}
                   style={
                     isActive
@@ -719,23 +798,23 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
       </header>
 
       {/* Main Content Container */}
-      <main className="mx-auto max-w-5xl px-3.5 pt-3.5 sm:px-6 sm:pt-6">
+      <main className={`mx-auto ${mainContainerWidth} px-3.5 pt-3.5 sm:px-6 sm:pt-6`}>
         {/* Hero Profile Card */}
         <section
           id="overview"
-          className="scroll-mt-32 overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm"
+          className={`scroll-mt-32 overflow-hidden rounded-3xl border shadow-sm ${tokens.cardBgClass}`}
         >
-          {/* Cover Banner (promotes gallery[0] if owner has not set coverImage) */}
+          {/* Cover Banner (promotes gallery[0] if owner has not set coverImage; simplified gradient in free link mode) */}
           <div
-            className="relative h-44 w-full sm:h-60"
+            className={`relative w-full ${isFreeLinkMode ? 'h-24 sm:h-28' : 'h-44 sm:h-60'}`}
             style={{
               background:
-                heroBanner.url && !coverError
+                !isFreeLinkMode && heroBanner.url && !coverError
                   ? undefined
                   : `linear-gradient(135deg, ${accent}24 0%, ${accent}55 55%, #0f172a28 100%)`,
             }}
           >
-            {heroBanner.url && !coverError && (
+            {!isFreeLinkMode && heroBanner.url && !coverError && (
               <img
                 src={heroBanner.url}
                 alt={`${profile.businessName} cover`}
@@ -760,7 +839,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
           </div>
 
           <div className="px-4 pb-5 pt-3 sm:px-7 sm:pb-6 sm:pt-4">
-            {/* Avatar + Name Row (keep only avatar pulled up so title & badges always sit cleanly on white card) */}
+            {/* Avatar + Name Row */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
               <div className="flex flex-col gap-3 sm:min-w-0 sm:flex-1 sm:flex-row sm:items-start sm:gap-5">
                 {profile.logoUrl && !logoError ? (
@@ -783,7 +862,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
 
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="text-xl font-extrabold tracking-tight text-slate-950 sm:text-2xl">
+                    <h1 className={`text-xl font-extrabold tracking-tight sm:text-2xl ${tokens.headingTextClass}`}>
                       {profile.businessName}
                     </h1>
                     {profile.isGoogleVerified && (
@@ -796,7 +875,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-xs font-medium text-slate-600 sm:text-sm">
+                  <p className={`mt-1 text-xs font-medium sm:text-sm ${tokens.mutedTextClass}`}>
                     {profile.category}
                     {locationLabel ? ` · ${locationLabel}` : ''}
                   </p>
@@ -808,39 +887,45 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                 {showChatbot && (
                   <button
                     type="button"
-                    onClick={() => setChatOpen(true)}
+                    onClick={() => {
+                      trackEvent('chat_open');
+                      setChatOpen(true);
+                    }}
                     className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50"
                   >
                     <MessageSquare className="h-4 w-4" style={{ color: accent }} />
                     <span>Ask AI · Chat</span>
                   </button>
                 )}
-                {profile.bookingEnabled ? (
-                  <button
-                    type="button"
-                    onClick={() => openBookingModal()}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition-opacity hover:opacity-95"
-                    style={{ backgroundColor: accent, color: accentText }}
-                  >
-                    <Calendar className="h-4 w-4" />
-                    Book Appointment
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => scrollToInquiry()}
-                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition-opacity hover:opacity-95"
-                    style={{ backgroundColor: accent, color: accentText }}
-                  >
-                    <Send className="h-4 w-4" />
-                    Request Callback
-                  </button>
+                {!isFreeLinkMode && (
+                  profile.bookingEnabled ? (
+                    <button
+                      type="button"
+                      onClick={() => openBookingModal()}
+                      className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition-opacity hover:opacity-95"
+                      style={{ backgroundColor: accent, color: accentText }}
+                    >
+                      <Calendar className="h-4 w-4" />
+                      Book Appointment
+                    </button>
+                  ) : showInquiryForm ? (
+                    <button
+                      type="button"
+                      onClick={() => scrollToInquiry()}
+                      className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition-opacity hover:opacity-95"
+                      style={{ backgroundColor: accent, color: accentText }}
+                    >
+                      <Send className="h-4 w-4" />
+                      Request Callback
+                    </button>
+                  ) : null
                 )}
                 {whatsappDirectUrl && (
                   <a
                     href={whatsappDirectUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => trackEvent('whatsapp_click')}
                     className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors"
                   >
                     <MessageCircle className="h-4 w-4" />
@@ -851,7 +936,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
             </div>
 
             {profile.tagline && (
-              <p className="mt-3 text-sm leading-relaxed text-slate-700 sm:text-base">
+              <p className={`mt-3 text-sm leading-relaxed sm:text-base ${tokens.bodyTextClass}`}>
                 {profile.tagline}
               </p>
             )}
@@ -902,65 +987,118 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
               )}
             </div>
 
-            {/* Mobile Primary Action Pair (kept clean because Sticky Bottom Dock handles persistent Call/WA/Book/AI) */}
-            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:hidden">
-              {profile.bookingEnabled ? (
-                <button
-                  type="button"
-                  onClick={() => openBookingModal()}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl px-3.5 py-2.5 text-sm font-bold shadow-sm transition-opacity active:scale-[0.99]"
-                  style={{ backgroundColor: accent, color: accentText }}
-                >
-                  <Calendar className="h-4 w-4" />
-                  Book Now
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => scrollToInquiry()}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl px-3.5 py-2.5 text-sm font-bold shadow-sm transition-opacity active:scale-[0.99]"
-                  style={{ backgroundColor: accent, color: accentText }}
-                >
-                  <Send className="h-4 w-4" />
-                  Get Quote
-                </button>
-              )}
+            {/* Mobile Primary Action Pair */}
+            {!isFreeLinkMode && (
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:hidden">
+                {profile.bookingEnabled ? (
+                  <button
+                    type="button"
+                    onClick={() => openBookingModal()}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl px-3.5 py-2.5 text-sm font-bold shadow-sm transition-opacity active:scale-[0.99]"
+                    style={{ backgroundColor: accent, color: accentText }}
+                  >
+                    <Calendar className="h-4 w-4" />
+                    Book Now
+                  </button>
+                ) : showInquiryForm ? (
+                  <button
+                    type="button"
+                    onClick={() => scrollToInquiry()}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl px-3.5 py-2.5 text-sm font-bold shadow-sm transition-opacity active:scale-[0.99]"
+                    style={{ backgroundColor: accent, color: accentText }}
+                  >
+                    <Send className="h-4 w-4" />
+                    Get Quote
+                  </button>
+                ) : profile.phone ? (
+                  <a
+                    href={`tel:${profile.phone}`}
+                    onClick={() => trackEvent('call_click')}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-900 px-3.5 py-2.5 text-sm font-bold text-white shadow-sm"
+                  >
+                    <Phone className="h-4 w-4" />
+                    Call Now
+                  </a>
+                ) : null}
 
-              {whatsappDirectUrl ? (
-                <a
-                  href={whatsappDirectUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-3.5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 active:scale-[0.99]"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  WhatsApp
-                </a>
-              ) : profile.phone ? (
-                <a
-                  href={`tel:${profile.phone}`}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-900 px-3.5 py-2.5 text-sm font-bold text-white shadow-sm"
-                >
-                  <Phone className="h-4 w-4" />
-                  Call Now
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => scrollToInquiry()}
-                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-800"
-                >
-                  <Send className="h-4 w-4" />
-                  Message
-                </button>
-              )}
-            </div>
+                {whatsappDirectUrl ? (
+                  <a
+                    href={whatsappDirectUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => trackEvent('whatsapp_click')}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-3.5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 active:scale-[0.99]"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    WhatsApp
+                  </a>
+                ) : profile.phone ? (
+                  <a
+                    href={`tel:${profile.phone}`}
+                    onClick={() => trackEvent('call_click')}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-900 px-3.5 py-2.5 text-sm font-bold text-white shadow-sm"
+                  >
+                    <Phone className="h-4 w-4" />
+                    Call Now
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => scrollToInquiry()}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-800"
+                  >
+                    <Send className="h-4 w-4" />
+                    Message
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Free Link Card Mobile Primary Row */}
+            {isFreeLinkMode && (
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:hidden">
+                {whatsappDirectUrl && (
+                  <a
+                    href={whatsappDirectUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => trackEvent('whatsapp_click')}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-3.5 py-2.5 text-sm font-bold text-white shadow-sm"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    WhatsApp
+                  </a>
+                )}
+                {profile.phone && (
+                  <a
+                    href={`tel:${profile.phone}`}
+                    onClick={() => trackEvent('call_click')}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-900 px-3.5 py-2.5 text-sm font-bold text-white shadow-sm"
+                  >
+                    <Phone className="h-4 w-4" />
+                    Call Now
+                  </a>
+                )}
+              </div>
+            )}
+
+            {/* Hero Social Icon Strip (Linktree-style direct social access) */}
+            {showSocialLinks && (
+              <HeroSocialIconStrip
+                socialEntries={activeSocialEntries}
+                email={profile.email}
+                website={profile.website}
+                isDark={tokens.isDark}
+                onTrackSocialClick={() => trackEvent('custom_link')}
+              />
+            )}
 
             {/* Single-Row Scrollable Quick Action Strip */}
-            <div className="mt-4 flex items-center gap-2 overflow-x-auto border-t border-slate-100 pt-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className={`mt-4 flex items-center gap-2 overflow-x-auto border-t ${tokens.borderClass} pt-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
               {profile.phone && (
                 <a
                   href={`tel:${profile.phone}`}
+                  onClick={() => trackEvent('call_click')}
                   className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors"
                 >
                   <Phone className="h-3.5 w-3.5 text-slate-600" />
@@ -973,6 +1111,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                   href={profile.mapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackEvent('directions_click')}
                   className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors"
                 >
                   <Navigation className="h-3.5 w-3.5 text-slate-600" />
@@ -980,10 +1119,27 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                 </a>
               )}
 
+              {showPayments && profile.paymentConfig?.enabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    trackEvent('upi_open');
+                    setUpiOpen(true);
+                  }}
+                  className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100 transition-colors"
+                >
+                  <CreditCard className="h-3.5 w-3.5 text-indigo-700" />
+                  {profile.paymentConfig.label || 'Pay / UPI'}
+                </button>
+              )}
+
               {showChatbot && (
                 <button
                   type="button"
-                  onClick={() => setChatOpen(true)}
+                  onClick={() => {
+                    trackEvent('chat_open');
+                    setChatOpen(true);
+                  }}
                   className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors sm:hidden"
                 >
                   <MessageSquare className="h-3.5 w-3.5" style={{ color: accent }} />
@@ -999,7 +1155,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                 Save Contact
               </a>
 
-              {profile.intakeFormSlug && (
+              {!isFreeLinkMode && profile.intakeFormSlug && (
                 <Link
                   href={`/f/${encodeURIComponent(profile.intakeFormSlug)}`}
                   className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors"
@@ -1013,13 +1169,14 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                 href={whatsappShareUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackEvent('share_click')}
                 className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
               >
                 <Share2 className="h-3.5 w-3.5 text-emerald-700" />
                 Share
               </a>
 
-              {profile.reviewUrl && (
+              {!isFreeLinkMode && profile.reviewUrl && (
                 <a
                   href={profile.reviewUrl}
                   target="_blank"
@@ -1033,6 +1190,20 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
             </div>
           </div>
         </section>
+
+        {/* Linktree-priority placement when Free Link Card mode OR Link Hub template is active */}
+        {(isFreeLinkMode || tokens.isLinkHub) && showCustomLinks && (profile.customLinks?.length || 0) > 0 && (
+          <div className="mt-5">
+            <CustomLinksSection
+              links={profile.customLinks || []}
+              accent={accent}
+              accentText={accentText}
+              buttonStyle={profile.buttonStyle}
+              tokens={tokens}
+              onLinkClick={(link) => trackEvent('custom_link', link.id)}
+            />
+          </div>
+        )}
 
         {/* Mobile At-a-Glance Location & Hours Quick Cards (Avoids scrolling to bottom sidebar) */}
         {(profile.address || todayHours.todayRangeLabel) && (
@@ -1094,16 +1265,36 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
           </div>
         )}
 
-        {/* Main 2-Column Layout */}
-        <div className="mt-5 grid grid-cols-1 gap-5 lg:mt-6 lg:grid-cols-12 lg:gap-6">
+        {/* Main Content Grid (single compact column in Free Link Card / Link Hub mode; 2-column grid in full hub) */}
+        <div className={`mt-5 grid grid-cols-1 gap-5 lg:mt-6 ${isFreeLinkMode || tokens.isLinkHub ? '' : 'lg:grid-cols-12 lg:gap-6'}`}>
           {/* Primary Column */}
-          <div className="space-y-5 lg:col-span-7 lg:space-y-6">
-            {/* About Us Section */}
-            {showAbout && (
-              <section
-                id="about"
-                className="scroll-mt-32 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-6"
-              >
+          {!isFreeLinkMode && (
+            <div className={`space-y-5 lg:space-y-6 ${tokens.isLinkHub ? '' : 'lg:col-span-7'}`}>
+              {!tokens.isLinkHub && showCustomLinks && (profile.customLinks?.length || 0) > 0 && (
+                <CustomLinksSection
+                  links={profile.customLinks || []}
+                  accent={accent}
+                  accentText={accentText}
+                  buttonStyle={profile.buttonStyle}
+                  tokens={tokens}
+                  onLinkClick={(link) => trackEvent('custom_link', link.id)}
+                />
+              )}
+
+              {showMediaEmbeds && (profile.mediaEmbeds?.length || 0) > 0 && (
+                <MediaEmbedsSection
+                  embeds={profile.mediaEmbeds || []}
+                  accent={accent}
+                  tokens={tokens}
+                />
+              )}
+
+              {/* About Us Section */}
+              {showAbout && (
+                <section
+                  id="about"
+                  className={`scroll-mt-32 rounded-2xl border p-4 shadow-sm sm:p-6 ${tokens.cardBgClass}`}
+                >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p
@@ -1888,9 +2079,10 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
               </section>
             )}
           </div>
+          )}
 
           {/* Right Sidebar: Quick Inquiry + Hours + Map + Share */}
-          <aside className="space-y-5 lg:col-span-5 lg:space-y-6">
+          <aside className={`space-y-5 lg:space-y-6 ${isFreeLinkMode || tokens.isLinkHub ? '' : 'lg:col-span-5'}`}>
             {/* Instant Lead / Callback Form */}
             {showInquiryForm && (
               <section
@@ -2252,9 +2444,9 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
             )}
 
             {/* Quick Share Card */}
-            <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-6">
-              <h2 className="text-sm font-bold text-slate-900">Share This Business Card</h2>
-              <p className="mt-1 text-xs text-slate-500">
+            <section className={`rounded-2xl border p-4 shadow-sm sm:p-6 ${tokens.cardBgClass}`}>
+              <h2 className={`text-sm font-bold ${tokens.headingTextClass}`}>Share This Business Card</h2>
+              <p className={`mt-1 text-xs ${tokens.mutedTextClass}`}>
                 Send to friends or customers on WhatsApp, SMS, or scan QR code.
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -2262,6 +2454,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                   href={whatsappShareUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackEvent('share_click')}
                   className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
                 >
                   <MessageCircle className="h-3.5 w-3.5" />
@@ -2286,7 +2479,10 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShareOpen(true)}
+                  onClick={() => {
+                    trackEvent('share_click');
+                    setShareOpen(true);
+                  }}
                   className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                 >
                   <QrCode className="h-3.5 w-3.5" />
@@ -2297,9 +2493,29 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
           </aside>
         </div>
 
+        {/* Option B Viral Growth Footer on Free Basic Link Card */}
+        {isFreeLinkMode && (
+          <div className="mt-6 rounded-2xl border border-emerald-200/90 bg-gradient-to-r from-emerald-50 via-white to-teal-50 p-4 text-center shadow-xs">
+            <p className="text-xs font-bold text-slate-900">
+              Powered by <span className="text-emerald-700">BGOS</span> — One link. Your entire business.
+            </p>
+            <p className="mt-1 text-[11px] text-slate-600">
+              Create your smart business page with links, WhatsApp CRM, booking &amp; AI chat.
+            </p>
+            <a
+              href="https://bgos.site?utm_source=powered_by&utm_medium=free_link_card"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
+            >
+              Get Your Free BGOS Page →
+            </a>
+          </div>
+        )}
+
         {/* Minimal White-Label Footer */}
-        <footer className="mt-8 border-t border-slate-200/80 pt-6 text-center text-xs text-slate-500">
-          <p className="font-semibold text-slate-700">{profile.businessName}</p>
+        <footer className={`mt-8 border-t ${tokens.borderClass} pt-6 text-center text-xs ${tokens.mutedTextClass}`}>
+          <p className={`font-semibold ${tokens.headingTextClass}`}>{profile.businessName}</p>
           {profile.address && <p className="mt-1">{profile.address}</p>}
         </footer>
       </main>
@@ -2318,11 +2534,14 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
 
       {/* Unified Mobile Bottom Dock (Bag bar + Call / WhatsApp / Book / Ask AI) */}
       <div className="fixed inset-x-0 bottom-0 z-30 sm:hidden">
-        {bagSummary.count > 0 && (
+        {!isFreeLinkMode && bagSummary.count > 0 && (
           <div className="mx-3 mb-2">
             <button
               type="button"
-              onClick={() => setBagOpen(true)}
+              onClick={() => {
+                trackEvent('order_open');
+                setBagOpen(true);
+              }}
               className="flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-xs font-bold shadow-lg"
               style={{ backgroundColor: accent, color: accentText }}
             >
@@ -2342,12 +2561,13 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
           </div>
         )}
 
-        <div className="border-t border-slate-200 bg-white/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md">
+        <div className={`border-t ${tokens.headerBgClass} px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md`}>
           <div className="mx-auto flex max-w-md items-center gap-1.5">
             {profile.phone && (
               <a
                 href={`tel:${profile.phone}`}
-                className="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 py-1.5 text-[11px] font-semibold text-slate-800 active:bg-slate-50"
+                onClick={() => trackEvent('call_click')}
+                className="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 bg-white py-1.5 text-[11px] font-semibold text-slate-800 active:bg-slate-50"
               >
                 <Phone className="h-4 w-4 text-slate-700" />
                 <span>Call</span>
@@ -2359,6 +2579,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                 href={whatsappDirectUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackEvent('whatsapp_click')}
                 className="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl bg-emerald-600 py-1.5 text-[11px] font-semibold text-white active:bg-emerald-700"
               >
                 <MessageCircle className="h-4 w-4" />
@@ -2366,33 +2587,38 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
               </a>
             )}
 
-            {profile.bookingEnabled ? (
-              <button
-                type="button"
-                onClick={() => openBookingModal()}
-                className="flex min-h-[48px] flex-[1.35] flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold shadow-xs"
-                style={{ backgroundColor: accent, color: accentText }}
-              >
-                <Calendar className="h-4 w-4" />
-                <span>Book Now</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => scrollToInquiry()}
-                className="flex min-h-[48px] flex-[1.35] flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold shadow-xs"
-                style={{ backgroundColor: accent, color: accentText }}
-              >
-                <Send className="h-4 w-4" />
-                <span>Inquire</span>
-              </button>
+            {!isFreeLinkMode && (
+              profile.bookingEnabled ? (
+                <button
+                  type="button"
+                  onClick={() => openBookingModal()}
+                  className="flex min-h-[48px] flex-[1.35] flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold shadow-xs"
+                  style={{ backgroundColor: accent, color: accentText }}
+                >
+                  <Calendar className="h-4 w-4" />
+                  <span>Book Now</span>
+                </button>
+              ) : showInquiryForm ? (
+                <button
+                  type="button"
+                  onClick={() => scrollToInquiry()}
+                  className="flex min-h-[48px] flex-[1.35] flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold shadow-xs"
+                  style={{ backgroundColor: accent, color: accentText }}
+                >
+                  <Send className="h-4 w-4" />
+                  <span>Inquire</span>
+                </button>
+              ) : null
             )}
 
             {showChatbot ? (
               <button
                 type="button"
-                onClick={() => setChatOpen(true)}
-                className="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 py-1.5 text-[11px] font-semibold text-slate-800 active:bg-slate-50"
+                onClick={() => {
+                  trackEvent('chat_open');
+                  setChatOpen(true);
+                }}
+                className="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 bg-white py-1.5 text-[11px] font-semibold text-slate-800 active:bg-slate-50"
               >
                 <MessageSquare className="h-4 w-4" style={{ color: accent }} />
                 <span>Ask AI</span>
@@ -2401,7 +2627,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
               <button
                 type="button"
                 onClick={handleTriggerShare}
-                className="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 py-1.5 text-[11px] font-semibold text-slate-800 active:bg-slate-50"
+                className="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 bg-white py-1.5 text-[11px] font-semibold text-slate-800 active:bg-slate-50"
               >
                 <Share2 className="h-4 w-4 text-slate-700" />
                 <span>Share</span>
@@ -2480,6 +2706,17 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         onClose={() => setLightboxIndex(null)}
         onChangeIndex={setLightboxIndex}
       />
+
+      {showPayments && profile.paymentConfig?.enabled && (
+        <UpiPaymentModal
+          open={upiOpen}
+          onClose={() => setUpiOpen(false)}
+          businessName={profile.businessName}
+          paymentConfig={profile.paymentConfig}
+          accent={accent}
+          accentText={accentText}
+        />
+      )}
     </div>
   );
 }

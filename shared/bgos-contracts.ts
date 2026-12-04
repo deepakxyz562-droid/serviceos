@@ -9,6 +9,79 @@ export interface BgosPageVisibility {
   showInquiryForm: boolean;
   showHours: boolean;
   showChatbot: boolean;
+  showCustomLinks?: boolean;
+  showSocialLinks?: boolean;
+  showMediaEmbeds?: boolean;
+  showPayments?: boolean;
+}
+
+export type BgosPageTheme = 'classic' | 'link_hub' | 'dark_luxe' | 'minimal_warm';
+export type BgosButtonStyle = 'rounded' | 'pill' | 'outline' | 'soft';
+export type BgosCustomLinkIcon =
+  | 'link'
+  | 'whatsapp'
+  | 'phone'
+  | 'calendar'
+  | 'shopping_bag'
+  | 'gift'
+  | 'file_text'
+  | 'video'
+  | 'map_pin'
+  | 'sparkles'
+  | 'credit_card'
+  | 'star'
+  | 'globe'
+  | 'mail'
+  | 'utensils';
+
+export interface BgosCustomLink {
+  id: string;
+  title: string;
+  subtitle?: string;
+  url: string;
+  icon?: BgosCustomLinkIcon;
+  badge?: string;
+  featured?: boolean;
+  enabled: boolean;
+  startAt?: string | null;
+  endAt?: string | null;
+  order: number;
+}
+
+export interface BgosMediaEmbed {
+  id: string;
+  type: 'youtube' | 'instagram' | 'vimeo';
+  title: string;
+  url: string;
+  embedUrl: string;
+  thumbnailUrl?: string | null;
+  enabled: boolean;
+  order: number;
+}
+
+export interface BgosPagePaymentConfig {
+  enabled: boolean;
+  label: string;
+  upiId?: string;
+  paymentUrl?: string;
+  note?: string;
+  suggestedAmount?: number | null;
+}
+
+export interface BgosPageAnalyticsSummary {
+  days: number;
+  views: number;
+  totalClicks: number;
+  whatsappClicks: number;
+  callClicks: number;
+  bookingClicks: number;
+  directionsClicks: number;
+  upiClicks: number;
+  inquirySubmissions: number;
+  conversionRate: number;
+  sources: Array<{ source: string; count: number }>;
+  topLinks: Array<{ linkId: string; title: string; clicks: number }>;
+  dailySeries: Array<{ date: string; views: number; clicks: number }>;
 }
 
 export type BgosFulfillmentMode = 'pickup' | 'delivery' | 'food_order' | 'in_store';
@@ -136,6 +209,11 @@ export interface BgosWorkspace {
     accentColor?: string;
     publicSlug?: string;
     onlineBookingEnabled?: boolean;
+    theme?: BgosPageTheme;
+    buttonStyle?: BgosButtonStyle;
+    customLinks?: BgosCustomLink[];
+    mediaEmbeds?: BgosMediaEmbed[];
+    paymentConfig?: BgosPagePaymentConfig;
     pageVisibility?: Partial<BgosPageVisibility>;
   };
   gbpServices?: string[];

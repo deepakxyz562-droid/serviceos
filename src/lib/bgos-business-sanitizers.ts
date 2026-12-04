@@ -25,6 +25,10 @@ export function resolveBgosPageVisibility(
     showInquiryForm: raw.showInquiryForm !== false,
     showHours: raw.showHours !== false,
     showChatbot: raw.showChatbot !== false,
+    showCustomLinks: raw.showCustomLinks !== false,
+    showSocialLinks: raw.showSocialLinks !== false,
+    showMediaEmbeds: raw.showMediaEmbeds !== false,
+    showPayments: raw.showPayments !== false,
   };
 }
 

@@ -42,6 +42,7 @@ const BgosOmnichannelInbox = lazy(() => import('@/components/bgos/omnichannel-in
 const BgosHelpdeskWorkstation = lazy(() => import('@/components/bgos/helpdesk-workstation').then(m => ({ default: m.BgosHelpdeskWorkstation })));
 const BgosSocialMarketing = lazy(() => import('@/components/bgos/social-marketing').then(m => ({ default: m.BgosSocialMarketing })));
 const BgosLeadsWorkstation = lazy(() => import('@/components/bgos/leads-workstation').then(m => ({ default: m.BgosLeadsWorkstation })));
+const BgosBusinessPageStudio = lazy(() => import('@/components/bgos/business-page-studio').then(m => ({ default: m.BgosBusinessPageStudio })));
 const DashboardView = lazy(() => import('@/components/views/dashboard-view').then(m => ({ default: m.DashboardView })));
 
 // CRM
@@ -668,6 +669,7 @@ export function AppLayout({ onLogout }: AppLayoutProps) {
       if (viewId === 'liveChat') return <BgosOmnichannelInbox initialTab="visitors" isDemo={isDemo} initialConversations={isDemo ? undefined : []} initialVisitors={isDemo ? undefined : []} />;
       if (viewId === 'helpCenter' || viewId === 'helpTicketDetail') return <BgosHelpdeskWorkstation />;
       if (viewId === 'socialMedia') return <BgosSocialMarketing isDemo={isDemo} initialCampaigns={isDemo ? undefined : []} />;
+      if (viewId === 'businessPage') return <BgosBusinessPageStudio />;
       if (viewId === 'billing') return <BgosSettings initialTab="billing" />;
       if (viewId === 'settings') return <BgosSettings />;
       if (viewId === 'contacts') {

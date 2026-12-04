@@ -15,6 +15,8 @@ import { db } from '@/lib/db';
 import { notifyOwner } from '@/lib/owner-notifications';
 import { parseBgosProducts } from '@/lib/bgos-store-catalog';
 import { formatOrderNumber, resolveOrderItemsForSubmission } from '@/lib/bgos-orders';
+import { evaluateBgosEntitlement } from '@/lib/bgos-entitlement';
+import { recordBgosPublicPageEvent } from '@/lib/bgos-page-analytics';
 
 export const runtime = 'nodejs';
 
@@ -135,11 +137,29 @@ export async function POST(
         currency: true,
         country: true,
         settingsJson: true,
+        signupMode: true,
+        plan: true,
+        planStatus: true,
+        trialEndsAt: true,
+        planEndsAt: true,
       },
     });
 
     if (!tenant) {
       return NextResponse.json({ error: 'Business not found' }, { status: 404 });
+    }
+
+    if (
+      (tenant as any).signupMode === 'bgos' &&
+      Boolean((tenant as any).planStatus || (tenant as any).trialEndsAt)
+    ) {
+      const ent = evaluateBgosEntitlement({ tenant: tenant as any });
+      if (ent.trialExpired) {
+        return NextResponse.json(
+          { error: 'This business page is currently in basic link mode. Please call or message directly.' },
+          { status: 402 },
+        );
+      }
     }
 
     let resolvedService: { id: string; name: string; basePrice: number } | null = null;
@@ -292,6 +312,13 @@ export async function POST(
       </table>
       ${cleanMessage ? `<p style="margin:16px 0 4px 0;font-weight:600;color:#0f172a;">Details:</p><p style="margin:0;color:#475569;white-space:pre-wrap;">${escapeHtml(cleanMessage)}</p>` : ''}
     `;
+
+    if (typeof (db as any).analyticsSnapshot?.findFirst === 'function') {
+      recordBgosPublicPageEvent({
+        tenantId: tenant.id,
+        eventType: isProductOrder ? 'order_open' : 'inquiry_submit',
+      }).catch(() => {});
+    }
 
     notifyOwner(tenant.id, {
       eventType: 'lead.created',

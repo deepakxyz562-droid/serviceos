@@ -87,15 +87,27 @@ export async function generateMetadata({
   }
 
   if (profile.trialExpired) {
+    const icons = buildBgosBusinessIconsMetadata({
+      slug: profile.slug,
+      businessName: profile.businessName,
+      logoUrl: profile.logoUrl,
+      accentColor: profile.accentColor,
+    });
+    const ogImage = toAbsoluteAssetUrl(profile.logoUrl, profile.canonicalUrl);
     return {
       manifest: null,
-      title: `${profile.businessName} — Plan Activation Required`,
-      robots: { index: false, follow: false },
-      icons: buildBgosBusinessIconsMetadata({
-        slug: profile.slug,
-        businessName: profile.businessName,
-        accentColor: profile.accentColor,
-      }),
+      title: `${profile.businessName} — Business Links`,
+      description: `${profile.businessName}${profile.city ? ` in ${profile.city}` : ''}. Connect via WhatsApp, phone, directions, and links.`,
+      robots: { index: false, follow: true },
+      icons,
+      openGraph: {
+        title: profile.businessName,
+        description: `${profile.businessName} links & contact`,
+        url: profile.canonicalUrl,
+        siteName: profile.businessName,
+        type: 'website',
+        ...(ogImage ? { images: [{ url: ogImage }] } : {}),
+      },
     };
   }
 
@@ -208,27 +220,41 @@ export default async function ShortBusinessUrlPage({
   }
 
   if (profile.trialExpired) {
-    return (
-      <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-        <main className="flex-1 flex items-center justify-center px-4">
-          <div className="text-center max-w-md rounded-2xl border border-amber-200 bg-white p-8 shadow-sm">
-            <div className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 border border-amber-200 mb-3">
-              Website Temporarily Paused
-            </div>
-            <h1 className="text-xl font-bold mb-2">{profile.businessName}</h1>
-            <p className="text-sm text-slate-600 mb-5">
-              Please activate your BGOS plan to keep this business website live and accept customer bookings and inquiries.
-            </p>
-            <a
-              href="https://bgos.site/open?next=billing"
-              className="inline-flex items-center justify-center rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors"
-            >
-              Activate Your Plan →
-            </a>
-          </div>
-        </main>
-      </div>
-    );
+    // Option B: Keep a lightweight public Basic Link Card live while BGOS app & paid conversion tools stay locked.
+    const freeLinkCardProfile = {
+      ...profile,
+      coverImage: null,
+      services: [],
+      products: [],
+      activities: [],
+      gallery: [],
+      reviews: [],
+      faqs: [],
+      mediaEmbeds: [],
+      bookingEnabled: false,
+      intakeFormSlug: null,
+      hideFieserosBranding: false,
+      theme: 'classic' as const,
+      buttonStyle: 'rounded' as const,
+      paymentConfig: { enabled: false, label: 'Pay Now / UPI' },
+      pageVisibility: {
+        published: profile.pageVisibility.published,
+        showAbout: false,
+        showServices: false,
+        showProducts: false,
+        showPhotos: false,
+        showReviews: false,
+        showFaqs: false,
+        showInquiryForm: false,
+        showHours: true,
+        showChatbot: false,
+        showCustomLinks: true,
+        showSocialLinks: true,
+        showMediaEmbeds: false,
+        showPayments: false,
+      },
+    };
+    return <BgosPublicBusinessPage profile={freeLinkCardProfile} chatbotMeta={null} />;
   }
 
   if (profile.pageVisibility.published === false) {

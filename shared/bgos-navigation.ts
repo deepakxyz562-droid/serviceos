@@ -19,6 +19,7 @@ export const BGOS_NAVIGATION = [
     title: 'Growth & CRM',
     items: [
       { view: 'leads', label: 'Leads & CRM', iconName: 'Users' },
+      { view: 'businessPage', label: 'Business Page', iconName: 'Globe' },
       { view: 'socialMedia', label: 'Google Business Studio', iconName: 'Sparkles' },
       { view: 'formBuilder', label: 'Forms', iconName: 'FileInput' },
       { view: 'scheduling', label: 'Appointments', iconName: 'Calendar' },

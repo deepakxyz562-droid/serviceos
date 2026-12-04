@@ -30,8 +30,21 @@ import {
   parseBgosStoreSettings,
   parseSocialProfiles,
 } from '@/lib/bgos-store-catalog';
+import {
+  filterActiveScheduledLinks,
+  normalizeBgosButtonStyle,
+  normalizeBgosPageTheme,
+  normalizeCustomLinks,
+  normalizeMediaEmbeds,
+  normalizePaymentConfig,
+} from '@/lib/bgos-smart-page';
 import { evaluateBgosEntitlement } from '@/lib/bgos-entitlement';
 import type {
+  BgosButtonStyle,
+  BgosCustomLink,
+  BgosMediaEmbed,
+  BgosPagePaymentConfig,
+  BgosPageTheme,
   BgosPageVisibility,
   BgosProduct,
   BgosStoreSettings,
@@ -121,6 +134,11 @@ export interface BgosPublicBusinessProfile {
   socialLinks: Record<string, string>;
   bookingEnabled: boolean;
   pageVisibility: BgosPageVisibility;
+  theme?: BgosPageTheme;
+  buttonStyle?: BgosButtonStyle;
+  customLinks?: BgosCustomLink[];
+  mediaEmbeds?: BgosMediaEmbed[];
+  paymentConfig?: BgosPagePaymentConfig;
   intakeFormSlug: string | null;
   hideFieserosBranding: boolean;
   marketplaceOptIn: boolean;
@@ -470,7 +488,7 @@ export async function getBgosPublicBusinessProfileUncached(
           .map((w: any) => String(w.id))
       : [];
 
-    const [dbServices, dbReviews, activeForm, branding, googleAccount, dbActivityPosts, subRow, prodSubRow] = await Promise.all([
+    const [dbServices, dbReviews, activeForm, branding, googleAccount, dbActivityPosts, subRow, prodSubRow, commerceCfg] = await Promise.all([
       db.service
         .findMany({
           where: { tenantId: tenant.id, isActive: true },
@@ -551,6 +569,14 @@ export async function getBgosPublicBusinessProfileUncached(
               where: { workspaceId: { in: bgosWorkspaceIds } },
               orderBy: { updatedAt: 'desc' },
               select: { plan: true, status: true, trialEndsAt: true, currentPeriodEnd: true, billingSource: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+      typeof (db as any).gptformCommerceConfig?.findFirst === 'function'
+        ? (db as any).gptformCommerceConfig
+            .findFirst({
+              where: { tenantId: tenant.id },
+              select: { upiId: true },
             })
             .catch(() => null)
         : Promise.resolve(null),
@@ -1023,6 +1049,18 @@ export async function getBgosPublicBusinessProfileUncached(
       { tenantPublicProfileEnabled: tenant.publicProfileEnabled },
     );
 
+    const theme = normalizeBgosPageTheme(bookingConfig?.theme);
+    const buttonStyle = normalizeBgosButtonStyle(bookingConfig?.buttonStyle);
+    const allCustomLinks = normalizeCustomLinks(bookingConfig?.customLinks);
+    const customLinks = filterActiveScheduledLinks(allCustomLinks, new Date(), timeZone);
+    const mediaEmbeds = normalizeMediaEmbeds(bookingConfig?.mediaEmbeds).filter(
+      (m) => m.enabled !== false,
+    );
+    const paymentConfig = normalizePaymentConfig(
+      bookingConfig?.paymentConfig,
+      commerceCfg?.upiId ?? null,
+    );
+
     return {
       tenantId: tenant.id,
       slug: canonicalSlug,
@@ -1067,6 +1105,11 @@ export async function getBgosPublicBusinessProfileUncached(
       socialLinks,
       bookingEnabled: bookingConfig.onlineBookingEnabled !== false,
       pageVisibility,
+      theme,
+      buttonStyle,
+      customLinks,
+      mediaEmbeds,
+      paymentConfig,
       intakeFormSlug: activeForm?.slug || null,
       hideFieserosBranding: branding.hideFieserosBranding,
       marketplaceOptIn: Boolean(tenant.marketplaceOptIn),

@@ -194,6 +194,7 @@ export const VIEW_TYPES = [
   'appointmentTypes',
   'creatorProfile',
   'creatorOffers',
+  'businessPage',
   'operations',
   'booking',
   'calendar',

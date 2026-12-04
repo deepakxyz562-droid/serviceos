@@ -1,0 +1,148 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import {
+  filterActiveScheduledLinks,
+  normalizeBgosButtonStyle,
+  normalizeBgosPageTheme,
+  normalizeCustomLinks,
+  normalizeMediaEmbeds,
+  normalizePaymentConfig,
+  sanitizeCustomLinkUrl,
+} from '@/lib/bgos-smart-page';
+import {
+  classifyTrafficSource,
+  getBgosPageAnalyticsSummary,
+  isValidBgosPageEventType,
+  recordBgosPublicPageEvent,
+} from '@/lib/bgos-page-analytics';
+import { resolveBgosPageVisibility } from '@/lib/bgos-business-sanitizers';
+
+const { mockDb } = vi.hoisted(() => ({
+  mockDb: {
+    analyticsSnapshot: {
+      findFirst: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      findMany: vi.fn(),
+    },
+  },
+}));
+
+vi.mock('@/lib/db', () => ({ db: mockDb }));
+
+describe('BGOS Smart Business Page helpers', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('normalizes themes and button styles with safe fallbacks', () => {
+    expect(normalizeBgosPageTheme('link_hub')).toBe('link_hub');
+    expect(normalizeBgosPageTheme('dark_luxe')).toBe('dark_luxe');
+    expect(normalizeBgosPageTheme('unknown')).toBe('classic');
+    expect(normalizeBgosButtonStyle('pill')).toBe('pill');
+    expect(normalizeBgosButtonStyle('weird')).toBe('rounded');
+  });
+
+  it('sanitizes custom link URLs and blocks script/data schemes', () => {
+    expect(sanitizeCustomLinkUrl('javascript:alert(1)')).toBeNull();
+    expect(sanitizeCustomLinkUrl('data:text/html,<script>')).toBeNull();
+    expect(sanitizeCustomLinkUrl('wa.me/919876543210')).toBe('https://wa.me/919876543210');
+    expect(sanitizeCustomLinkUrl('tel:+919876543210')).toBe('tel:+919876543210');
+    expect(sanitizeCustomLinkUrl('https://bgos.site/rahul-salon')).toBe('https://bgos.site/rahul-salon');
+  });
+
+  it('filters scheduled links strictly by startAt / endAt and enabled state', () => {
+    const normalized = normalizeCustomLinks([
+      { id: 'a', title: 'Always On', url: 'https://example.com', order: 2 },
+      { id: 'b', title: 'Active Window', url: 'https://example.com/offer', startAt: '2026-12-01', endAt: '2026-12-10', order: 0 },
+      { id: 'c', title: 'Future Window', url: 'https://example.com/future', startAt: '2026-12-20', order: 1 },
+      { id: 'd', title: 'Disabled Link', url: 'https://example.com/off', enabled: false, order: 3 },
+      { id: 'bad', title: 'XSS', url: 'javascript:alert(1)', order: 4 },
+    ]);
+
+    expect(normalized.map((l) => l.id)).toEqual(['b', 'c', 'a', 'd']);
+
+    const visible = filterActiveScheduledLinks(normalized, new Date('2026-12-04T10:00:00Z'), 'Asia/Kolkata');
+    expect(visible.map((l) => l.id)).toEqual(['b', 'a']);
+  });
+
+  it('parses YouTube & Instagram embeds while ignoring invalid links', () => {
+    const embeds = normalizeMediaEmbeds([
+      { title: 'Walkthrough', url: 'https://youtu.be/dQw4w9WgXcQ' },
+      { title: 'Salon Reel', url: 'https://www.instagram.com/reel/C8qL1234567/' },
+      { title: 'Invalid', url: 'https://example.com/not-a-video' },
+    ]);
+
+    expect(embeds).toHaveLength(2);
+    expect(embeds[0].type).toBe('youtube');
+    expect(embeds[0].embedUrl).toContain('youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    expect(embeds[1].type).toBe('instagram');
+  });
+
+  it('normalizes UPI payment config with fallback commerce VPA', () => {
+    const cfg = normalizePaymentConfig({ enabled: true, label: 'Advance Booking' }, 'Salon@okhdfcbank');
+    expect(cfg.enabled).toBe(true);
+    expect(cfg.upiId).toBe('salon@okhdfcbank');
+    expect(cfg.label).toBe('Advance Booking');
+
+    const disabledWithoutTarget = normalizePaymentConfig({ enabled: true }, '');
+    expect(disabledWithoutTarget.enabled).toBe(false);
+  });
+
+  it('includes Linktree visibility defaults in resolveBgosPageVisibility', () => {
+    const vis = resolveBgosPageVisibility({});
+    expect(vis.showCustomLinks).toBe(true);
+    expect(vis.showSocialLinks).toBe(true);
+    expect(vis.showMediaEmbeds).toBe(true);
+    expect(vis.showPayments).toBe(true);
+  });
+
+  it('classifies traffic sources accurately without PII', () => {
+    expect(classifyTrafficSource({ srcParam: 'qr' })).toBe('qr');
+    expect(classifyTrafficSource({ referer: 'https://l.instagram.com/' })).toBe('instagram');
+    expect(classifyTrafficSource({ referer: 'https://www.google.com/maps' })).toBe('google');
+    expect(classifyTrafficSource({})).toBe('direct');
+    expect(isValidBgosPageEventType('custom_link')).toBe(true);
+    expect(isValidBgosPageEventType('drop_table')).toBe(false);
+  });
+
+  it('records events and aggregates conversion rate + top links', async () => {
+    mockDb.analyticsSnapshot.findFirst.mockResolvedValue(null);
+    mockDb.analyticsSnapshot.create.mockResolvedValue({ id: 'snap_1' });
+
+    await recordBgosPublicPageEvent({
+      tenantId: 't_1',
+      eventType: 'page_view',
+      source: 'instagram',
+      now: new Date('2026-12-04T00:00:00Z'),
+    });
+
+    expect(mockDb.analyticsSnapshot.create).toHaveBeenCalledTimes(2);
+
+    mockDb.analyticsSnapshot.findMany.mockResolvedValue([
+      { date: '2026-12-04', metric: 'bgos_pv', value: 100 },
+      { date: '2026-12-04', metric: 'bgos_src:instagram', value: 65 },
+      { date: '2026-12-04', metric: 'bgos_src:qr', value: 35 },
+      { date: '2026-12-04', metric: 'bgos_evt:whatsapp_click', value: 18 },
+      { date: '2026-12-04', metric: 'bgos_evt:custom_link', value: 12 },
+      { date: '2026-12-04', metric: 'bgos_lnk:lnk_menu', value: 12 },
+    ]);
+
+    const summary = await getBgosPageAnalyticsSummary({
+      tenantId: 't_1',
+      days: 7,
+      customLinks: [{ id: 'lnk_menu', title: 'Salon Rate Card', url: 'https://example.com', enabled: true, order: 0 }],
+      now: new Date('2026-12-04T00:00:00Z'),
+    });
+
+    expect(summary.views).toBe(100);
+    expect(summary.totalClicks).toBe(30);
+    expect(summary.whatsappClicks).toBe(18);
+    expect(summary.conversionRate).toBe(18);
+    expect(summary.topLinks[0]).toEqual({
+      linkId: 'lnk_menu',
+      title: 'Salon Rate Card',
+      clicks: 12,
+    });
+    expect(summary.sources[0]).toEqual({ source: 'instagram', count: 65 });
+  });
+});
