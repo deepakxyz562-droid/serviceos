@@ -20,6 +20,7 @@ import { autoSyncPushToken, enablePush, isPushPermissionGranted } from '../src/l
 import { useAuthStore } from '../src/stores/auth-store';
 import { RootErrorBoundary } from '../src/components/navigation/error-boundary';
 import { AnimatedSplashOverlay } from '../src/components/navigation/animated-splash-overlay';
+import { markSplashOverlaySettled } from '../src/lib/startup-gate';
 import BgosDesignFont from '../assets/fonts/BgosDesign-Regular.ttf';
 import BgosDesignBoldFont from '../assets/fonts/BgosDesign-Bold.ttf';
 import BgosEditorialFont from '../assets/fonts/BgosEditorial.ttf';
@@ -424,7 +425,10 @@ export default function RootLayout() {
       <AnimatedSplashOverlay
         ready={appReady}
         displayFontFamily={fontsLoaded ? 'BgosDisplay' : undefined}
-        onHidden={() => setSplashOverlayDone(true)}
+        onHidden={() => {
+          setSplashOverlayDone(true);
+          markSplashOverlaySettled();
+        }}
       />
     )}
     </View>

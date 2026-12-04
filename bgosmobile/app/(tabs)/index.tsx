@@ -9,6 +9,7 @@ import { extractCityOrLocality, formatDisplayAddress } from '../../src/lib/addre
 import { BGOS_PUBLIC_WEB_URL } from '../../src/lib/constants';
 import { useResource, seedResourceEntry } from '../../src/hooks/use-resource';
 import { apiRequest } from '../../src/lib/api';
+import { useStartupOverlaySettled } from '../../src/lib/startup-gate';
 import { useAuthStore } from '../../src/stores/auth-store';
 import { Speedometer, WeekScoreBars, scoreBandColor } from '../../src/components/gbp/speedometer';
 import { WeeklyScoreLineChart } from '../../src/components/gbp/growth-charts';
@@ -459,7 +460,18 @@ export default function HomeScreen() {
   const [actionsExpanded, setActionsExpanded] = useState(false);
   const [logoLoadError, setLogoLoadError] = useState(false);
   const [launchOfferPopupOpen, setLaunchOfferPopupOpen] = useState(false);
+  const [pushPromptOpen, setPushPromptOpen] = useState(false);
+  const [offerAutoResolved, setOfferAutoResolved] = useState(false);
+  const [navigatingFromOffer, setNavigatingFromOffer] = useState(false);
   const offerPopupAutoShownRef = useRef(false);
+  const startupSettled = useStartupOverlaySettled();
+  const anySheetOrDrawerOpen =
+    drawerOpen ||
+    growthModalOpen ||
+    reviewModalOpen ||
+    quickAddCustomerOpen ||
+    seoUpdatesSheetOpen ||
+    tutorialVideoOpen;
   // ── Consolidated Dashboard Bootstrap (1 single network call replacing 14 waterfalls) ──
   const bootstrap = useResource<HomeBootstrapResponse>('/api/bgos/dashboard/bootstrap');
   const detailedGrowthActions = useResource<GrowthActionsResponse>('/api/gbp/growth-actions', 0, growthModalOpen);
@@ -476,17 +488,42 @@ export default function HomeScreen() {
   const planCodeLower = String(bootstrap.data?.workspace?.plan?.code || '').toLowerCase();
   const isPaidActivePlan = planStatusLower === 'active' && planCodeLower !== 'free';
 
+  const closeLaunchOfferPopup = useCallback(() => {
+    setLaunchOfferPopupOpen(false);
+    setOfferAutoResolved(true);
+  }, []);
+
   useEffect(() => {
+    if (!startupSettled) return;
+    if (bootstrap.loading && !bootstrap.data && !bootstrap.error) return;
+
     if (
       !offerPopupAutoShownRef.current &&
       !isPaidActivePlan &&
       launchOffer?.isActiveNow &&
       launchOffer?.showPopupOnHome
     ) {
-      offerPopupAutoShownRef.current = true;
-      setLaunchOfferPopupOpen(true);
+      if (pushPromptOpen || anySheetOrDrawerOpen) return;
+      const timer = setTimeout(() => {
+        if (offerPopupAutoShownRef.current) return;
+        offerPopupAutoShownRef.current = true;
+        setLaunchOfferPopupOpen(true);
+      }, 140);
+      return () => clearTimeout(timer);
     }
-  }, [isPaidActivePlan, launchOffer?.isActiveNow, launchOffer?.showPopupOnHome]);
+
+    setOfferAutoResolved(true);
+  }, [
+    startupSettled,
+    bootstrap.loading,
+    bootstrap.data,
+    bootstrap.error,
+    isPaidActivePlan,
+    launchOffer?.isActiveNow,
+    launchOffer?.showPopupOnHome,
+    pushPromptOpen,
+    anySheetOrDrawerOpen,
+  ]);
 
   const workspace = {
     data: bootstrap.data?.workspace ?? null,
@@ -2067,8 +2104,9 @@ export default function HomeScreen() {
 
       {/* More Tools — everything that left the bottom bar stays one tap away */}
       <MoreToolsGrid />
+      </Screen>
 
-      {/* Growth Action Bottom Sheet Modal (Segmented Approvals Engine) */}
+      {/* Modals & Sheets rendered outside Screen/ScrollView so closed overlays never affect scroll or responders */}
       <GrowthActionSheet
         visible={growthModalOpen}
         onClose={() => setGrowthModalOpen(false)}
@@ -2143,21 +2181,28 @@ export default function HomeScreen() {
         }}
       />
 
-      </Screen>
-
       {/* Lazy-Mounted Half-Screen Slide-Over Sidebar Drawer */}
       {drawerOpen ? <SidebarDrawer visible={drawerOpen} onClose={() => setDrawerOpen(false)} /> : null}
 
-      {/* Push Notification First-Launch Prompt */}
-      <PushPromptModal />
+      {/* Push Notification First-Launch Prompt (coordinated to never collide with splash or offer popup) */}
+      <PushPromptModal
+        enabled={
+          startupSettled &&
+          offerAutoResolved &&
+          !launchOfferPopupOpen &&
+          !navigatingFromOffer &&
+          !anySheetOrDrawerOpen
+        }
+        onVisibilityChange={setPushPromptOpen}
+      />
 
-      {/* Anchored Launch Offer Pop-up Modal */}
-      {launchOffer?.isActiveNow ? (
+      {/* Anchored Launch Offer Pop-up Modal — unmounted unless visibly open */}
+      {launchOffer?.isActiveNow && launchOfferPopupOpen ? (
         <Modal
           visible={launchOfferPopupOpen}
           transparent
           animationType="fade"
-          onRequestClose={() => setLaunchOfferPopupOpen(false)}
+          onRequestClose={closeLaunchOfferPopup}
         >
           <View
             style={{
@@ -2196,7 +2241,7 @@ export default function HomeScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Close offer popup"
-                  onPress={() => setLaunchOfferPopupOpen(false)}
+                  onPress={closeLaunchOfferPopup}
                   hitSlop={10}
                 >
                   <MaterialIcons name="close" size={22} color="#64748B" />
@@ -2275,7 +2320,7 @@ export default function HomeScreen() {
 
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <Pressable
-                  onPress={() => setLaunchOfferPopupOpen(false)}
+                  onPress={closeLaunchOfferPopup}
                   style={{
                     flex: 1,
                     borderRadius: 12,
@@ -2289,8 +2334,12 @@ export default function HomeScreen() {
                 </Pressable>
                 <Pressable
                   onPress={() => {
-                    setLaunchOfferPopupOpen(false);
-                    router.push('/my-plan');
+                    setNavigatingFromOffer(true);
+                    closeLaunchOfferPopup();
+                    setTimeout(() => {
+                      router.push('/my-plan');
+                      setTimeout(() => setNavigatingFromOffer(false), 400);
+                    }, 180);
                   }}
                   style={{
                     flex: 2,

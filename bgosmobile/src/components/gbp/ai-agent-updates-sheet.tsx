@@ -98,6 +98,8 @@ export function AiAgentUpdatesSheet({
   businessName = 'Google Business Profile',
   milestones = DEFAULT_MILESTONES,
 }: AiAgentUpdatesSheetProps) {
+  if (!visible) return null;
+
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.container}>

@@ -1,5 +1,5 @@
 import { parseMediaUrl } from '@/lib/media-embed';
-import { isValidUpiId, sanitizeUpiId } from '@/lib/upi-qr';
+import { buildUpiDeepLink, isValidUpiId, sanitizeUpiId } from '@/lib/upi-qr';
 import type {
   BgosButtonStyle,
   BgosCustomLink,
@@ -108,8 +108,16 @@ export function normalizeCustomLinks(rawList: unknown): BgosCustomLink[] {
     const row = rawList[i];
     if (!row || typeof row !== 'object') continue;
     const item = row as Record<string, unknown>;
+    const rawIcon = typeof item.icon === 'string' ? item.icon.trim().toLowerCase() : 'link';
+    const icon: BgosCustomLinkIcon = ICON_SET.has(rawIcon)
+      ? (rawIcon as BgosCustomLinkIcon)
+      : 'link';
+
     const title = typeof item.title === 'string' ? item.title.trim().slice(0, 80) : '';
-    const url = sanitizeCustomLinkUrl(item.url);
+    let url = sanitizeCustomLinkUrl(item.url);
+    if (!url && icon === 'credit_card' && typeof item.url === 'string' && isValidUpiId(item.url)) {
+      url = buildUpiDeepLink({ upiId: sanitizeUpiId(item.url), currency: 'INR' });
+    }
     if (!title || !url) continue;
 
     let id =
@@ -129,10 +137,6 @@ export function normalizeCustomLinks(rawList: unknown): BgosCustomLink[] {
       typeof item.badge === 'string' && item.badge.trim()
         ? item.badge.trim().slice(0, 24)
         : undefined;
-    const rawIcon = typeof item.icon === 'string' ? item.icon.trim().toLowerCase() : 'link';
-    const icon: BgosCustomLinkIcon = ICON_SET.has(rawIcon)
-      ? (rawIcon as BgosCustomLinkIcon)
-      : 'link';
 
     const orderNum =
       typeof item.order === 'number' && Number.isFinite(item.order) ? item.order : out.length;
@@ -240,15 +244,41 @@ export function normalizeMediaEmbeds(rawList: unknown): BgosMediaEmbed[] {
   return out.sort((a, b) => a.order - b.order).map((item, idx) => ({ ...item, order: idx }));
 }
 
+/**
+ * Resolve the tenant's configured UPI VPA across Commerce config, Payment
+ * Integrations settings, or legacy settings objects.
+ */
+export function resolveTenantFallbackUpiId(
+  settings: Record<string, unknown> | null | undefined,
+  commerceUpiId?: string | null,
+): string | null {
+  const s = settings && typeof settings === 'object' ? (settings as Record<string, any>) : {};
+  const candidates: Array<unknown> = [
+    commerceUpiId,
+    s?.paymentIntegrations?.upi?.upiId,
+    s?.upi?.upiId,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string' || !candidate.trim()) continue;
+    const cleaned = sanitizeUpiId(candidate);
+    if (cleaned && isValidUpiId(cleaned)) {
+      return cleaned;
+    }
+  }
+  return null;
+}
+
 /** Normalize direct UPI & external payment button settings for a Business Page. */
 export function normalizePaymentConfig(
   raw: unknown,
   fallbackUpiId?: string | null,
 ): BgosPagePaymentConfig {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const rawUpi = typeof obj.upiId === 'string' && obj.upiId.trim() ? obj.upiId : fallbackUpiId;
-  const cleanedUpi = rawUpi ? sanitizeUpiId(rawUpi) : '';
-  const upiId = cleanedUpi && isValidUpiId(cleanedUpi) ? cleanedUpi : undefined;
+  const rawOwnUpi = typeof obj.upiId === 'string' && obj.upiId.trim() ? sanitizeUpiId(obj.upiId) : '';
+  const ownUpiId = rawOwnUpi && isValidUpiId(rawOwnUpi) ? rawOwnUpi : undefined;
+  const cleanedFallback = fallbackUpiId ? sanitizeUpiId(fallbackUpiId) : '';
+  const fallbackValidUpi = cleanedFallback && isValidUpiId(cleanedFallback) ? cleanedFallback : undefined;
+  const upiId = ownUpiId || fallbackValidUpi;
   const paymentUrl = sanitizeCustomLinkUrl(obj.paymentUrl) || undefined;
   const label =
     typeof obj.label === 'string' && obj.label.trim()
@@ -261,8 +291,15 @@ export function normalizePaymentConfig(
       ? Math.round(obj.suggestedAmount * 100) / 100
       : null;
 
+  const hasOwnTarget = Boolean(ownUpiId || paymentUrl);
   const hasDestination = Boolean(upiId || paymentUrl);
-  const enabled = obj.enabled === undefined ? hasDestination : Boolean(obj.enabled) && hasDestination;
+  // Treat `{ enabled: false }` persisted before any own UPI/link existed as an unset
+  // studio default so a valid Commerce/Payment Integrations UPI VPA activates cleanly.
+  const treatAsUnsetDefault = obj.enabled === false && !hasOwnTarget;
+  const enabled =
+    obj.enabled === undefined || treatAsUnsetDefault
+      ? hasDestination
+      : Boolean(obj.enabled) && hasDestination;
 
   return {
     enabled,

@@ -584,6 +584,8 @@ export function GrowthActionSheet({
   const totalTarget = growthData?.totalTarget || 10;
   const leftCount = growthData?.leftCount || 0;
 
+  if (!visible) return null;
+
   return (
     <Modal visible={visible} animationType="slide" transparent={true} onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' }}>

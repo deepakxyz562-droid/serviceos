@@ -6,8 +6,10 @@ import {
   normalizeCustomLinks,
   normalizeMediaEmbeds,
   normalizePaymentConfig,
+  resolveTenantFallbackUpiId,
   sanitizeCustomLinkUrl,
 } from '@/lib/bgos-smart-page';
+import { buildUpiDeepLink, parseUpiDeepLink } from '@/lib/upi-qr';
 import {
   classifyTrafficSource,
   getBgosPageAnalyticsSummary,
@@ -78,14 +80,64 @@ describe('BGOS Smart Business Page helpers', () => {
     expect(embeds[1].type).toBe('instagram');
   });
 
-  it('normalizes UPI payment config with fallback commerce VPA', () => {
+  it('normalizes UPI payment config with fallback commerce & payment integration VPAs', () => {
     const cfg = normalizePaymentConfig({ enabled: true, label: 'Advance Booking' }, 'Salon@okhdfcbank');
     expect(cfg.enabled).toBe(true);
     expect(cfg.upiId).toBe('salon@okhdfcbank');
     expect(cfg.label).toBe('Advance Booking');
 
+    // Legacy studio default { enabled: false } with no own UPI/link still enables valid fallback VPA
+    const staleDefaultWithFallback = normalizePaymentConfig(
+      { enabled: false, label: 'Pay Now / UPI' },
+      'shop@okicici',
+    );
+    expect(staleDefaultWithFallback.enabled).toBe(true);
+    expect(staleDefaultWithFallback.upiId).toBe('shop@okicici');
+
+    // Explicit opt-out alongside a VPA stays disabled
+    const explicitOptOut = normalizePaymentConfig(
+      { enabled: false, upiId: 'shop@okicici' },
+      'shop@okicici',
+    );
+    expect(explicitOptOut.enabled).toBe(false);
+
     const disabledWithoutTarget = normalizePaymentConfig({ enabled: true }, '');
     expect(disabledWithoutTarget.enabled).toBe(false);
+
+    expect(
+      resolveTenantFallbackUpiId(
+        { paymentIntegrations: { upi: { upiId: 'Payments@OKAxis' } } },
+        null,
+      ),
+    ).toBe('payments@okaxis');
+  });
+
+  it('builds NPCI %20-encoded upi://pay deep links, parses them, and converts payment custom link VPAs', () => {
+    const uri = buildUpiDeepLink({
+      upiId: 'RahulSalon@okhdfcbank',
+      payeeName: 'Rahul Premium Salon',
+      amount: 499,
+      note: 'Order ORD-102',
+    });
+    expect(uri).toContain('pn=Rahul%20Premium%20Salon');
+    expect(uri).toContain('tn=Order%20ORD-102');
+    expect(uri).not.toContain('+');
+    expect(uri).toContain('am=499.00');
+    expect(uri).toContain('cu=INR');
+
+    expect(parseUpiDeepLink(uri)).toEqual({
+      upiId: 'rahulsalon@okhdfcbank',
+      payeeName: 'Rahul Premium Salon',
+      amount: 499,
+      note: 'Order ORD-102',
+    });
+
+    const links = normalizeCustomLinks([
+      { id: 'pay1', title: 'Pay Booking', url: 'salon@okicici', icon: 'credit_card', order: 0 },
+      { id: 'mail1', title: 'Not Payment', url: 'hello@salon.com', icon: 'link', order: 1 },
+    ]);
+    expect(links).toHaveLength(1);
+    expect(links[0].url).toBe('upi://pay?pa=salon%40okicici&cu=INR');
   });
 
   it('includes Linktree visibility defaults in resolveBgosPageVisibility', () => {

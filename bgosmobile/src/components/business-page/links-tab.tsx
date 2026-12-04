@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Action, Badge, Card, Field, colors, ui } from '../ui';
@@ -52,6 +52,25 @@ export function MobileLinksAndUpiTab({
 
   const [embedTitle, setEmbedTitle] = useState('');
   const [embedUrl, setEmbedUrl] = useState('');
+  const [upiPresetTip, setUpiPresetTip] = useState<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showUpiTip = (msg: string) => {
+    setUpiPresetTip(msg);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setUpiPresetTip(null), 4000);
+  };
+
+  const normalizeLinkDestination = (raw: string, linkIcon: BgosCustomLinkIcon): string => {
+    const trimmed = raw.trim();
+    if (linkIcon === 'credit_card' && !trimmed.includes('://')) {
+      const cleaned = trimmed.replace(/[\s\u200B-\u200D\uFEFF]/g, '').replace(/^\+/, '').toLowerCase();
+      if (/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$/.test(cleaned)) {
+        return `upi://pay?pa=${encodeURIComponent(cleaned)}&cu=INR`;
+      }
+    }
+    return trimmed;
+  };
 
   const addLink = () => {
     if (!title.trim() || !url.trim()) return;
@@ -59,7 +78,7 @@ export function MobileLinksAndUpiTab({
       id: `lnk_${Date.now().toString(36)}`,
       title: title.trim(),
       ...(subtitle.trim() ? { subtitle: subtitle.trim() } : {}),
-      url: url.trim(),
+      url: normalizeLinkDestination(url, icon),
       icon,
       ...(badge.trim() ? { badge: badge.trim() } : {}),
       featured,
@@ -146,17 +165,44 @@ export function MobileLinksAndUpiTab({
               ])
             }
           />
+          <Action
+            label="+ Pay Now / UPI"
+            secondary
+            compact
+            onPress={() => {
+              const hasTarget = Boolean(paymentConfig.upiId?.trim() || paymentConfig.paymentUrl?.trim());
+              if (hasTarget) {
+                onChangePayment({
+                  ...paymentConfig,
+                  enabled: true,
+                  label: paymentConfig.label?.trim() || 'Pay Now / UPI',
+                });
+                showUpiTip('Pay Now / UPI enabled below — tap Save Changes to publish.');
+              } else {
+                showUpiTip('Enter your UPI ID (VPA) or Payment URL in the Instant Pay / UPI card below.');
+              }
+            }}
+          />
         </View>
+        {upiPresetTip ? (
+          <Text style={{ fontSize: 12, fontWeight: '600', color: '#4338CA', marginTop: 4 }}>
+            {upiPresetTip}
+          </Text>
+        ) : null}
       </Card>
 
       <Card>
         <Text style={ui.heading}>Add Custom Link</Text>
         <Field label="Button Title" value={title} onChangeText={setTitle} placeholder="e.g. Menu PDF, Brochure, Instagram" />
         <Field
-          label="Destination URL"
+          label={icon === 'credit_card' ? 'Payment URL or UPI ID' : 'Destination URL'}
           value={url}
           onChangeText={setUrl}
-          placeholder="https://... or wa.me/91..."
+          placeholder={
+            icon === 'credit_card'
+              ? 'https://rzp.io/... or business@okhdfcbank'
+              : 'https://... or wa.me/91...'
+          }
           autoCapitalize="none"
         />
         <Field label="Subtitle (optional)" value={subtitle} onChangeText={setSubtitle} placeholder="Short helper text" />
@@ -293,7 +339,7 @@ export function MobileLinksAndUpiTab({
           <View style={{ flex: 1, paddingRight: 8 }}>
             <Text style={ui.heading}>Instant Pay / UPI QR Button</Text>
             <Text style={{ fontSize: 12, color: colors.muted }}>
-              Show a Pay button on your public page with scannable UPI QR
+              Customers get a scannable UPI QR + 1-tap GPay / PhonePe / Paytm launcher
             </Text>
           </View>
           <Switch
@@ -306,21 +352,48 @@ export function MobileLinksAndUpiTab({
           label="Button Label"
           value={paymentConfig.label}
           onChangeText={(v) => onChangePayment({ ...paymentConfig, label: v })}
-          placeholder="Pay via UPI"
+          placeholder="Pay Now / UPI"
         />
         <Field
           label="UPI ID (VPA)"
           value={paymentConfig.upiId || ''}
-          onChangeText={(v) => onChangePayment({ ...paymentConfig, upiId: v })}
+          onChangeText={(v) => {
+            const hadTarget = Boolean(paymentConfig.upiId?.trim() || paymentConfig.paymentUrl?.trim());
+            onChangePayment({
+              ...paymentConfig,
+              upiId: v,
+              enabled: Boolean(paymentConfig.enabled) || (!hadTarget && Boolean(v.trim())),
+            });
+          }}
           placeholder="business@okhdfcbank"
           autoCapitalize="none"
         />
         <Field
           label="External Payment URL (optional)"
           value={paymentConfig.paymentUrl || ''}
-          onChangeText={(v) => onChangePayment({ ...paymentConfig, paymentUrl: v })}
+          onChangeText={(v) => {
+            const hadTarget = Boolean(paymentConfig.upiId?.trim() || paymentConfig.paymentUrl?.trim());
+            onChangePayment({
+              ...paymentConfig,
+              paymentUrl: v,
+              enabled: Boolean(paymentConfig.enabled) || (!hadTarget && Boolean(v.trim())),
+            });
+          }}
           placeholder="https://rzp.io/..."
           autoCapitalize="none"
+        />
+        <Field
+          label="Suggested Amount in ₹ (optional)"
+          value={paymentConfig.suggestedAmount ? String(paymentConfig.suggestedAmount) : ''}
+          onChangeText={(v) => {
+            const parsed = Number(v);
+            onChangePayment({
+              ...paymentConfig,
+              suggestedAmount: Number.isFinite(parsed) && parsed > 0 ? parsed : null,
+            });
+          }}
+          placeholder="499"
+          keyboardType="numeric"
         />
       </Card>
     </>

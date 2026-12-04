@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { authFetch } from '@/lib/client-auth';
+import { buildUpiDeepLink, isValidUpiId, sanitizeUpiId } from '@/lib/upi-qr';
 import { useAppStore } from '@/store/app-store';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -361,11 +362,19 @@ export function BgosBusinessPageStudio() {
       toast.error('Enter both a button title and destination URL');
       return;
     }
+    let normalizedUrl = newLinkUrl.trim();
+    if (newLinkIcon === 'credit_card' && isValidUpiId(normalizedUrl)) {
+      normalizedUrl = buildUpiDeepLink({
+        upiId: sanitizeUpiId(normalizedUrl),
+        payeeName: businessName || undefined,
+        currency: 'INR',
+      });
+    }
     const nextItem: BgosCustomLink = {
       id: `lnk_${Date.now().toString(36)}`,
       title: newLinkTitle.trim(),
       ...(newLinkSubtitle.trim() ? { subtitle: newLinkSubtitle.trim() } : {}),
-      url: newLinkUrl.trim(),
+      url: normalizedUrl,
       icon: newLinkIcon,
       ...(newLinkBadge.trim() ? { badge: newLinkBadge.trim() } : {}),
       featured: newLinkFeatured,
@@ -604,6 +613,26 @@ export function BgosBusinessPageStudio() {
                   >
                     + Booking Link
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setVisibility((prev) => ({ ...prev, showPayments: true }));
+                      if (paymentConfig.upiId?.trim() || paymentConfig.paymentUrl?.trim()) {
+                        setPaymentConfig((p) => ({
+                          ...p,
+                          enabled: true,
+                          label: p.label?.trim() || 'Pay Now / UPI',
+                        }));
+                        toast.success('Pay Now / UPI enabled — click Save Changes to publish');
+                      } else {
+                        setTab('info');
+                        toast.info('Enter your UPI ID (VPA) or Payment URL below & click Save Changes');
+                      }
+                    }}
+                  >
+                    + Pay Now / UPI
+                  </Button>
                   {workspace?.links?.review && (
                     <Button
                       size="sm"
@@ -656,7 +685,11 @@ export function BgosBusinessPageStudio() {
                     <Input
                       value={newLinkUrl}
                       onChange={(e) => setNewLinkUrl(e.target.value)}
-                      placeholder="https://... or wa.me/91..."
+                      placeholder={
+                        newLinkIcon === 'credit_card'
+                          ? 'https://rzp.io/... or business@okhdfcbank'
+                          : 'https://... or wa.me/91...'
+                      }
                     />
                   </div>
                   <div>
@@ -996,11 +1029,37 @@ export function BgosBusinessPageStudio() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-muted-foreground">UPI ID (VPA)</label>
-                    <Input value={paymentConfig.upiId || ''} onChange={(e) => setPaymentConfig((p) => ({ ...p, upiId: e.target.value }))} placeholder="business@okhdfcbank" />
+                    <Input
+                      value={paymentConfig.upiId || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPaymentConfig((p) => ({
+                          ...p,
+                          upiId: val,
+                          enabled:
+                            p.enabled ||
+                            (!p.upiId?.trim() && !p.paymentUrl?.trim() && Boolean(val.trim())),
+                        }));
+                      }}
+                      placeholder="business@okhdfcbank"
+                    />
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-muted-foreground">External Payment URL (optional)</label>
-                    <Input value={paymentConfig.paymentUrl || ''} onChange={(e) => setPaymentConfig((p) => ({ ...p, paymentUrl: e.target.value }))} placeholder="https://rzp.io/..." />
+                    <Input
+                      value={paymentConfig.paymentUrl || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPaymentConfig((p) => ({
+                          ...p,
+                          paymentUrl: val,
+                          enabled:
+                            p.enabled ||
+                            (!p.upiId?.trim() && !p.paymentUrl?.trim() && Boolean(val.trim())),
+                        }));
+                      }}
+                      placeholder="https://rzp.io/..."
+                    />
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-muted-foreground">Suggested Amount (optional)</label>

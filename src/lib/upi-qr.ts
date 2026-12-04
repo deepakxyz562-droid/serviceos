@@ -73,20 +73,50 @@ export function isValidUpiId(text?: string | null): boolean {
 
 /**
  * Build the upi:// deep-link URL according to NPCI UPI specifications.
+ * Uses encodeURIComponent so spaces become %20 (NPCI-compliant) instead of '+'.
  */
 export function buildUpiDeepLink(params: UpiQrParams): string {
   const { upiId, payeeName, amount, currency = 'INR', note } = params;
   const cleanUpi = sanitizeUpiId(upiId);
-  const parts = new URLSearchParams();
-  parts.set('pa', cleanUpi);
-  if (payeeName) parts.set('pn', payeeName.trim());
-  if (amount && amount > 0) {
-    parts.set('am', amount.toFixed(2));
+  const pairs: string[] = [`pa=${encodeURIComponent(cleanUpi)}`];
+  if (payeeName?.trim()) {
+    pairs.push(`pn=${encodeURIComponent(payeeName.trim())}`);
+  }
+  if (typeof amount === 'number' && Number.isFinite(amount) && amount > 0) {
+    pairs.push(`am=${encodeURIComponent(amount.toFixed(2))}`);
   }
   // NPCI strictly requires cu=INR on all UPI payment URIs
-  parts.set('cu', currency || 'INR');
-  if (note) parts.set('tn', note.trim());
-  return `upi://pay?${parts.toString()}`;
+  pairs.push(`cu=${encodeURIComponent(currency || 'INR')}`);
+  if (note?.trim()) {
+    pairs.push(`tn=${encodeURIComponent(note.trim())}`);
+  }
+  return `upi://pay?${pairs.join('&')}`;
+}
+
+export interface ParsedUpiDeepLink {
+  upiId: string;
+  payeeName?: string;
+  amount?: number;
+  note?: string;
+}
+
+/** Parse a `upi://pay?...` URI into structured payment fields when valid. */
+export function parseUpiDeepLink(rawUrl: string): ParsedUpiDeepLink | null {
+  if (!rawUrl || !/^upi:\/\/pay\?/i.test(rawUrl.trim())) return null;
+  try {
+    const queryIdx = rawUrl.indexOf('?');
+    const query = queryIdx >= 0 ? rawUrl.slice(queryIdx + 1) : '';
+    const params = new URLSearchParams(query);
+    const upiId = sanitizeUpiId(params.get('pa'));
+    if (!upiId || !isValidUpiId(upiId)) return null;
+    const rawAmount = Number(params.get('am'));
+    const amount = Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : undefined;
+    const payeeName = params.get('pn')?.trim() || undefined;
+    const note = params.get('tn')?.trim() || undefined;
+    return { upiId, payeeName, amount, note };
+  } catch {
+    return null;
+  }
 }
 
 /**

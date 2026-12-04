@@ -847,6 +847,8 @@ export function ReviewRequestSheet({
   const visibleCrmList = crmShowAll ? filteredCrmCandidates : filteredCrmCandidates.slice(0, 15);
   const tzShort = getTimeZoneShortLabel(selectedTimeZone);
 
+  if (!visible) return null;
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView

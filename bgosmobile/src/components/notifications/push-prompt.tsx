@@ -6,31 +6,51 @@ import { enablePush, isPushPermissionGranted } from '../../lib/push';
 // Session-level flag: on fresh app launch, it asks the user
 let sessionPromptShown = false;
 
-export function PushPromptModal({ forceOpen = false, onClose }: { forceOpen?: boolean; onClose?: () => void }) {
+export function PushPromptModal({
+  forceOpen = false,
+  enabled = true,
+  onClose,
+  onVisibilityChange,
+}: {
+  forceOpen?: boolean;
+  enabled?: boolean;
+  onClose?: () => void;
+  onVisibilityChange?: (visible: boolean) => void;
+}) {
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    onVisibilityChange?.(visible);
+  }, [visible, onVisibilityChange]);
+
+  useEffect(() => {
     let active = true;
+    let delayTimer: ReturnType<typeof setTimeout> | null = null;
     async function checkPermission() {
       if (forceOpen) {
         setVisible(true);
         return;
       }
-      if (sessionPromptShown) return;
+      if (!enabled || sessionPromptShown) return;
 
       const granted = await isPushPermissionGranted();
-      if (!granted && active) {
-        sessionPromptShown = true;
-        setVisible(true);
+      if (!granted && active && !sessionPromptShown) {
+        // Delay briefly so any prior startup overlay or modal finishes dismissing before presenting.
+        delayTimer = setTimeout(() => {
+          if (!active || sessionPromptShown) return;
+          sessionPromptShown = true;
+          setVisible(true);
+        }, 220);
       }
     }
     void checkPermission();
     return () => {
       active = false;
+      if (delayTimer) clearTimeout(delayTimer);
     };
-  }, [forceOpen]);
+  }, [forceOpen, enabled]);
 
   async function handleEnable() {
     setBusy(true);

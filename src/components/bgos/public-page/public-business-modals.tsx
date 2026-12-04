@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  CreditCard,
   Download,
   ExternalLink,
   Globe,
@@ -33,6 +34,7 @@ import {
   getTodayIsoInTz,
   type ProductBagSummary,
 } from './profile-helpers';
+import { UpiPayWidget } from './upi-pay-widget';
 
 export interface BookingSlotOption {
   startTime?: string;
@@ -580,6 +582,7 @@ export function BookingModal({
   bookSubmitting,
   bookSuccess,
   bookError,
+  showPayments = true,
   onSubmit,
 }: {
   open: boolean;
@@ -606,8 +609,22 @@ export function BookingModal({
   bookSubmitting: boolean;
   bookSuccess: string | null;
   bookError: string | null;
+  showPayments?: boolean;
   onSubmit: (e: React.FormEvent) => void;
 }) {
+  const matchedService = profile.services.find((s) => s.id === selectedServiceId);
+  const canPayBooking =
+    showPayments &&
+    !profile.trialExpired &&
+    Boolean(
+      profile.paymentConfig?.enabled &&
+        (profile.paymentConfig.upiId || profile.paymentConfig.paymentUrl),
+    );
+  const bookingPayAmount =
+    matchedService?.price && matchedService.price > 0
+      ? matchedService.price
+      : profile.paymentConfig?.suggestedAmount ?? null;
+
   return (
     <MobileSheetShell
       open={open}
@@ -621,6 +638,23 @@ export function BookingModal({
           <CheckCircle2 className="mx-auto h-11 w-11 text-emerald-600" />
           <p className="mt-3 text-base font-bold text-emerald-950">You&apos;re Scheduled!</p>
           <p className="mt-1 text-xs leading-relaxed text-emerald-800">{bookSuccess}</p>
+          {canPayBooking && (
+            <div className="mt-4 space-y-2 border-t border-emerald-200/80 pt-4 text-left">
+              <p className="text-center text-xs font-bold uppercase tracking-wide text-emerald-900">
+                Optional: Pay Service / Advance via UPI
+              </p>
+              <UpiPayWidget
+                businessName={profile.businessName}
+                upiId={profile.paymentConfig?.upiId}
+                paymentUrl={profile.paymentConfig?.paymentUrl}
+                defaultAmount={bookingPayAmount}
+                allowAmountEdit
+                note={matchedService ? `Booking: ${matchedService.name}` : profile.paymentConfig?.note}
+                accent={accent}
+                accentText={accentText}
+              />
+            </div>
+          )}
           <div className="mt-5 flex justify-center">
             <button
               type="button"
@@ -805,6 +839,7 @@ export function OrderBagModal({
   accentText,
   cleanWaDigits,
   bagSummary,
+  showPayments = true,
   onAdjustQty,
   onClearBag,
 }: {
@@ -815,9 +850,17 @@ export function OrderBagModal({
   accentText: string;
   cleanWaDigits: string;
   bagSummary: ProductBagSummary;
+  showPayments?: boolean;
   onAdjustQty: (productId: string, delta: number) => void;
   onClearBag: () => void;
 }) {
+  const canPayOnline =
+    showPayments &&
+    !profile.trialExpired &&
+    Boolean(
+      profile.paymentConfig?.enabled &&
+        (profile.paymentConfig.upiId || profile.paymentConfig.paymentUrl),
+    );
   const [orderFulfillment, setOrderFulfillment] = useState<'pickup' | 'delivery'>(
     profile.storeSettings?.deliveryEnabled && !profile.storeSettings?.pickupEnabled
       ? 'delivery'
@@ -831,6 +874,7 @@ export function OrderBagModal({
   const [orderSuccess, setOrderSuccess] = useState<{
     message: string;
     orderNumber?: string | null;
+    totalAmount?: number;
     whatsappUrl?: string | null;
   } | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -927,6 +971,7 @@ export function OrderBagModal({
             data.message ||
             `${profile.businessName} received your order and will confirm shortly.`,
           orderNumber: data.orderNumber || null,
+          totalAmount: snapshotSubtotal,
           whatsappUrl: cleanWaDigits
             ? `https://wa.me/${cleanWaDigits}?text=${encodeURIComponent(waText)}`
             : null,
@@ -953,12 +998,37 @@ export function OrderBagModal({
           <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" />
           <p className="mt-3 text-base font-bold text-emerald-950">
             {orderSuccess.orderNumber
-              ? `Order ${orderSuccess.orderNumber} Sent!`
+              ? `Order ${orderSuccess.orderNumber} Placed!`
               : 'Order Request Sent!'}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-emerald-800">
             {orderSuccess.message}
           </p>
+          {canPayOnline && (
+            <div className="mt-4 space-y-2 border-t border-emerald-200/80 pt-4 text-left">
+              <p className="text-center text-xs font-bold uppercase tracking-wide text-emerald-900">
+                Complete Payment via UPI
+              </p>
+              <UpiPayWidget
+                businessName={profile.businessName}
+                upiId={profile.paymentConfig?.upiId}
+                paymentUrl={profile.paymentConfig?.paymentUrl}
+                defaultAmount={
+                  orderSuccess.totalAmount && orderSuccess.totalAmount > 0
+                    ? orderSuccess.totalAmount
+                    : profile.paymentConfig?.suggestedAmount ?? null
+                }
+                allowAmountEdit={!(orderSuccess.totalAmount && orderSuccess.totalAmount > 0)}
+                note={
+                  orderSuccess.orderNumber
+                    ? `Order ${orderSuccess.orderNumber}`
+                    : profile.paymentConfig?.note
+                }
+                accent={accent}
+                accentText={accentText}
+              />
+            </div>
+          )}
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             {orderSuccess.whatsappUrl ? (
               <a
@@ -1151,11 +1221,20 @@ export function OrderBagModal({
                 Placing Order...
               </>
             ) : bagSummary.subtotal > 0 ? (
-              `Place Order (${formatCurrency(bagSummary.subtotal, profile.currency, { compact: true })})`
+              canPayOnline
+                ? `Place Order & Pay (${formatCurrency(bagSummary.subtotal, profile.currency, { compact: true })})`
+                : `Place Order (${formatCurrency(bagSummary.subtotal, profile.currency, { compact: true })})`
             ) : (
               'Place Order Request'
             )}
           </button>
+
+          {canPayOnline && (
+            <p className="flex items-center justify-center gap-1.5 text-[11px] font-medium text-indigo-700">
+              <CreditCard className="h-3.5 w-3.5" />
+              Instant UPI QR &amp; GPay / PhonePe / Paytm link opens right after placing order
+            </p>
+          )}
 
           <div className="flex flex-wrap gap-2">
             {cleanWaDigits && (
@@ -1172,7 +1251,11 @@ export function OrderBagModal({
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold ${
+                  canPayOnline
+                    ? 'border border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50'
+                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                }`}
               >
                 <MessageCircle className="h-3.5 w-3.5" />
                 Order via WhatsApp

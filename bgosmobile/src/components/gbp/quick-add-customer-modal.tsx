@@ -143,6 +143,8 @@ export function QuickAddCustomerModal({
     }
   };
 
+  if (!visible) return null;
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
@@ -280,9 +282,9 @@ export function QuickAddCustomerModal({
           </Pressable>
         </View>
 
-        {/* Country Picker Sub-Modal */}
-        <Modal visible={countryPickerOpen} animationType="slide" transparent>
-          <View style={styles.countryPickerBackdrop}>
+        {/* In-modal Country Picker overlay (avoids nested modal lockups on Android) */}
+        {countryPickerOpen ? (
+          <View style={styles.countryPickerOverlay}>
             <Pressable style={styles.scrim} onPress={() => setCountryPickerOpen(false)} />
             <View style={styles.countryPickerSheet}>
               <View style={styles.countryPickerHeader}>
@@ -313,7 +315,7 @@ export function QuickAddCustomerModal({
               </ScrollView>
             </View>
           </View>
-        </Modal>
+        ) : null}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -474,8 +476,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#FFFFFF',
   },
-  countryPickerBackdrop: {
-    flex: 1,
+  countryPickerOverlay: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 99999,
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(0,0,0,0.4)',
   },

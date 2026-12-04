@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { BgosPublicBusinessProfile } from '@/lib/bgos-public-business';
 import { BgosPublicBusinessPage } from '@/components/bgos/bgos-public-business-page';
 import {
@@ -369,5 +369,85 @@ describe('BGOS Public Business Page (Mobile-First UI/UX)', () => {
     expect(screen.queryByRole('heading', { level: 2, name: /about fieseros/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /pay via upi/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: /request a callback/i })).not.toBeInTheDocument();
+  });
+
+  it('opens UPI modal with %20 deep link from Hero button, UPI custom link, and order confirmation', async () => {
+    global.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/inquiry')) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            orderNumber: 'ORD-789123',
+            message: 'Order ORD-789123 received!',
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ slots: [] }) };
+    }) as any;
+
+    const upiProfile: BgosPublicBusinessProfile = {
+      ...baseProfile,
+      customLinks: [
+        {
+          id: 'lnk_upi',
+          title: 'Advance Booking UPI',
+          url: 'upi://pay?pa=advance%40okaxis&am=150.00&tn=Booking%20Fee&cu=INR',
+          icon: 'credit_card',
+          enabled: true,
+          order: 0,
+        },
+      ],
+      paymentConfig: {
+        enabled: true,
+        label: 'Pay Now / UPI',
+        upiId: 'fieseros@okhdfcbank',
+        suggestedAmount: 299,
+      },
+    };
+
+    render(<BgosPublicBusinessPage profile={upiProfile} />);
+
+    // 1. Clicking Hero Pay Now / UPI opens UPI modal (not WhatsApp)
+    fireEvent.click(screen.getByRole('button', { name: /pay now \/ upi/i }));
+    const upiAppLink = await screen.findByRole('link', {
+      name: /pay via gpay \/ phonepe \/ paytm/i,
+    });
+    expect(upiAppLink.getAttribute('href')).toContain('pa=fieseros%40okhdfcbank');
+    expect(upiAppLink.getAttribute('href')).toContain('pn=Fieseros%20Home%20Services');
+    expect(upiAppLink.getAttribute('href')).toContain('am=299.00');
+    fireEvent.click(screen.getByRole('button', { name: /close payment sheet/i }));
+
+    // 2. Clicking custom upi:// link opens UPI modal parsed with that link's VPA & amount
+    fireEvent.click(screen.getByRole('link', { name: /advance booking upi/i }));
+    const customUpiLink = await screen.findByRole('link', {
+      name: /pay via gpay \/ phonepe \/ paytm/i,
+    });
+    expect(customUpiLink.getAttribute('href')).toContain('pa=advance%40okaxis');
+    expect(customUpiLink.getAttribute('href')).toContain('am=150.00');
+    fireEvent.click(screen.getByRole('button', { name: /close payment sheet/i }));
+
+    // 3. Placing a product bag order reveals UPI payment option on confirmation screen alongside WhatsApp copy
+    fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /review bag \(1 item\)/i }));
+
+    const orderDialog = screen.getByRole('dialog');
+    fireEvent.change(within(orderDialog).getByPlaceholderText('Full name'), {
+      target: { value: 'Rahul Sharma' },
+    });
+    fireEvent.change(within(orderDialog).getByPlaceholderText('+91 98765 43210'), {
+      target: { value: '+919876543210' },
+    });
+    fireEvent.click(within(orderDialog).getByRole('button', { name: /place order & pay/i }));
+
+    expect(await within(orderDialog).findByText(/complete payment via upi/i)).toBeInTheDocument();
+    const orderUpiLink = within(orderDialog).getByRole('link', {
+      name: /pay via gpay \/ phonepe \/ paytm/i,
+    });
+    expect(orderUpiLink.getAttribute('href')).toContain('pa=fieseros%40okhdfcbank');
+    expect(orderUpiLink.getAttribute('href')).toContain('am=249.00');
+    expect(orderUpiLink.getAttribute('href')).toContain('tn=Order%20ORD-789123');
+    expect(within(orderDialog).getByRole('link', { name: /send copy on whatsapp/i })).toBeInTheDocument();
   });
 });

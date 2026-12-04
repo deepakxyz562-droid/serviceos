@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
+import { markSplashOverlayActive, markSplashOverlaySettled } from '../../lib/startup-gate';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const brandMarkImg = require('../../../assets/brand-mark.png');
@@ -42,17 +43,36 @@ export function AnimatedSplashOverlay({
 
   const shimmerX = useRef(new Animated.Value(-56)).current;
 
+  const [dismissing, setDismissing] = useState(false);
+
   const minElapsedRef = useRef(false);
   const readyRef = useRef(ready);
   const dismissedRef = useRef(false);
+  const hiddenNotifiedRef = useRef(false);
+  const dismissFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onHiddenRef = useRef(onHidden);
 
   readyRef.current = ready;
   onHiddenRef.current = onHidden;
 
+  const notifyHidden = useRef(() => {
+    if (hiddenNotifiedRef.current) return;
+    hiddenNotifiedRef.current = true;
+    if (dismissFallbackTimerRef.current) {
+      clearTimeout(dismissFallbackTimerRef.current);
+      dismissFallbackTimerRef.current = null;
+    }
+    markSplashOverlaySettled();
+    onHiddenRef.current();
+  }).current;
+
   const triggerDismiss = useRef(() => {
     if (dismissedRef.current) return;
     dismissedRef.current = true;
+    setDismissing(true);
+    dismissFallbackTimerRef.current = setTimeout(() => {
+      notifyHidden();
+    }, FADE_OUT_MS + 180);
     Animated.parallel([
       Animated.timing(containerOpacity, {
         toValue: 0,
@@ -66,12 +86,8 @@ export function AnimatedSplashOverlay({
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
-    ]).start(({ finished }) => {
-      if (finished) {
-        onHiddenRef.current();
-      } else {
-        onHiddenRef.current();
-      }
+    ]).start(() => {
+      notifyHidden();
     });
   }).current;
 
@@ -187,6 +203,7 @@ export function AnimatedSplashOverlay({
       ]),
     );
 
+    markSplashOverlayActive();
     entrance.start();
     mascotFloatLoop.start();
     haloPulseLoop.start();
@@ -206,6 +223,11 @@ export function AnimatedSplashOverlay({
     return () => {
       clearTimeout(minTimer);
       clearTimeout(safetyTimer);
+      if (dismissFallbackTimerRef.current) {
+        clearTimeout(dismissFallbackTimerRef.current);
+        dismissFallbackTimerRef.current = null;
+      }
+      markSplashOverlaySettled();
       entrance.stop();
       mascotFloatLoop.stop();
       haloPulseLoop.stop();
@@ -232,7 +254,7 @@ export function AnimatedSplashOverlay({
 
   return (
     <Animated.View
-      pointerEvents={ready ? 'none' : 'auto'}
+      pointerEvents={ready || dismissing ? 'none' : 'auto'}
       accessibilityLabel="Loading BGOS"
       style={[
         styles.overlay,

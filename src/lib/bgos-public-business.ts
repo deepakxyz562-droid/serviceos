@@ -37,6 +37,7 @@ import {
   normalizeCustomLinks,
   normalizeMediaEmbeds,
   normalizePaymentConfig,
+  resolveTenantFallbackUpiId,
 } from '@/lib/bgos-smart-page';
 import { evaluateBgosEntitlement } from '@/lib/bgos-entitlement';
 import type {
@@ -1056,9 +1057,10 @@ export async function getBgosPublicBusinessProfileUncached(
     const mediaEmbeds = normalizeMediaEmbeds(bookingConfig?.mediaEmbeds).filter(
       (m) => m.enabled !== false,
     );
+    const fallbackUpiId = resolveTenantFallbackUpiId(settings, commerceCfg?.upiId ?? null);
     const paymentConfig = normalizePaymentConfig(
       bookingConfig?.paymentConfig,
-      commerceCfg?.upiId ?? null,
+      fallbackUpiId,
     );
 
     return {

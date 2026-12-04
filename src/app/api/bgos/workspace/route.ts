@@ -24,6 +24,7 @@ import {
   normalizeCustomLinks,
   normalizeMediaEmbeds,
   normalizePaymentConfig,
+  resolveTenantFallbackUpiId,
 } from '@/lib/bgos-smart-page';
 import { checkBgosSlugAvailability, normalizeBgosSlug } from '@/lib/bgos-slug-service';
 import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
@@ -372,7 +373,10 @@ export async function resolveWorkspaceData(
         buttonStyle: normalizeBgosButtonStyle(bookingPageConfig.buttonStyle),
         customLinks: normalizeCustomLinks(bookingPageConfig.customLinks),
         mediaEmbeds: normalizeMediaEmbeds(bookingPageConfig.mediaEmbeds),
-        paymentConfig: normalizePaymentConfig(bookingPageConfig.paymentConfig, commerceCfg?.upiId ?? null),
+        paymentConfig: normalizePaymentConfig(
+          bookingPageConfig.paymentConfig,
+          resolveTenantFallbackUpiId(settings, commerceCfg?.upiId ?? null),
+        ),
         pageVisibility,
       },
       gbpServices,
@@ -674,7 +678,10 @@ export async function PATCH(request: NextRequest) {
         const commerceFallback = typeof (db as any).gptformCommerceConfig?.findFirst === 'function'
           ? await (db as any).gptformCommerceConfig.findFirst({ where: { tenantId: user.tenantId }, select: { upiId: true } }).catch(() => null)
           : null;
-        nextCfg.paymentConfig = normalizePaymentConfig(cfg.paymentConfig, commerceFallback?.upiId ?? null);
+        nextCfg.paymentConfig = normalizePaymentConfig(
+          cfg.paymentConfig,
+          resolveTenantFallbackUpiId(settings, commerceFallback?.upiId ?? null),
+        );
       }
 
       settings.bookingPageConfig = nextCfg;

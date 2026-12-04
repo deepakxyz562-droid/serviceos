@@ -77,6 +77,8 @@ import {
   UpiPaymentModal,
   getBgosThemeTokens,
 } from '@/components/bgos/public-page/smart-links-sections';
+import { parseUpiDeepLink } from '@/lib/upi-qr';
+import type { BgosCustomLink, BgosPagePaymentConfig } from '../../../shared/bgos-contracts';
 
 interface BgosPublicBusinessPageProps {
   profile: BgosPublicBusinessProfile;
@@ -93,6 +95,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   const [chatOpen, setChatOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [upiOpen, setUpiOpen] = useState(false);
+  const [upiOverride, setUpiOverride] = useState<BgosPagePaymentConfig | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [selectedActivity, setSelectedActivity] = useState<BgosPublicActivity | null>(null);
   const [showMapEmbed, setShowMapEmbed] = useState(false);
@@ -530,6 +533,30 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
     setBookError(null);
     setBookingOpen(true);
   }, [trackEvent]);
+
+  const openPayModal = useCallback(
+    (override?: BgosPagePaymentConfig | null) => {
+      trackEvent('upi_open');
+      setUpiOverride(override ?? null);
+      setUpiOpen(true);
+    },
+    [trackEvent],
+  );
+
+  const handleOpenUpiCustomLink = useCallback(
+    (link: BgosCustomLink) => {
+      const parsed = parseUpiDeepLink(link.url);
+      if (!parsed) return;
+      openPayModal({
+        enabled: true,
+        label: link.title || 'Pay Now / UPI',
+        upiId: parsed.upiId,
+        note: parsed.note || link.subtitle,
+        suggestedAmount: parsed.amount ?? null,
+      });
+    },
+    [openPayModal],
+  );
 
   const openActionForService = useCallback(
     (svc: BgosPublicService) => {
@@ -1093,6 +1120,25 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
               />
             )}
 
+            {/* Prominent Instant Pay / UPI Hero Action (Desktop + Mobile above the fold) */}
+            {showPayments && profile.paymentConfig?.enabled && (
+              <div className="mt-3.5">
+                <button
+                  type="button"
+                  onClick={() => openPayModal()}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-bold text-indigo-900 shadow-2xs transition-colors hover:bg-indigo-100 sm:w-auto"
+                >
+                  <CreditCard className="h-4 w-4 text-indigo-700" />
+                  <span>{profile.paymentConfig.label || 'Pay Now / UPI'}</span>
+                  {profile.paymentConfig.suggestedAmount && profile.paymentConfig.suggestedAmount > 0 ? (
+                    <span className="rounded-lg bg-indigo-100 px-2 py-0.5 text-xs font-extrabold text-indigo-800">
+                      {formatCurrency(profile.paymentConfig.suggestedAmount, profile.currency, { compact: true })}
+                    </span>
+                  ) : null}
+                </button>
+              </div>
+            )}
+
             {/* Single-Row Scrollable Quick Action Strip */}
             <div className={`mt-4 flex items-center gap-2 overflow-x-auto border-t ${tokens.borderClass} pt-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
               {profile.phone && (
@@ -1117,20 +1163,6 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                   <Navigation className="h-3.5 w-3.5 text-slate-600" />
                   Directions
                 </a>
-              )}
-
-              {showPayments && profile.paymentConfig?.enabled && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    trackEvent('upi_open');
-                    setUpiOpen(true);
-                  }}
-                  className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/90 px-3 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100 transition-colors"
-                >
-                  <CreditCard className="h-3.5 w-3.5 text-indigo-700" />
-                  {profile.paymentConfig.label || 'Pay / UPI'}
-                </button>
               )}
 
               {showChatbot && (
@@ -1201,6 +1233,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
               buttonStyle={profile.buttonStyle}
               tokens={tokens}
               onLinkClick={(link) => trackEvent('custom_link', link.id)}
+              onUpiLinkClick={handleOpenUpiCustomLink}
             />
           </div>
         )}
@@ -1278,6 +1311,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                   buttonStyle={profile.buttonStyle}
                   tokens={tokens}
                   onLinkClick={(link) => trackEvent('custom_link', link.id)}
+                  onUpiLinkClick={handleOpenUpiCustomLink}
                 />
               )}
 
@@ -1529,7 +1563,9 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                               style={{ backgroundColor: accent, color: accentText }}
                             >
                               <ShoppingBag className="h-3.5 w-3.5" />
-                              Review &amp; Place Order
+                              {showPayments && profile.paymentConfig?.enabled
+                                ? 'Review, Place Order & Pay'
+                                : 'Review & Place Order'}
                             </button>
                           </div>
                         </div>
@@ -2672,6 +2708,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         bookSubmitting={bookSubmitting}
         bookSuccess={bookSuccess}
         bookError={bookError}
+        showPayments={showPayments}
         onSubmit={handleBookingSubmit}
       />
 
@@ -2695,6 +2732,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         accentText={accentText}
         cleanWaDigits={cleanWaDigits}
         bagSummary={bagSummary}
+        showPayments={showPayments}
         onAdjustQty={adjustBagQty}
         onClearBag={() => setBag({})}
       />
@@ -2707,12 +2745,15 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         onChangeIndex={setLightboxIndex}
       />
 
-      {showPayments && profile.paymentConfig?.enabled && (
+      {(upiOverride || (showPayments && profile.paymentConfig?.enabled)) && (
         <UpiPaymentModal
           open={upiOpen}
-          onClose={() => setUpiOpen(false)}
+          onClose={() => {
+            setUpiOpen(false);
+            setUpiOverride(null);
+          }}
           businessName={profile.businessName}
-          paymentConfig={profile.paymentConfig}
+          paymentConfig={(upiOverride || profile.paymentConfig)!}
           accent={accent}
           accentText={accentText}
         />

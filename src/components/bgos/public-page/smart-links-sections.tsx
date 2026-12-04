@@ -1,11 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
+import React from 'react';
 import {
   Calendar,
-  Check,
-  Copy,
   CreditCard,
   ExternalLink,
   FileText,
@@ -23,6 +20,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import { MobileSheetShell } from './public-business-modals';
+import { UpiPayWidget } from './upi-pay-widget';
 import type {
   BgosButtonStyle,
   BgosCustomLink,
@@ -221,6 +219,7 @@ export function CustomLinksSection({
   buttonStyle,
   tokens,
   onLinkClick,
+  onUpiLinkClick,
 }: {
   links: BgosCustomLink[];
   accent: string;
@@ -228,6 +227,7 @@ export function CustomLinksSection({
   buttonStyle?: BgosButtonStyle;
   tokens: BgosThemeTokens;
   onLinkClick: (link: BgosCustomLink) => void;
+  onUpiLinkClick?: (link: BgosCustomLink) => void;
 }) {
   if (!links || links.length === 0) return null;
   const shapeClass = getButtonShapeClass(buttonStyle);
@@ -253,6 +253,7 @@ export function CustomLinksSection({
         {links.map((link) => {
           const isFeatured = Boolean(link.featured);
           const isExternal = /^https?:\/\//i.test(link.url);
+          const isUpiIntent = /^upi:\/\/pay\?/i.test(link.url);
           const styleObj: React.CSSProperties | undefined = isFeatured
             ? buttonStyle === 'outline'
               ? { borderColor: accent }
@@ -269,7 +270,15 @@ export function CustomLinksSection({
               href={link.url}
               target={isExternal ? '_blank' : undefined}
               rel={isExternal ? 'noopener noreferrer' : undefined}
-              onClick={() => onLinkClick(link)}
+              onClick={(e) => {
+                if (isUpiIntent && onUpiLinkClick) {
+                  e.preventDefault();
+                  onLinkClick(link);
+                  onUpiLinkClick(link);
+                  return;
+                }
+                onLinkClick(link);
+              }}
               style={styleObj}
               className={`group flex min-h-[54px] w-full items-center justify-between gap-3 border px-4 py-3 transition-all active:scale-[0.99] ${shapeClass} ${
                 isFeatured && buttonStyle !== 'outline'
@@ -413,53 +422,6 @@ export function UpiPaymentModal({
   accent: string;
   accentText: string;
 }) {
-  const [amountInput, setAmountInput] = useState(
-    paymentConfig.suggestedAmount ? String(paymentConfig.suggestedAmount) : '',
-  );
-  const [qrUrl, setQrUrl] = useState('');
-  const [copiedUpi, setCopiedUpi] = useState(false);
-
-  const numericAmount = Number(amountInput);
-  const hasValidAmount = Number.isFinite(numericAmount) && numericAmount > 0;
-
-  const upiDeepLink = paymentConfig.upiId
-    ? (() => {
-        const params = new URLSearchParams({
-          pa: paymentConfig.upiId,
-          pn: businessName,
-          cu: 'INR',
-        });
-        if (hasValidAmount) params.set('am', numericAmount.toFixed(2));
-        if (paymentConfig.note) params.set('tn', paymentConfig.note);
-        return `upi://pay?${params.toString()}`;
-      })()
-    : null;
-
-  useEffect(() => {
-    if (!open || !upiDeepLink) {
-      setQrUrl('');
-      return;
-    }
-    let cancelled = false;
-    QRCode.toDataURL(upiDeepLink, { width: 320, margin: 2 })
-      .then((url) => {
-        if (!cancelled) setQrUrl(url);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [open, upiDeepLink]);
-
-  const handleCopyUpi = async () => {
-    if (!paymentConfig.upiId || typeof navigator === 'undefined') return;
-    try {
-      await navigator.clipboard.writeText(paymentConfig.upiId);
-      setCopiedUpi(true);
-      setTimeout(() => setCopiedUpi(false), 1800);
-    } catch {}
-  };
-
   return (
     <MobileSheetShell
       open={open}
@@ -469,82 +431,16 @@ export function UpiPaymentModal({
       closeLabel="Close payment sheet"
       maxWidthClass="sm:max-w-md"
     >
-      <div className="space-y-4">
-        {paymentConfig.upiId && (
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-center">
-            {qrUrl && (
-              <div className="mx-auto inline-block rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
-                <img
-                  src={qrUrl}
-                  alt={`UPI QR for ${businessName}`}
-                  className="h-44 w-44 object-contain"
-                />
-              </div>
-            )}
-
-            <div className="text-left">
-              <label className="mb-1 block text-xs font-semibold text-slate-600">
-                Amount in ₹ (optional)
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                placeholder="Enter amount (or scan open QR)"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-400 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
-              <span className="truncate font-mono font-semibold text-slate-800">
-                {paymentConfig.upiId}
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyUpi}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-200"
-              >
-                {copiedUpi ? (
-                  <>
-                    <Check className="h-3 w-3 text-emerald-600" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3 w-3" />
-                    Copy UPI ID
-                  </>
-                )}
-              </button>
-            </div>
-
-            {upiDeepLink && (
-              <a
-                href={upiDeepLink}
-                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm transition-opacity hover:opacity-95"
-                style={{ backgroundColor: accent, color: accentText }}
-              >
-                <CreditCard className="h-4 w-4" />
-                Pay via GPay / PhonePe / Paytm
-              </a>
-            )}
-          </div>
-        )}
-
-        {paymentConfig.paymentUrl && (
-          <a
-            href={paymentConfig.paymentUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-900 hover:bg-slate-50"
-          >
-            <ExternalLink className="h-4 w-4" />
-            Open Payment Link
-          </a>
-        )}
-      </div>
+      <UpiPayWidget
+        businessName={businessName}
+        upiId={paymentConfig.upiId}
+        paymentUrl={paymentConfig.paymentUrl}
+        note={paymentConfig.note}
+        defaultAmount={paymentConfig.suggestedAmount ?? null}
+        allowAmountEdit
+        accent={accent}
+        accentText={accentText}
+      />
     </MobileSheetShell>
   );
 }

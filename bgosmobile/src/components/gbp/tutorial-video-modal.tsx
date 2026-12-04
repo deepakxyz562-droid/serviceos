@@ -268,6 +268,8 @@ export function TutorialVideoModal({
     </html>
   `;
 
+  if (!visible) return null;
+
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <View style={styles.container}>

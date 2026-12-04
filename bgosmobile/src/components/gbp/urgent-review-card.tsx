@@ -285,45 +285,47 @@ export function UrgentReviewCard({
         ) : null}
       </View>
       {/* ── Country Picker Modal ── */}
-      <Modal
-        visible={countryPickerOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCountryPickerOpen(false)}
-      >
-        <View style={styles.countryOverlay}>
-          <View style={styles.countryCard}>
-            <View style={styles.countryHeaderLine}>
-              <Text style={styles.countryHeaderTitle}>Select Country Code</Text>
-              <Pressable onPress={() => setCountryPickerOpen(false)} hitSlop={8}>
-                <MaterialIcons name="close" size={20} color={colors.ink} />
-              </Pressable>
+      {countryPickerOpen ? (
+        <Modal
+          visible={countryPickerOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setCountryPickerOpen(false)}
+        >
+          <View style={styles.countryOverlay}>
+            <View style={styles.countryCard}>
+              <View style={styles.countryHeaderLine}>
+                <Text style={styles.countryHeaderTitle}>Select Country Code</Text>
+                <Pressable onPress={() => setCountryPickerOpen(false)} hitSlop={8}>
+                  <MaterialIcons name="close" size={20} color={colors.ink} />
+                </Pressable>
+              </View>
+              <ScrollView style={{ maxHeight: 360 }}>
+                {COUNTRIES.map((c) => {
+                  const active = c.code === selectedCountry.code;
+                  return (
+                    <Pressable
+                      key={c.code}
+                      onPress={() => {
+                        setSelectedCountry(c);
+                        setCountryPickerOpen(false);
+                      }}
+                      style={[styles.countryRow, active && styles.countryRowActive]}
+                    >
+                      <Text style={{ fontSize: 20 }}>{c.flag}</Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.countryNameText}>{c.name}</Text>
+                        <Text style={styles.countryCodeText}>+{c.callingCode}</Text>
+                      </View>
+                      {active ? <MaterialIcons name="check" size={18} color={colors.brand} /> : null}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
             </View>
-            <ScrollView style={{ maxHeight: 360 }}>
-              {COUNTRIES.map((c) => {
-                const active = c.code === selectedCountry.code;
-                return (
-                  <Pressable
-                    key={c.code}
-                    onPress={() => {
-                      setSelectedCountry(c);
-                      setCountryPickerOpen(false);
-                    }}
-                    style={[styles.countryRow, active && styles.countryRowActive]}
-                  >
-                    <Text style={{ fontSize: 20 }}>{c.flag}</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.countryNameText}>{c.name}</Text>
-                      <Text style={styles.countryCodeText}>+{c.callingCode}</Text>
-                    </View>
-                    {active ? <MaterialIcons name="check" size={18} color={colors.brand} /> : null}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      ) : null}
     </View>
   );
 }

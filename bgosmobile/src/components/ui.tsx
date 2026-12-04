@@ -352,6 +352,8 @@ export function BottomSheetModal({
     if (!disableClose) onClose();
   };
 
+  if (!visible) return null;
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleBackdropPress}>
       <KeyboardAvoidingView
