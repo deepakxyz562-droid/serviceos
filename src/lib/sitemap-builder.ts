@@ -4,11 +4,6 @@ import {
   countIndexableBusinessTenants,
 } from "@/lib/public-business";
 import { getAllPosts } from "@/lib/blog";
-import {
-  getCatalogIndex,
-  TEMPLATE_CATEGORIES,
-  TEMPLATE_INDUSTRIES,
-} from "@/lib/forms/templates";
 import { db } from "@/lib/db";
 import {
   mapIndustryToPluralSlug,
@@ -524,37 +519,10 @@ async function buildStaticSitemapUncached(): Promise<MetadataRoute.Sitemap> {
     console.error("[sitemap] failed to list plural browse URLs:", err);
   }
 
-  // ── Dynamic: AI Form Templates (all 20,000+ categories, industries, details) ───────────
-  const templateEntries: MetadataRoute.Sitemap = [];
-  try {
-    const catalogIndex = getCatalogIndex();
-
-    for (const cat of TEMPLATE_CATEGORIES) {
-      templateEntries.push({
-        url: `${BASE_URL}/templates/${cat.id}`,
-        lastModified: SITE_LASTMOD,
-      });
-    }
-
-    for (const ind of TEMPLATE_INDUSTRIES) {
-      if (ind.id === 'general') continue;
-      templateEntries.push({
-        url: `${BASE_URL}/templates/industries/${ind.id}`,
-        lastModified: SITE_LASTMOD,
-      });
-    }
-
-    for (const t of catalogIndex) {
-      templateEntries.push({
-        url: `${BASE_URL}/templates/${t.categoryId}/${t.id}`,
-        lastModified: SITE_LASTMOD,
-      });
-    }
-  } catch (err) {
-    console.error("[sitemap] failed to generate template sitemap entries:", err);
-  }
-
-  return [...staticEntries, ...blogEntries, ...industryHubEntries, ...browseEntries, ...templateEntries];
+  // Note: /templates/* pages (categories, industries, 20,000+ form templates)
+  // are served by their dedicated /templates/sitemap.xml (declared in robots.ts),
+  // so they are intentionally omitted here to avoid duplicate sitemap entries.
+  return [...staticEntries, ...blogEntries, ...industryHubEntries, ...browseEntries];
 }
 
 /**

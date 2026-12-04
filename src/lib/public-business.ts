@@ -24,6 +24,7 @@ import { sharedCacheWrap, sharedCacheDeleteByPrefix } from '@/lib/shared-cache'
 import { rethrowIfCircuitOpen } from '@/lib/circuit-breaker'
 import { formatStoreAddress } from '@/lib/format-utils'
 import { normalizeRegionState } from '@/lib/bgos-business-sanitizers'
+import { getAdminClient, shouldUseSupabaseDB } from '@/lib/supabase-db'
 
 /**
  * Explicit column selection for the public-business tenant lookup.
@@ -1157,6 +1158,148 @@ export async function listIndexableBusinessUrls(options?: {
  * the expensive full-table scan only happens once per hour — all sitemap
  * page requests are then served from the in-memory cache.
  */
+interface SitemapTenantCandidate {
+  id: string
+  slug: string
+  industry: string
+  city: string
+  description: string | null
+  claimed: boolean
+  coverImage: string | null
+  logo: string | null
+  galleryJson: string | null
+  reviewCount: number | null
+  identityVerified: boolean
+  businessVerified: boolean
+  insuranceVerified: boolean
+  licenceNumber: string | null
+  signupMode?: string | null
+  listingTier?: string | null
+  updatedAt: Date | string
+}
+
+const SITEMAP_TENANT_COLUMNS =
+  'id,slug,industry,city,description,claimed,coverImage,logo,galleryJson,reviewCount,identityVerified,businessVerified,insuranceVerified,licenceNumber,signupMode,listingTier,updatedAt'
+
+async function fetchBgosTenantIds(): Promise<Set<string>> {
+  const supabase = getAdminClient()
+  const bgosIds = new Set<string>()
+  const PAGE_SIZE = 1000
+  let page = 0
+  while (true) {
+    const from = page * PAGE_SIZE
+    const to = from + PAGE_SIZE - 1
+    const { data, error } = await supabase
+      .from('Workspace')
+      .select('tenantId')
+      .eq('productType', 'bgos')
+      .range(from, to)
+    if (error) {
+      throw new Error(`Supabase Workspace BGOS fetch error: ${error.message}`)
+    }
+    const rows = (data ?? []) as Array<{ tenantId?: string | null }>
+    for (const row of rows) {
+      if (row.tenantId) bgosIds.add(row.tenantId)
+    }
+    if (rows.length < PAGE_SIZE) break
+    page += 1
+  }
+  return bgosIds
+}
+
+async function fetchSupabaseTenantPage(
+  pageIndex: number,
+  pageSize: number,
+): Promise<SitemapTenantCandidate[]> {
+  const supabase = getAdminClient()
+  const from = pageIndex * pageSize
+  const to = from + pageSize - 1
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { data, error } = await supabase
+      .from('Tenant')
+      .select(SITEMAP_TENANT_COLUMNS)
+      .eq('publicProfileEnabled', true)
+      .is('suspendedAt', null)
+      .not('description', 'is', null)
+      .order('id', { ascending: true })
+      .range(from, to)
+    if (!error) {
+      return (data ?? []) as SitemapTenantCandidate[]
+    }
+    if (attempt === 1) {
+      throw new Error(`Supabase Tenant page ${pageIndex} fetch error: ${error.message}`)
+    }
+  }
+  return []
+}
+
+async function fetchAllTenantsViaSupabase(pageSize: number): Promise<{
+  tenants: SitemapTenantCandidate[]
+  bgosTenantIds: Set<string>
+}> {
+  const supabase = getAdminClient()
+  const [countRes, bgosTenantIds] = await Promise.all([
+    supabase
+      .from('Tenant')
+      .select('id', { count: 'exact', head: true })
+      .eq('publicProfileEnabled', true)
+      .is('suspendedAt', null)
+      .not('description', 'is', null),
+    fetchBgosTenantIds(),
+  ])
+  if (countRes.error) {
+    throw new Error(`Supabase Tenant count error: ${countRes.error.message}`)
+  }
+
+  const totalCount = countRes.count ?? 0
+  if (totalCount === 0) {
+    return { tenants: [], bgosTenantIds }
+  }
+
+  const expectedPages = Math.ceil(totalCount / pageSize)
+  const pages: SitemapTenantCandidate[][] = new Array(expectedPages)
+  const CONCURRENCY = 8
+  let nextPage = 0
+
+  async function worker(): Promise<void> {
+    while (true) {
+      const idx = nextPage
+      nextPage += 1
+      if (idx >= expectedPages) return
+      pages[idx] = await fetchSupabaseTenantPage(idx, pageSize)
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, expectedPages) }, () => worker()),
+  )
+
+  // Fetch trailing pages if rows were added while scanning.
+  let extraPage = expectedPages
+  if (pages[expectedPages - 1]?.length === pageSize) {
+    while (true) {
+      const rows = await fetchSupabaseTenantPage(extraPage, pageSize)
+      if (rows.length === 0) break
+      pages.push(rows)
+      if (rows.length < pageSize) break
+      extraPage += 1
+    }
+  }
+
+  const tenants: SitemapTenantCandidate[] = []
+  const seenIds = new Set<string>()
+  for (const chunk of pages) {
+    if (!chunk) continue
+    for (const row of chunk) {
+      if (!seenIds.has(row.id)) {
+        seenIds.add(row.id)
+        tenants.push(row)
+      }
+    }
+  }
+  return { tenants, bgosTenantIds }
+}
+
 export async function listAllIndexableBusinessUrls(): Promise<IndexableBusinessUrl[]> {
   // ── In-memory cache (1-hour TTL) ──────────────────────────────────────
   // The sitemap routes call this function on EVERY request. Without caching,
@@ -1175,71 +1318,67 @@ export async function listAllIndexableBusinessUrls(): Promise<IndexableBusinessU
 
   try {
     const PAGE_SIZE = 1000
-    const allTenants: Array<{
-      id: string
-      slug: string
-      industry: string
-      city: string
-      description: string | null
-      claimed: boolean
-      coverImage: string | null
-      logo: string | null
-      galleryJson: string | null
-      reviewCount: number | null
-      identityVerified: boolean
-      businessVerified: boolean
-      insuranceVerified: boolean
-      licenceNumber: string | null
-      updatedAt: Date | string
-    }> = []
+    let allTenants: SitemapTenantCandidate[] = []
+    let bgosTenantIds = new Set<string>()
 
-    // ── Cursor-based pagination: id > lastId ──
-    // Each iteration fetches the next PAGE_SIZE rows ordered by id ASC.
-    // The `id > lastId` WHERE clause uses the PK index for an instant
-    // seek — no row scanning needed (unlike `skip: N` which scans N rows).
-    let lastId: string | undefined = undefined
-    while (true) {
-      const page = await db.tenant.findMany({
-        where: {
-          publicProfileEnabled: true,
-          suspendedAt: null,
-          description: { not: null },
-          NOT: [
-            { signupMode: 'bgos' },
-            { listingTier: 'none' },
-            { workspaces: { some: { productType: 'bgos' } } },
-          ],
-          ...(lastId ? { id: { gt: lastId } } : {}),
-        },
-        select: {
-          id: true,
-          slug: true,
-          industry: true,
-          city: true,
-          description: true,
-          claimed: true,
-          coverImage: true,
-          logo: true,
-          galleryJson: true,
-          reviewCount: true,
-          identityVerified: true,
-          businessVerified: true,
-          insuranceVerified: true,
-          licenceNumber: true,
-          updatedAt: true,
-        },
-        take: PAGE_SIZE,
-        orderBy: { id: 'asc' },
-      })
+    if (shouldUseSupabaseDB()) {
+      const res = await fetchAllTenantsViaSupabase(PAGE_SIZE)
+      allTenants = res.tenants
+      bgosTenantIds = res.bgosTenantIds
+    } else {
+      // ── Cursor-based pagination for Prisma / test mocks ──────────────
+      let lastId: string | undefined = undefined
+      while (true) {
+        const page = await db.tenant.findMany({
+          where: {
+            publicProfileEnabled: true,
+            suspendedAt: null,
+            description: { not: null },
+            NOT: [
+              { signupMode: 'bgos' },
+              { listingTier: 'none' },
+              { workspaces: { some: { productType: 'bgos' } } },
+            ],
+            ...(lastId ? { id: { gt: lastId } } : {}),
+          },
+          select: {
+            id: true,
+            slug: true,
+            industry: true,
+            city: true,
+            description: true,
+            claimed: true,
+            coverImage: true,
+            logo: true,
+            galleryJson: true,
+            reviewCount: true,
+            identityVerified: true,
+            businessVerified: true,
+            insuranceVerified: true,
+            licenceNumber: true,
+            updatedAt: true,
+          },
+          take: PAGE_SIZE,
+          orderBy: { id: 'asc' },
+        })
 
-      if (!page || page.length === 0) break
-      allTenants.push(...page)
-      lastId = page[page.length - 1].id
-      if (page.length < PAGE_SIZE) break // last page reached
+        if (!page || page.length === 0) break
+        allTenants.push(...page)
+        lastId = page[page.length - 1].id
+        if (page.length < PAGE_SIZE) break // last page reached
+      }
     }
 
     // ── Filter + tier-score in JS (same logic as listIndexableBusinessUrls) ──
     const candidates = allTenants.filter((t) => {
+      if (
+        t.signupMode === 'bgos' ||
+        t.listingTier === 'none' ||
+        bgosTenantIds.has(t.id)
+      ) {
+        return false
+      }
+
       const descriptionLongEnough = Boolean(
         t.description && t.description.trim().length >= 40,
       )
@@ -1307,12 +1446,10 @@ export async function listAllIndexableBusinessUrls(): Promise<IndexableBusinessU
     listAllIndexableBusinessUrlsCacheTimestamp = Date.now();
     return entries
   } catch (err) {
-    // Re-throw CircuitOpenError so the shared-cache layer (sitemap-builder's
-    // getAllBusinessUrlsCached → sharedCacheWrap) can serve stale data during
-    // a Supabase outage. Other errors fall through to the empty-return.
+    // Re-throw so callers (sitemap-builder sharedCacheWrap & sitemap cron) keep stale/existing data instead of overwriting with [].
     rethrowIfCircuitOpen(err)
     console.error('[public-business] listAllIndexableBusinessUrls error:', err)
-    return []
+    throw err
   }
 }
 
@@ -1321,6 +1458,11 @@ export async function listAllIndexableBusinessUrls(): Promise<IndexableBusinessU
 // TTL is 1 hour (matching the sitemap route's `revalidate = 3600`).
 let listAllIndexableBusinessUrlsCache: IndexableBusinessUrl[] | null = null;
 let listAllIndexableBusinessUrlsCacheTimestamp = 0;
+
+export function invalidateAllIndexableBusinessUrlsCache(): void {
+  listAllIndexableBusinessUrlsCache = null;
+  listAllIndexableBusinessUrlsCacheTimestamp = 0;
+}
 
 /**
  * Count indexable marketplace tenants for sitemap-index sizing.

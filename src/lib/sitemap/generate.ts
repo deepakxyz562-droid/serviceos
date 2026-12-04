@@ -19,7 +19,10 @@
  * The in-memory cache is ONLY used during cron regeneration (once per day),
  * NOT during runtime (Google fetches). Runtime reads static files.
  */
-import { listAllIndexableBusinessUrls } from '@/lib/public-business';
+import {
+  listAllIndexableBusinessUrls,
+  invalidateAllIndexableBusinessUrlsCache,
+} from '@/lib/public-business';
 import { serializeUrlSet, buildStaticSitemap } from '@/lib/sitemap-builder';
 import { uploadSitemapFile } from './storage';
 import { getSitemapFileNumber, getAllBusinessFileNumbers, getSitemapFileName } from './hash';
@@ -57,6 +60,7 @@ async function loadAllBusinessUrlsCached(): Promise<IndexableBusinessUrl[]> {
 export function invalidateBusinessUrlCache(): void {
   _allBusinessUrlsCache = null;
   _allBusinessUrlsCacheTs = 0;
+  invalidateAllIndexableBusinessUrlsCache();
 }
 
 /**
@@ -82,6 +86,13 @@ export async function generateSitemapForBucket(fileNumber: number): Promise<bool
     // Load all businesses (cached for 1h)
     const allUrls = await loadAllBusinessUrlsCached();
 
+    if (!allUrls || allUrls.length === 0) {
+      console.error(
+        `[sitemap-generate] Refusing to generate bucket ${fileNumber}: listAllIndexableBusinessUrls returned 0 URLs (aborting to protect existing sitemaps)`,
+      );
+      return false;
+    }
+
     // Filter to this bucket's businesses by hash
     const bucketUrls: IndexableBusinessUrl[] = [];
     for (const entry of allUrls) {
@@ -91,6 +102,13 @@ export async function generateSitemapForBucket(fileNumber: number): Promise<bool
           bucketUrls.push(entry);
         }
       }
+    }
+
+    if (fileNumber > 0 && bucketUrls.length === 0) {
+      console.error(
+        `[sitemap-generate] Refusing to upload ${getSitemapFileName(fileNumber)}: 0 business URLs matched bucket ${fileNumber} (total loaded: ${allUrls.length})`,
+      );
+      return false;
     }
 
     // Build entries: bucket 0 includes static URLs first, then businesses
@@ -115,6 +133,13 @@ export async function generateSitemapForBucket(fileNumber: number): Promise<bool
 
     // Serialize to XML
     const xml = serializeUrlSet(entries);
+
+    if (entries.length === 0 || !xml.includes('<url>')) {
+      console.error(
+        `[sitemap-generate] Refusing to upload empty XML for bucket ${fileNumber} (entries: ${entries.length})`,
+      );
+      return false;
+    }
 
     // Upload with the simple filename
     const fileName = getSitemapFileName(fileNumber);

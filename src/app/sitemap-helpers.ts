@@ -27,7 +27,7 @@ export async function serveSitemapFile(fileNumber: number): Promise<NextResponse
   // Fetch the static file (no DB query)
   const xml = await fetchSitemapFile(fileName);
 
-  if (xml && xml.length > 0) {
+  if (xml && xml.length > 0 && xml.includes('<url>')) {
     const buf = Buffer.from(xml, 'utf-8');
     const res = new NextResponse(buf, {
       status: 200,
