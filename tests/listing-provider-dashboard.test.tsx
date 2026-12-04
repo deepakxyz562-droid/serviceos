@@ -99,7 +99,7 @@ describe('ListingProviderDashboard', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('submits BusinessDetailsCard edits with PUT so name/phone/email persist', async () => {
+  it('submits BusinessDetailsCard edits with PUT so name/phone/email/city/website persist', async () => {
     mocks.authFetch
       .mockResolvedValueOnce({
         ok: true,
@@ -112,6 +112,7 @@ describe('ListingProviderDashboard', () => {
             phone: '+1 555-0100',
             email: 'owner@acme.test',
             city: 'Austin',
+            website: null,
             marketplaceOptIn: true,
           },
         }),
@@ -130,7 +131,8 @@ describe('ListingProviderDashboard', () => {
             slug: 'acme-painting',
             phone: '+1 555-0100',
             email: 'owner@acme.test',
-            city: 'Austin',
+            city: 'Dallas',
+            website: 'https://acmepainting.com',
             marketplaceOptIn: true,
           },
         }),
@@ -139,14 +141,60 @@ describe('ListingProviderDashboard', () => {
     render(<ListingProviderDashboard />);
 
     const nameInput = await screen.findByLabelText(/Business name/i);
+    const cityInput = screen.getByLabelText(/City/i);
+    const websiteInput = screen.getByLabelText(/Website/i);
     fireEvent.change(nameInput, { target: { value: 'Acme Painting Pro' } });
+    fireEvent.change(cityInput, { target: { value: 'Dallas' } });
+    fireEvent.change(websiteInput, { target: { value: 'acmepainting.com' } });
     fireEvent.click(screen.getByRole('button', { name: /Save details/i }));
 
     await waitFor(() => {
       expect(mocks.authFetch).toHaveBeenCalledWith(
         '/api/tenants/tenant_123?XTransformPort=3000',
-        expect.objectContaining({ method: 'PUT' }),
+        expect.objectContaining({
+          method: 'PUT',
+          body: JSON.stringify({
+            name: 'Acme Painting Pro',
+            phone: '+1 555-0100',
+            email: 'owner@acme.test',
+            industry: 'painting',
+            city: 'Dallas',
+            website: 'https://acmepainting.com',
+          }),
+        }),
       );
     });
+  });
+
+  it('rejects an invalid website string without calling PUT', async () => {
+    mocks.authFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        tenant: {
+          id: 'tenant_123',
+          name: 'Acme Painting',
+          industry: 'painting',
+          slug: 'acme-painting',
+          phone: '+1 555-0100',
+          email: 'owner@acme.test',
+          city: 'Austin',
+          website: null,
+          marketplaceOptIn: true,
+        },
+      }),
+    });
+
+    render(<ListingProviderDashboard />);
+
+    const websiteInput = await screen.findByLabelText(/Website/i);
+    fireEvent.change(websiteInput, { target: { value: 'not-a-valid-domain' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save details/i }));
+
+    await waitFor(() => {
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        'Please enter a valid website URL (e.g. https://example.com)',
+      );
+    });
+    expect(mocks.authFetch).toHaveBeenCalledTimes(1);
   });
 });

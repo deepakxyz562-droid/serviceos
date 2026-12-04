@@ -216,6 +216,28 @@ export function resolveBgosLaunchOffer(
 }
 
 /**
+ * Gates the India INR launch offer banner, popup, and intro promo strictly to India (`region === 'india'`).
+ * Outside India, promo banners/popups are disabled while USD Starter stays at standard ongoing `$9/mo`.
+ */
+export function applyBgosLaunchOfferRegionGate<
+  T extends BgosLaunchOfferResolved & { introEligible?: boolean },
+>(offer: T, region: 'india' | 'international'): T {
+  if (region === 'india') return offer;
+  return {
+    ...offer,
+    enabled: false,
+    isActiveNow: false,
+    introActiveNow: false,
+    introOfferEnabled: false,
+    ...(typeof offer.introEligible === 'boolean' ? { introEligible: false } : {}),
+    showBanner: false,
+    showPopupOnHome: false,
+    regularPriceUsd: offer.ongoingPriceUsd,
+    effectiveStarterMonthlyUsd: offer.ongoingPriceUsd,
+  };
+}
+
+/**
  * Loads the SuperAdmin-configured BGOS launch offer from RevenueFeatureToggle.
  * Falls back cleanly to DEFAULT_BGOS_LAUNCH_OFFER if no row exists yet.
  */

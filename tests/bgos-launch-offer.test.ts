@@ -49,6 +49,7 @@ vi.mock('@/lib/billing-events', () => ({
 }));
 
 import {
+  applyBgosLaunchOfferRegionGate,
   DEFAULT_BGOS_LAUNCH_OFFER,
   getBgosLaunchOffer,
   isTenantEligibleForIntroOffer,
@@ -164,5 +165,29 @@ describe('BGOS Anchored Pricing & Launch Offer', () => {
     expect(res.plan).toBe('starter');
     expect(diffDays).toBeGreaterThanOrEqual(88);
     expect(diffDays).toBeLessThanOrEqual(93);
+  });
+
+  it('hides launch offer banner, popup, and intro promo outside India while preserving $9/mo USD pricing', () => {
+    const resolved = resolveBgosLaunchOffer(DEFAULT_BGOS_LAUNCH_OFFER);
+    const indiaOffer = applyBgosLaunchOfferRegionGate({ ...resolved, introEligible: true }, 'india');
+    expect(indiaOffer.isActiveNow).toBe(true);
+    expect(indiaOffer.introActiveNow).toBe(true);
+    expect(indiaOffer.showBanner).toBe(true);
+    expect(indiaOffer.showPopupOnHome).toBe(true);
+    expect(indiaOffer.introEligible).toBe(true);
+
+    const intlOffer = applyBgosLaunchOfferRegionGate(
+      { ...resolved, introEligible: true },
+      'international',
+    );
+    expect(intlOffer.enabled).toBe(false);
+    expect(intlOffer.isActiveNow).toBe(false);
+    expect(intlOffer.introActiveNow).toBe(false);
+    expect(intlOffer.introOfferEnabled).toBe(false);
+    expect(intlOffer.introEligible).toBe(false);
+    expect(intlOffer.showBanner).toBe(false);
+    expect(intlOffer.showPopupOnHome).toBe(false);
+    expect(intlOffer.effectiveStarterMonthlyUsd).toBe(9);
+    expect(intlOffer.regularPriceUsd).toBe(9);
   });
 });

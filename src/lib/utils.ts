@@ -17,3 +17,20 @@ export function toISOString(value: Date | string | null | undefined): string | n
   if (typeof value === 'string') return new Date(value).toISOString()
   return null
 }
+
+/**
+ * Normalize a user-entered website URL to http(s)://... or null if blank/invalid.
+ */
+export function normalizeWebsiteUrl(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? '').trim()
+  if (!trimmed) return null
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+  try {
+    const parsed = new URL(candidate)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return null
+    return candidate
+  } catch {
+    return null
+  }
+}

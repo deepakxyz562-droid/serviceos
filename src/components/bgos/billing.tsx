@@ -496,7 +496,7 @@ export function BgosBilling() {
             )}
           </section>
 
-          {query.data.launchOffer?.isActiveNow && (
+          {region === 'india' && query.data.launchOffer?.isActiveNow && (
             <div className="rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-emerald-50/70 to-amber-50 dark:from-amber-950/40 dark:via-emerald-950/30 dark:to-amber-950/40 dark:border-amber-800/60 p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">

@@ -13,7 +13,11 @@ import {
   activateBgosSubscription,
   getTenantBgosEntitlement,
 } from '@/lib/bgos-entitlement';
-import { getBgosLaunchOffer, isTenantEligibleForIntroOffer } from '@/lib/bgos-launch-offer';
+import {
+  applyBgosLaunchOfferRegionGate,
+  getBgosLaunchOffer,
+  isTenantEligibleForIntroOffer,
+} from '@/lib/bgos-launch-offer';
 import { evaluateRepeatCampaignsAccess } from '@/lib/bgos-plan-access';
 import { db } from '@/lib/db';
 import { isCreemConfigured, createCreemCheckoutSession } from '@/lib/creem';
@@ -98,12 +102,16 @@ export async function GET(request: NextRequest) {
       request,
       tenant: access.tenant,
     });
-    const [launchOffer, introEligible] = await Promise.all([
+    const [launchOfferRaw, introEligible] = await Promise.all([
       getBgosLaunchOffer(),
       isTenantEligibleForIntroOffer(user.tenantId),
     ]);
-    const launchOfferSummary = { ...launchOffer, introEligible };
     const defaultRegion = locationBilling.defaultRegion;
+    const launchOfferSummary = applyBgosLaunchOfferRegionGate(
+      { ...launchOfferRaw, introEligible },
+      defaultRegion,
+    );
+    const launchOffer = launchOfferSummary;
     const providerSubscriptionId =
       prodSubRow?.providerSubscriptionId ||
       subRow?.paypalSubscriptionId ||

@@ -31,6 +31,7 @@ import {
   Loader2,
   ArrowRight,
   Building2,
+  Globe,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -44,7 +45,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
-import { cn } from '@/lib/utils';
+import { cn, normalizeWebsiteUrl } from '@/lib/utils';
 import { toast } from 'sonner';
 import { authFetch } from '@/lib/client-auth';
 import {
@@ -63,6 +64,7 @@ interface ListingOnboardingProps {
     city?: string | null;
     address?: string | null;
     state?: string | null;
+    website?: string | null;
   } | null;
   user: {
     name?: string;
@@ -99,6 +101,7 @@ export function ListingOnboarding({
   const [industry, setIndustry] = useState(tenant?.industry || '');
   const [city, setCity] = useState(tenant?.city || '');
   const [phone, setPhone] = useState(tenant?.phone || '');
+  const [website, setWebsite] = useState(tenant?.website || '');
   const [byAppointment, setByAppointment] = useState(true);
 
   // Hours — default all days 9-5, but "by appointment" overrides
@@ -131,6 +134,11 @@ export function ListingOnboarding({
       toast.error('No tenant found. Please refresh and try again.');
       return;
     }
+    const normalizedWebsite = normalizeWebsiteUrl(website);
+    if (website.trim() && !normalizedWebsite) {
+      toast.error('Please enter a valid website URL (e.g. https://example.com)');
+      return;
+    }
     setSaving(true);
 
     // Build businessHoursJson — if byAppointment, store {byAppointment: true}
@@ -148,15 +156,17 @@ export function ListingOnboarding({
         );
 
     try {
-      const res = await authFetch(`/api/tenants/${tenant.id}?XTransformPort=3000`, {
-        method: 'PATCH',
+      const res = await authFetch(`/api/tenants/${tenant.id}`, {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: businessName.trim(),
           industry,
           city: city.trim(),
           phone: phone.trim(),
+          website: normalizedWebsite,
           businessHoursJson,
+          marketplaceOptIn: true,
           onboardingCompleted: true,
         }),
       });
@@ -273,6 +283,21 @@ export function ListingOnboarding({
                     required
                   />
                 </div>
+              </div>
+
+              {/* Website (optional) */}
+              <div className="space-y-1.5">
+                <Label htmlFor="lo-website" className="flex items-center gap-1.5">
+                  <Globe className="size-3.5 text-muted-foreground" />
+                  Website <span className="text-xs text-muted-foreground font-normal">(optional)</span>
+                </Label>
+                <Input
+                  id="lo-website"
+                  type="text"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                  placeholder="https://example.com"
+                />
               </div>
 
               {/* Business hours */}

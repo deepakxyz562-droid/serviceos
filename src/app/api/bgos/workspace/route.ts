@@ -35,7 +35,11 @@ import { buildWhatsAppChatLink } from '@/lib/whatsapp/identity-sync';
 import { syncWorkspaceBusinessIdentity } from '@/lib/bgos-workspace-identity-sync';
 import { isFieserosHostedUrl } from '@/lib/seo/presence-mode';
 import { revalidatePublicBusiness } from '@/lib/public-business';
-import { getBgosLaunchOffer, isTenantEligibleForIntroOffer } from '@/lib/bgos-launch-offer';
+import {
+  applyBgosLaunchOfferRegionGate,
+  getBgosLaunchOffer,
+  isTenantEligibleForIntroOffer,
+} from '@/lib/bgos-launch-offer';
 import type { BgosPageVisibility, BgosWorkspace } from '../../../../../shared/bgos-contracts';
 
 const pageVisibilityPatchSchema = z.object({
@@ -427,7 +431,10 @@ export async function resolveWorkspaceData(
           getBgosLaunchOffer(),
           isTenantEligibleForIntroOffer(user.tenantId),
         ]);
-        return { ...offer, introEligible };
+        return applyBgosLaunchOfferRegionGate(
+          { ...offer, introEligible },
+          locationBilling.defaultRegion,
+        );
       })(),
       features: authPlanState.features,
       billing: {

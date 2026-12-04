@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { BgosLaunchOfferSummary } from '../../../shared/bgos-contracts';
+import { detectClientDeviceLocale } from '@/lib/client-auth';
 
 const SESSION_POPUP_KEY = 'bgos_launch_offer_popup_seen';
 
@@ -27,10 +28,15 @@ export function BgosLaunchOfferBanner({
 
   useEffect(() => {
     let cancelled = false;
+    const deviceCountry = detectClientDeviceLocale().country?.toUpperCase() || '';
+    if (deviceCountry && deviceCountry !== 'IN') {
+      return;
+    }
     fetch('/api/bgos/launch-offer', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data?.offer) return;
+        if (data.region && data.region !== 'india') return;
         const loaded = data.offer as BgosLaunchOfferSummary;
         setOffer(loaded);
         if (

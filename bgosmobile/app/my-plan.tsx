@@ -448,7 +448,7 @@ export default function MyPlanScreen() {
           })}
         </View>
 
-        {billingRes.data?.launchOffer?.isActiveNow && !isPaid ? (
+        {region === 'india' && billingRes.data?.launchOffer?.isActiveNow && !isPaid ? (
           <View
             style={{
               backgroundColor: '#FFFBEB',

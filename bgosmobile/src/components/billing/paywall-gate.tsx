@@ -496,7 +496,7 @@ export function PaywallGate({ children }: PaywallGateProps) {
 
         {/* Pricing Cards */}
         <View style={styles.cardsContainer}>
-          {billingRes.data?.launchOffer?.isActiveNow ? (
+          {region === 'india' && billingRes.data?.launchOffer?.isActiveNow ? (
             <View
               style={{
                 backgroundColor: '#FFFBEB',

@@ -483,7 +483,16 @@ export default function HomeScreen() {
     }
   }, [bootstrap.data?.workspace, user]);
 
-  const launchOffer = bootstrap.data?.workspace?.launchOffer ?? null;
+  const billingRegion = bootstrap.data?.workspace?.billing?.region;
+  const isIndiaOfferRegion = useMemo(() => {
+    if (billingRegion) return billingRegion === 'india';
+    try {
+      return detectDeviceCountryAndTimezone().country.code === 'IN';
+    } catch {
+      return true;
+    }
+  }, [billingRegion]);
+  const launchOffer = isIndiaOfferRegion ? (bootstrap.data?.workspace?.launchOffer ?? null) : null;
   const planStatusLower = String(bootstrap.data?.workspace?.plan?.status || '').toLowerCase();
   const planCodeLower = String(bootstrap.data?.workspace?.plan?.code || '').toLowerCase();
   const isPaidActivePlan = planStatusLower === 'active' && planCodeLower !== 'free';

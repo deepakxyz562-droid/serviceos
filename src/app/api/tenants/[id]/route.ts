@@ -195,6 +195,7 @@ export async function PUT(
       onboardingStep,
       // ── Public Business Hub fields ────────────────────────────────────
       publicProfileEnabled,
+      marketplaceOptIn,
       publicSlug,
       city,
       state,
@@ -263,6 +264,7 @@ export async function PUT(
 
     // Public Business Hub fields (all optional — only written when provided)
     if (publicProfileEnabled !== undefined) updateData.publicProfileEnabled = publicProfileEnabled;
+    if (marketplaceOptIn !== undefined) updateData.marketplaceOptIn = !!marketplaceOptIn;
     if (publicSlug !== undefined) {
       // Empty string → null (so the UNIQUE constraint allows it)
       updateData.publicSlug = publicSlug?.trim() || null;
@@ -437,6 +439,14 @@ export async function PUT(
       revalidatePublicBusiness(id);
     } catch {
       // revalidateTag can throw in some edge runtime contexts — non-fatal
+    }
+
+    try {
+      if (authUser?.id) {
+        invalidateAuthCache(authUser.id);
+      }
+    } catch {
+      // non-fatal
     }
 
     return NextResponse.json({
@@ -802,6 +812,14 @@ export async function PATCH(
       revalidatePublicBusiness(id);
     } catch {
       // revalidateTag can throw in some edge runtime contexts — non-fatal
+    }
+
+    try {
+      if (authUser?.id) {
+        invalidateAuthCache(authUser.id);
+      }
+    } catch {
+      // non-fatal
     }
 
     // Invalidate the /api/auth/me cache so the frontend immediately sees

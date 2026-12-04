@@ -37,6 +37,8 @@ import {
   Wrench,
   Info,
   ShieldCheck,
+  Globe,
+  MapPin,
 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -57,7 +59,7 @@ import { ServiceCatalogView } from '@/components/views/service-catalog-view';
 import { VerificationComplianceSection } from '@/components/settings/sections/verification-compliance-section';
 import { authFetch } from '@/lib/client-auth';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
+import { cn, normalizeWebsiteUrl } from '@/lib/utils';
 import {
   VERTICALS,
   getIndustriesByVertical,
@@ -72,6 +74,7 @@ interface TenantSnapshot {
   phone: string | null;
   email: string | null;
   city: string | null;
+  website: string | null;
   marketplaceOptIn: boolean;
 }
 
@@ -117,6 +120,7 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
         phone: data.phone || null,
         email: data.email || null,
         city: data.city || null,
+        website: data.website || null,
         marketplaceOptIn: data.marketplaceOptIn ?? true,
       });
     } catch (err) {
@@ -199,7 +203,15 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
           ) : tenantSnap ? (
             <>
               <BusinessDetailsCard
-                key={tenantSnap.id + tenantSnap.name + tenantSnap.phone + tenantSnap.email + tenantSnap.industry}
+                key={
+                  tenantSnap.id +
+                  tenantSnap.name +
+                  tenantSnap.phone +
+                  tenantSnap.email +
+                  tenantSnap.industry +
+                  (tenantSnap.city || '') +
+                  (tenantSnap.website || '')
+                }
                 tenant={tenantSnap}
                 onSaved={loadSnapshot}
               />
@@ -287,6 +299,8 @@ function BusinessDetailsCard({
   const [phone, setPhone] = useState(tenant.phone || '');
   const [email, setEmail] = useState(tenant.email || '');
   const [industry, setIndustry] = useState(tenant.industry || '');
+  const [city, setCity] = useState(tenant.city || '');
+  const [website, setWebsite] = useState(tenant.website || '');
 
   const industriesByVertical = (() => {
     const map: Record<string, Industry[]> = {};
@@ -302,6 +316,11 @@ function BusinessDetailsCard({
       toast.error('Business name and phone are required');
       return;
     }
+    const normalizedWebsite = normalizeWebsiteUrl(website);
+    if (website.trim() && !normalizedWebsite) {
+      toast.error('Please enter a valid website URL (e.g. https://example.com)');
+      return;
+    }
     setSaving(true);
     try {
       const res = await authFetch(`/api/tenants/${tenant.id}?XTransformPort=3000`, {
@@ -312,6 +331,8 @@ function BusinessDetailsCard({
           phone: phone.trim(),
           email: email.trim() || undefined,
           industry,
+          city: city.trim() || null,
+          website: normalizedWebsite,
         }),
       });
       const data = await res.json();
@@ -411,6 +432,35 @@ function BusinessDetailsCard({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* City + Website */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="lpd-city" className="flex items-center gap-1.5">
+                <MapPin className="size-3.5 text-muted-foreground" />
+                City
+              </Label>
+              <Input
+                id="lpd-city"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g. Dundee"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="lpd-website" className="flex items-center gap-1.5">
+                <Globe className="size-3.5 text-muted-foreground" />
+                Website
+              </Label>
+              <Input
+                id="lpd-website"
+                type="text"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                placeholder="https://example.com"
               />
             </div>
           </div>
