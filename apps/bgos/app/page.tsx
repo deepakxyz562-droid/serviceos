@@ -57,6 +57,29 @@ export default async function Page({ searchParams }: {
   const structuredData = [
     {
       '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: 'BGOS',
+      alternateName: ['BGOS — Business Growth OS', 'Business Growth Operating System'],
+      url: 'https://bgos.site',
+      logo: 'https://bgos.site/bgos/icon-512.png?v=20261202',
+      email: 'support@bgos.site',
+      contactPoint: {
+        '@type': 'ContactPoint',
+        contactType: 'customer support',
+        email: 'support@bgos.site',
+        url: 'https://bgos.site/contact-us',
+        availableLanguage: ['English'],
+      },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'BGOS',
+      alternateName: 'bgos.site',
+      url: 'https://bgos.site/',
+    },
+    {
+      '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
       name: 'BGOS — Business Growth OS',
       applicationCategory: 'BusinessApplication',

@@ -28,11 +28,14 @@ export default function robots(): MetadataRoute.Robots {
       },
     ],
     sitemap: [
+      "https://fieseros.com/sitemap-pages.xml",
+      "https://fieseros.com/sitemap-industries.xml",
+      "https://fieseros.com/sitemap-blog.xml",
+      "https://fieseros.com/templates/sitemap.xml",
       "https://fieseros.com/sitemap.xml",
       "https://fieseros.com/sitemap1.xml",
       "https://fieseros.com/sitemap2.xml",
       "https://fieseros.com/sitemap3.xml",
-      "https://fieseros.com/templates/sitemap.xml",
     ],
     host: "https://fieseros.com",
   };

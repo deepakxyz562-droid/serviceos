@@ -21,6 +21,27 @@ import { getSitemapFileName } from '@/lib/sitemap/hash';
  *
  * @param fileNumber - 0 (sitemap.xml), 1 (sitemap1.xml), 2 (sitemap2.xml), 3 (sitemap3.xml)
  */
+/**
+ * Build an XML sitemap HTTP response with clean cache & vary headers.
+ */
+export function serveXmlResponse(
+  xml: string,
+  cacheControl = 'public, s-maxage=86400, stale-while-revalidate=3600',
+): NextResponse {
+  const buf = Buffer.from(xml, 'utf-8');
+  const res = new NextResponse(buf, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/xml; charset=UTF-8',
+      'Content-Length': String(buf.length),
+      'Cache-Control': cacheControl,
+    },
+  });
+  // Override vary to remove Next.js RSC headers that confuse Google
+  res.headers.set('vary', 'Accept-Encoding');
+  return res;
+}
+
 export async function serveSitemapFile(fileNumber: number): Promise<NextResponse> {
   const fileName = getSitemapFileName(fileNumber);
 
@@ -28,18 +49,7 @@ export async function serveSitemapFile(fileNumber: number): Promise<NextResponse
   const xml = await fetchSitemapFile(fileName);
 
   if (xml && xml.length > 0 && xml.includes('<url>')) {
-    const buf = Buffer.from(xml, 'utf-8');
-    const res = new NextResponse(buf, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/xml; charset=UTF-8',
-        'Content-Length': String(buf.length),
-        'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=3600',
-      },
-    });
-    // Override vary to remove Next.js RSC headers that confuse Google
-    res.headers.set('vary', 'Accept-Encoding');
-    return res;
+    return serveXmlResponse(xml);
   }
 
   // File not found — return 404 (Google will retry on next crawl)

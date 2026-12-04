@@ -246,6 +246,28 @@ export async function proxy(request: NextRequest) {
 
   const appProduct = productForHostname(lowerHost);
 
+  // ── BGOS Host-Aware robots.txt & XML Sitemaps ──────────────────────────────
+  if (
+    (isBgosRootHost(lowerHost) || isBgosBusinessSubdomainHost(lowerHost)) &&
+    ['GET', 'HEAD'].includes(request.method)
+  ) {
+    const bgosXmlRewriteMap: Record<string, string> = {
+      '/robots.txt': '/bgos-robots.txt',
+      '/sitemap.xml': '/bgos-sitemap.xml',
+      '/sitemap-pages.xml': '/bgos-sitemap-pages.xml',
+      '/sitemap-businesses.xml': '/bgos-sitemap-businesses.xml',
+    };
+    const targetXmlPath = bgosXmlRewriteMap[pathname.toLowerCase()];
+    if (targetXmlPath) {
+      const url = request.nextUrl.clone();
+      url.pathname = targetXmlPath;
+      const response = NextResponse.rewrite(url);
+      response.headers.set('x-app-product', 'bgos');
+      response.headers.set('X-Request-Id', generateRequestId());
+      return response;
+    }
+  }
+
   // ── BGOS Clean Subdomain Routing: https://<slug>.bgos.site -> /b/<slug> ────
   const isBgosSubdomain = isBgosBusinessSubdomainHost(lowerHost);
 
@@ -297,6 +319,23 @@ export async function proxy(request: NextRequest) {
       }
       // Allow Next.js static asset handler to serve all other static files directly
       return NextResponse.next();
+    }
+
+    // Menu-wise BGOS marketing routes (keep Fieseros /pricing, /features, etc. isolated)
+    const cleanRootPath = pathname.replace(/\/+$/, '').toLowerCase();
+    if (
+      cleanRootPath === '/pricing' ||
+      cleanRootPath === '/features' ||
+      cleanRootPath === '/industries' ||
+      cleanRootPath === '/about' ||
+      cleanRootPath === '/contact-us'
+    ) {
+      const url = request.nextUrl.clone();
+      url.pathname = `/bgos-site${cleanRootPath}`;
+      const response = NextResponse.rewrite(url);
+      response.headers.set('x-app-product', 'bgos');
+      response.headers.set('X-Request-Id', generateRequestId());
+      return response;
     }
 
     // Keep critical OAuth/WhatsApp bridge routes explicitly listed here alongside BGOS_RESERVED_SLUGS

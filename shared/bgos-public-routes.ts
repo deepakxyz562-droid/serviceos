@@ -87,6 +87,20 @@ export const BGOS_RESERVED_SLUGS = new Set([
   'tools',
   'ai-agent',
   'ai-employee',
+  'features',
+  'industries',
+  'about',
+  'contact',
+  'contact-us',
+  'sitemap-pages.xml',
+  'sitemap-industries.xml',
+  'sitemap-blog.xml',
+  'sitemap-businesses.xml',
+  'bgos-site',
+  'bgos-robots.txt',
+  'bgos-sitemap.xml',
+  'bgos-sitemap-pages.xml',
+  'bgos-sitemap-businesses.xml',
 ]);
 
 export function normalizeBgosHost(hostOrHostname: string): string {

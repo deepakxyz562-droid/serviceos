@@ -239,196 +239,186 @@ export async function buildStaticSitemap(): Promise<MetadataRoute.Sitemap> {
  * entries are omitted, but static + blog + industry entries are still
  * returned).
  */
-async function buildStaticSitemapUncached(): Promise<MetadataRoute.Sitemap> {
-  const staticRoutes: {
-    path: string;
-    priority: number;
-    changeFreq: MetadataRoute.Sitemap[number]["changeFrequency"];
-  }[] = [
-    // ─── Core AI & Forms Flagship ─────────────────────────────────────────
-    { path: "", priority: 1.0, changeFreq: "weekly" },
-    { path: "/ai-receptionist", priority: 1.0, changeFreq: "weekly" },
-    { path: "/ai-employee", priority: 1.0, changeFreq: "weekly" },
-    { path: "/chatbot", priority: 1.0, changeFreq: "weekly" },
-    { path: "/gptform", priority: 1.0, changeFreq: "weekly" },
-    { path: "/ai-agent", priority: 1.0, changeFreq: "weekly" },
-    { path: "/templates", priority: 1.0, changeFreq: "daily" },
-    { path: "/templates/quote", priority: 0.9, changeFreq: "weekly" },
-    { path: "/conversational-forms", priority: 0.9, changeFreq: "weekly" },
-    { path: "/ai-chatbot-for-hvac", priority: 0.9, changeFreq: "weekly" },
-    { path: "/ai-chatbot-for-plumbers", priority: 0.9, changeFreq: "weekly" },
-    { path: "/fieseros-vs-jobber", priority: 0.9, changeFreq: "weekly" },
-    { path: "/fieseros-vs-housecall-pro", priority: 0.9, changeFreq: "weekly" },
-    { path: "/fieseros-vs-jotform", priority: 0.9, changeFreq: "weekly" },
-    { path: "/fieseros-vs-chatbot-com", priority: 0.9, changeFreq: "weekly" },
+const PAGE_MENU_ROUTES: {
+  path: string;
+  priority: number;
+  changeFreq: MetadataRoute.Sitemap[number]["changeFrequency"];
+}[] = [
+  // ─── Core AI & Forms Flagship ─────────────────────────────────────────
+  { path: "", priority: 1.0, changeFreq: "weekly" },
+  { path: "/ai-receptionist", priority: 1.0, changeFreq: "weekly" },
+  { path: "/ai-employee", priority: 1.0, changeFreq: "weekly" },
+  { path: "/chatbot", priority: 1.0, changeFreq: "weekly" },
+  { path: "/gptform", priority: 1.0, changeFreq: "weekly" },
+  { path: "/ai-agent", priority: 1.0, changeFreq: "weekly" },
+  { path: "/templates", priority: 1.0, changeFreq: "daily" },
+  { path: "/templates/quote", priority: 0.9, changeFreq: "weekly" },
+  { path: "/conversational-forms", priority: 0.9, changeFreq: "weekly" },
+  { path: "/ai-chatbot-for-hvac", priority: 0.9, changeFreq: "weekly" },
+  { path: "/ai-chatbot-for-plumbers", priority: 0.9, changeFreq: "weekly" },
+  { path: "/pricing", priority: 0.9, changeFreq: "weekly" },
+  { path: "/fieseros-vs-jobber", priority: 0.9, changeFreq: "weekly" },
+  { path: "/fieseros-vs-housecall-pro", priority: 0.9, changeFreq: "weekly" },
+  { path: "/fieseros-vs-jotform", priority: 0.9, changeFreq: "weekly" },
+  { path: "/fieseros-vs-chatbot-com", priority: 0.9, changeFreq: "weekly" },
 
-    // ─── Marketplace ─────────────────────────────────────────────────────
-    { path: "/marketplace", priority: 0.9, changeFreq: "weekly" },
+  // ─── Cornerstone: Feature hub ─────────────────────────────────────────
+  { path: "/features", priority: 0.9, changeFreq: "monthly" },
 
-    // ─── Cornerstone: Hub pages (sitelink targets + navigation hubs) ─────
-    // /features and /industries aggregate the 5 feature pages and 19
-    // industry pages respectively. They give Google clean sitelink targets
-    // and give users a discoverable index of every product surface.
-    { path: "/features", priority: 0.9, changeFreq: "monthly" },
-    { path: "/industries", priority: 0.9, changeFreq: "monthly" },
+  // ─── Cornerstone: Comparison pages (high conversion intent) ──────────
+  { path: "/jobber-alternatives", priority: 0.9, changeFreq: "monthly" },
+  { path: "/housecall-pro-alternatives", priority: 0.8, changeFreq: "monthly" },
+  { path: "/servicetitan-alternatives", priority: 0.8, changeFreq: "monthly" },
+  { path: "/best-field-service-software", priority: 0.9, changeFreq: "monthly" },
 
-    // ─── Cornerstone: Industry pages (high commercial intent) ────────────
-    { path: "/field-service-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/plumbing-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/hvac-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/cleaning-business-software", priority: 0.9, changeFreq: "monthly" },
-    {
-      path: "/electrical-contractor-software",
-      priority: 0.9,
-      changeFreq: "monthly",
-    },
-    { path: "/landscaping-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/lawn-care-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/painting-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/handyman-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/tree-care-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/snow-removal-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/pest-control-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/roofing-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/pool-service-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/window-cleaning-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/concrete-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/garage-door-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/solar-software", priority: 0.9, changeFreq: "monthly" },
-    { path: "/pet-services-software", priority: 0.9, changeFreq: "monthly" },
+  // ─── Primary keyword pages (top-10 ranking targets) ─────────────────
+  { path: "/field-service-management", priority: 1.0, changeFreq: "weekly" },
+  { path: "/home-services-software", priority: 1.0, changeFreq: "weekly" },
+  { path: "/blue-collar-crm", priority: 1.0, changeFreq: "weekly" },
 
-    // ─── Cornerstone: Comparison pages (high conversion intent) ──────────
-    { path: "/jobber-alternatives", priority: 0.9, changeFreq: "monthly" },
-    {
-      path: "/housecall-pro-alternatives",
-      priority: 0.8,
-      changeFreq: "monthly",
-    },
-    {
-      path: "/servicetitan-alternatives",
-      priority: 0.8,
-      changeFreq: "monthly",
-    },
-    {
-      path: "/best-field-service-software",
-      priority: 0.9,
-      changeFreq: "monthly",
-    },
+  // ─── Use Cases (workflow-focused SEO pages) ─────────────────────────
+  { path: "/use-cases", priority: 0.9, changeFreq: "monthly" },
+  { path: "/use-cases/lead-capture", priority: 0.9, changeFreq: "monthly" },
+  { path: "/use-cases/appointment-booking", priority: 0.9, changeFreq: "monthly" },
+  { path: "/use-cases/quote-generation", priority: 0.9, changeFreq: "monthly" },
+  { path: "/use-cases/payment-collection", priority: 0.9, changeFreq: "monthly" },
+  { path: "/use-cases/review-collection", priority: 0.9, changeFreq: "monthly" },
+  { path: "/use-cases/lead-nurturing", priority: 0.9, changeFreq: "monthly" },
+  { path: "/use-cases/customer-support", priority: 0.9, changeFreq: "monthly" },
+  { path: "/use-cases/job-dispatch", priority: 0.9, changeFreq: "monthly" },
 
-    // ─── Primary keyword pages (top-10 ranking targets) ─────────────────
-    { path: "/field-service-management", priority: 1.0, changeFreq: "weekly" },
-    { path: "/home-services-software", priority: 1.0, changeFreq: "weekly" },
-    { path: "/blue-collar-crm", priority: 1.0, changeFreq: "weekly" },
+  // ─── Platform & Integrations (embed + app sync pages) ───────────────
+  { path: "/platform", priority: 0.9, changeFreq: "monthly" },
+  { path: "/platform/wordpress", priority: 0.9, changeFreq: "monthly" },
+  { path: "/platform/shopify", priority: 0.9, changeFreq: "monthly" },
+  { path: "/platform/wix", priority: 0.9, changeFreq: "monthly" },
+  { path: "/platform/webflow", priority: 0.9, changeFreq: "monthly" },
+  { path: "/platform/squarespace", priority: 0.9, changeFreq: "monthly" },
+  { path: "/platform/html", priority: 0.9, changeFreq: "monthly" },
+  { path: "/integrations", priority: 0.9, changeFreq: "monthly" },
+  { path: "/integrations/google-calendar", priority: 0.8, changeFreq: "monthly" },
+  { path: "/integrations/stripe", priority: 0.8, changeFreq: "monthly" },
+  { path: "/integrations/zapier", priority: 0.8, changeFreq: "monthly" },
+  { path: "/integrations/quickbooks", priority: 0.8, changeFreq: "monthly" },
 
-    // ─── Use Cases (workflow-focused SEO pages) ─────────────────────────
-    { path: "/use-cases", priority: 0.9, changeFreq: "monthly" },
-    { path: "/use-cases/lead-capture", priority: 0.9, changeFreq: "monthly" },
-    { path: "/use-cases/appointment-booking", priority: 0.9, changeFreq: "monthly" },
-    { path: "/use-cases/quote-generation", priority: 0.9, changeFreq: "monthly" },
-    { path: "/use-cases/payment-collection", priority: 0.9, changeFreq: "monthly" },
-    { path: "/use-cases/review-collection", priority: 0.9, changeFreq: "monthly" },
-    { path: "/use-cases/lead-nurturing", priority: 0.9, changeFreq: "monthly" },
-    { path: "/use-cases/customer-support", priority: 0.9, changeFreq: "monthly" },
-    { path: "/use-cases/job-dispatch", priority: 0.9, changeFreq: "monthly" },
+  // ─── Comparison pages (forms/AI competitors + alternatives) ──────────
+  { path: "/fieseros-vs-typeform", priority: 0.9, changeFreq: "monthly" },
+  { path: "/fieseros-vs-chatbase", priority: 0.9, changeFreq: "monthly" },
+  { path: "/fieseros-vs-tidio", priority: 0.9, changeFreq: "monthly" },
+  { path: "/fieseros-vs-elfchatbot", priority: 0.9, changeFreq: "monthly" },
+  { path: "/ai-chatbot-alternatives", priority: 0.9, changeFreq: "monthly" },
+  { path: "/conversational-forms-alternatives", priority: 0.9, changeFreq: "monthly" },
 
-    // ─── Platform & Integrations (embed + app sync pages) ───────────────
-    { path: "/platform", priority: 0.9, changeFreq: "monthly" },
-    { path: "/platform/wordpress", priority: 0.9, changeFreq: "monthly" },
-    { path: "/platform/shopify", priority: 0.9, changeFreq: "monthly" },
-    { path: "/platform/wix", priority: 0.9, changeFreq: "monthly" },
-    { path: "/platform/webflow", priority: 0.9, changeFreq: "monthly" },
-    { path: "/platform/squarespace", priority: 0.9, changeFreq: "monthly" },
-    { path: "/platform/html", priority: 0.9, changeFreq: "monthly" },
-    { path: "/integrations", priority: 0.9, changeFreq: "monthly" },
-    { path: "/integrations/google-calendar", priority: 0.8, changeFreq: "monthly" },
-    { path: "/integrations/stripe", priority: 0.8, changeFreq: "monthly" },
-    { path: "/integrations/zapier", priority: 0.8, changeFreq: "monthly" },
-    { path: "/integrations/quickbooks", priority: 0.8, changeFreq: "monthly" },
+  // ─── Company pages ──────────────────────────────────────────────────
+  { path: "/about", priority: 0.7, changeFreq: "monthly" },
+  { path: "/careers", priority: 0.7, changeFreq: "weekly" },
+  { path: "/partners", priority: 0.8, changeFreq: "monthly" },
+  { path: "/press", priority: 0.6, changeFreq: "monthly" },
 
-    // ─── Comparison pages (forms/AI competitors + alternatives) ──────────
-    { path: "/fieseros-vs-typeform", priority: 0.9, changeFreq: "monthly" },
-    { path: "/fieseros-vs-chatbase", priority: 0.9, changeFreq: "monthly" },
-    { path: "/fieseros-vs-tidio", priority: 0.9, changeFreq: "monthly" },
-    { path: "/fieseros-vs-elfchatbot", priority: 0.9, changeFreq: "monthly" },
-    { path: "/ai-chatbot-alternatives", priority: 0.9, changeFreq: "monthly" },
-    { path: "/conversational-forms-alternatives", priority: 0.9, changeFreq: "monthly" },
+  // ─── Resources & Case Studies ───────────────────────────────────────
+  { path: "/resources", priority: 0.8, changeFreq: "weekly" },
+  { path: "/case-studies", priority: 0.8, changeFreq: "monthly" },
 
+  // ─── Cornerstone: Feature pages ──────────────────────────────────────
+  { path: "/scheduling-and-dispatch", priority: 0.8, changeFreq: "monthly" },
+  { path: "/features/scheduling", priority: 0.8, changeFreq: "monthly" },
+  { path: "/features/dispatch", priority: 0.8, changeFreq: "monthly" },
+  { path: "/features/work-orders", priority: 0.8, changeFreq: "monthly" },
+  { path: "/invoicing-and-payments", priority: 0.8, changeFreq: "monthly" },
+  { path: "/customer-crm", priority: 0.8, changeFreq: "monthly" },
+  { path: "/technician-app", priority: 0.8, changeFreq: "monthly" },
+  { path: "/automations", priority: 0.8, changeFreq: "monthly" },
 
-    // ─── Company pages ──────────────────────────────────────────────────
-    { path: "/about", priority: 0.7, changeFreq: "monthly" },
-    { path: "/careers", priority: 0.7, changeFreq: "weekly" },
-    { path: "/partners", priority: 0.8, changeFreq: "monthly" },
-    { path: "/press", priority: 0.6, changeFreq: "monthly" },
+  // ─── Services (Build / Grow / Run) ───────────────────────────────────
+  { path: "/services", priority: 0.9, changeFreq: "weekly" },
+  { path: "/services/website-development", priority: 0.9, changeFreq: "weekly" },
+  { path: "/services/seo", priority: 0.9, changeFreq: "weekly" },
+  { path: "/services/google-ads", priority: 0.9, changeFreq: "weekly" },
+  { path: "/services/get-a-quote", priority: 0.8, changeFreq: "monthly" },
 
-    // ─── Resources & Case Studies ───────────────────────────────────────
-    { path: "/resources", priority: 0.8, changeFreq: "weekly" },
-    { path: "/case-studies", priority: 0.8, changeFreq: "monthly" },
+  // ─── Free tools (link magnets) ───────────────────────────────────────
+  { path: "/invoice-generator", priority: 0.9, changeFreq: "monthly" },
 
-    // ─── Cornerstone: Feature pages ──────────────────────────────────────
-    { path: "/scheduling-and-dispatch", priority: 0.8, changeFreq: "monthly" },
-    { path: "/features/scheduling", priority: 0.8, changeFreq: "monthly" },
-    { path: "/features/dispatch", priority: 0.8, changeFreq: "monthly" },
-    { path: "/features/work-orders", priority: 0.8, changeFreq: "monthly" },
-    { path: "/invoicing-and-payments", priority: 0.8, changeFreq: "monthly" },
-    { path: "/customer-crm", priority: 0.8, changeFreq: "monthly" },
-    { path: "/technician-app", priority: 0.8, changeFreq: "monthly" },
-    { path: "/automations", priority: 0.8, changeFreq: "monthly" },
+  // ─── Contact ─────────────────────────────────────────────────────────
+  { path: "/contact-us", priority: 0.6, changeFreq: "monthly" },
+];
 
-    // ─── Services (Build / Grow / Run) ───────────────────────────────────
-    { path: "/services", priority: 0.9, changeFreq: "weekly" },
-    { path: "/services/website-development", priority: 0.9, changeFreq: "weekly" },
-    { path: "/services/seo", priority: 0.9, changeFreq: "weekly" },
-    { path: "/services/google-ads", priority: 0.9, changeFreq: "weekly" },
-    { path: "/services/get-a-quote", priority: 0.8, changeFreq: "monthly" },
-    // Industry-specific service pages (18 pages)
-    { path: "/services/website-development/plumbing", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/hvac", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/electrical", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/cleaning-business", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/landscaping", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/lawn-care", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/painting", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/handyman", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/tree-care", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/snow-removal", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/pest-control", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/roofing", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/pool-service", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/window-cleaning", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/concrete", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/garage-door", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/solar", priority: 0.8, changeFreq: "monthly" },
-    { path: "/services/website-development/pet-services", priority: 0.8, changeFreq: "monthly" },
+const INDUSTRY_MENU_ROUTES: { path: string }[] = [
+  // ─── Marketplace & Industry Hub ──────────────────────────────────────
+  { path: "/marketplace" },
+  { path: "/industries" },
 
-    // ─── Free tools (link magnets) ───────────────────────────────────────
-    { path: "/invoice-generator", priority: 0.9, changeFreq: "monthly" },
+  // ─── Cornerstone: Industry pages (high commercial intent) ────────────
+  { path: "/field-service-software" },
+  { path: "/plumbing-software" },
+  { path: "/hvac-software" },
+  { path: "/cleaning-business-software" },
+  { path: "/electrical-contractor-software" },
+  { path: "/landscaping-software" },
+  { path: "/lawn-care-software" },
+  { path: "/painting-software" },
+  { path: "/handyman-software" },
+  { path: "/tree-care-software" },
+  { path: "/snow-removal-software" },
+  { path: "/pest-control-software" },
+  { path: "/roofing-software" },
+  { path: "/pool-service-software" },
+  { path: "/window-cleaning-software" },
+  { path: "/concrete-software" },
+  { path: "/garage-door-software" },
+  { path: "/solar-software" },
+  { path: "/pet-services-software" },
 
-    // ─── Blog (informational content hub) ────────────────────────────────
-    { path: "/blog", priority: 0.8, changeFreq: "weekly" },
+  // ─── Industry-specific website service pages (18 pages) ──────────────
+  { path: "/services/website-development/plumbing" },
+  { path: "/services/website-development/hvac" },
+  { path: "/services/website-development/electrical" },
+  { path: "/services/website-development/cleaning-business" },
+  { path: "/services/website-development/landscaping" },
+  { path: "/services/website-development/lawn-care" },
+  { path: "/services/website-development/painting" },
+  { path: "/services/website-development/handyman" },
+  { path: "/services/website-development/tree-care" },
+  { path: "/services/website-development/snow-removal" },
+  { path: "/services/website-development/pest-control" },
+  { path: "/services/website-development/roofing" },
+  { path: "/services/website-development/pool-service" },
+  { path: "/services/website-development/window-cleaning" },
+  { path: "/services/website-development/concrete" },
+  { path: "/services/website-development/garage-door" },
+  { path: "/services/website-development/solar" },
+  { path: "/services/website-development/pet-services" },
+];
 
-    // ─── Contact (low priority, rarely changes) ────────────────────────
-    // NOTE: Legal/utility URLs (/privacy-policy, /terms-of-service,
-    // /cookie-policy, /data-deletion) are intentionally EXCLUDED from the
-    // sitemap. They have zero SEO value and dilute the sitemap's signal.
-    // Google can discover them via footer links — they don't need to be
-    // prioritized in the crawl budget.
-    { path: "/contact-us", priority: 0.6, changeFreq: "monthly" },
-  ];
-
-  // NOTE: changeFrequency and priority are intentionally OMITTED from the
-  // XML output. Google officially ignores both fields — it determines crawl
-  // frequency and importance from its own signals (PageRank, freshness,
-  // click-through data). Including them only bloats the XML and slows
-  // generation. Only <loc> and <lastmod> are emitted per URL.
-  const staticEntries: MetadataRoute.Sitemap = staticRoutes.map((r) => ({
+/**
+ * Core product, solution, pricing, company, and contact menu pages.
+ * Exposed via GET /sitemap-pages.xml and included in sitemap.xml.
+ */
+export async function buildPagesSitemap(): Promise<MetadataRoute.Sitemap> {
+  return PAGE_MENU_ROUTES.map((r) => ({
     url: `${BASE_URL}${r.path}`,
     lastModified: SITE_LASTMOD,
   }));
+}
 
-  // Dynamic: blog articles (from MDX files in content/blog/).
-  const blogEntries: MetadataRoute.Sitemap = getAllPosts().map((post) => ({
-    url: `${BASE_URL}/blog/${post.slug}`,
-    lastModified: post.date,
+/**
+ * Blog index and all MDX articles.
+ * Exposed via GET /sitemap-blog.xml and included in sitemap.xml.
+ */
+export async function buildBlogSitemap(): Promise<MetadataRoute.Sitemap> {
+  return [
+    { url: `${BASE_URL}/blog`, lastModified: SITE_LASTMOD },
+    ...getAllPosts().map((post) => ({
+      url: `${BASE_URL}/blog/${post.slug}`,
+      lastModified: post.date,
+    })),
+  ];
+}
+
+async function buildIndustriesSitemapUncached(): Promise<MetadataRoute.Sitemap> {
+  const staticIndustryEntries: MetadataRoute.Sitemap = INDUSTRY_MENU_ROUTES.map((r) => ({
+    url: `${BASE_URL}${r.path}`,
+    lastModified: SITE_LASTMOD,
   }));
 
   // ── Industry-only hub pages (/{pluralIndustry}) ──────────────────────────
@@ -454,12 +444,6 @@ async function buildStaticSitemapUncached(): Promise<MetadataRoute.Sitemap> {
 
     const demandKeys = new Set<string>();
     const PAGE_SIZE = 1000;
-    // Cursor-based pagination (id > lastId) — O(n) total. The previous
-    // offset-based approach (skip += PAGE_SIZE) was O(n²) on PostgREST:
-    // each page re-scanned all previously-skipped rows, causing ~91
-    // increasingly-expensive round-trips that exhausted Supabase Free-tier
-    // CPU during sitemap generation. Cursor pagination uses an indexed PK
-    // seek so every page costs the same.
     let lastId: string | undefined;
     while (true) {
       const page = await db.tenant.findMany({
@@ -519,10 +503,34 @@ async function buildStaticSitemapUncached(): Promise<MetadataRoute.Sitemap> {
     console.error("[sitemap] failed to list plural browse URLs:", err);
   }
 
+  return [...staticIndustryEntries, ...industryHubEntries, ...browseEntries];
+}
+
+/**
+ * Industry software landing pages, marketplace hub, and city×industry browse pages.
+ * Exposed via GET /sitemap-industries.xml and included in sitemap.xml.
+ */
+export async function buildIndustriesSitemap(): Promise<MetadataRoute.Sitemap> {
+  const result = await sharedCacheWrap<MetadataRoute.Sitemap>(
+    "fieseros:sitemap:industries",
+    60 * 60 * 1000,
+    24 * 60 * 60 * 1000,
+    buildIndustriesSitemapUncached,
+  );
+  return result.value;
+}
+
+async function buildStaticSitemapUncached(): Promise<MetadataRoute.Sitemap> {
+  const [pagesEntries, blogEntries, industriesEntries] = await Promise.all([
+    buildPagesSitemap(),
+    buildBlogSitemap(),
+    buildIndustriesSitemapUncached(),
+  ]);
+
   // Note: /templates/* pages (categories, industries, 20,000+ form templates)
   // are served by their dedicated /templates/sitemap.xml (declared in robots.ts),
   // so they are intentionally omitted here to avoid duplicate sitemap entries.
-  return [...staticEntries, ...blogEntries, ...industryHubEntries, ...browseEntries];
+  return [...pagesEntries, ...industriesEntries, ...blogEntries];
 }
 
 /**
@@ -748,13 +756,27 @@ export function serializeUrlSet(entries: MetadataRoute.Sitemap): string {
  * Each entry points to `/sitemap/{id}.xml`.
  */
 export function serializeSitemapIndex(ids: { id: number }[]): string {
-  const now = new Date().toISOString();
-  const sitemaps = ids
+  return serializeXmlSitemapIndex(
+    ids.map(({ id }) => ({
+      url: `${BASE_URL}/sitemap/${id}.xml`,
+      lastModified: new Date().toISOString(),
+    })),
+  );
+}
+
+/**
+ * Serialize explicit sitemap URLs into a <sitemapindex> XML document.
+ */
+export function serializeXmlSitemapIndex(
+  entries: Array<{ url: string; lastModified?: string }>,
+): string {
+  const defaultMod = new Date().toISOString();
+  const sitemaps = entries
     .map(
-      ({ id }) =>
+      ({ url, lastModified }) =>
         `  <sitemap>\n` +
-        `    <loc>${escapeXml(`${BASE_URL}/sitemap/${id}.xml`)}</loc>\n` +
-        `    <lastmod>${now}</lastmod>\n` +
+        `    <loc>${escapeXml(url)}</loc>\n` +
+        `    <lastmod>${escapeXml(lastModified || defaultMod)}</lastmod>\n` +
         `  </sitemap>`,
     )
     .join("\n");

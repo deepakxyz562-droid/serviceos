@@ -551,10 +551,10 @@ export default function Landing() {
             <a href="#audit">
               Live Audit <span className={s.navBadgeFree}>Free</span>
             </a>
-            <a href="#features">AI Agents</a>
-            <a href="#industries">Industries</a>
-            <a href="#pricing">Pricing</a>
-            <a href="#faq">FAQ</a>
+            <a href="/features">AI Agents</a>
+            <a href="/industries">Industries</a>
+            <a href="/pricing">Pricing</a>
+            <a href="/contact-us">Contact Us</a>
           </nav>
 
           <div className={s.headerActions}>
@@ -594,20 +594,24 @@ export default function Landing() {
               <span>Free Google Score Audit</span>
               <ArrowRight size={15} />
             </a>
-            <a className={s.mobileNavLink} href="#features" onClick={() => setMobileNavOpen(false)}>
+            <a className={s.mobileNavLink} href="/features" onClick={() => setMobileNavOpen(false)}>
               <span>5 AI Growth Agents</span>
               <ArrowRight size={15} />
             </a>
-            <a className={s.mobileNavLink} href="#industries" onClick={() => setMobileNavOpen(false)}>
+            <a className={s.mobileNavLink} href="/industries" onClick={() => setMobileNavOpen(false)}>
               <span>Industries</span>
               <ArrowRight size={15} />
             </a>
-            <a className={s.mobileNavLink} href="#pricing" onClick={() => setMobileNavOpen(false)}>
+            <a className={s.mobileNavLink} href="/pricing" onClick={() => setMobileNavOpen(false)}>
               <span>Pricing Plans</span>
               <ArrowRight size={15} />
             </a>
-            <a className={s.mobileNavLink} href="#faq" onClick={() => setMobileNavOpen(false)}>
-              <span>FAQ</span>
+            <a className={s.mobileNavLink} href="/about" onClick={() => setMobileNavOpen(false)}>
+              <span>About Us</span>
+              <ArrowRight size={15} />
+            </a>
+            <a className={s.mobileNavLink} href="/contact-us" onClick={() => setMobileNavOpen(false)}>
+              <span>Contact Us</span>
               <ArrowRight size={15} />
             </a>
 
@@ -1525,8 +1529,8 @@ export default function Landing() {
               <div className={s.footerLinks}>
                 <a href="#how-it-works">How It Works</a>
                 <a href="#audit">Live Growth Audit</a>
-                <a href="#features">5 AI Agents</a>
-                <a href="#pricing">Pricing</a>
+                <a href="/features">5 AI Agents</a>
+                <a href="/pricing">Pricing</a>
                 <button type="button" className={s.footerLinkBtn} onClick={() => setQrModalOpen(true)}>
                   Scan Android App QR
                 </button>
@@ -1536,21 +1540,22 @@ export default function Landing() {
             <div>
               <div className={s.footerColTitle}>Solutions</div>
               <div className={s.footerLinks}>
-                <a href="#industries">Dental &amp; Clinics</a>
-                <a href="#industries">Salons &amp; Spas</a>
-                <a href="#industries">Restaurants &amp; Cafes</a>
-                <a href="#industries">Auto, Home &amp; Gyms</a>
+                <a href="/industries">Dental &amp; Clinics</a>
+                <a href="/industries">Salons &amp; Spas</a>
+                <a href="/industries">Restaurants &amp; Cafes</a>
+                <a href="/industries">Auto, Home &amp; Gyms</a>
               </div>
             </div>
 
             <div>
               <div className={s.footerColTitle}>Company &amp; Legal</div>
               <div className={s.footerLinks}>
+                <a href="/about">About Us</a>
+                <a href="/contact-us">Contact Us</a>
                 <a href="#faq">FAQ</a>
                 <button type="button" className={s.footerLinkBtn} onClick={() => setDemoModalOpen(true)}>
                   Watch 60s Demo
                 </button>
-                <a href="mailto:support@fieseros.com">Contact Support</a>
                 <a href="/privacy-policy">Privacy Policy</a>
                 <a href="/terms-of-service">Terms of Service</a>
               </div>
