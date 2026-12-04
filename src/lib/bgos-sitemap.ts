@@ -12,6 +12,7 @@ const BGOS_SITE_LASTMOD = '2026-12-04T00:00:00.000Z';
 interface BgosTenantSitemapRow {
   id: string;
   slug: string | null;
+  publicSlug?: string | null;
   signupMode?: string | null;
   publicProfileEnabled?: boolean | null;
   suspendedAt?: Date | string | null;
@@ -21,6 +22,7 @@ interface BgosTenantSitemapRow {
   planEndsAt?: Date | string | null;
   settingsJson?: string | null;
   updatedAt?: Date | string | null;
+  workspaces?: Array<{ productType: string }>;
 }
 
 /**
@@ -95,14 +97,14 @@ async function fetchBgosSitemapRowsFromSupabase(): Promise<{
   const [byModeRes, byWsRes] = await Promise.all([
     supabase
       .from('Tenant')
-      .select('id,slug,signupMode,publicProfileEnabled,suspendedAt,plan,planStatus,trialEndsAt,planEndsAt,settingsJson,updatedAt')
+      .select('id,slug,publicSlug,signupMode,publicProfileEnabled,suspendedAt,plan,planStatus,trialEndsAt,planEndsAt,settingsJson,updatedAt')
       .eq('signupMode', 'bgos')
       .eq('publicProfileEnabled', true)
       .is('suspendedAt', null),
     wsTenantIds.length > 0
       ? supabase
           .from('Tenant')
-          .select('id,slug,signupMode,publicProfileEnabled,suspendedAt,plan,planStatus,trialEndsAt,planEndsAt,settingsJson,updatedAt')
+          .select('id,slug,publicSlug,signupMode,publicProfileEnabled,suspendedAt,plan,planStatus,trialEndsAt,planEndsAt,settingsJson,updatedAt')
           .in('id', wsTenantIds)
           .eq('publicProfileEnabled', true)
           .is('suspendedAt', null)
@@ -176,6 +178,7 @@ async function buildBgosBusinessesSitemapUncached(): Promise<MetadataRoute.Sitem
         select: {
           id: true,
           slug: true,
+          publicSlug: true,
           signupMode: true,
           publicProfileEnabled: true,
           suspendedAt: true,
@@ -185,6 +188,7 @@ async function buildBgosBusinessesSitemapUncached(): Promise<MetadataRoute.Sitem
           planEndsAt: true,
           settingsJson: true,
           updatedAt: true,
+          workspaces: { select: { productType: true } },
         },
       });
     }
@@ -193,17 +197,38 @@ async function buildBgosBusinessesSitemapUncached(): Promise<MetadataRoute.Sitem
     const entries: MetadataRoute.Sitemap = [];
 
     for (const t of tenants) {
-      const slug = (t.slug || '').trim();
-      if (!slug) continue;
-      const lowerSlug = slug.toLowerCase();
-      if (BGOS_RESERVED_SLUGS.has(lowerSlug) || seenSlugs.has(lowerSlug)) continue;
       if (t.suspendedAt) continue;
+
+      const wsList = wsByTenantId.get(t.id) || [];
+      const isExplicitBgos =
+        t.signupMode === 'bgos' ||
+        wsList.length > 0 ||
+        Boolean(t.workspaces?.some((w) => w.productType === 'bgos'));
+      const isExplicitNonBgos =
+        (t.signupMode === 'crm_trial' ||
+          t.signupMode === 'standalone' ||
+          t.signupMode === 'marketplace') &&
+        !isExplicitBgos;
+      if (isExplicitNonBgos) continue;
 
       const settings = parseSettingsObject(t.settingsJson);
       const bookingConfig =
         settings.bookingPageConfig && typeof settings.bookingPageConfig === 'object'
           ? (settings.bookingPageConfig as Record<string, unknown>)
           : {};
+      const bookingPublicSlug =
+        typeof bookingConfig.publicSlug === 'string' ? bookingConfig.publicSlug.trim() : '';
+      const slug = (
+        (typeof t.publicSlug === 'string' && t.publicSlug.trim()) ||
+        bookingPublicSlug ||
+        (typeof t.slug === 'string' && t.slug.trim()) ||
+        ''
+      );
+      if (!slug) continue;
+
+      const lowerSlug = slug.toLowerCase();
+      if (BGOS_RESERVED_SLUGS.has(lowerSlug) || seenSlugs.has(lowerSlug)) continue;
+
       const visibility = resolveBgosPageVisibility(
         bookingConfig.pageVisibility as Record<string, unknown> | undefined,
         { tenantPublicProfileEnabled: Boolean(t.publicProfileEnabled ?? true) },
@@ -211,7 +236,6 @@ async function buildBgosBusinessesSitemapUncached(): Promise<MetadataRoute.Sitem
       if (visibility.published === false) continue;
 
       const subRow = subByTenantId.get(t.id) ?? null;
-      const wsList = wsByTenantId.get(t.id) || [];
       const prodSubRow = wsList.map((wsId) => prodSubByWsId.get(wsId)).find(Boolean) ?? null;
       const hasBillingState = Boolean(t.planStatus || t.trialEndsAt || subRow || prodSubRow);
       if (hasBillingState) {
@@ -258,4 +282,14 @@ export async function buildBgosBusinessesSitemapEntries(): Promise<MetadataRoute
     buildBgosBusinessesSitemapUncached,
   );
   return result.value;
+}
+
+/**
+ * Combined BGOS sitemap entries (menu pages + published BGOS business storefronts)
+ * served directly on https://bgos.site/sitemap.xml.
+ */
+export async function buildBgosFullSitemapEntries(): Promise<MetadataRoute.Sitemap> {
+  const pages = buildBgosPagesSitemapEntries();
+  const businesses = await buildBgosBusinessesSitemapEntries();
+  return [...pages, ...businesses];
 }

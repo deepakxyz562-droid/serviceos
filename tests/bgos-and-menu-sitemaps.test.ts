@@ -74,11 +74,81 @@ describe('Fieseros menu-wise sitemaps & BGOS host-aware SEO routes', () => {
     expect(robotsTxt).toContain('Sitemap: https://bgos.site/sitemap-businesses.xml');
     expect(robotsTxt).not.toContain('fieseros.com');
 
-    const indexGet = (await import('@/app/bgos-sitemap.xml/route')).GET;
-    const indexXml = await (await indexGet()).text();
-    expect(indexXml).toContain('<sitemapindex');
-    expect(indexXml).toContain('<loc>https://bgos.site/sitemap-pages.xml</loc>');
-    expect(indexXml).toContain('<loc>https://bgos.site/sitemap-businesses.xml</loc>');
+    mockFindMany.mockResolvedValue([
+      {
+        id: 't-active',
+        slug: 'shieldhire',
+        publicSlug: null,
+        signupMode: 'bgos',
+        publicProfileEnabled: true,
+        suspendedAt: null,
+        settingsJson: null,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        workspaces: [{ productType: 'bgos' }],
+      },
+      {
+        id: 't-custom-public-slug',
+        slug: 'deepak-chandras-workspace-1',
+        publicSlug: 'fieseros',
+        signupMode: 'bgos',
+        publicProfileEnabled: true,
+        suspendedAt: null,
+        settingsJson: null,
+        updatedAt: '2026-12-04T00:00:00.000Z',
+        workspaces: [{ productType: 'bgos' }],
+      },
+      {
+        id: 't-bpc-public-slug',
+        slug: 'delhi-farms-business',
+        publicSlug: null,
+        signupMode: null,
+        publicProfileEnabled: true,
+        suspendedAt: null,
+        settingsJson: JSON.stringify({
+          bookingPageConfig: { publicSlug: 'kanvi' },
+        }),
+        updatedAt: '2026-12-03T00:00:00.000Z',
+        workspaces: [{ productType: 'bgos' }],
+      },
+      {
+        id: 't-reserved',
+        slug: 'pricing',
+        publicSlug: 'pricing',
+        signupMode: 'bgos',
+        publicProfileEnabled: true,
+        suspendedAt: null,
+        settingsJson: null,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        workspaces: [{ productType: 'bgos' }],
+      },
+      {
+        id: 't-paused',
+        slug: 'paused-shop',
+        publicSlug: null,
+        signupMode: 'bgos',
+        publicProfileEnabled: true,
+        suspendedAt: null,
+        settingsJson: JSON.stringify({
+          bookingPageConfig: { pageVisibility: { published: false } },
+        }),
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        workspaces: [{ productType: 'bgos' }],
+      },
+    ]);
+
+    const { sharedCacheDelete } = await import('@/lib/shared-cache');
+    await sharedCacheDelete('bgos:sitemap:businesses');
+
+    const fullGet = (await import('@/app/bgos-sitemap.xml/route')).GET;
+    const fullXml = await (await fullGet()).text();
+    expect(fullXml).toContain('<urlset');
+    expect(fullXml).not.toContain('<sitemapindex');
+    expect(fullXml).toContain('<loc>https://bgos.site</loc>');
+    expect(fullXml).toContain('<loc>https://bgos.site/pricing</loc>');
+    expect(fullXml).toContain('<loc>https://bgos.site/fieseros</loc>');
+    expect(fullXml).toContain('<loc>https://bgos.site/kanvi</loc>');
+    expect(fullXml).not.toContain('deepak-chandras-workspace-1');
+    expect(fullXml).not.toContain('delhi-farms-business');
 
     const pagesGet = (await import('@/app/bgos-sitemap-pages.xml/route')).GET;
     const pagesXml = await (await pagesGet()).text();
@@ -89,41 +159,13 @@ describe('Fieseros menu-wise sitemaps & BGOS host-aware SEO routes', () => {
     expect(pagesXml).toContain('<loc>https://bgos.site/about</loc>');
     expect(pagesXml).toContain('<loc>https://bgos.site/contact-us</loc>');
 
-    mockFindMany.mockResolvedValueOnce([
-      {
-        id: 't-active',
-        slug: 'shieldhire',
-        signupMode: 'bgos',
-        publicProfileEnabled: true,
-        suspendedAt: null,
-        settingsJson: null,
-        updatedAt: '2026-12-01T00:00:00.000Z',
-      },
-      {
-        id: 't-reserved',
-        slug: 'pricing',
-        signupMode: 'bgos',
-        publicProfileEnabled: true,
-        suspendedAt: null,
-        settingsJson: null,
-        updatedAt: '2026-12-01T00:00:00.000Z',
-      },
-      {
-        id: 't-paused',
-        slug: 'paused-shop',
-        signupMode: 'bgos',
-        publicProfileEnabled: true,
-        suspendedAt: null,
-        settingsJson: JSON.stringify({
-          bookingPageConfig: { pageVisibility: { published: false } },
-        }),
-        updatedAt: '2026-12-01T00:00:00.000Z',
-      },
-    ]);
-
     const bizGet = (await import('@/app/bgos-sitemap-businesses.xml/route')).GET;
     const bizXml = await (await bizGet()).text();
     expect(bizXml).toContain('<loc>https://bgos.site/shieldhire</loc>');
+    expect(bizXml).toContain('<loc>https://bgos.site/fieseros</loc>');
+    expect(bizXml).toContain('<loc>https://bgos.site/kanvi</loc>');
+    expect(bizXml).not.toContain('deepak-chandras-workspace-1');
+    expect(bizXml).not.toContain('delhi-farms-business');
     expect(bizXml).not.toContain('<loc>https://bgos.site/pricing</loc>');
     expect(bizXml).not.toContain('<loc>https://bgos.site/paused-shop</loc>');
   });
