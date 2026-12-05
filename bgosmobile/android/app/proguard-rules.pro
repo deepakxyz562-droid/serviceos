@@ -1,46 +1,54 @@
 # Add project specific ProGuard rules here.
-# By default, the flags in this file are appended to flags specified
-# in /usr/local/Cellar/android-sdk/24.3.3/tools/proguard/proguard-android.txt
-# You can edit the include path and order by changing the proguardFiles
-# directive in build.gradle.
+# Consumer rules in react-native, expo, expo-modules-core, react-native-reanimated,
+# react-native-worklets, react-native-screens, and Firebase AARs are merged automatically.
+# Keep only reflection/JNI/bridge entry points here so R8 shrinks & obfuscates >25% of DEX cleanly.
 
-# React Native & TurboModules
--keep class com.swmansion.reanimated.** { *; }
--keep class com.facebook.react.** { *; }
--keep class com.facebook.react.turbomodule.** { *; }
--keep class com.facebook.hermes.** { *; }
--keep class com.facebook.jni.** { *; }
--keepattributes *Annotation*
--keepattributes Signature
--keepattributes InnerClasses
+# App Entry Points & Autolinked PackageList
+-keep class com.fieseros.bgos.MainActivity { *; }
+-keep class com.fieseros.bgos.MainApplication { *; }
+-keep class com.fieseros.bgos.BuildConfig { *; }
+-keep class com.facebook.react.PackageList { *; }
+
+# React Native Bridge, ReactMethod, ViewManagers & Annotations
+-keep,allowoptimization,allowobfuscation class * implements com.facebook.react.ReactPackage {
+    public <init>();
+    public java.util.List createNativeModules(com.facebook.react.bridge.ReactApplicationContext);
+    public java.util.List createViewManagers(com.facebook.react.bridge.ReactApplicationContext);
+}
+-keep,allowoptimization,allowobfuscation class * implements com.facebook.react.uimanager.ViewManager {
+    public <init>();
+    public <init>(com.facebook.react.bridge.ReactApplicationContext);
+}
+-keepclassmembers class * {
+    @com.facebook.react.bridge.ReactMethod <methods>;
+    @com.facebook.react.uimanager.annotations.ReactProp <methods>;
+    @com.facebook.react.uimanager.annotations.ReactPropGroup <methods>;
+}
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 -dontwarn com.facebook.react.**
 
-# Expo Modules Core & Reflection
--keep class expo.modules.** { *; }
--keep class * extends expo.modules.kotlin.modules.Module { *; }
--keep class * extends expo.modules.core.interfaces.Package { *; }
+# WebView JavascriptInterface bridge (react-native-webview)
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# Expo Modules Reflection (preserves Expo v1/v2 modules while allowing R8 obfuscation)
+-keep,allowoptimization,allowobfuscation class * extends expo.modules.kotlin.modules.Module {
+    public <init>();
+    public expo.modules.kotlin.modules.ModuleDefinitionData definition();
+}
+-keep,allowoptimization,allowobfuscation class * implements expo.modules.core.interfaces.Package {
+    public <init>();
+}
 -dontwarn expo.modules.**
 -dontwarn expo.modules.core.errors.**
 -dontwarn expo.modules.kotlin.types.**
 
-# Expo SecureStore (Keystore persistence)
--keep class expo.modules.securestore.** { *; }
-
-# Expo Notifications & Channels
--keep class expo.modules.notifications.** { *; }
-
-# Firebase & Auth TurboModules
+# React Native Firebase JS Bridge (native com.google.firebase.* uses AAR consumer rules)
 -keep class io.invertase.firebase.** { *; }
 -dontwarn io.invertase.firebase.**
--keep class com.google.firebase.** { *; }
 -dontwarn com.google.firebase.**
 
-# React Native Worklets
--keep class com.swmansion.worklets.** { *; }
+# React Native Worklets & Reanimated safety warnings
 -dontwarn com.swmansion.worklets.**
-
-# React Native Screens, Gestures, Safe Area, WebView
--keep class com.swmansion.gesturehandler.** { *; }
--keep class com.swmansion.rnscreens.** { *; }
--keep class com.th3rdwave.safeareacontext.** { *; }
--keep class com.reactnativecommunity.webview.** { *; }
+-dontwarn com.swmansion.reanimated.**
