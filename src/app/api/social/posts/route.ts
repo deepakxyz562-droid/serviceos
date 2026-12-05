@@ -419,19 +419,41 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // For non-drafts: if no specific targets were found, check for any active account or preview account
+    // For non-drafts: if no specific targets were found, resolve one active account per platform
+    // (using prepareGoogleAccount for GBP so we never fan out to other locations in the same tenant).
     if (!isDraft && targets.length === 0) {
       const anyActiveAccounts = await db.socialAccount.findMany({
         where: { tenantId, isActive: true },
-        select: { id: true, platform: true },
-        take: 3,
+        select: { id: true, platform: true, accountId: true },
       });
       if (anyActiveAccounts.length > 0) {
-        targets = anyActiveAccounts.map((a) => ({
-          platform: a.platform as SocialPlatform,
-          socialAccountId: a.id,
-        }));
-      } else {
+        const seenPlatforms = new Set<string>();
+        const hasGbp = anyActiveAccounts.some((a) => a.platform === 'googlebusiness');
+        if (hasGbp) {
+          const { prepareGoogleAccount } = await import('@/lib/social/google-account-helper');
+          const activeGbp = await prepareGoogleAccount(tenantId).catch(() => null);
+          const gbpMatch = activeGbp
+            ? anyActiveAccounts.find(
+                (a) =>
+                  a.platform === 'googlebusiness' &&
+                  (a.id === activeGbp.id || (a.accountId && a.accountId === activeGbp.accountId)),
+              )
+            : null;
+          if (gbpMatch) {
+            targets.push({ platform: 'googlebusiness', socialAccountId: gbpMatch.id });
+            seenPlatforms.add('googlebusiness');
+          }
+        }
+        for (const a of anyActiveAccounts) {
+          if (a.platform === 'googlebusiness' || seenPlatforms.has(a.platform)) continue;
+          seenPlatforms.add(a.platform);
+          targets.push({
+            platform: a.platform as SocialPlatform,
+            socialAccountId: a.id,
+          });
+        }
+      }
+      if (targets.length === 0) {
         return NextResponse.json({error:'Connect a social account before publishing. You can still save this design as a draft.'},{status:400});
       }
     }

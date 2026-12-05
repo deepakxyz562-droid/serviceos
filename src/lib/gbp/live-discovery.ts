@@ -316,7 +316,16 @@ export async function syncLiveGbpLocationsForUser(params: {
         }
 
         // If Google returned a newly added location not yet saved in DB, persist it under the current tenant
-        if (matchingRows.length === 0 && typeof db.socialAccount?.upsert === 'function') {
+        // only when it is not already bound to another workspace and the current tenant isn't bound to a different location.
+        const locKeyForBinding = loc.locationId || loc.name;
+        const boundToOtherWorkspace = userWorkspaces.some(
+          (ws) => ws.tenantId !== tenantId && ws.boundGbpLocationId && locationsMatch(ws.boundGbpLocationId, locKeyForBinding),
+        );
+        const currentWorkspace = userWorkspaces.find((ws) => ws.tenantId === tenantId);
+        const currentTenantBoundElsewhere = Boolean(
+          currentWorkspace?.boundGbpLocationId && !locationsMatch(currentWorkspace.boundGbpLocationId, locKeyForBinding),
+        );
+        if (matchingRows.length === 0 && !boundToOtherWorkspace && !currentTenantBoundElsewhere && typeof db.socialAccount?.upsert === 'function') {
           const encryptedAccess = encryptToken(cred.accessToken);
           const encryptedRefresh = cred.refreshToken ? encryptToken(cred.refreshToken) : cred.sa.refreshToken || null;
           const locIdKey = normalizeGbpLocationKey(loc.locationId || loc.name);
