@@ -381,7 +381,11 @@ export async function POST(request: NextRequest) {
         const { notifyCustomerBookingConfirmed } = await import('@/lib/whatsapp-notifications');
         await notifyCustomerBookingConfirmed({
           id: booking.id,
+          bookingId: booking.id,
+          bookingType: booking.bookingType || 'instant',
+          isAppointment: true,
           title: booking.title,
+          serviceName: booking.title,
           customerName: finalCustomerName,
           customerPhone: finalCustomerPhone,
           scheduledAt: booking.scheduledAt?.toISOString() || null,

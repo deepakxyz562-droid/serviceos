@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { isEscalationIntent, extractTranscriptSummary, requestHumanHandoff } from '@/lib/chat/handoff-service';
 import { resolveScheduledDateTimes, createAppointmentBooking } from '@/lib/scheduling/booking-service';
 import { formatLeadSourceLabel } from '../bgosmobile/src/lib/leads';
+import { renderBookingConfirmationEmail } from '@/lib/email-templates/booking-confirmation';
 import { resolveAgentTheme, isColorDark } from '@/lib/theme/agent-theme';
 import { DEFAULT_FORM_AGENT } from '@/features/forms/types/agent-types';
 import { db } from '@/lib/db';
@@ -266,6 +267,39 @@ describe('Unified Experience Architecture Tests', () => {
       expect(formatLeadSourceLabel('scheduling_link')).toBe('Booking Link');
       expect(formatLeadSourceLabel('ai_chat_widget')).toBe('AI Chat');
       expect(formatLeadSourceLabel('form_submission')).toBe('Form');
+    });
+
+    it('renders BGOS booking confirmation emails with BGOS branding and appointment copy (not Fieseros technician text)', () => {
+      const bgosHtml = renderBookingConfirmationEmail({
+        customerName: 'test',
+        jobNumber: 'L1YGHJ',
+        jobTitle: 'Laptop Repair',
+        scheduledDate: 'Dec 5, 2026, 7:30 AM',
+        viewBookingUrl: 'https://bgos.site/himanshu-rajs-business',
+        tenantName: 'Progressive computer centre',
+        isAppointment: true,
+        productBrand: 'bgos',
+      });
+
+      expect(bgosHtml).toContain('Progressive computer centre');
+      expect(bgosHtml).toContain('Laptop Repair');
+      expect(bgosHtml).toContain('View Business Page');
+      expect(bgosHtml).toContain('https://bgos.site');
+      expect(bgosHtml).toContain('Powered by <a href="https://bgos.site"');
+      expect(bgosHtml).not.toContain('Open in Fieseros');
+      expect(bgosHtml).not.toContain('assign a technician');
+      expect(bgosHtml).not.toContain('https://fieseros.com');
+
+      const fieserosHtml = renderBookingConfirmationEmail({
+        customerName: 'Alex',
+        jobNumber: 'JOB-101',
+        jobTitle: 'HVAC Repair',
+        scheduledDate: 'Dec 5, 2026, 9:00 AM',
+        tenantName: 'CoolAir Services',
+      });
+      expect(fieserosHtml).toContain('assign a technician');
+      expect(fieserosHtml).toContain('Open in Fieseros');
+      expect(fieserosHtml).toContain('https://fieseros.com');
     });
   });
 });

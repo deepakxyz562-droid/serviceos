@@ -82,6 +82,14 @@ interface NotificationPayload {
   emailPriority?: 'operational' | 'normal'
   /** Optional array of allowed channels to send through, e.g. ['email', 'sms'] */
   channels?: string[]
+  /** Optional display name for email From header (e.g. business name instead of platform default) */
+  emailFromName?: string
+  /** Optional Reply-To email address (e.g. business email) */
+  emailReplyTo?: string
+  /** Optional tracking base URL override (e.g. https://bgos.site) */
+  trackingBaseUrl?: string
+  /** Optional product brand for fallback email chrome */
+  productBrand?: 'bgos' | 'fieseros'
 }
 
 interface SendResult {
@@ -775,7 +783,14 @@ async function sendEmailChannel(
     }
   }
 
-  const subject = payload.subject || 'Fieseros Notification'
+  const isBgosBrand =
+    payload.productBrand === 'bgos' ||
+    Boolean(payload.actionUrl && payload.actionUrl.includes('bgos.site'))
+  const subject = payload.subject || (isBgosBrand ? 'BGOS Notification' : 'Fieseros Notification')
+  const fallbackCtaLabel = isBgosBrand ? 'View Details &rarr;' : 'Open in Fieseros &rarr;'
+  const fallbackFooter = isBgosBrand
+    ? 'Powered by <a href="https://bgos.site" style="color:#0f766e;text-decoration:none;font-weight:600;">BGOS</a> &middot; Business Growth Operating System'
+    : 'Powered by <a href="https://fieseros.com" style="color:#0f766e;text-decoration:none;font-weight:600;">Fieseros</a> &middot; The Operating System for Service Businesses'
   // Build an HTML body. Prefer the caller-provided emailHtml; otherwise wrap
   // the plain-text message in a simple <pre> block so line breaks render.
   const html = payload.emailHtml
@@ -802,7 +817,7 @@ async function sendEmailChannel(
               <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 12px;">
                 <tr>
                   <td align="center">
-                    <a href="${escapeHtml(payload.actionUrl || (payload.jobId ? `${getAppUrl()}/?view=jobs&job=${payload.jobId}` : getAppUrl()))}" style="display:inline-block;background-color:#0f766e;color:#ffffff;font-weight:600;font-size:15px;text-decoration:none;padding:12px 32px;border-radius:8px;box-shadow:0 2px 4px rgba(15,118,110,0.2);">Open in Fieseros &rarr;</a>
+                    <a href="${escapeHtml(payload.actionUrl || (payload.jobId ? `${getAppUrl()}/?view=jobs&job=${payload.jobId}` : getAppUrl()))}" style="display:inline-block;background-color:#0f766e;color:#ffffff;font-weight:600;font-size:15px;text-decoration:none;padding:12px 32px;border-radius:8px;box-shadow:0 2px 4px rgba(15,118,110,0.2);">${fallbackCtaLabel}</a>
                   </td>
                 </tr>
               </table>` : ''}
@@ -811,7 +826,7 @@ async function sendEmailChannel(
           <tr>
             <td style="padding:20px 40px 28px;background-color:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;">
               <p style="color:#94a3b8;font-size:12px;margin:0;">
-                Powered by <a href="https://fieseros.com" style="color:#0f766e;text-decoration:none;font-weight:600;">Fieseros</a> &middot; The Operating System for Service Businesses
+                ${fallbackFooter}
               </p>
             </td>
           </tr>
@@ -827,6 +842,9 @@ async function sendEmailChannel(
       to: emailTo,
       subject,
       html,
+      ...(payload.emailFromName ? { fromName: payload.emailFromName } : {}),
+      ...(payload.emailReplyTo ? { replyTo: payload.emailReplyTo } : {}),
+      ...(payload.trackingBaseUrl ? { trackingBaseUrl: payload.trackingBaseUrl } : {}),
       tenantId: tenantId || undefined,
       usageType: 'transactional',
     })
@@ -1758,11 +1776,22 @@ export async function notifyCustomerBookingConfirmed(
               slug: true,
               publicSlug: true,
               country: true,
+              phone: true,
+              email: true,
               settingsJson: true,
             },
           })
           .catch(() => null)
       : null
+
+  const hasBgosWorkspace =
+    tenantId && typeof (db as any).productWorkspace?.findFirst === 'function'
+      ? Boolean(
+          await (db as any).productWorkspace
+            .findFirst({ where: { tenantId, product: 'bgos' }, select: { id: true } })
+            .catch(() => null),
+        )
+      : false
 
   const localeInfo = resolveTenantLocale({
     tenantCountry: tenantRecord?.country,
@@ -1793,7 +1822,13 @@ export async function notifyCustomerBookingConfirmed(
     (slug ? `https://bgos.site/${encodeURIComponent(slug)}` : appUrl)
 
   const isBookingRecord = Boolean(
-    job.bookingId || job.bookingType || (!job.jobNumber && !job.visits),
+    job.isAppointment || job.bookingId || job.bookingType || (!job.jobNumber && !job.visits),
+  )
+  const isBgosBrand = Boolean(
+    hasBgosWorkspace ||
+      String(job.source || '').includes('bgos') ||
+      portalUrl.includes('bgos.site') ||
+      (isBookingRecord && Boolean(slug)),
   )
   const jobNumber = getJobNumber(job)
   const rawDate = job.scheduledAt ? new Date(String(job.scheduledAt)) : null
@@ -1816,7 +1851,7 @@ export async function notifyCustomerBookingConfirmed(
   const scheduledDate = hasValidDate
     ? `${datePart}, ${timePart}`
     : formatDate(job.scheduledAt as string | null)
-  const serviceTitle = String(job.title || 'Appointment')
+  const serviceTitle = String(job.serviceName || job.title || 'Appointment')
   const footerNote = isBookingRecord
     ? 'We look forward to serving you at your scheduled time.'
     : 'We will assign a technician shortly.'
@@ -1846,6 +1881,10 @@ export async function notifyCustomerBookingConfirmed(
         ? `${appUrl}/?view=jobs&job=${job.id}`
         : `${appUrl}/?view=jobs&job=${jobNumber}`,
     tenantName: businessName,
+    tenantPhone: tenantRecord?.phone || undefined,
+    tenantEmail: tenantRecord?.email || undefined,
+    isAppointment: isBookingRecord,
+    productBrand: isBgosBrand ? 'bgos' : 'fieseros',
   })
 
   const builtTemplate =
@@ -1885,6 +1924,9 @@ export async function notifyCustomerBookingConfirmed(
     eventType: 'booking.confirmed',
     smsMessage: `Booking confirmed: #${jobNumber}, ${serviceTitle}, scheduled ${scheduledDate}. ${footerNote}`,
     ...(customerEmail ? { emailTo: customerEmail } : {}),
+    emailFromName: businessName,
+    ...(tenantRecord?.email ? { emailReplyTo: tenantRecord.email } : {}),
+    ...(isBgosBrand ? { trackingBaseUrl: 'https://bgos.site', productBrand: 'bgos' as const } : {}),
     emailPriority: 'operational',
     ...(options?.emailOnly ? { channels: ['email'] } : {}),
   })

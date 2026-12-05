@@ -39,6 +39,10 @@ export interface BookingConfirmationEmailData {
   tenantPhone?: string;
   /** Business email */
   tenantEmail?: string;
+  /** True for appointment/slot bookings (avoids field-service technician dispatch copy) */
+  isAppointment?: boolean;
+  /** Product brand to display in CTA & footer ('bgos' for bgos.site, 'fieseros' default) */
+  productBrand?: 'bgos' | 'fieseros';
 }
 
 function esc(s: unknown): string {
@@ -63,13 +67,28 @@ function firstName(full?: string): string {
  * Render the booking confirmation email HTML.
  */
 export function renderBookingConfirmationEmail(data: BookingConfirmationEmailData): string {
-  const business = data.tenantName || BRAND.name;
+  const isBgos =
+    data.productBrand === 'bgos' ||
+    (typeof data.viewBookingUrl === 'string' && data.viewBookingUrl.includes('bgos.site'));
+  const isAppointment = Boolean(data.isAppointment || isBgos);
+  const business = data.tenantName || (isBgos ? 'BGOS' : BRAND.name);
   const greetingName = firstName(data.customerName);
   const jobNumber = data.jobNumber || 'N/A';
-  const serviceTitle = data.jobTitle || 'General Service';
+  const serviceTitle = data.jobTitle || (isAppointment ? 'Appointment' : 'General Service');
   const scheduledDate = data.scheduledDate || 'Schedule TBD';
-  const appUrl = getAppUrl();
-  const ctaUrl = data.viewBookingUrl || (data.jobNumber ? `${appUrl}/?view=jobs&job=${data.jobNumber}` : appUrl);
+  const appUrl = isBgos ? 'https://bgos.site' : getAppUrl();
+  const ctaUrl = data.viewBookingUrl || (data.jobNumber && !isAppointment ? `${appUrl}/?view=jobs&job=${data.jobNumber}` : appUrl);
+  const ctaLabel = isBgos
+    ? 'View Business Page &rarr;'
+    : isAppointment
+      ? 'View Booking Details &rarr;'
+      : 'Open in Fieseros &rarr;';
+  const nextStepText = isAppointment
+    ? `Your appointment with ${esc(business)} is confirmed. We look forward to serving you at your scheduled time.`
+    : 'We will assign a technician to your job shortly. You will receive an update as soon as your technician is assigned and en route.';
+  const footerBrandHtml = isBgos
+    ? 'Powered by <a href="https://bgos.site" style="color:#0f766e;text-decoration:none;font-weight:600;">BGOS</a> &middot; Business Growth Operating System'
+    : 'Powered by <a href="https://fieseros.com" style="color:#0f766e;text-decoration:none;font-weight:600;">Fieseros</a> &middot; The Operating System for Service Businesses';
 
   const preheader = `Booking #${jobNumber} Confirmed — ${serviceTitle} on ${scheduledDate}`;
 
@@ -115,7 +134,7 @@ export function renderBookingConfirmationEmail(data: BookingConfirmationEmailDat
                 Hi <strong>${esc(greetingName)}</strong>,
               </p>
               <p style="margin:0 0 20px;color:#475569;">
-                Your appointment has been successfully scheduled. Here is a summary of your service request:
+                Your appointment has been successfully scheduled. Here is a summary of your ${isAppointment ? 'booking' : 'service request'}:
               </p>
 
               <!-- Booking Details Card -->
@@ -152,7 +171,7 @@ export function renderBookingConfirmationEmail(data: BookingConfirmationEmailDat
                     <td>
                       <p style="margin:0 0 4px;font-size:13px;font-weight:700;color:#166534;text-transform:uppercase;letter-spacing:0.04em;">What happens next?</p>
                       <p style="margin:0;font-size:13px;color:#15803d;line-height:1.5;">
-                        We will assign a technician to your job shortly. You will receive an update as soon as your technician is assigned and en route.
+                        ${nextStepText}
                       </p>
                     </td>
                   </tr>
@@ -164,7 +183,7 @@ export function renderBookingConfirmationEmail(data: BookingConfirmationEmailDat
                 <tr>
                   <td align="center">
                     <a href="${esc(ctaUrl)}" style="display:inline-block;background-color:#0f766e;color:#ffffff;font-weight:600;font-size:15px;text-decoration:none;padding:14px 36px;border-radius:10px;box-shadow:0 3px 6px rgba(15,118,110,0.2);letter-spacing:-0.01em;">
-                      Open in Fieseros &rarr;
+                      ${ctaLabel}
                     </a>
                   </td>
                 </tr>
@@ -189,7 +208,7 @@ export function renderBookingConfirmationEmail(data: BookingConfirmationEmailDat
                 This is an automated notification regarding your booking with <strong>${esc(business)}</strong>.
               </p>
               <p style="color:#94a3b8;font-size:12px;margin:0;">
-                Powered by <a href="https://fieseros.com" style="color:#0f766e;text-decoration:none;font-weight:600;">Fieseros</a> &middot; The Operating System for Service Businesses
+                ${footerBrandHtml}
               </p>
             </td>
           </tr>
