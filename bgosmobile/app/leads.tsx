@@ -34,7 +34,7 @@ import { useResource } from '../src/hooks/use-resource';
 import { apiRequest } from '../src/lib/api';
 import { WEB_URL } from '../src/lib/constants';
 import { GroupPicker } from '../src/components/crm/group-picker';
-import { leadLabels, leadStage, leadStages } from '../src/lib/leads';
+import { formatLeadSourceLabel, leadLabels, leadStage, leadStages } from '../src/lib/leads';
 import { withProtectedRoute } from '../src/components/navigation/protected-route';
 import {
   COUNTRIES,
@@ -67,6 +67,7 @@ type Lead = {
   email?: string;
   status: string;
   title?: string;
+  serviceType?: string;
   source?: string;
   notesJson?: string;
   createdAt?: string;
@@ -553,7 +554,7 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
                 <View style={{ flex: 1 }}>
                   <Text style={ui.heading}>{l.name}</Text>
                   <Text style={ui.caption}>
-                    {l.title || 'Inquiry'} · {l.source || 'Direct'}
+                    {l.title || l.serviceType || 'Inquiry'} · {formatLeadSourceLabel(l.source)}
                   </Text>
                   <View style={[ui.row, { marginTop: 4, gap: 6 }]}>
                     <Badge

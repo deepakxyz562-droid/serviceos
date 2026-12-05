@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { isEscalationIntent, extractTranscriptSummary, requestHumanHandoff } from '@/lib/chat/handoff-service';
 import { resolveScheduledDateTimes, createAppointmentBooking } from '@/lib/scheduling/booking-service';
+import { formatLeadSourceLabel } from '../bgosmobile/src/lib/leads';
 import { resolveAgentTheme, isColorDark } from '@/lib/theme/agent-theme';
 import { DEFAULT_FORM_AGENT } from '@/features/forms/types/agent-types';
 import { db } from '@/lib/db';
@@ -210,6 +211,61 @@ describe('Unified Experience Architecture Tests', () => {
           }),
         })
       );
+    });
+
+    it('records Business Page bookings as bgos_business_page with descriptive title and instant bookingType (not ai_chat_widget)', async () => {
+      (db.tenant.findFirst as any).mockResolvedValue({ id: 'tenant_biz' });
+      (db.lead.create as any).mockResolvedValue({
+        id: 'lead_biz_1',
+        name: 'Aarav Patel',
+        source: 'bgos_business_page',
+        title: '[Booking] Aarav Patel — Bridal Makeup',
+      });
+      (db.booking.create as any).mockResolvedValue({
+        id: 'booking_biz_1',
+        title: 'Bridal Makeup - Aarav Patel',
+        status: 'confirmed',
+        bookingType: 'instant',
+        source: 'bgos_business_page',
+        scheduledAt: new Date('2026-10-16T10:00:00Z'),
+      });
+
+      const result = await createAppointmentBooking({
+        tenantId: 'tenant_biz',
+        serviceName: 'Bridal Makeup',
+        date: '2026-10-16',
+        time: '10:00',
+        customer: {
+          name: 'Aarav Patel',
+          email: 'aarav@example.com',
+          phone: '+91 9876543210',
+        },
+        source: 'bgos_business_page',
+        bypassAvailabilityCheck: true,
+      });
+
+      expect(result.success).toBe(true);
+      expect(db.lead.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            title: '[Booking] Aarav Patel — Bridal Makeup',
+            serviceType: 'Bridal Makeup',
+            source: 'bgos_business_page',
+          }),
+        }),
+      );
+      expect(db.booking.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            bookingType: 'instant',
+            source: 'bgos_business_page',
+          }),
+        }),
+      );
+      expect(formatLeadSourceLabel('bgos_business_page')).toBe('Business Page');
+      expect(formatLeadSourceLabel('scheduling_link')).toBe('Booking Link');
+      expect(formatLeadSourceLabel('ai_chat_widget')).toBe('AI Chat');
+      expect(formatLeadSourceLabel('form_submission')).toBe('Form');
     });
   });
 });

@@ -447,6 +447,13 @@ export function AppointmentsView({ embedded = false }: { embedded?: boolean }) {
                     <MaterialIcons name="smart-toy" size={12} color="#4338CA" />
                     <Text style={{ fontSize: 11, fontWeight: '700', color: '#4338CA' }}>Booked by Chat Agent</Text>
                   </View>
+                ) : (b.source === 'bgos_business_page' || b.source === 'public_booking' || b.source === 'website' || b.source === 'scheduling_link') ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F0FDF4', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
+                    <MaterialIcons name="storefront" size={12} color="#15803D" />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803D' }}>
+                      {b.source === 'scheduling_link' ? 'Booking Link' : 'Business Page'}
+                    </Text>
+                  </View>
                 ) : null}
                 {(b.status === 'confirmed' || b.confirmedAt) && b.customerPhone ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#ECFDF5', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>

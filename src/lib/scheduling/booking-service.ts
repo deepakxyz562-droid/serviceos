@@ -42,9 +42,19 @@ export interface CreateBookingRequest {
   timezone?: string;
   customer?: CustomerInput;
   notes?: string | null;
-  source?: 'form' | 'website' | 'ai_chat_widget' | 'manual' | 'api' | 'scheduling_link';
+  source?: 'form' | 'website' | 'bgos_business_page' | 'ai_chat_widget' | 'manual' | 'api' | 'scheduling_link';
   bypassAvailabilityCheck?: boolean;
 }
+
+const BOOKING_LEAD_SOURCE_MAP: Record<NonNullable<CreateBookingRequest['source']>, string> = {
+  form: 'form_submission',
+  bgos_business_page: 'bgos_business_page',
+  website: 'website',
+  scheduling_link: 'scheduling_link',
+  ai_chat_widget: 'ai_chat_widget',
+  manual: 'manual',
+  api: 'api',
+};
 
 export interface BookingResult {
   success: boolean;
@@ -272,10 +282,15 @@ export async function createAppointmentBooking(
           })
         : null;
 
+      const resolvedLeadSource = BOOKING_LEAD_SOURCE_MAP[source] || 'scheduling_link';
+      const leadTitle = `[Booking] ${customer.name || 'Client'} — ${serviceName}`.slice(0, 180);
+
       if (existingLead) {
         createdLead = await db.lead.update({
           where: { id: existingLead.id },
           data: {
+            ...(existingLead.title ? {} : { title: leadTitle }),
+            ...(existingLead.serviceType ? {} : { serviceType: serviceName }),
             name: customer.name && customer.name !== 'Valued Visitor' ? customer.name : existingLead.name,
             phone: customer.phone || existingLead.phone,
             email: customer.email || existingLead.email,
@@ -287,12 +302,13 @@ export async function createAppointmentBooking(
         createdLead = await db.lead.create({
           data: {
             tenantId: tenantId || null,
+            title: leadTitle,
             name: customer.name || 'Appointment Client',
             email: customer.email || '',
             phone: customer.phone || '',
             serviceType: serviceName,
             status: 'new',
-            source: source === 'form' ? 'form_submission' : 'ai_chat_widget',
+            source: resolvedLeadSource,
             description: `[Appointment Scheduled: ${dateStr} at ${timeStr}]\nSource: ${source}\nNotes: ${notes || 'None'}`.trim(),
           },
         });
@@ -339,7 +355,7 @@ export async function createAppointmentBooking(
   const booking = await db.booking.create({
     data: {
       title: displayTitle,
-      bookingType: source === 'form' ? 'instant' : 'ai_auto',
+      bookingType: source === 'ai_chat_widget' ? 'ai_auto' : 'instant',
       status: 'confirmed',
       source,
       customerId: createdLead?.id || null,

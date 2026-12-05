@@ -674,6 +674,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         body: JSON.stringify({
           tenantId: profile.tenantId,
           tenantSlug: profile.slug,
+          source: 'bgos_business_page',
           date: bookingDate,
           time: selectedSlot || '10:00',
           timezone: profile.timeZone,

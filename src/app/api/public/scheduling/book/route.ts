@@ -38,9 +38,18 @@ export async function POST(request: NextRequest) {
       answers,
       notes: rawNotes,
       serviceName: rawServiceName,
+      source: rawSource,
       price = 0,
       currency = 'USD',
     } = body;
+
+    const ALLOWED_BOOKING_SOURCES = ['bgos_business_page', 'website', 'scheduling_link', 'form'] as const;
+    type AllowedBookingSource = (typeof ALLOWED_BOOKING_SOURCES)[number];
+    const resolvedSource: AllowedBookingSource =
+      typeof rawSource === 'string' &&
+      (ALLOWED_BOOKING_SOURCES as readonly string[]).includes(rawSource)
+        ? (rawSource as AllowedBookingSource)
+        : 'scheduling_link';
 
     // 1. Resolve Tenant by ID or Slug
     let tenant: any = null;
@@ -136,7 +145,7 @@ export async function POST(request: NextRequest) {
         address: rawCustomer?.address || (eventType?.locationType === 'in_person' ? eventType.locationDetails : undefined),
       },
       notes: combinedNotes,
-      source: 'scheduling_link',
+      source: resolvedSource,
     });
 
     if (!result.success) {
@@ -160,7 +169,7 @@ export async function POST(request: NextRequest) {
               name: customerName,
               email: customerEmail,
               phone: customerPhone || null,
-              source: 'scheduling',
+              source: resolvedSource === 'bgos_business_page' ? 'bgos_business_page' : 'scheduling',
             },
           });
         }
