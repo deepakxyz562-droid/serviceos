@@ -232,8 +232,17 @@ export async function POST(request: NextRequest) {
 
     const processReview = async (review: (typeof toReply)[0]) => {
       try {
+        if (
+          typeof review.rating !== 'number' ||
+          !Number.isFinite(review.rating) ||
+          review.rating < 1 ||
+          review.rating > 5
+        ) {
+          console.warn(`[reviews/auto-reply] Skipping review ${review.id} due to invalid rating:`, review.rating);
+          return null;
+        }
         const author = review.authorName || 'Valued Customer';
-        const rating = review.rating || 5;
+        const rating = review.rating;
         const comment = review.comment || '';
 
         const generated = await generateReviewReplyDraft({
@@ -244,6 +253,7 @@ export async function POST(request: NextRequest) {
           language: replyLanguage,
           timeoutMs: 7000,
           context: reviewCtx,
+          variationSeed: review.id,
         });
         const replyText = generated.replyText;
 
@@ -280,7 +290,7 @@ export async function POST(request: NextRequest) {
           moderationState,
           googleError,
           mapsUrl,
-          keywords: reviewSeoKeywords,
+          keywords: generated.keywords,
         };
 
         await db.review.update({

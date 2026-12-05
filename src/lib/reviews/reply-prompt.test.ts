@@ -420,4 +420,104 @@ describe('Industry-aware Review Replies & Anti-Hallucination Guards', () => {
     expect(autoJson.publishedCount).toBe(1);
     expect(autoJson.reviews[0].replyText).toContain('Patna');
   });
+
+  it('rejects invalid ratings with 400, performs 1 corrective retry on invalid AI output, and fails/skips safely without leaking private email', async () => {
+    const fieserosTenant = {
+      id: 'tenant-fieseros',
+      name: 'FieserOS',
+      phone: '+918505945123',
+      email: 'private-founder@gmail.com',
+      city: 'Patna',
+      address: 'Patna, Bihar',
+      industry: 'Software company',
+      settingsJson: JSON.stringify({
+        activeGbpTitle: 'FieserOS',
+        activeGbpCategory: 'Software company',
+        activeGbpCity: 'Patna',
+        replySettings: {
+          publicEmail: 'support@fieseros.com',
+        },
+      }),
+      brandProfile: {
+        businessName: 'FieserOS',
+        industry: 'Software company',
+        location: 'Patna',
+        services: '["Custom Web Application Development"]',
+        products: '["FieserOS Platform"]',
+        tone: 'Warm and concise',
+        forbiddenPhrases: '["game changer"]',
+      },
+    };
+    mockDb.tenant.findUnique.mockResolvedValue(fieserosTenant);
+
+    // 1. Invalid rating 0 -> HTTP 400 without calling AI
+    const badRatingReq = new NextRequest('https://bgos.site/api/reviews/draft', {
+      method: 'POST',
+      body: JSON.stringify({ authorName: 'Amit', rating: 0, comment: 'Test' }),
+    });
+    const badRatingRes = await generateDraftPost(badRatingReq);
+    expect(badRatingRes.status).toBe(400);
+    expect(mockCallAI).not.toHaveBeenCalled();
+
+    // 2. Attempt 1 leaks URL -> triggers corrective retry -> Attempt 2 succeeds
+    mockCallAI
+      .mockResolvedValueOnce({
+        content: 'Sorry Amit, check https://spam.example.org or call +91 99999 88888.',
+      })
+      .mockResolvedValueOnce({
+        content:
+          'Sorry your setup hit a snag, Amit. Please reach out at support@fieseros.com so we can look into what happened.',
+      });
+
+    const retryReq = new NextRequest('https://bgos.site/api/reviews/draft', {
+      method: 'POST',
+      body: JSON.stringify({ authorName: 'Amit', rating: 1, comment: 'Setup issue' }),
+    });
+    const retryRes = await generateDraftPost(retryReq);
+    expect(retryRes.status).toBe(200);
+    const retryJson = await retryRes.json();
+    expect(mockCallAI).toHaveBeenCalledTimes(2);
+    expect(retryJson.replyText).toContain('support@fieseros.com');
+    expect(retryJson.keywords).toEqual([]); // No SEO keyword tags on critical reviews
+
+    const attempt1Prompt = mockCallAI.mock.calls[0][0].messages.map((m: any) => m.content).join('\n');
+    expect(attempt1Prompt).not.toContain('private-founder@gmail.com');
+    expect(attempt1Prompt).toContain('FieserOS Platform');
+
+    const retryMessages = mockCallAI.mock.calls[1][0].messages.map((m: any) => m.content).join('\n');
+    expect(retryMessages).toContain('CORRECTIVE RETRY:');
+
+    // 3. Repeated invalid AI outputs -> /api/reviews/draft returns 502 (no generic template fallback)
+    mockCallAI.mockReset();
+    mockCallAI.mockResolvedValue({ content: 'Visit https://bad-link.com right now!' });
+
+    const failReq = new NextRequest('https://bgos.site/api/reviews/draft', {
+      method: 'POST',
+      body: JSON.stringify({ authorName: 'Ravi', rating: 5, comment: 'Great software!' }),
+    });
+    const failRes = await generateDraftPost(failReq);
+    expect(failRes.status).toBe(502);
+
+    // 4. Auto-reply skips publishing when AI stays invalid instead of posting generic copy
+    mockDb.review.findMany.mockResolvedValue([
+      {
+        id: 'rev-fail',
+        authorName: 'Sita',
+        rating: 5,
+        comment: 'Smooth onboarding',
+        responseJson: '{}',
+        googleReviewId: 'accounts/1/locations/2/reviews/rfail',
+      },
+    ]);
+    const autoSkipReq = new NextRequest('https://bgos.site/api/reviews/auto-reply', {
+      method: 'POST',
+      body: JSON.stringify({ minRating: 4 }),
+    });
+    const autoSkipRes = await autoReplyPost(autoSkipReq);
+    expect(autoSkipRes.status).toBe(200);
+    const autoSkipJson = await autoSkipRes.json();
+    expect(autoSkipJson.processedCount).toBe(0);
+    expect(autoSkipJson.publishedCount).toBe(0);
+    expect(mockReplyGoogle).not.toHaveBeenCalled();
+  });
 });

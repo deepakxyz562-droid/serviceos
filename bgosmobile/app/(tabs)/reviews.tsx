@@ -620,69 +620,46 @@ export default function ReviewRepliesScreen() {
     }
   }
 
-  async function generateDraftText(review: Review): Promise<{ text: string; keywords?: KeywordUsage[] }> {
+  async function generateDraftText(
+    review: Review,
+    regenerate = false,
+  ): Promise<{ text: string; keywords?: KeywordUsage[] }> {
     const rating = Math.max(1, Math.min(5, Math.round(review.rating || 5)));
-    const businessTitle = activeProfile?.name || gbpPlace.data?.place?.title || 'our business';
-    const category = gbpPlace.data?.place?.category || '';
-    const author = review.authorName || 'valued customer';
-    const phone = gbpPlace.data?.place?.phone || '';
-    const isSoftwareOrB2b =
-      /\b(software|it company|it service|web\s*(dev|design)|saas|cloud|automation|tech|digital|consult|agency|accounting|legal|engineering)\b/i.test(
-        category,
-      );
+    const author = review.authorName || 'Valued Customer';
 
-    let fallbackText = '';
-    if (rating <= 2) {
-      fallbackText = `Dear ${author}, we sincerely apologize that your experience with ${businessTitle} did not meet expectations. We take your feedback seriously and want to make it right. Please reach out to us directly at ${phone || 'our team'} so we can address your concerns.`;
-    } else if (rating === 3) {
-      fallbackText = isSoftwareOrB2b
-        ? `Thank you for sharing your feedback, ${author}. We are always improving our work at ${businessTitle} and appreciate the opportunity to deliver a 5-star experience on future projects.`
-        : `Thank you for sharing your feedback, ${author}. We appreciate your honest thoughts and are continuously working to refine our service at ${businessTitle}.`;
-    } else {
-      fallbackText = isSoftwareOrB2b
-        ? `Thank you so much for the ${rating}-star review, ${author}! The entire team at ${businessTitle} appreciates your trust and looks forward to supporting your upcoming projects.`
-        : `Thank you so much for the wonderful ${rating}-star review, ${author}! The entire team at ${businessTitle} is thrilled to hear about your great experience.`;
+    const res = await apiRequest<{
+      replyText?: string;
+      draft?: string;
+      caption?: string;
+      keywords?: KeywordUsage[];
+    }>('/api/reviews/draft', {
+      method: 'POST',
+      body: {
+        reviewId: review.id,
+        authorName: author,
+        rating,
+        comment: review.comment || '',
+        ...(regenerate ? { regenerate: true, variationSeed: Date.now() } : {}),
+      },
+    });
+
+    const candidate = (res.replyText || res.draft || res.caption || '').trim();
+    const replyText = candidate.replace(/^["']|["']$/g, '').trim();
+    if (!replyText) {
+      throw new Error('AI returned an empty review reply. Please try again.');
     }
 
-    let replyText = '';
-    let keywords: KeywordUsage[] = [];
-    try {
-      const res = await apiRequest<{
-        replyText?: string;
-        draft?: string;
-        caption?: string;
-        keywords?: KeywordUsage[];
-      }>('/api/reviews/draft', {
-        method: 'POST',
-        body: {
-          reviewId: review.id,
-          authorName: author,
-          rating,
-          comment: review.comment || '',
-        },
-      });
-      const candidate = (res.replyText || res.draft || res.caption || '').trim();
-      if (candidate) {
-        replyText = candidate.replace(/^["']|["']$/g, '').trim();
-        if (Array.isArray(res.keywords) && res.keywords.length > 0) {
-          keywords = res.keywords;
-        }
-      }
-    } catch {
-      // Fallback gracefully on network/AI timeout
-    }
-
-    if (!replyText) replyText = fallbackText;
+    const keywords = Array.isArray(res.keywords) && res.keywords.length > 0 ? res.keywords : [];
     return { text: replyText, keywords };
   }
 
-  async function generateDraft(review: Review) {
+  async function generateDraft(review: Review, regenerate = false) {
     if (draftBusyId) return;
     setDraftBusyId(review.id);
     setLocalError(null);
     setNotice('');
     try {
-      const draftData = await generateDraftText(review);
+      const draftData = await generateDraftText(review, regenerate);
       setDrafts((prev) => ({
         ...prev,
         [review.id]: draftData,
@@ -2575,13 +2552,36 @@ export default function ReviewRepliesScreen() {
                 ) : drafts[review.id] ? (
                   /* AI Draft Ready to Publish */
                   <View style={{ gap: 8, marginTop: 4 }}>
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#E11D48', letterSpacing: 0.3 }}>
-                      AI Reply Generated
-                    </Text>
-                    <View style={{ backgroundColor: '#F8FAFC', borderRadius: 12, padding: 14, borderWidth: 1, borderColor: '#E2E8F0' }}>
-                      <Text style={{ fontSize: 13, lineHeight: 20, color: '#1E293B' }}>
-                        {drafts[review.id].text}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#E11D48', letterSpacing: 0.3 }}>
+                        AI Reply Ready
                       </Text>
+                      <Text style={{ fontSize: 11, color: '#64748B' }}>
+                        Tap reply to edit
+                      </Text>
+                    </View>
+                    <View style={{ backgroundColor: '#F8FAFC', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                      <TextInput
+                        value={drafts[review.id].text}
+                        onChangeText={(text) => {
+                          setDrafts((prev) => {
+                            const current = prev[review.id];
+                            if (!current) return prev;
+                            return { ...prev, [review.id]: { ...current, text } };
+                          });
+                        }}
+                        multiline
+                        placeholder="Write or refine your reply..."
+                        placeholderTextColor="#94A3B8"
+                        style={{
+                          fontSize: 13,
+                          lineHeight: 20,
+                          color: '#1E293B',
+                          minHeight: 54,
+                          padding: 0,
+                          textAlignVertical: 'top',
+                        }}
+                      />
                     </View>
 
                     <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -2593,6 +2593,26 @@ export default function ReviewRepliesScreen() {
                         />
                       </View>
                       <Pressable
+                        onPress={() => void generateDraft(review, true)}
+                        disabled={draftBusyId !== null}
+                        accessibilityLabel="Regenerate AI reply"
+                        style={{
+                          paddingHorizontal: 12,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: '#E2E8F0',
+                          backgroundColor: '#FFFFFF',
+                        }}
+                      >
+                        {draftBusyId === review.id ? (
+                          <ActivityIndicator size="small" color="#E11D48" />
+                        ) : (
+                          <MaterialIcons name="refresh" size={18} color="#475569" />
+                        )}
+                      </Pressable>
+                      <Pressable
                         onPress={() => {
                           setDrafts((prev) => {
                             const n = { ...prev };
@@ -2600,6 +2620,7 @@ export default function ReviewRepliesScreen() {
                             return n;
                           });
                         }}
+                        accessibilityLabel="Discard AI reply"
                         style={{
                           paddingHorizontal: 12,
                           alignItems: 'center',

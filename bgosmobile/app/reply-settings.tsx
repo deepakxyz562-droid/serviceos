@@ -82,9 +82,9 @@ export default function ReplySettingsScreen() {
   const sampleReply =
     category === '3-5'
       ? settingsRes.data?.sampleReplies?.positive ||
-        "Thank you so much for your kind words! 😊 We're really glad you had a great experience with our team. Looking forward to seeing you again soon!"
+        "Thanks a lot for the feedback! Really glad you had a good experience with us — hope to help you again soon."
       : settingsRes.data?.sampleReplies?.critical ||
-        "Dear customer, We're deeply sorry to hear about your experience. We understand how frustrating this must be, and we take customer satisfaction very seriously. Please reach out to our support team so we can assist you directly.";
+        "Thanks for letting us know, and sorry we fell short here. We'd like to look into this and fix it — please reach out to our team directly so we can help.";
 
   async function handleSave() {
     setSaving(true);

@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 export interface ReplySettingsData {
   accountName: string;
   email: string;
+  publicEmail?: string;
   replies24hCount: number;
   category: '3-5' | '1-2';
   replyLength: 'ultra-short' | 'short' | 'medium' | 'long';
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
       where: { id: user.tenantId },
       select: {
         name: true,
-        phone: true,
+        email: true,
         settingsJson: true,
         brandProfile: {
           select: { businessName: true },
@@ -149,10 +150,15 @@ export async function GET(request: NextRequest) {
 
     const settings = readSettingsJson(tenant?.settingsJson);
     const saved = (settings.replySettings || {}) as Partial<ReplySettingsData>;
+    const publicEmail =
+      typeof saved.publicEmail === 'string' && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(saved.publicEmail.trim())
+        ? saved.publicEmail.trim()
+        : '';
 
     const responseData: ReplySettingsData = {
       accountName: locationTitle,
       email: googleEmail,
+      ...(publicEmail ? { publicEmail } : {}),
       replies24hCount,
       category: saved.category === '1-2' ? '1-2' : '3-5',
       replyLength: saved.replyLength || 'short',
@@ -160,10 +166,10 @@ export async function GET(request: NextRequest) {
       sampleReplies: {
         positive:
           saved.sampleReplies?.positive ||
-          "Thank you so much for your kind words! 😊 We're really glad you had a great experience with our team. Looking forward to seeing you again soon!",
+          "Thank you for taking a moment to share your feedback — glad you had a good experience with us!",
         critical:
           saved.sampleReplies?.critical ||
-          `Dear customer, We're deeply sorry to hear about your experience. We understand how frustrating this must be, and we'd love the opportunity to make things right. Please reach out to our dedicated support team ${tenant?.phone ? `at ${tenant.phone} ` : ''}so we can assist you directly.`,
+          `We're sorry your experience fell short. Please contact us ${publicEmail ? `at ${publicEmail} ` : 'directly '}so we can understand what happened.`,
       },
     };
 
@@ -187,6 +193,13 @@ export async function POST(request: NextRequest) {
       ? body.replyLength
       : 'short';
     const replyLanguage = String(body.replyLanguage || 'English').slice(0, 50);
+    const rawPublicEmail = typeof body.publicEmail === 'string' ? body.publicEmail.trim() : undefined;
+    const publicEmail =
+      rawPublicEmail && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(rawPublicEmail)
+        ? rawPublicEmail.slice(0, 160)
+        : rawPublicEmail === ''
+          ? ''
+          : undefined;
 
     const tenant = await db.tenant.findUnique({
       where: { id: user.tenantId },
@@ -201,6 +214,7 @@ export async function POST(request: NextRequest) {
       category,
       replyLength,
       replyLanguage,
+      ...(publicEmail !== undefined ? { publicEmail } : {}),
       updatedAt: new Date().toISOString(),
     };
 
