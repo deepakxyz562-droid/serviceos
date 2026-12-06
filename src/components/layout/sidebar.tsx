@@ -889,7 +889,7 @@ function SidebarContent({ onLogout, isMobile = false }: AppSidebarProps & { isMo
   const isDesktopExpanded = !isMobile && leftSidebarOpen;
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full overflow-hidden">
       {/* Logo / Branding */}
       <div
         className={cn(
@@ -1048,17 +1048,6 @@ function SidebarContent({ onLogout, isMobile = false }: AppSidebarProps & { isMo
         </div>
       </ScrollArea>
 
-      {/* Collapse Toggle (desktop only) */}
-      {!isMobile && (
-        <button
-          onClick={toggleLeftSidebar}
-          className="absolute -right-3 top-20 z-10 flex items-center justify-center w-6 h-6 rounded-full bg-background border border-border text-slate-500 hover:bg-muted hover:text-slate-800 dark:hover:text-white transition-colors shadow-md"
-          aria-label={leftSidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-        >
-          {leftSidebarOpen ? <ChevronLeft className="size-3" /> : <ChevronRight className="size-3" />}
-        </button>
-      )}
-
       {/* Adaptive Blueprint Setup Button (GPTForm/Nuvora Standalone mode only) */}
       {isExpandedMode && isStandalone && (
         <div className="px-3 pb-2 pt-1 shrink-0">
@@ -1196,7 +1185,7 @@ function SidebarContent({ onLogout, isMobile = false }: AppSidebarProps & { isMo
 // ─── Main Component ──────────────────────────────────────────────────────
 
 export function AppSidebar({ onLogout }: AppSidebarProps) {
-  const { leftSidebarOpen, mobileSidebarOpen, setMobileSidebarOpen } = useAppStore();
+  const { leftSidebarOpen, toggleLeftSidebar, mobileSidebarOpen, setMobileSidebarOpen } = useAppStore();
   const isBelowLg = useBelowLg();
 
   // Render as a Sheet drawer for ALL viewports below lg (1024px) — not just
@@ -1223,11 +1212,19 @@ export function AppSidebar({ onLogout }: AppSidebarProps) {
   return (
     <aside
       className={cn(
-        'relative flex flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border transition-all duration-300 ease-in-out shrink-0 h-screen overflow-hidden',
+        'relative flex flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border transition-all duration-300 ease-in-out shrink-0 h-screen overflow-visible',
         leftSidebarOpen ? 'w-60' : 'w-16'
       )}
     >
       <SidebarContent onLogout={onLogout} />
+      <button
+        type="button"
+        onClick={toggleLeftSidebar}
+        className="absolute -right-3 top-20 z-30 flex items-center justify-center w-6 h-6 rounded-full bg-background border border-border text-slate-500 hover:bg-muted hover:text-slate-800 dark:hover:text-white transition-colors shadow-md"
+        aria-label={leftSidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+      >
+        {leftSidebarOpen ? <ChevronLeft className="size-3" /> : <ChevronRight className="size-3" />}
+      </button>
     </aside>
   );
 }
