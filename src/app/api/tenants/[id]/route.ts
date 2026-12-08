@@ -116,6 +116,7 @@ export async function GET(
         reviewCount: tenant.reviewCount,
         seoTitle: tenant.seoTitle,
         seoDescription: tenant.seoDescription,
+        emergencyServiceAvailable: tenant.emergencyServiceAvailable,
         // Provider service radius in km — powers marketplace "near me" search.
         // 0 / null = "will travel anywhere". Default 25 (see schema).
         serviceRadiusKm: tenant.serviceRadiusKm,
@@ -216,6 +217,7 @@ export async function PUT(
       // Provider service radius (km) — powers marketplace "near me" search.
       // 0 / null = "will travel anywhere". Default 25 (see schema).
       serviceRadiusKm,
+      emergencyServiceAvailable,
       // ── White-label config ────────────────────────────────────────────
       // JSON string stored on Tenant.whiteLabelJson. Shape:
       //   { hideFieserosBranding: boolean }
@@ -301,6 +303,9 @@ export async function PUT(
       if (!isNaN(n)) {
         updateData.serviceRadiusKm = Math.min(500, Math.max(0, n));
       }
+    }
+    if (emergencyServiceAvailable !== undefined) {
+      updateData.emergencyServiceAvailable = !!emergencyServiceAvailable;
     }
 
     // White-label config JSON. Accept either a JSON string or an object.
@@ -488,6 +493,7 @@ export async function PUT(
         seoTitle: finalTenant?.seoTitle ?? tenant.seoTitle,
         seoDescription: finalTenant?.seoDescription ?? tenant.seoDescription,
         serviceRadiusKm: finalTenant?.serviceRadiusKm ?? tenant.serviceRadiusKm,
+        emergencyServiceAvailable: finalTenant?.emergencyServiceAvailable ?? tenant.emergencyServiceAvailable,
         publicUrl: (() => {
           const isEnabled = finalTenant?.publicProfileEnabled ?? tenant.publicProfileEnabled;
           if (!isEnabled) return null;
@@ -609,6 +615,7 @@ export async function PATCH(
       // Provider service radius (km) — powers marketplace "near me" search.
       // 0 / null = "will travel anywhere". Default 25 (see schema).
       serviceRadiusKm,
+      emergencyServiceAvailable,
       // Canonical industry (single-select derived from businessCategories[0])
       industry,
       // Free-form JSON settings object. The client is expected to send a
@@ -752,6 +759,9 @@ export async function PATCH(
       if (!isNaN(n)) {
         updateData.serviceRadiusKm = Math.min(500, Math.max(0, n));
       }
+    }
+    if (emergencyServiceAvailable !== undefined) {
+      updateData.emergencyServiceAvailable = !!emergencyServiceAvailable;
     }
 
     // ── Persist ────────────────────────────────────────────────────────────

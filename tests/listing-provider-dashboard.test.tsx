@@ -49,6 +49,13 @@ describe('ListingProviderDashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.authState.auth.tenant = { id: 'tenant_123' } as any;
+    if (typeof globalThis.ResizeObserver === 'undefined') {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
   });
 
   afterEach(() => {
@@ -159,7 +166,105 @@ describe('ListingProviderDashboard', () => {
             email: 'owner@acme.test',
             industry: 'painting',
             city: 'Dallas',
+            state: null,
+            postalCode: null,
+            country: 'US',
+            address: null,
+            description: null,
+            emergencyServiceAvailable: false,
             website: 'https://acmepainting.com',
+          }),
+        }),
+      );
+    });
+  });
+
+  it('allows free listing_only users to save UK region/country, address, description, and emergency service toggle', async () => {
+    mocks.authFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          tenant: {
+            id: 'tenant_123',
+            name: 'Grip Electric Ltd',
+            industry: 'electrical',
+            slug: 'grip-electric',
+            phone: '+447538729996',
+            email: 'admin@gripelectric.net',
+            city: 'Merstham, Redhill',
+            state: 'TX',
+            postalCode: null,
+            country: 'US',
+            address: null,
+            description: 'Old text',
+            emergencyServiceAvailable: false,
+            website: 'https://gripelectric.net/',
+            marketplaceOptIn: true,
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ tenant: { id: 'tenant_uk' } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          tenant: {
+            id: 'tenant_123',
+            name: 'Grip Electric Ltd',
+            industry: 'electrical',
+            slug: 'grip-electric',
+            phone: '+447538729996',
+            email: 'admin@gripelectric.net',
+            city: 'Merstham, Redhill',
+            state: 'Surrey',
+            postalCode: 'RH1 3AL',
+            country: 'GB',
+            address: '121 London Road North, Merstham',
+            description: '24-hour emergency electrical fault finding.',
+            emergencyServiceAvailable: true,
+            website: 'https://gripelectric.net/',
+            marketplaceOptIn: true,
+          },
+        }),
+      });
+
+    render(<ListingProviderDashboard />);
+
+    const stateInput = await screen.findByLabelText(/County \/ State \/ Region/i);
+    const postalInput = screen.getByLabelText(/Postal \/ ZIP Code/i);
+    const addressInput = screen.getByLabelText(/Street Address/i);
+    const descInput = screen.getByLabelText(/About \/ Business Description/i);
+    const emergencySwitch = screen.getByRole('switch', {
+      name: /24-Hour \/ Emergency Service Available/i,
+    });
+
+    fireEvent.change(stateInput, { target: { value: 'Surrey' } });
+    fireEvent.change(postalInput, { target: { value: 'RH1 3AL' } });
+    fireEvent.change(addressInput, { target: { value: '121 London Road North, Merstham' } });
+    fireEvent.change(descInput, { target: { value: '24-hour emergency electrical fault finding.' } });
+    fireEvent.click(emergencySwitch);
+    fireEvent.click(screen.getByRole('button', { name: /Save details/i }));
+
+    await waitFor(() => {
+      expect(mocks.authFetch).toHaveBeenCalledWith(
+        '/api/tenants/tenant_123?XTransformPort=3000',
+        expect.objectContaining({
+          method: 'PUT',
+          body: JSON.stringify({
+            name: 'Grip Electric Ltd',
+            phone: '+447538729996',
+            email: 'admin@gripelectric.net',
+            industry: 'electrical',
+            city: 'Merstham, Redhill',
+            state: 'Surrey',
+            postalCode: 'RH1 3AL',
+            country: 'US',
+            address: '121 London Road North, Merstham',
+            description: '24-hour emergency electrical fault finding.',
+            emergencyServiceAvailable: true,
+            website: 'https://gripelectric.net/',
           }),
         }),
       );

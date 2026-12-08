@@ -45,6 +45,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
 import {
   Select,
   SelectContent,
@@ -74,9 +76,25 @@ interface TenantSnapshot {
   phone: string | null;
   email: string | null;
   city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  country: string | null;
+  address: string | null;
+  description: string | null;
+  emergencyServiceAvailable: boolean;
   website: string | null;
   marketplaceOptIn: boolean;
 }
+
+const COUNTRY_OPTIONS = [
+  { code: 'US', label: 'United States' },
+  { code: 'GB', label: 'United Kingdom' },
+  { code: 'CA', label: 'Canada' },
+  { code: 'AU', label: 'Australia' },
+  { code: 'IN', label: 'India' },
+  { code: 'NZ', label: 'New Zealand' },
+  { code: 'IE', label: 'Ireland' },
+];
 
 export interface ListingProviderDashboardProps {
   hideHeader?: boolean;
@@ -120,6 +138,12 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
         phone: data.phone || null,
         email: data.email || null,
         city: data.city || null,
+        state: data.state || null,
+        postalCode: data.postalCode || null,
+        country: data.country || null,
+        address: data.address || null,
+        description: data.description || null,
+        emergencyServiceAvailable: Boolean(data.emergencyServiceAvailable),
         website: data.website || null,
         marketplaceOptIn: data.marketplaceOptIn ?? true,
       });
@@ -203,15 +227,21 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
           ) : tenantSnap ? (
             <>
               <BusinessDetailsCard
-                key={
-                  tenantSnap.id +
-                  tenantSnap.name +
-                  tenantSnap.phone +
-                  tenantSnap.email +
-                  tenantSnap.industry +
-                  (tenantSnap.city || '') +
-                  (tenantSnap.website || '')
-                }
+                key={[
+                  tenantSnap.id,
+                  tenantSnap.name,
+                  tenantSnap.phone,
+                  tenantSnap.email,
+                  tenantSnap.industry,
+                  tenantSnap.city || '',
+                  tenantSnap.state || '',
+                  tenantSnap.postalCode || '',
+                  tenantSnap.country || '',
+                  tenantSnap.address || '',
+                  tenantSnap.description || '',
+                  String(tenantSnap.emergencyServiceAvailable),
+                  tenantSnap.website || '',
+                ].join('|')}
                 tenant={tenantSnap}
                 onSaved={loadSnapshot}
               />
@@ -220,6 +250,7 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
                 industry={tenantSnap.industry || ''}
                 slug={tenantSnap.slug}
                 onSaved={loadSnapshot}
+                isListingOnly
               />
             </>
           ) : (
@@ -300,6 +331,14 @@ function BusinessDetailsCard({
   const [email, setEmail] = useState(tenant.email || '');
   const [industry, setIndustry] = useState(tenant.industry || '');
   const [city, setCity] = useState(tenant.city || '');
+  const [state, setState] = useState(tenant.state || '');
+  const [postalCode, setPostalCode] = useState(tenant.postalCode || '');
+  const [country, setCountry] = useState(tenant.country || 'US');
+  const [address, setAddress] = useState(tenant.address || '');
+  const [description, setDescription] = useState(tenant.description || '');
+  const [emergencyServiceAvailable, setEmergencyServiceAvailable] = useState(
+    Boolean(tenant.emergencyServiceAvailable),
+  );
   const [website, setWebsite] = useState(tenant.website || '');
 
   const industriesByVertical = (() => {
@@ -332,6 +371,12 @@ function BusinessDetailsCard({
           email: email.trim() || undefined,
           industry,
           city: city.trim() || null,
+          state: state.trim() || null,
+          postalCode: postalCode.trim() || null,
+          country: country.trim() || 'US',
+          address: address.trim() || null,
+          description: description.trim() || null,
+          emergencyServiceAvailable,
           website: normalizedWebsite,
         }),
       });
@@ -463,6 +508,86 @@ function BusinessDetailsCard({
                 placeholder="https://example.com"
               />
             </div>
+          </div>
+
+          {/* Street Address */}
+          <div className="space-y-1.5">
+            <Label htmlFor="lpd-address">Street Address</Label>
+            <Input
+              id="lpd-address"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="e.g. 121 London Road North, Merstham"
+            />
+          </div>
+
+          {/* Region / State, Postal Code, Country */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="lpd-state">County / State / Region</Label>
+              <Input
+                id="lpd-state"
+                value={state}
+                onChange={(e) => setState(e.target.value)}
+                placeholder="e.g. Surrey or TX"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="lpd-postal-code">Postal / ZIP Code</Label>
+              <Input
+                id="lpd-postal-code"
+                value={postalCode}
+                onChange={(e) => setPostalCode(e.target.value)}
+                placeholder="e.g. RH1 3AL"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="lpd-country">Country</Label>
+              <Select value={country} onValueChange={setCountry}>
+                <SelectTrigger id="lpd-country">
+                  <SelectValue placeholder="Select country" />
+                </SelectTrigger>
+                <SelectContent>
+                  {COUNTRY_OPTIONS.map((c) => (
+                    <SelectItem key={c.code} value={c.code}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                  {country && !COUNTRY_OPTIONS.some((c) => c.code === country) && (
+                    <SelectItem value={country}>{country}</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          {/* About / Business Description */}
+          <div className="space-y-1.5">
+            <Label htmlFor="lpd-description">About / Business Description</Label>
+            <Textarea
+              id="lpd-description"
+              rows={4}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Describe your services, areas served, qualifications, and pricing transparency..."
+            />
+          </div>
+
+          {/* Emergency Service Toggle */}
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-muted/20 p-3.5">
+            <div className="space-y-0.5">
+              <Label htmlFor="lpd-emergency" className="text-sm font-medium cursor-pointer">
+                24-Hour / Emergency Service Available
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Displays emergency availability in Quick Facts on your public listing.
+              </p>
+            </div>
+            <Switch
+              id="lpd-emergency"
+              checked={emergencyServiceAvailable}
+              onCheckedChange={setEmergencyServiceAvailable}
+            />
           </div>
 
           {/* Save */}

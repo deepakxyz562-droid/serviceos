@@ -100,6 +100,7 @@ interface Props {
   industry: string;
   slug: string;
   onSaved?: () => void;
+  isListingOnly?: boolean;
 }
 
 const DAY_LABELS: Record<string, string> = {
@@ -107,7 +108,7 @@ const DAY_LABELS: Record<string, string> = {
   friday: 'Fri', saturday: 'Sat', sunday: 'Sun',
 };
 
-export function PublicHubTab({ tenantId, industry, slug, onSaved }: Props) {
+export function PublicHubTab({ tenantId, industry, slug, onSaved, isListingOnly = false }: Props) {
   const [form, setForm] = useState<HubForm>({
     publicProfileEnabled: false,
     marketplaceOptIn: false,
@@ -476,7 +477,7 @@ export function PublicHubTab({ tenantId, industry, slug, onSaved }: Props) {
               <CardTitle className="text-sm font-bold">Business Information (Inherited)</CardTitle>
             </div>
             <span className="text-xs text-muted-foreground">
-              Source of Truth: <strong>Company Information</strong>
+              Source of Truth: <strong>{isListingOnly ? 'Business details above' : 'Company Information'}</strong>
             </span>
           </div>
         </CardHeader>
@@ -505,7 +506,11 @@ export function PublicHubTab({ tenantId, industry, slug, onSaved }: Props) {
           </div>
           <p className="text-[11px] text-muted-foreground pt-1 flex items-center gap-1.5">
             <FileCheck className="size-3.5 text-emerald-600 shrink-0" />
-            To update your business name, tagline, description, or physical address, edit your <strong>Company Information</strong> tab.
+            {isListingOnly ? (
+              <>To update your business name, description, region/country, or physical address, use the <strong>Business details</strong> form above.</>
+            ) : (
+              <>To update your business name, tagline, description, or physical address, edit your <strong>Company Information</strong> tab.</>
+            )}
           </p>
         </CardContent>
       </Card>
@@ -528,7 +533,7 @@ export function PublicHubTab({ tenantId, industry, slug, onSaved }: Props) {
           <div className="flex items-center gap-2 text-xs bg-muted/40 p-2.5 rounded-lg border border-border">
             <MapPin className="size-3.5 text-emerald-600 shrink-0" />
             <span>
-              Primary Base: <strong>{form.city || 'City'}, {form.state || 'State'} ({inheritedData.country})</strong> — automatically synced from Company Address.
+              Primary Base: <strong>{form.city || 'City'}, {form.state || 'State'} ({inheritedData.country})</strong> — automatically synced from {isListingOnly ? 'Business details above' : 'Company Address'}.
             </span>
           </div>
 

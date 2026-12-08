@@ -362,7 +362,15 @@ export function AppHeader({ onLogout }: AppHeaderProps) {
     setCurrentView('notifications');
   }, [setCurrentView]);
 
-  const goSettings = useCallback(() => setCurrentView('settings'), [setCurrentView]);
+  const isListingOnlyUser =
+    !auth.user?.isSuperAdmin &&
+    auth.user?.role !== 'superadmin' &&
+    ((auth.tenant as any)?.signupMode === 'listing_only' ||
+      (auth.tenant as any)?.listingTier === 'claimed_free');
+  const goSettings = useCallback(
+    () => setCurrentView(isListingOnlyUser ? 'marketplaceDashboard' : 'settings'),
+    [isListingOnlyUser, setCurrentView],
+  );
   const goCredentials = useCallback(() => setCurrentView('credentials'), [setCurrentView]);
 
   const handleInstallClick = useCallback(async () => {
@@ -726,16 +734,20 @@ export function AppHeader({ onLogout }: AppHeaderProps) {
             <DropdownMenuSeparator />
             <DropdownMenuItem className="cursor-pointer gap-2" onClick={goSettings}>
               <User className="size-4" />
-              Profile
+              {isListingOnlyUser ? 'My Listing' : 'Profile'}
             </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer gap-2" onClick={goCredentials}>
-              <Key className="size-4" />
-              API Keys
-            </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer gap-2" onClick={goSettings}>
-              <Settings className="size-4" />
-              Settings
-            </DropdownMenuItem>
+            {!isListingOnlyUser && (
+              <>
+                <DropdownMenuItem className="cursor-pointer gap-2" onClick={goCredentials}>
+                  <Key className="size-4" />
+                  API Keys
+                </DropdownMenuItem>
+                <DropdownMenuItem className="cursor-pointer gap-2" onClick={goSettings}>
+                  <Settings className="size-4" />
+                  Settings
+                </DropdownMenuItem>
+              </>
+            )}
             <DropdownMenuItem className="cursor-pointer gap-2" onClick={handleToggleTheme}>
               {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
               {isDark ? 'Light mode' : 'Dark mode'}
