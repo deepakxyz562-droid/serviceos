@@ -96,7 +96,7 @@ const CREEM_TEST_BASE_URL = 'https://test-api.creem.io';
 /**
  * BGOS International USD plan catalog for Creem checkout.
  * Kept strictly separate from CRM `db.plan` rows ($29/$79/$149) so BGOS
- * international users are billed at BGOS USD prices ($9/$29/$79).
+ * international users are billed at BGOS USD prices ($16/$29/$79).
  */
 export const BGOS_CREEM_PLANS: Record<
   string,
@@ -110,9 +110,9 @@ export const BGOS_CREEM_PLANS: Record<
 > = {
   bgos_starter: {
     name: 'BGOS Starter',
-    description: 'BGOS Starter — Google Business OS plan for solo local businesses ($9/mo)',
-    monthlyPrice: 9,
-    yearlyPrice: 90,
+    description: 'BGOS Starter — Google Business OS plan for solo local businesses ($16/mo)',
+    monthlyPrice: 16,
+    yearlyPrice: 160,
     currency: 'USD',
   },
   bgos_growth: {
@@ -939,7 +939,7 @@ export async function createAllCreemProducts(): Promise<CreateAllProductsResult>
     }
   }
 
-  // ── BGOS International USD plans ($9 / $29 / $79) ────────────────────────
+  // ── BGOS International USD plans ($16 / $29 / $79) ───────────────────────
   for (const [planCode, bgosPlan] of Object.entries(BGOS_CREEM_PLANS)) {
     for (const cycle of ['monthly', 'yearly'] as const) {
       const price = cycle === 'yearly' ? bgosPlan.yearlyPrice : bgosPlan.monthlyPrice;

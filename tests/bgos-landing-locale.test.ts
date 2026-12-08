@@ -114,4 +114,17 @@ describe('BGOS landing internationalization & Google Play trial links', () => {
     expect(shellSource).toContain('buildBgosPlayStoreTrialUrl');
     expect(shellSource).not.toMatch(/href="\/\?auth=login"[^>]*>\s*Start Free Trial/);
   });
+
+  it('keeps Creem BGOS Starter international pricing aligned at $16/mo ($160/yr)', async () => {
+    const { BGOS_CREEM_PLANS } = await import('@/lib/creem');
+    expect(BGOS_CREEM_PLANS.bgos_starter).toEqual(
+      expect.objectContaining({
+        monthlyPrice: 16,
+        yearlyPrice: 160,
+        currency: 'USD',
+      }),
+    );
+    expect(BGOS_CREEM_PLANS.bgos_growth?.monthlyPrice).toBe(29);
+    expect(BGOS_CREEM_PLANS.bgos_business?.monthlyPrice).toBe(79);
+  });
 });
