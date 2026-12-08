@@ -174,7 +174,7 @@ export async function PATCH(
 
     const existing = await db.socialPost.findFirst({
       where: { id, tenantId },
-      select: { id: true, status: true, publishTargets: true, updatedAt: true },
+      select: { id: true, status: true, approvalStatus: true, gbpOfferData: true, publishTargets: true, updatedAt: true },
     });
     if (!existing) {
       return NextResponse.json({ error: 'Post not found.' }, { status: 404 });
@@ -186,6 +186,20 @@ export async function PATCH(
         {
           error: `Cannot edit a post with status '${existing.status}'.`,
         },
+        { status: 409 },
+      );
+    }
+
+    const existingOfferMeta = safeJsonObject(existing.gbpOfferData);
+    const currentApproval =
+      typeof existing.approvalStatus === 'string'
+        ? existing.approvalStatus
+        : typeof existingOfferMeta?.approvalStatus === 'string'
+          ? existingOfferMeta.approvalStatus
+          : null;
+    if (body.status === 'scheduled' && currentApproval === 'rejected') {
+      return NextResponse.json(
+        { error: 'Rejected posts must be approved before they can be scheduled.' },
         { status: 409 },
       );
     }
@@ -332,6 +346,18 @@ export async function DELETE(
       return NextResponse.json({ error: 'Post not found.' }, { status: 404 });
     }
 
+    // Cancel/tombstone FIRST so any in-flight cron/worker immediately aborts delivery
+    await db.socialPost
+      .updateMany({
+        where: { id, tenantId },
+        data: {
+          status: 'cancelled',
+          scheduledAt: null,
+          approvalStatus: 'rejected',
+        },
+      })
+      .catch(() => null);
+
     // If post was published to Google Business Profile, delete it from Google Maps & Search
     let deletedFromGoogle = false;
     try {
@@ -349,16 +375,21 @@ export async function DELETE(
       }
     } catch {}
 
-    // Hard-delete post from database
-    try {
-      await db.socialPost.delete({ where: { id } });
-    } catch {
-      // Fallback to cancelled if referenced by other foreign tables
-      await db.socialPost.update({
-        where: { id },
-        data: { status: 'cancelled' },
-      }).catch(() => null);
+    // Keep cancelled tombstone for deterministic `autopilot_*` daily posts so
+    // the 60s autopilot daemon does not recreate & republish the same day's post.
+    if (!id.startsWith('autopilot_')) {
+      try {
+        await db.socialPost.deleteMany({ where: { id, tenantId } });
+      } catch {
+        // Already cancelled above if referenced by foreign tables
+      }
     }
+
+    try {
+      const { cache } = await import('@/lib/cache');
+      cache.invalidateByPrefix(`social_photos:${tenantId}:`);
+      cache.invalidateByPrefix(`report_4tier:${tenantId}:`);
+    } catch {}
 
     await logActivity({
       tenantId,

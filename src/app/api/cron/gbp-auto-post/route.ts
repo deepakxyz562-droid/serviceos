@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { callAI } from '@/lib/ai-client';
-import { publishPost } from '@/lib/social/publisher';
+import { publishPost, resolvePostApprovalStatus } from '@/lib/social/publisher';
 import { logActivity } from '@/lib/activity-log';
 import { formatSeoKeywordsPromptSection, getTenantSeoContext } from '@/lib/gbp/seo-context';
 
@@ -131,16 +131,20 @@ Requirements:
       }
 
       // 3. Persist post record in database (text-only GBP update — photos are only
-      // attached when the tenant has real uploaded media in the photo drip queue)
-      const queuedPhotoPost = await db.socialPost.findFirst({
+      // attached when the tenant has approved uploaded media in the photo drip queue)
+      const queuedCandidates = await db.socialPost.findMany({
         where: {
           tenantId: tenant.id,
           status: 'scheduled',
           mediaUrls: { not: '[]' },
         },
         orderBy: { createdAt: 'asc' },
-        select: { id: true, mediaUrls: true },
+        take: 15,
+        select: { id: true, mediaUrls: true, approvalStatus: true, gbpOfferData: true },
       });
+      const queuedPhotoPost = queuedCandidates.find(
+        (p) => resolvePostApprovalStatus(p) === 'approved',
+      );
 
       let mediaUrls: string[] = [];
       if (queuedPhotoPost?.mediaUrls) {
@@ -162,6 +166,7 @@ Requirements:
           ]),
           gbpPostType: 'whats_new',
           status: 'scheduled',
+          approvalStatus: 'approved',
           createdById: 'system-gbp-autopost',
         },
       });

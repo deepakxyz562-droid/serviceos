@@ -986,12 +986,13 @@ export async function POST(request: NextRequest) {
             data: {
               tenantId: user.tenantId,
               status: 'scheduled',
+              approvalStatus: 'pending',
               content: caption,
               mediaUrls: JSON.stringify([itemPublicUrl]),
               publishTargets: JSON.stringify(tailTargets),
               scheduledAt: scheduledTime,
               gbpPostType: subPostType,
-              gbpOfferData: JSON.stringify(subMetaObj),
+              gbpOfferData: JSON.stringify({ ...subMetaObj, approvalStatus: 'pending' }),
               createdById: user.id || 'system',
             },
           });
@@ -1124,6 +1125,7 @@ export async function POST(request: NextRequest) {
           data: {
             tenantId: user.tenantId,
             status: 'scheduled',
+            approvalStatus: 'pending',
             content: caption,
             mediaUrls: JSON.stringify([publicItemUrl]),
             publishTargets: JSON.stringify(publishTargets),
@@ -1137,6 +1139,7 @@ export async function POST(request: NextRequest) {
               mediaFormat: mediaMetaObj.mediaFormat,
               timeZone: locale.timeZone,
               country: locale.country,
+              approvalStatus: 'pending',
               ...seoFields,
             }),
             createdById: user.id || 'system',
@@ -1353,9 +1356,10 @@ export async function PATCH(request: NextRequest) {
         data: {
           content: effectiveDescription,
           gbpPostType: effectivePostType,
-          gbpOfferData: JSON.stringify(baseMeta),
+          gbpOfferData: JSON.stringify({ ...baseMeta, approvalStatus: 'approved' }),
           publishTargets: JSON.stringify(resolvedPatchTargets),
           status: 'draft',
+          approvalStatus: 'approved',
           failureReason: null,
         },
       });
@@ -1518,21 +1522,37 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ success: true, id, deletedFromGoogle: true });
     }
 
-    // 2. Handle queued/published socialPost media row
-    const existing = await db.socialPost.findFirst({
+    // 2. Handle queued/published socialPost media row (supporting composite `<postId>-<idx>` queue IDs)
+    const selectFields = {
+      id: true,
+      gbpPostType: true,
+      gbpOfferData: true,
+      publishTargets: true,
+      designJson: true,
+      linkUrl: true,
+      mediaUrls: true,
+    } as const;
+    let existing = await db.socialPost.findFirst({
       where: { id, tenantId: user.tenantId },
-      select: {
-        id: true,
-        gbpPostType: true,
-        gbpOfferData: true,
-        publishTargets: true,
-        designJson: true,
-        linkUrl: true,
-        mediaUrls: true,
-      },
+      select: selectFields,
     });
+    if (!existing && /-\d+$/.test(id)) {
+      const parentId = id.replace(/-\d+$/, '');
+      existing = await db.socialPost.findFirst({
+        where: { id: parentId, tenantId: user.tenantId },
+        select: selectFields,
+      });
+    }
 
     if (existing) {
+      // Cancel/tombstone first so due-publisher/in-flight worker immediately aborts
+      await db.socialPost
+        .updateMany({
+          where: { id: existing.id, tenantId: user.tenantId },
+          data: { status: 'cancelled', scheduledAt: null, approvalStatus: 'rejected' },
+        })
+        .catch(() => null);
+
       try {
         const targets =
           typeof existing.publishTargets === 'string'
@@ -1550,7 +1570,9 @@ export async function DELETE(request: NextRequest) {
         }
       } catch {}
 
-      await db.socialPost.delete({ where: { id: existing.id } });
+      await db.socialPost
+        .deleteMany({ where: { id: existing.id, tenantId: user.tenantId } })
+        .catch(() => null);
       cache.invalidateByPrefix(`social_photos:${user.tenantId}:`);
       cache.invalidateByPrefix(`report_4tier:${user.tenantId}:`);
       return NextResponse.json({ success: true, id: existing.id });

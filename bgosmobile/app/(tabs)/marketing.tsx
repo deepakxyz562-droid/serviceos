@@ -1985,14 +1985,15 @@ export default function MarketingScreen() {
               isPreRendered: false,
               design: design,
               status: 'scheduled',
+              approvalStatus: 'pending',
               scheduledAt: postDate.toISOString(),
             },
           });
         }
-        setSuccessNotice(`${daysToSchedule}-day campaign scheduled successfully!`);
+        setSuccessNotice(`${daysToSchedule}-day campaign scheduled (awaiting approval in Posts).`);
         Alert.alert(
-          'Campaign Scheduled',
-          `Successfully scheduled ${daysToSchedule} daily posts across your selected channels!`
+          'Campaign Queued for Approval',
+          `Created ${daysToSchedule} scheduled posts in Pending Approval. Review and tap Approve in Posts before they publish.`
         );
         setActiveMode('posts');
       } catch (err: any) {
@@ -2033,6 +2034,7 @@ export default function MarketingScreen() {
       expectedUpdatedAt: designRevision,
       ...(status !== 'draft' && editingDesignId ? { draftId: editingDesignId } : {}),
       status,
+      ...(status === 'scheduled' ? { approvalStatus: 'pending' } : {}),
       gbpPostType: 'offer',
       ...(scheduledAt ? { scheduledAt } : {}),
       gbpOfferData: {
@@ -2062,7 +2064,7 @@ export default function MarketingScreen() {
         status === 'published'
           ? 'Post queued for publishing. Check Posts for delivery status.'
           : status === 'scheduled'
-          ? 'Post scheduled successfully!'
+          ? 'Post scheduled (awaiting your approval in Posts before publishing).'
           : 'Draft saved in your Posts Library.'
       );
       setBoardRefresh((k) => k + 1);
@@ -3637,13 +3639,19 @@ export default function MarketingScreen() {
                                                   text: 'Delete',
                                                   style: 'destructive',
                                                   onPress: async () => {
-                                                    setLocalAiPosts((prev) => prev.filter((p) => p.id !== item.id));
-                                                    if (pid && !pid.startsWith('ai_post_') && !pid.startsWith('up-')) {
-                                                      try {
+                                                    try {
+                                                      if (pid && !pid.startsWith('ai_post_') && !pid.startsWith('up-')) {
                                                         await apiRequest(`/api/social/posts/${pid}`, { method: 'DELETE' });
-                                                      } catch (err) {
-                                                        console.warn('[marketing] AI post delete error:', err);
                                                       }
+                                                      setLocalAiPosts((prev) => prev.filter((p) => p.id !== item.id));
+                                                      setBoardRefresh((k) => k + 1);
+                                                    } catch (err) {
+                                                      Alert.alert(
+                                                        'Delete Failed',
+                                                        err instanceof Error
+                                                          ? err.message
+                                                          : 'Could not delete post from server. Please try again.',
+                                                      );
                                                     }
                                                   },
                                                 },

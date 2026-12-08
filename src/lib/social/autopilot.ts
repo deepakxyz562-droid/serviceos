@@ -220,6 +220,9 @@ export async function generateDailyAutopilotPost(
     const postId='autopilot_'+createHash('sha256').update(`${tenantId}:${slot.date}`).digest('hex');
     const prior=await db.socialPost.findUnique({where:{id:postId}});
     if (prior) {
+      if (prior.status === 'cancelled') {
+        return { success: true, postId };
+      }
       if (prior.status === 'published') {
         if (!config.lastRunAt || localPostingSlot(new Date(config.lastRunAt),config.timeZone).date !== slot.date) {
           await saveTenantAutopilotConfig(tenantId,{
@@ -398,6 +401,7 @@ Requirements:
         designJson: postDesignJson,
         publishTargets: JSON.stringify(publishTargets),
         status: 'scheduled',
+        approvalStatus: 'approved',
         gbpPostType: 'whats_new',
         createdById: actorId,
         scheduledAt: new Date(),

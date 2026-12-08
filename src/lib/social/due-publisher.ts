@@ -1,24 +1,25 @@
 /**
  * Due Scheduled Social Post Dispatcher
  * -------------------------------------
- * Finds all SocialPost rows whose `status === 'scheduled'` and `scheduledAt <= now`
- * and dispatches each via `publishPost()`. Also safely reconciles any stale
- * `'publishing'` rows whose worker process exited before touching external APIs.
- *
- * Shared by:
- *   - In-process 60s autopilot daemon (`src/lib/social/autopilot-worker-daemon.ts`)
- *   - `GET/POST /api/social/publish-due`
- *   - `GET/POST /api/cron/social-autopilot` (first page)
+ * Finds all SocialPost rows whose `status === 'scheduled'`, `scheduledAt <= now`,
+ * AND whose approval status is explicitly `'approved'` (`isEligibleForDuePublish`)
+ * and dispatches each via `publishPost(id, { requireApproved: true })`.
+ * Also safely reconciles stale `'publishing'` rows (only when approved).
  */
 
 import { db } from '@/lib/db';
-import { publishPost } from '@/lib/social/publisher';
+import {
+  isEligibleForDuePublish,
+  publishPost,
+  resolvePostApprovalStatus,
+} from '@/lib/social/publisher';
 
 export interface DuePublishSummary {
   processed: number;
   succeeded: number;
   failed: number;
   recoveredStale: number;
+  skippedUnapproved: number;
   errors: Array<{ postId: string; error: string }>;
 }
 
@@ -32,7 +33,7 @@ export async function publishDueSocialPosts(options?: {
   const staleMinutes = Math.max(5, options?.stalePublishingMinutes ?? 15);
 
   if (typeof (db as any).socialPost?.findMany !== 'function') {
-    return { processed: 0, succeeded: 0, failed: 0, recoveredStale: 0, errors: [] };
+    return { processed: 0, succeeded: 0, failed: 0, recoveredStale: 0, skippedUnapproved: 0, errors: [] };
   }
 
   let recoveredStale = 0;
@@ -45,7 +46,7 @@ export async function publishDueSocialPosts(options?: {
         status: 'publishing',
         updatedAt: { lte: staleCutoff },
       },
-      select: { id: true, publishTargets: true },
+      select: { id: true, status: true, approvalStatus: true, gbpOfferData: true, publishTargets: true },
       take: 25,
     });
 
@@ -59,8 +60,9 @@ export async function publishDueSocialPosts(options?: {
       const hasInFlightOrDelivered = targets.some(
         (t) => t?.status === 'published' || t?.status === 'publishing',
       );
+      const approval = resolvePostApprovalStatus(stuck);
 
-      if (!hasInFlightOrDelivered) {
+      if (!hasInFlightOrDelivered && approval === 'approved') {
         const reset = await db.socialPost.updateMany({
           where: { id: stuck.id, status: 'publishing' },
           data: { status: 'scheduled' },
@@ -71,7 +73,10 @@ export async function publishDueSocialPosts(options?: {
           where: { id: stuck.id, status: 'publishing' },
           data: {
             status: 'failed',
-            failureReason: 'Delivery interrupted mid-flight; check connected channels before retrying.',
+            failureReason:
+              approval !== 'approved'
+                ? 'Blocked unapproved publishing attempt; awaiting owner approval.'
+                : 'Delivery interrupted mid-flight; check connected channels before retrying.',
           },
         });
       }
@@ -83,19 +88,37 @@ export async function publishDueSocialPosts(options?: {
     );
   }
 
-  // 2. Find all due scheduled posts.
-  const duePosts = await db.socialPost.findMany({
+  // 2. Find due scheduled posts and enforce explicit approval in JS (safe even if DB skips approvalStatus filter).
+  const candidateDuePosts = await db.socialPost.findMany({
     where: {
       status: 'scheduled',
       scheduledAt: { lte: now },
     },
-    select: { id: true, tenantId: true },
+    select: {
+      id: true,
+      tenantId: true,
+      status: true,
+      approvalStatus: true,
+      gbpOfferData: true,
+    },
     orderBy: { scheduledAt: 'asc' },
-    take: limit,
+    take: Math.min(250, limit * 3),
   });
 
+  const duePosts = candidateDuePosts
+    .filter((p) => isEligibleForDuePublish(p))
+    .slice(0, limit);
+  const skippedUnapproved = candidateDuePosts.length - duePosts.length;
+
   if (duePosts.length === 0) {
-    return { processed: 0, succeeded: 0, failed: 0, recoveredStale, errors: [] };
+    return {
+      processed: 0,
+      succeeded: 0,
+      failed: 0,
+      recoveredStale,
+      skippedUnapproved,
+      errors: [],
+    };
   }
 
   // 3. Publish sequentially to respect external API rate limits and isolate failures.
@@ -105,12 +128,16 @@ export async function publishDueSocialPosts(options?: {
 
   for (const post of duePosts) {
     try {
-      await publishPost(post.id);
+      await publishPost(post.id, { requireApproved: true });
       const updated = await db.socialPost.findUnique({
         where: { id: post.id },
         select: { status: true, failureReason: true },
       });
-      if (updated?.status === 'failed') {
+      if (!updated || updated.status === 'cancelled') {
+        // Post was deleted/cancelled while queued in this batch
+        continue;
+      }
+      if (updated.status === 'failed') {
         failed++;
         errors.push({
           postId: post.id,
@@ -133,6 +160,7 @@ export async function publishDueSocialPosts(options?: {
     succeeded,
     failed,
     recoveredStale,
+    skippedUnapproved,
     errors: errors.slice(0, 10),
   };
 }

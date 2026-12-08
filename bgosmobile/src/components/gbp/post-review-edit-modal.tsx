@@ -200,6 +200,7 @@ export function PostReviewEditModal({
           mediaUrls: imageUrl ? [imageUrl] : [],
           publishTargets: [{ platform: 'googlebusiness' }],
           status: 'scheduled',
+          approvalStatus: 'pending',
           scheduledAt: tomorrow.toISOString(),
           gbpPostType: gbpType,
           gbpCta: {
@@ -209,7 +210,7 @@ export function PostReviewEditModal({
         }),
       });
 
-      Alert.alert('Post Scheduled! 📅', 'Post scheduled for publishing at optimal peak search hours.', [
+      Alert.alert('Queued for Approval 📅', 'Post scheduled and placed in Pending Approval. Tap Approve before publishing.', [
         {
           text: 'Done',
           onPress: () => {

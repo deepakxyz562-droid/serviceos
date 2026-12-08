@@ -609,6 +609,18 @@ export async function POST(request: NextRequest) {
     const effectivePublishNow = publishNow && !isAutoScheduled;
     const initialStatus = effectivePublishNow ? 'scheduled' : (isAutoScheduled ? 'scheduled' : requestedStatus);
 
+    // Enforce approval on scheduled queue posts:
+    // - Explicit owner approval ('approved') allows cron publishing once due.
+    // - Scheduled or rate-limited auto-scheduled posts without explicit approval default to 'pending'.
+    const resolvedCreateApproval =
+      initialStatus === 'scheduled' && !effectivePublishNow
+        ? body.approvalStatus === 'approved'
+          ? 'approved'
+          : body.approvalStatus === 'rejected'
+            ? 'rejected'
+            : 'pending'
+        : body.approvalStatus || null;
+
     // Build the initial publishTargets JSON (all targets 'pending').
     const publishTargets: PublishTarget[] = body.targets.map((t) => ({
       platform: t.platform,
@@ -620,8 +632,8 @@ export async function POST(request: NextRequest) {
     if (body.gbpActionType) {
       offerData.actionType = body.gbpActionType;
     }
-    if (body.approvalStatus) {
-      offerData.approvalStatus = body.approvalStatus;
+    if (resolvedCreateApproval) {
+      offerData.approvalStatus = resolvedCreateApproval;
     }
 
     // Ensure media URLs are absolute public URLs for external adapters (GBP, FB, IG)
@@ -660,7 +672,7 @@ export async function POST(request: NextRequest) {
         ...(requestId ? { id: requestId } : {}),
         tenantId,
         status: initialStatus,
-        approvalStatus: body.approvalStatus || null,
+        approvalStatus: resolvedCreateApproval,
         content: content,
         designJson: design ? JSON.stringify(design) : null,
         mediaUrls: JSON.stringify(body.mediaUrls || []),

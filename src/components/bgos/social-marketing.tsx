@@ -2823,6 +2823,7 @@ export function SocialMediaView({
         body: JSON.stringify({
           content: contentForPost,
           status: 'scheduled',
+          approvalStatus: 'approved',
           scheduledAt: schedDate.toISOString(),
           targets: [{ platform: matching.platform, socialAccountId: matching.id }],
         }),
@@ -3443,6 +3444,7 @@ export function SocialMediaView({
           content: googlePostContent.trim(),
           targets: [{ platform: 'googlebusiness', socialAccountId: gbpAccount.id }],
           status: scheduled ? 'scheduled' : 'published',
+          ...(scheduled ? { approvalStatus: 'approved' } : {}),
           scheduledAt: scheduled ? schedDate.toISOString() : undefined,
         }),
       });

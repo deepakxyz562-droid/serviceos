@@ -226,7 +226,55 @@ export function toPublishParams(
  * not-found / already-publishing / no-targets so the caller (cron or
  * manual publish button) doesn't crash.
  */
-export async function publishPost(postId: string): Promise<void> {
+export type ResolvedPostApprovalStatus = 'pending' | 'approved' | 'rejected' | null;
+
+/**
+ * Resolve post approvalStatus from both top-level `approvalStatus` column and
+ * `gbpOfferData.approvalStatus` JSON fallback.
+ */
+export function resolvePostApprovalStatus(post: {
+  approvalStatus?: unknown;
+  gbpOfferData?: unknown;
+}): ResolvedPostApprovalStatus {
+  const top =
+    typeof post.approvalStatus === 'string' ? post.approvalStatus.trim().toLowerCase() : '';
+  if (top === 'pending' || top === 'approved' || top === 'rejected') {
+    return top;
+  }
+  if (post.gbpOfferData) {
+    try {
+      const parsed =
+        typeof post.gbpOfferData === 'string'
+          ? JSON.parse(post.gbpOfferData)
+          : post.gbpOfferData;
+      if (parsed && typeof parsed === 'object') {
+        const nested = String((parsed as Record<string, unknown>).approvalStatus || '')
+          .trim()
+          .toLowerCase();
+        if (nested === 'pending' || nested === 'approved' || nested === 'rejected') {
+          return nested;
+        }
+      }
+    } catch {
+      // ignore malformed gbpOfferData
+    }
+  }
+  return null;
+}
+
+export function isEligibleForDuePublish(post: {
+  status?: unknown;
+  approvalStatus?: unknown;
+  gbpOfferData?: unknown;
+}): boolean {
+  if (post.status !== 'scheduled') return false;
+  return resolvePostApprovalStatus(post) === 'approved';
+}
+
+export async function publishPost(
+  postId: string,
+  options?: { requireApproved?: boolean },
+): Promise<void> {
   let post;
   try {
     post = await db.socialPost.findUnique({
@@ -235,6 +283,7 @@ export async function publishPost(postId: string): Promise<void> {
         id: true,
         tenantId: true,
         status: true,
+        approvalStatus: true,
         scheduledAt: true,
         content: true,
         mediaUrls: true,
@@ -256,19 +305,30 @@ export async function publishPost(postId: string): Promise<void> {
     return;
   }
 
-  // Guard: only publish drafts/scheduled. Don't republish 'published' posts
-  // (avoids duplicate external posts if the cron fires twice or the user
-  // clicks "Publish now" on an already-published draft).
+  // Guard: never publish cancelled/deleted, already-published, or non-publishable statuses
   if (!['draft', 'scheduled', 'failed', 'partial'].includes(post.status)) {
     console.warn(
-      `[social/publisher] Post ${postId} has status '${post.status}' — skipping (only draft/scheduled/failed/partial can be published).`,
+      `[social/publisher] Post ${postId} has status '${post.status}' — skipping.`,
+    );
+    return;
+  }
+
+  const resolvedApproval = resolvePostApprovalStatus(post);
+  if (resolvedApproval === 'pending' || resolvedApproval === 'rejected') {
+    console.warn(
+      `[social/publisher] Post ${postId} has approvalStatus '${resolvedApproval}' — refusing to publish without owner approval.`,
+    );
+    return;
+  }
+  if (options?.requireApproved && resolvedApproval !== 'approved') {
+    console.warn(
+      `[social/publisher] Post ${postId} is not explicitly approved (approvalStatus=${String(resolvedApproval)}) — skipping due publish.`,
     );
     return;
   }
 
   // Atomically claim the post (status → 'publishing'). If another worker
-  // already flipped it, the update will succeed but the row's previous
-  // status won't match — we use a conditional update to detect the race.
+  // already flipped it or user deleted/cancelled it, count is 0.
   try {
     const updated = await db.socialPost.updateMany({
       where: { id: postId, status: post.status },
@@ -276,7 +336,7 @@ export async function publishPost(postId: string): Promise<void> {
     });
     if (updated.count === 0) {
       console.warn(
-        `[social/publisher] Post ${postId} was claimed by another worker — skipping.`,
+        `[social/publisher] Post ${postId} was claimed, cancelled, or deleted — skipping.`,
       );
       return;
     }
@@ -384,13 +444,37 @@ export async function publishPost(postId: string): Promise<void> {
   // Checkpoint each result before another external delivery. If persistence fails,
   // leave the post publishing so recovery cannot blindly duplicate a delivery.
   const results = [...targets];
-  for (let i=0;i<results.length;i++) {
+  for (let i = 0; i < results.length; i++) {
     if (results[i].status === 'published') continue;
-    results[i] = await publishSingleTarget(postId,post.tenantId,results[i],publishParams);
+    // Abort immediately if the post was deleted or cancelled mid-flight
+    const latestCheck = await db.socialPost
+      .findUnique({
+        where: { id: postId },
+        select: { id: true, status: true, approvalStatus: true, gbpOfferData: true },
+      })
+      .catch(() => null);
+    if (!latestCheck || latestCheck.status !== 'publishing') {
+      console.warn(
+        `[social/publisher] Aborting delivery for post ${postId} — post was deleted or status changed (${latestCheck?.status ?? 'missing'}).`,
+      );
+      return;
+    }
+    const latestApproval = resolvePostApprovalStatus(latestCheck);
+    if (latestApproval === 'pending' || latestApproval === 'rejected') {
+      console.warn(
+        `[social/publisher] Aborting delivery for post ${postId} — approval revoked (${latestApproval}).`,
+      );
+      return;
+    }
+
+    results[i] = await publishSingleTarget(postId, post.tenantId, results[i], publishParams);
     try {
-      await db.socialPost.update({where:{id:postId},data:{publishTargets:JSON.stringify(results)}});
+      await db.socialPost.updateMany({
+        where: { id: postId, status: 'publishing' },
+        data: { publishTargets: JSON.stringify(results) },
+      });
     } catch (error) {
-      console.error('[social/publisher] Delivery checkpoint failed; reconciliation required',error);
+      console.error('[social/publisher] Delivery checkpoint failed; reconciliation required', error);
       return;
     }
   }
@@ -629,6 +713,21 @@ async function publishSingleTarget(
       }
     }
 
+    // Pre-flight DB check right before external adapter call to prevent post-after-delete races
+    const stillActive = await db.socialPost
+      .findUnique({
+        where: { id: postId },
+        select: { id: true, status: true, approvalStatus: true, gbpOfferData: true },
+      })
+      .catch(() => null);
+    if (!stillActive || stillActive.status !== 'publishing') {
+      throw new Error('Post was cancelled or deleted before delivery.');
+    }
+    const checkApproval = resolvePostApprovalStatus(stillActive);
+    if (checkApproval === 'pending' || checkApproval === 'rejected') {
+      throw new Error('Post approval was revoked before delivery.');
+    }
+
     const result = await adapter.publish(refreshedAccount, effectiveParams);
 
     updated.externalPostId = result.externalPostId;
@@ -675,8 +774,8 @@ async function finalizePost(
   const status = explicitStatus ?? (successCount === 0 ? 'failed' : successCount === results.length ? 'published' : 'partial');
 
   try {
-    await db.socialPost.update({
-      where: { id: postId },
+    await db.socialPost.updateMany({
+      where: { id: postId, status: 'publishing' },
       data: {
         status,
         publishTargets: JSON.stringify(results),
@@ -691,8 +790,8 @@ async function finalizePost(
     );
     // Last resort: at least flip status so the post isn't stuck in 'publishing'.
     try {
-      await db.socialPost.update({
-        where: { id: postId },
+      await db.socialPost.updateMany({
+        where: { id: postId, status: 'publishing' },
         data: { status: 'failed', failureReason: `Finalize failed: ${err}` },
       });
     } catch {
@@ -867,6 +966,11 @@ async function notifyScheduledPostCompleted(params: {
           : `Could not publish "${cleanSnippet}": ${(params.failureReason || 'Check connected channels').slice(0, 110)}`;
     }
 
+    const isGbpReview =
+      Boolean(
+        gbpTarget &&
+          (gbpTarget as { moderationState?: string }).moderationState === 'PENDING',
+      );
     const metadataJson = JSON.stringify({
       postId: params.postId,
       status: params.finalStatus,

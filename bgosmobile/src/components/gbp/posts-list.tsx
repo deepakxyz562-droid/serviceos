@@ -1111,6 +1111,7 @@ export function PostDetailModal({
             mediaUrls: mediaPayload,
             platforms: selectedPlatforms,
             status: 'scheduled',
+            approvalStatus: 'pending',
             scheduledAt: tomorrow.toISOString(),
             gbpPostType: gbpType,
             ...(ctaPayload ? { gbpCta: ctaPayload } : {}),
@@ -1119,10 +1120,13 @@ export function PostDetailModal({
         if (res?.error) throw new Error(res.error);
       }
 
+      const needsApproval = !isPersistedPost || post.approvalStatus !== 'approved';
       const channelNames = selectedPlatforms.map((p) => getPlatformMeta(p).shortLabel).join(', ');
       Alert.alert(
-        'Post Scheduled',
-        `Scheduled for ${tomorrow.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} across ${channelNames}.`,
+        needsApproval ? 'Scheduled in Pending Approval' : 'Post Scheduled',
+        needsApproval
+          ? `Scheduled for ${tomorrow.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} across ${channelNames}. Tap Approve in Posts before it publishes.`
+          : `Scheduled for ${tomorrow.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} across ${channelNames}.`,
         [
           {
             text: 'Done',
@@ -2056,7 +2060,7 @@ export function PostsBoard({
             key={post.id}
             post={post}
             onPress={() => setInspectPost(post)}
-            showApprovalActions={pill === 'pending'}
+            showApprovalActions={pill === 'pending' || post.approvalStatus === 'pending'}
             approveBusy={busyId === post.id}
             rejectBusy={busyId === post.id}
             retryBusy={busyId === post.id}

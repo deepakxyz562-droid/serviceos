@@ -37,11 +37,12 @@ export async function GET(request: NextRequest) {
 
     const connectedPlatforms = accounts.map((a) => a.platform);
 
-    // Fetch recent autopilot posts
+    // Fetch recent autopilot posts (excluding cancelled/deleted tombstones)
     const recentPosts = await db.socialPost.findMany({
       where: {
         tenantId: user.tenantId,
         id: { startsWith: 'autopilot_' },
+        status: { not: 'cancelled' },
       },
       orderBy: { createdAt: 'desc' },
       take: 10,
