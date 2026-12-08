@@ -28,7 +28,6 @@ import {
 import s from './landing.module.css';
 import {
   BGOS_PLAY_STORE_URL,
-  BGOS_REGION_STORAGE_KEY,
   buildBgosPlayStoreTrialUrl,
   detectClientBgosLandingRegion,
   getBgosLandingCopy,
@@ -126,10 +125,10 @@ function buildDiagnostics(biz: string, city: string, rankText: string, ratingTex
 
 export default function Landing({
   initialRegion = 'india',
-  hasExplicitRegion = false,
+  resolvedFromGeo = false,
 }: {
   initialRegion?: BgosLandingRegion;
-  hasExplicitRegion?: boolean;
+  resolvedFromGeo?: boolean;
 }) {
   const [region, setRegion] = useState<BgosLandingRegion>(initialRegion);
   const copy = getBgosLandingCopy(region);
@@ -171,15 +170,8 @@ export default function Landing({
   const [annualBilling, setAnnualBilling] = useState(false);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
-  const selectRegion = (nextRegion: BgosLandingRegion, persist = true) => {
+  const applyDetectedRegion = (nextRegion: BgosLandingRegion) => {
     setRegion(nextRegion);
-    if (persist) {
-      try {
-        window.localStorage.setItem(BGOS_REGION_STORAGE_KEY, nextRegion);
-      } catch {
-        // Ignore storage errors
-      }
-    }
     if (!auditDirty) {
       const nextPreset = getBgosLandingCopy(nextRegion).auditPresets[0];
       setAuditBiz(nextPreset.biz);
@@ -196,35 +188,35 @@ export default function Landing({
     }
   };
 
-  // Refine region on client from saved preference, timezone, or GeoIP endpoint when not explicitly forced
+  // Automatically refine region on client via browser timezone or GeoIP API when server headers were unavailable
   useEffect(() => {
-    if (hasExplicitRegion) return;
+    if (resolvedFromGeo) return;
     let active = true;
-
-    try {
-      const saved = window.localStorage.getItem(BGOS_REGION_STORAGE_KEY);
-      if (saved === 'india' || saved === 'international') {
-        selectRegion(saved, false);
-        return;
-      }
-    } catch {
-      // Ignore storage errors
-    }
 
     const tzHint = detectClientBgosLandingRegion();
     if (tzHint && tzHint !== initialRegion) {
-      selectRegion(tzHint, false);
+      applyDetectedRegion(tzHint);
       return;
     }
 
-    fetch('/api/bgos/launch-offer', { cache: 'no-store' })
+    let deviceTz = '';
+    try {
+      deviceTz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    } catch {
+      deviceTz = '';
+    }
+
+    fetch('/api/bgos/launch-offer', {
+      cache: 'no-store',
+      headers: deviceTz ? { 'X-Device-Timezone': deviceTz } : undefined,
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data?.region) return;
         const apiRegion: BgosLandingRegion =
           data.region === 'international' ? 'international' : 'india';
         if (apiRegion !== initialRegion) {
-          selectRegion(apiRegion, false);
+          applyDetectedRegion(apiRegion);
         }
       })
       .catch(() => {});
@@ -232,7 +224,7 @@ export default function Landing({
     return () => {
       active = false;
     };
-  }, [hasExplicitRegion]);
+  }, [resolvedFromGeo]);
 
   // Defer sticky scroll listener + idle chat embed initialization
   useEffect(() => {
@@ -1347,7 +1339,7 @@ export default function Landing({
           </div>
         </section>
 
-        {/* ── 6. PRICING SECTION (MONTHLY / ANNUAL + REGION TOGGLE) ─────────── */}
+        {/* ── 6. PRICING SECTION (MONTHLY / ANNUAL TOGGLE) ──────────────────── */}
         <section id="pricing" className={s.section}>
           <div className={s.container}>
             <div className={s.sectionHeader}>
@@ -1355,10 +1347,7 @@ export default function Landing({
               <h2>Start Free. Upgrade As You Grow.</h2>
               <p>No credit card required to start. Switch plans or cancel anytime in 1 click.</p>
 
-              <div
-                className={s.billingToggleWrap}
-                style={{ flexWrap: 'wrap', gap: 12 }}
-              >
+              <div className={s.billingToggleWrap}>
                 <div className={s.billingToggle}>
                   <button
                     type="button"
@@ -1374,23 +1363,6 @@ export default function Landing({
                   >
                     <span>Annual</span>
                     <span className={s.saveBadge}>{copy.annualBadge}</span>
-                  </button>
-                </div>
-
-                <div className={s.billingToggle} role="group" aria-label="Pricing region and currency">
-                  <button
-                    type="button"
-                    className={region === 'india' ? s.billingBtnActive : s.billingBtn}
-                    onClick={() => selectRegion('india', true)}
-                  >
-                    🇮🇳 India (₹)
-                  </button>
-                  <button
-                    type="button"
-                    className={region === 'international' ? s.billingBtnActive : s.billingBtn}
-                    onClick={() => selectRegion('international', true)}
-                  >
-                    🌐 Global ($)
                   </button>
                 </div>
               </div>

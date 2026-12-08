@@ -2,7 +2,7 @@ import { headers } from 'next/headers';
 import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
 import {
   buildBgosPlayStoreTrialUrl,
-  resolveBgosLandingRegionFromRequest,
+  resolveBgosLandingRegionFromRequestAsync,
 } from '@/lib/bgos-landing-locale';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 
@@ -22,7 +22,7 @@ export default async function BgosLinkInBioPage({
     searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>),
     headers().catch(() => null),
   ]);
-  const region = resolveBgosLandingRegionFromRequest({
+  const { region } = await resolveBgosLandingRegionFromRequestAsync({
     searchRegion: params.region,
     headers: hdrs,
   });

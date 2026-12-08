@@ -1,9 +1,6 @@
 import { headers } from 'next/headers';
 import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
-import {
-  parseBgosRegionParam,
-  resolveBgosLandingRegionFromRequest,
-} from '@/lib/bgos-landing-locale';
+import { resolveBgosLandingRegionFromRequestAsync } from '@/lib/bgos-landing-locale';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 import { BgosPricingClient } from './pricing-client';
 
@@ -23,11 +20,10 @@ export default async function BgosPricingPage({
     searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>),
     headers().catch(() => null),
   ]);
-  const initialRegion = resolveBgosLandingRegionFromRequest({
+  const { region: initialRegion, resolvedFromGeo } = await resolveBgosLandingRegionFromRequestAsync({
     searchRegion: params.region,
     headers: hdrs,
   });
-  const hasExplicitRegion = Boolean(parseBgosRegionParam(params.region));
   const isIntl = initialRegion === 'international';
 
   const offerSchema = {
@@ -52,7 +48,7 @@ export default async function BgosPricingPage({
       pageName="Pricing"
       extraSchemas={[offerSchema]}
     >
-      <BgosPricingClient initialRegion={initialRegion} hasExplicitRegion={hasExplicitRegion} />
+      <BgosPricingClient initialRegion={initialRegion} resolvedFromGeo={resolvedFromGeo} />
     </BgosMarketingShell>
   );
 }

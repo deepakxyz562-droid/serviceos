@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import {
-  BGOS_REGION_STORAGE_KEY,
   buildBgosPlayStoreTrialUrl,
   detectClientBgosLandingRegion,
   getBgosLandingPlans,
@@ -11,37 +10,17 @@ import {
 
 export function BgosPricingClient({
   initialRegion,
-  hasExplicitRegion = false,
+  resolvedFromGeo = false,
 }: {
   initialRegion: BgosLandingRegion;
-  hasExplicitRegion?: boolean;
+  resolvedFromGeo?: boolean;
 }) {
   const [region, setRegion] = useState<BgosLandingRegion>(initialRegion);
   const [annualBilling, setAnnualBilling] = useState(false);
 
-  const selectRegion = (next: BgosLandingRegion, persist = true) => {
-    setRegion(next);
-    if (persist) {
-      try {
-        window.localStorage.setItem(BGOS_REGION_STORAGE_KEY, next);
-      } catch {
-        // Ignore storage errors
-      }
-    }
-  };
-
   useEffect(() => {
-    if (hasExplicitRegion) return;
+    if (resolvedFromGeo) return;
     let active = true;
-    try {
-      const saved = window.localStorage.getItem(BGOS_REGION_STORAGE_KEY);
-      if (saved === 'india' || saved === 'international') {
-        setRegion(saved);
-        return;
-      }
-    } catch {
-      // Ignore storage errors
-    }
 
     const tzHint = detectClientBgosLandingRegion();
     if (tzHint && tzHint !== initialRegion) {
@@ -49,7 +28,17 @@ export function BgosPricingClient({
       return;
     }
 
-    fetch('/api/bgos/launch-offer', { cache: 'no-store' })
+    let deviceTz = '';
+    try {
+      deviceTz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    } catch {
+      deviceTz = '';
+    }
+
+    fetch('/api/bgos/launch-offer', {
+      cache: 'no-store',
+      headers: deviceTz ? { 'X-Device-Timezone': deviceTz } : undefined,
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data?.region) return;
@@ -62,7 +51,7 @@ export function BgosPricingClient({
     return () => {
       active = false;
     };
-  }, [hasExplicitRegion, initialRegion]);
+  }, [resolvedFromGeo, initialRegion]);
 
   const plans = getBgosLandingPlans(region, annualBilling);
   const isIntl = region === 'international';
@@ -81,7 +70,7 @@ export function BgosPricingClient({
           {isIntl ? 'Get 2 months free with annual billing.' : 'Save 20% with annual billing.'}
         </p>
 
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <div className="mt-6 flex items-center justify-center">
           <div className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white p-1 shadow-xs">
             <button
               type="button"
@@ -103,33 +92,6 @@ export function BgosPricingClient({
               <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
                 {isIntl ? '2 Months Free' : 'Save 20%'}
               </span>
-            </button>
-          </div>
-
-          <div
-            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white p-1 shadow-xs"
-            role="group"
-            aria-label="Region and currency"
-          >
-            <button
-              type="button"
-              onClick={() => selectRegion('india', true)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                region === 'india' ? 'bg-[#009F50] text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              🇮🇳 India (₹)
-            </button>
-            <button
-              type="button"
-              onClick={() => selectRegion('international', true)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                region === 'international'
-                  ? 'bg-[#009F50] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              🌐 Global ($)
             </button>
           </div>
         </div>

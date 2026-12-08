@@ -7,6 +7,7 @@ import {
   getBgosLandingCopy,
   getBgosLandingPlans,
   resolveBgosLandingRegionFromRequest,
+  resolveBgosLandingRegionFromRequestAsync,
 } from '@/lib/bgos-landing-locale';
 
 describe('BGOS landing internationalization & Google Play trial links', () => {
@@ -126,5 +127,34 @@ describe('BGOS landing internationalization & Google Play trial links', () => {
     );
     expect(BGOS_CREEM_PLANS.bgos_growth?.monthlyPrice).toBe(29);
     expect(BGOS_CREEM_PLANS.bgos_business?.monthlyPrice).toBe(79);
+  });
+
+  it('auto-selects region by location with no manual India/Global switcher tabs or localStorage override', async () => {
+    const landingSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/bgos/app/landing.tsx'),
+      'utf8',
+    );
+    const pricingClientSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/app/bgos-site/pricing/pricing-client.tsx'),
+      'utf8',
+    );
+    for (const src of [landingSource, pricingClientSource]) {
+      expect(src).not.toContain('India (₹)');
+      expect(src).not.toContain('Global ($)');
+      expect(src).not.toContain('selectRegion(');
+      expect(src).not.toContain('BGOS_REGION_STORAGE_KEY');
+    }
+
+    await expect(
+      resolveBgosLandingRegionFromRequestAsync({
+        headers: new Headers({ 'x-vercel-ip-country': 'US' }),
+      }),
+    ).resolves.toEqual({ region: 'international', resolvedFromGeo: true });
+
+    await expect(
+      resolveBgosLandingRegionFromRequestAsync({
+        headers: new Headers({ 'cf-ipcountry': 'IN' }),
+      }),
+    ).resolves.toEqual({ region: 'india', resolvedFromGeo: true });
   });
 });

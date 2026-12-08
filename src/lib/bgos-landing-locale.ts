@@ -1,13 +1,13 @@
+import type { NextRequest } from 'next/server';
 import { BGOS_PLANS } from '../../shared/bgos-plans';
 import { BGOS_USD_PRICES } from './bgos-billing';
 import { DEFAULT_BGOS_PLAY_STORE_URL } from './bgos/open-handoff';
+import { getIpLocation } from './ip-geolocation';
 import { inferCountryFromTimeZone } from './locale-timezone';
 
 export type BgosLandingRegion = 'india' | 'international';
 
 export const BGOS_PLAY_STORE_URL = DEFAULT_BGOS_PLAY_STORE_URL;
-
-export const BGOS_REGION_STORAGE_KEY = 'bgos_landing_region';
 
 export type BgosAgentKey =
   | 'reviews'
@@ -163,18 +163,75 @@ export function resolveBgosLandingRegionFromRequest(params: {
 }
 
 /**
- * Client-side region hint using browser timezone / language when no explicit region was forced.
+ * Async server resolver for automatic GeoIP-first detection:
+ *   1. Explicit `?region=` override (for QA)
+ *   2. CDN Geo headers (`x-vercel-ip-country`, `cf-ipcountry`, etc.)
+ *   3. Cached public IP geolocation (`getIpLocation`, capped at 700ms so SSR stays fast)
+ *   4. `Accept-Language` header
+ *   5. Fallback (`'india'`)
+ */
+export async function resolveBgosLandingRegionFromRequestAsync(params: {
+  searchRegion?: string | string[] | null;
+  headers?: Headers | null;
+  fallback?: BgosLandingRegion;
+}): Promise<{ region: BgosLandingRegion; resolvedFromGeo: boolean }> {
+  const explicit = parseBgosRegionParam(params.searchRegion);
+  if (explicit) return { region: explicit, resolvedFromGeo: true };
+
+  const hdrs = params.headers;
+  if (hdrs) {
+    for (const headerName of REGION_GEO_HEADERS) {
+      const code = (hdrs.get(headerName) || '').trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'T1') {
+        return {
+          region: code === 'IN' ? 'india' : 'international',
+          resolvedFromGeo: true,
+        };
+      }
+    }
+
+    try {
+      const ipLoc = await Promise.race([
+        getIpLocation({ headers: hdrs } as unknown as NextRequest),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 700)),
+      ]);
+      const ipCode = (ipLoc?.countryCode || '').trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(ipCode) && ipCode !== 'XX' && ipCode !== 'T1') {
+        return {
+          region: ipCode === 'IN' ? 'india' : 'international',
+          resolvedFromGeo: true,
+        };
+      }
+    } catch {
+      // Non-fatal: fall through to Accept-Language / client timezone detection
+    }
+  }
+
+  return {
+    region: resolveBgosLandingRegionFromRequest(params),
+    resolvedFromGeo: false,
+  };
+}
+
+/**
+ * Client-side region hint using browser timezone / language when server geo wasn't conclusive.
  */
 export function detectClientBgosLandingRegion(): BgosLandingRegion | null {
   if (typeof window === 'undefined') return null;
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (tz) {
+      if (/^Asia\/(Kolkata|Calcutta)$/i.test(tz)) {
+        return 'india';
+      }
       const tzCountry = inferCountryFromTimeZone(tz)?.code;
       if (tzCountry) {
         return tzCountry === 'IN' ? 'india' : 'international';
       }
-      if (/^(America|Europe|Australia|Pacific|Africa)\//i.test(tz)) {
+      if (/^(America|Europe|Australia|Pacific|Africa|Atlantic|Indian|Antarctica)\//i.test(tz)) {
+        return 'international';
+      }
+      if (/^Asia\//i.test(tz)) {
         return 'international';
       }
     }

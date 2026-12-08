@@ -2,8 +2,7 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import {
-  parseBgosRegionParam,
-  resolveBgosLandingRegionFromRequest,
+  resolveBgosLandingRegionFromRequestAsync,
 } from '@/lib/bgos-landing-locale';
 import Landing from './landing';
 
@@ -65,11 +64,10 @@ export default async function Page({ searchParams }: {
     redirect(`/app?${query}`);
   }
 
-  const initialRegion = resolveBgosLandingRegionFromRequest({
+  const { region: initialRegion, resolvedFromGeo } = await resolveBgosLandingRegionFromRequestAsync({
     searchRegion: params.region,
     headers: hdrs,
   });
-  const hasExplicitRegion = Boolean(parseBgosRegionParam(params.region));
   const isIntl = initialRegion === 'international';
 
   const structuredData = [
@@ -184,7 +182,7 @@ export default async function Page({ searchParams }: {
           __html: JSON.stringify(structuredData).replace(/</g, '\\u003c'),
         }}
       />
-      <Landing initialRegion={initialRegion} hasExplicitRegion={hasExplicitRegion} />
+      <Landing initialRegion={initialRegion} resolvedFromGeo={resolvedFromGeo} />
     </div>
   );
 }
