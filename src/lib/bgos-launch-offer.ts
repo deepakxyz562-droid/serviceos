@@ -41,14 +41,14 @@ export const DEFAULT_BGOS_LAUNCH_OFFER: BgosLaunchOfferConfig = {
   headline: '7 Days Free + ₹333 Intro Offer',
   subheadline: 'Regular ₹999/mo · Lock in ₹499/mo after intro offer',
   regularPriceInr: 999,
-  regularPriceUsd: 19,
+  regularPriceUsd: 24,
   trialDays: 7,
   introOfferEnabled: true,
   introPriceInr: 333,
   introPriceUsd: 5,
   introMonths: 3,
   ongoingPriceInr: 499,
-  ongoingPriceUsd: 9,
+  ongoingPriceUsd: 16,
   popupTitle: 'Special Business Growth Offer',
   popupSubtitle:
     'Start with 7 Days Free, then unlock 3 months of BGOS Starter for ₹333 (Reg. ₹999/mo). Continue at ₹499/mo before this offer ends.',
@@ -217,7 +217,7 @@ export function resolveBgosLaunchOffer(
 
 /**
  * Gates the India INR launch offer banner, popup, and intro promo strictly to India (`region === 'india'`).
- * Outside India, promo banners/popups are disabled while USD Starter stays at standard ongoing `$9/mo`.
+ * Outside India, promo banners/popups are disabled while USD Starter stays at standard ongoing `$16/mo`.
  */
 export function applyBgosLaunchOfferRegionGate<
   T extends BgosLaunchOfferResolved & { introEligible?: boolean },

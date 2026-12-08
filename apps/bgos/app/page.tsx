@@ -1,5 +1,10 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import {
+  parseBgosRegionParam,
+  resolveBgosLandingRegionFromRequest,
+} from '@/lib/bgos-landing-locale';
 import Landing from './landing';
 
 export const metadata: Metadata = {
@@ -46,7 +51,10 @@ export const metadata: Metadata = {
 export default async function Page({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const params = await searchParams;
+  const [params, hdrs] = await Promise.all([
+    searchParams,
+    headers().catch(() => null),
+  ]);
   // Preserve authentication and feature deep links at the old entry point.
   if (['auth', 'view', 'code', 'token', 'returnUrl', 'error'].some(key => key in params)) {
     const query = new URLSearchParams();
@@ -56,6 +64,13 @@ export default async function Page({ searchParams }: {
     query.set('product', 'bgos');
     redirect(`/app?${query}`);
   }
+
+  const initialRegion = resolveBgosLandingRegionFromRequest({
+    searchRegion: params.region,
+    headers: hdrs,
+  });
+  const hasExplicitRegion = Boolean(parseBgosRegionParam(params.region));
+  const isIntl = initialRegion === 'international';
 
   const structuredData = [
     {
@@ -90,21 +105,24 @@ export default async function Page({ searchParams }: {
       url: 'https://bgos.site/',
       offers: {
         '@type': 'AggregateOffer',
-        priceCurrency: 'INR',
+        priceCurrency: isIntl ? 'USD' : 'INR',
         lowPrice: '0',
-        highPrice: '3999',
+        highPrice: isIntl ? '79' : '3999',
         offerCount: '4',
       },
       featureList: [
         'Free Link in Bio & Bio Card at bgos.site/yourname with wallpapers & QR',
-        'Direct 0% fee UPI QR pay (GPay, PhonePe, Paytm)',
-        '1-Tap VIP WhatsApp & email lead capture',
+        isIntl
+          ? 'Direct 0% fee payment links (Stripe, Apple Pay, Google Pay & Cards)'
+          : 'Direct 0% fee UPI QR pay (GPay, PhonePe, Paytm)',
+        '1-Tap VIP messaging & email lead capture',
         '14-day Views vs. Clicks & per-link CTR analytics',
         '12-second AI Google Business Profile review replies',
         '3x3 & 5x5 Local Map Pack geo-grid rank tracking',
       ],
-      description:
-        'Autonomous AI local growth OS and Free Linktree alternative: Google Business Profile SEO, 12-second AI review replies, 3x3 geo-grid tracking, missed-call WhatsApp rescue, and bgos.site Bio Cards with UPI QR & analytics.',
+      description: isIntl
+        ? 'Autonomous AI local growth OS and Free Linktree alternative: Google Business Profile SEO, 12-second AI review replies, 3x3 geo-grid tracking, missed-call SMS & WhatsApp rescue, and bgos.site Bio Cards with 0% fee pay links & analytics.'
+        : 'Autonomous AI local growth OS and Free Linktree alternative: Google Business Profile SEO, 12-second AI review replies, 3x3 geo-grid tracking, missed-call WhatsApp rescue, and bgos.site Bio Cards with UPI QR & analytics.',
     },
     {
       '@context': 'https://schema.org',
@@ -144,10 +162,14 @@ export default async function Page({ searchParams }: {
         },
         {
           '@type': 'Question',
-          name: 'Can customers pay via UPI and join VIP updates directly from my BGOS bio link?',
+          name: isIntl
+            ? 'Can customers pay directly and join VIP updates from my BGOS bio link?'
+            : 'Can customers pay via UPI and join VIP updates directly from my BGOS bio link?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes. Starter and above unlock a direct UPI QR and GPay/PhonePe/Paytm pay modal with zero BGOS commission, 1-Tap VIP WhatsApp or email capture into CRM, and platform-tagged analytics.',
+            text: isIntl
+              ? 'Yes. Starter ($16/mo) and above unlock 0% BGOS-fee direct payment links (Stripe, Apple Pay, Google Pay & cards), 1-Tap VIP SMS/WhatsApp or email capture into CRM, and platform-tagged analytics.'
+              : 'Yes. Starter and above unlock a direct UPI QR and GPay/PhonePe/Paytm pay modal with zero BGOS commission, 1-Tap VIP WhatsApp or email capture into CRM, and platform-tagged analytics.',
           },
         },
       ],
@@ -162,7 +184,7 @@ export default async function Page({ searchParams }: {
           __html: JSON.stringify(structuredData).replace(/</g, '\\u003c'),
         }}
       />
-      <Landing />
+      <Landing initialRegion={initialRegion} hasExplicitRegion={hasExplicitRegion} />
     </div>
   );
 }

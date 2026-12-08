@@ -8,7 +8,7 @@ export { BGOS_PLANS, isBgosPlan, type BgosPlan };
 /** International USD pricing for BGOS plans. */
 export const BGOS_USD_PRICES: Record<BgosPlan, number> = {
   free: 0,
-  starter: 9,
+  starter: 16,
   growth: 29,
   business: 79,
 };

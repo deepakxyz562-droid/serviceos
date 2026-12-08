@@ -1,85 +1,116 @@
+import { headers } from 'next/headers';
 import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
+import {
+  buildBgosPlayStoreTrialUrl,
+  resolveBgosLandingRegionFromRequest,
+} from '@/lib/bgos-landing-locale';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 
 export const metadata = buildBgosPageMetadata({
-  title: 'Free Link in Bio with UPI Pay QR & Analytics — BGOS',
+  title: 'Free Link in Bio with Direct Pay Links, UPI QR & Analytics — BGOS',
   description:
-    'Create a free Link in Bio at bgos.site/yourname with Bio Card wallpapers, drag-and-drop links, App Store & social icons, 0% fee UPI QR pay, 1-Tap VIP alerts, and CTR analytics.',
+    'Create a free Link in Bio at bgos.site/yourname with Bio Card wallpapers, drag-and-drop links, App Store & social icons, 0% fee pay links & UPI QR, 1-Tap VIP alerts, and CTR analytics.',
   path: '/link-in-bio',
 });
 
-const LINK_IN_BIO_FEATURES = [
-  {
-    tag: 'DESIGN & THEMES',
-    title: 'Centered Bio Card & Brand Wallpapers',
-    body: 'Launch a clean, mobile-first Bio Card with soft gradient or dark themes, wallpapers, circular avatar header, and pill buttons — no designer or code required.',
-  },
-  {
-    tag: 'DRAG & DROP',
-    title: 'Re-Order Links + 18 Social & App Icons',
-    body: 'Add unlimited links with App Store, Google Play, Huawei AppGallery, Instagram, Threads, YouTube, Spotify, Pinterest, WhatsApp, and Store icons, plus a ⋮ copy/share button on every link.',
-  },
-  {
-    tag: 'DIRECT PAYMENTS',
-    title: 'Built-In UPI QR & App Intent Buttons',
-    body: 'Collect direct payments via GPay, PhonePe, Paytm, BHIM, or Razorpay links right inside your bio card — settled directly to your UPI ID with zero BGOS commission.',
-  },
-  {
-    tag: 'AUDIENCE CAPTURE',
-    title: '1-Tap VIP & Offer Alerts Signup',
-    body: 'Turn Instagram and YouTube visitors into repeat buyers with a single-field WhatsApp number or email signup bar that syncs straight into your BGOS CRM.',
-  },
-  {
-    tag: 'ANALYTICS & CTR',
-    title: 'Views vs. Clicks Chart & Per-Link CTR %',
-    body: 'See daily Views vs. Clicks trends, click-through percentages per link, WhatsApp vs. call conversions, and breakdown by traffic source.',
-  },
-  {
-    tag: 'SOCIAL BIO SETUP',
-    title: 'Tagged Links for Instagram, WhatsApp & Maps',
-    body: 'Copy ready-to-paste attribution links (?src=ig, ?src=wa, ?src=gbp, ?src=youtube) from the Bio Setup Guide so Analytics tracks every channel accurately.',
-  },
-];
+export default async function BgosLinkInBioPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [params, hdrs] = await Promise.all([
+    searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>),
+    headers().catch(() => null),
+  ]);
+  const region = resolveBgosLandingRegionFromRequest({
+    searchRegion: params.region,
+    headers: hdrs,
+  });
+  const isIntl = region === 'international';
+  const starterLabel = isIntl ? '$16/mo' : '₹499/mo';
+  const playUrl = buildBgosPlayStoreTrialUrl({ plan: 'free', source: 'link_in_bio', region });
 
-const SETUP_STEPS = [
-  {
-    step: '01',
-    title: 'Claim bgos.site/yourname Free',
-    body: 'Sign up in seconds with no credit card required and choose your clean short link or subdomain.',
-  },
-  {
-    step: '02',
-    title: 'Add Links, Socials & UPI ID',
-    body: 'Drag and drop links for your store, bookings, menus, App Store downloads, social profiles, and UPI QR.',
-  },
-  {
-    step: '03',
-    title: 'Pick Bio Card Theme & Wallpaper',
-    body: 'Style your centered Bio Card, toggle custom sections, and preview live mobile rendering before publishing.',
-  },
-  {
-    step: '04',
-    title: 'Paste in Instagram, WhatsApp & Google Bio',
-    body: 'Use your tagged ?src= links across Instagram Reels/Stories, WhatsApp Business, YouTube, and Google Business Profile.',
-  },
-];
+  const LINK_IN_BIO_FEATURES = [
+    {
+      tag: 'DESIGN & THEMES',
+      title: 'Centered Bio Card & Brand Wallpapers',
+      body: 'Launch a clean, mobile-first Bio Card with soft gradient or dark themes, wallpapers, circular avatar header, and pill buttons — no designer or code required.',
+    },
+    {
+      tag: 'DRAG & DROP',
+      title: 'Re-Order Links + 18 Social & App Icons',
+      body: 'Add unlimited links with App Store, Google Play, Huawei AppGallery, Instagram, Threads, YouTube, Spotify, Pinterest, WhatsApp, and Store icons, plus a ⋮ copy/share button on every link.',
+    },
+    {
+      tag: 'DIRECT PAYMENTS',
+      title: isIntl ? 'Built-In 0% Fee Direct Pay Links' : 'Built-In UPI QR & App Intent Buttons',
+      body: isIntl
+        ? 'Accept direct payments via Stripe, Apple Pay, Google Pay, or custom checkout links right inside your bio card with 0% BGOS commission.'
+        : 'Collect direct payments via GPay, PhonePe, Paytm, BHIM, or Razorpay links right inside your bio card — settled directly to your UPI ID with zero BGOS commission.',
+    },
+    {
+      tag: 'AUDIENCE CAPTURE',
+      title: '1-Tap VIP & Offer Alerts Signup',
+      body: isIntl
+        ? 'Turn Instagram and YouTube visitors into repeat buyers with a single-field SMS, WhatsApp, or email signup bar that syncs straight into your BGOS CRM.'
+        : 'Turn Instagram and YouTube visitors into repeat buyers with a single-field WhatsApp number or email signup bar that syncs straight into your BGOS CRM.',
+    },
+    {
+      tag: 'ANALYTICS & CTR',
+      title: 'Views vs. Clicks Chart & Per-Link CTR %',
+      body: 'See daily Views vs. Clicks trends, click-through percentages per link, call vs. messaging conversions, and breakdown by traffic source.',
+    },
+    {
+      tag: 'SOCIAL BIO SETUP',
+      title: 'Tagged Links for Instagram, Messaging & Maps',
+      body: 'Copy ready-to-paste attribution links (?src=ig, ?src=wa, ?src=gbp, ?src=youtube) from the Bio Setup Guide so Analytics tracks every channel accurately.',
+    },
+  ];
 
-const FAQS = [
-  {
-    q: 'What is included in a BGOS Link in Bio page?',
-    a: 'Every BGOS account includes a hosted bgos.site/yourname link page with customizable themes including Bio Card and wallpapers, unlimited links with drag-and-drop ordering, per-link share buttons, QR code export, and hero social icons.',
-  },
-  {
-    q: 'Can customers pay me via UPI directly from my link in bio?',
-    a: 'Yes. On BGOS Starter and above, you can enable a Direct UPI QR & GPay/PhonePe/Paytm payment modal or external payment URL inside your bio page so payments go directly to your bank via UPI.',
-  },
-  {
-    q: 'How do I track clicks from Instagram vs. WhatsApp vs. Google Maps?',
-    a: 'Inside Studio under QR & Sharing, BGOS provides one-click platform links with ?src=ig, ?src=wa, ?src=gbp, and ?src=youtube alongside a daily Views vs. Clicks chart and per-link CTR percentage.',
-  },
-];
+  const SETUP_STEPS = [
+    {
+      step: '01',
+      title: 'Claim bgos.site/yourname Free',
+      body: 'Sign up in seconds with no credit card required and choose your clean short link or subdomain.',
+    },
+    {
+      step: '02',
+      title: isIntl ? 'Add Links, Socials & Pay Link' : 'Add Links, Socials & UPI ID',
+      body: isIntl
+        ? 'Drag and drop links for your store, bookings, menus, App Store downloads, social profiles, and direct pay links.'
+        : 'Drag and drop links for your store, bookings, menus, App Store downloads, social profiles, and UPI QR.',
+    },
+    {
+      step: '03',
+      title: 'Pick Bio Card Theme & Wallpaper',
+      body: 'Style your centered Bio Card, toggle custom sections, and preview live mobile rendering before publishing.',
+    },
+    {
+      step: '04',
+      title: 'Paste in Instagram, Messaging & Google Bio',
+      body: 'Use your tagged ?src= links across Instagram Reels/Stories, WhatsApp, YouTube, and Google Business Profile.',
+    },
+  ];
 
-export default function BgosLinkInBioPage() {
+  const FAQS = [
+    {
+      q: 'What is included in a BGOS Link in Bio page?',
+      a: 'Every BGOS account includes a hosted bgos.site/yourname link page with customizable themes including Bio Card and wallpapers, unlimited links with drag-and-drop ordering, per-link share buttons, QR code export, and hero social icons.',
+    },
+    {
+      q: isIntl
+        ? 'Can customers pay directly from my link in bio?'
+        : 'Can customers pay me via UPI directly from my link in bio?',
+      a: isIntl
+        ? `Yes. On BGOS Starter (${starterLabel}) and above, you can enable direct payment links (Stripe, Apple Pay, Google Pay, or card checkout) inside your bio page with 0% BGOS platform cut.`
+        : `Yes. On BGOS Starter (${starterLabel}) and above, you can enable a Direct UPI QR & GPay/PhonePe/Paytm payment modal or external payment URL inside your bio page so payments go directly to your bank via UPI.`,
+    },
+    {
+      q: 'How do I track clicks from Instagram vs. messaging vs. Google Maps?',
+      a: 'Inside Studio under QR & Sharing, BGOS provides one-click platform links with ?src=ig, ?src=wa, ?src=gbp, and ?src=youtube alongside a daily Views vs. Clicks chart and per-link CTR percentage.',
+    },
+  ];
+
   const softwareSchema = {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
@@ -90,10 +121,11 @@ export default function BgosLinkInBioPage() {
     offers: {
       '@type': 'Offer',
       price: '0',
-      priceCurrency: 'INR',
+      priceCurrency: isIntl ? 'USD' : 'INR',
     },
-    description:
-      'Free Link in Bio builder for creators, salons, clinics, cafes, and local businesses with Bio Card themes, UPI QR payments, VIP capture, and click analytics.',
+    description: isIntl
+      ? 'Free Link in Bio builder for creators, salons, clinics, cafes, and local businesses with Bio Card themes, 0% fee payment links, VIP capture, and click analytics.'
+      : 'Free Link in Bio builder for creators, salons, clinics, cafes, and local businesses with Bio Card themes, UPI QR payments, VIP capture, and click analytics.',
   };
 
   const faqSchema = {
@@ -121,14 +153,18 @@ export default function BgosLinkInBioPage() {
             Free Link in Bio • bgos.site/yourname
           </span>
           <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-5xl">
-            One Link in Bio for Your Content, UPI Pay, Bookings &amp; Audience
+            {isIntl
+              ? 'One Link in Bio for Your Content, Direct Pay, Bookings & Audience'
+              : 'One Link in Bio for Your Content, UPI Pay, Bookings & Audience'}
           </h1>
           <p className="mt-4 text-base text-slate-600 sm:text-lg">
-            Share everything from Instagram, WhatsApp Business, YouTube, Threads, and Google Maps on a fast Bio Card built for creators and local businesses.
+            Share everything from Instagram, WhatsApp, YouTube, Threads, and Google Maps on a fast Bio Card built for creators and local businesses.
           </p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
             <a
-              href="/?auth=login"
+              href={playUrl}
+              target="_blank"
+              rel="noopener noreferrer"
               className="rounded-full bg-[#009F50] px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
             >
               Claim Your Free Link →
@@ -193,11 +229,14 @@ export default function BgosLinkInBioPage() {
         <div className="mt-14 rounded-2xl bg-slate-900 p-8 text-center text-white">
           <h2 className="text-2xl font-bold">Start Free at bgos.site/yourname</h2>
           <p className="mt-2 text-sm text-slate-300">
-            Keep a Free Link Card forever, or unlock UPI Pay, 1-Tap VIP Capture, AI Reviews &amp; Maps Autopilot from ₹499/mo.
+            Keep a Free Link Card forever, or unlock{' '}
+            {isIntl ? '0% Fee Pay Links' : 'UPI Pay'}, 1-Tap VIP Capture, AI Reviews &amp; Maps Autopilot from {starterLabel}.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <a
-              href="/?auth=login"
+              href={playUrl}
+              target="_blank"
+              rel="noopener noreferrer"
               className="rounded-full bg-[#009F50] px-6 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600"
             >
               Create Free Link Card

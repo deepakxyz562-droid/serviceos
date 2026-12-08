@@ -649,7 +649,7 @@ export async function activateBgosSubscription(input: ActivateBgosSubscriptionIn
   }
 
   const defaultInr = isBgosPlan(effectivePlan) ? BGOS_PLANS[effectivePlan as BgosPlan].priceInr : 499;
-  const defaultUsd = isBgosPlan(effectivePlan) ? BGOS_USD_PRICES[effectivePlan as BgosPlan] : 9;
+  const defaultUsd = isBgosPlan(effectivePlan) ? BGOS_USD_PRICES[effectivePlan as BgosPlan] : 16;
   const currency = (input.currency || (input.provider === 'razorpay' ? 'INR' : 'USD')).toUpperCase();
   const basePrice = currency === 'INR' ? defaultInr : defaultUsd;
   const amount = typeof input.amount === 'number' && input.amount > 0

@@ -1,74 +1,104 @@
+import { headers } from 'next/headers';
 import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
+import {
+  buildBgosPlayStoreTrialUrl,
+  resolveBgosLandingRegionFromRequest,
+} from '@/lib/bgos-landing-locale';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 
 export const metadata = buildBgosPageMetadata({
-  title: 'Free Linktree Alternative for India & Local Businesses — BGOS',
+  title: 'Free Linktree Alternative for Local Businesses & Creators — BGOS',
   description:
-    'Compare BGOS vs. Linktree: start free with Bio Card, wallpapers, unlimited links & QR code, plus direct 0% fee UPI Pay, WhatsApp booking, VIP capture & Google Maps SEO.',
+    'Compare BGOS vs. Linktree: start free with Bio Card, wallpapers, unlimited links & QR code, plus direct 0% fee pay links & UPI Pay, messaging booking, VIP capture & Google Maps SEO.',
   path: '/linktree-alternative',
 });
 
-const COMPARISON_ROWS = [
-  {
-    feature: 'Custom Bio URL + QR Code',
-    linktree: 'Included (linktr.ee/you)',
-    bgosFree: 'bgos.site/yourname + PNG QR',
-    bgosStarter: 'Short link + subdomain + QR standees',
-  },
-  {
-    feature: 'Unlimited Links + Per-Link ⋮ Share',
-    linktree: 'Included',
-    bgosFree: 'Included + App Store / Threads / Spotify icons',
-    bgosStarter: 'Included + Featured pills & badges',
-  },
-  {
-    feature: 'Bio Card Layout & Backdrop Wallpapers',
-    linktree: 'Custom themes gated on paid Pro',
-    bgosFree: 'Bio Card + Lavender / Sunset / Midnight wallpapers',
-    bgosStarter: 'All 5 themes + full brand theme controls',
-  },
-  {
-    feature: 'Direct UPI QR / GPay / PhonePe Pay',
-    linktree: 'Card/Stripe commerce (9%+ seller fees on plans)',
-    bgosFree: 'Basic Link Card & external links',
-    bgosStarter: 'Direct UPI Pay button & QR (0% BGOS fee)',
-  },
-  {
-    feature: '1-Tap WhatsApp & Email VIP Capture',
-    linktree: 'Mailchimp/Kit integrations only on Pro',
-    bgosFree: 'Preview in studio',
-    bgosStarter: 'Built-in CRM lead & VIP tag capture',
-  },
-  {
-    feature: 'Views vs. Clicks + Per-Link CTR %',
-    linktree: 'Detailed insights paid on Pro',
-    bgosFree: 'Page clicks & basic metrics',
-    bgosStarter: '14-day chart + CTR % + ?src= attribution',
-  },
-  {
-    feature: 'Google Maps SEO, AI Reviews & Booking',
-    linktree: 'Not included',
-    bgosFree: 'Live Maps Growth Audit score',
-    bgosStarter: 'Appointment booking, 3×3 Geo-Grid & AI chat',
-  },
-];
+export default async function BgosLinktreeAlternativePage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [params, hdrs] = await Promise.all([
+    searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>),
+    headers().catch(() => null),
+  ]);
+  const region = resolveBgosLandingRegionFromRequest({
+    searchRegion: params.region,
+    headers: hdrs,
+  });
+  const isIntl = region === 'international';
+  const freeLabel = isIntl ? '$0' : '₹0';
+  const starterLabel = isIntl ? '$16/mo' : '₹499/mo';
+  const playUrl = buildBgosPlayStoreTrialUrl({ plan: 'free', source: 'linktree_alt', region });
 
-const FAQS = [
-  {
-    q: 'Why choose BGOS as a Linktree alternative?',
-    a: 'Traditional link-in-bio tools stop at a list of external URLs and charge USD subscriptions for custom design or email capture. BGOS gives creators and storefronts a free Bio Card with wallpapers and QR, plus Indian UPI Pay links, 1-Tap VIP alerts CRM, WhatsApp workflows, and Google Maps SEO under one INR plan.',
-  },
-  {
-    q: 'Is BGOS free forever if I only need a link-in-bio page?',
-    a: 'Yes. BGOS Free Forever includes an active Bio Card and Link Hub at bgos.site/yourname with custom links, hero social icons, wallpapers, per-link share actions, and QR export with no credit card required.',
-  },
-  {
-    q: 'Does BGOS charge transaction fees on UPI payments?',
-    a: 'No. Your UPI ID generates a standard NPCI UPI deep link and QR code directly to your bank via GPay, PhonePe, Paytm, or BHIM with 0% BGOS platform cut.',
-  },
-];
+  const COMPARISON_ROWS = [
+    {
+      feature: 'Custom Bio URL + QR Code',
+      linktree: 'Included (linktr.ee/you)',
+      bgosFree: 'bgos.site/yourname + PNG QR',
+      bgosStarter: 'Short link + subdomain + QR standees',
+    },
+    {
+      feature: 'Unlimited Links + Per-Link ⋮ Share',
+      linktree: 'Included',
+      bgosFree: 'Included + App Store / Threads / Spotify icons',
+      bgosStarter: 'Included + Featured pills & badges',
+    },
+    {
+      feature: 'Bio Card Layout & Backdrop Wallpapers',
+      linktree: 'Custom themes gated on paid Pro',
+      bgosFree: 'Bio Card + Lavender / Sunset / Midnight wallpapers',
+      bgosStarter: 'All 5 themes + full brand theme controls',
+    },
+    {
+      feature: isIntl ? 'Direct Pay Links (Apple / Google Pay & Cards)' : 'Direct UPI QR / GPay / PhonePe Pay',
+      linktree: 'Commerce plans take transaction & platform fees',
+      bgosFree: 'Basic Link Card & external links',
+      bgosStarter: isIntl
+        ? '0% BGOS-fee Apple/Google Pay & Stripe links'
+        : 'Direct UPI Pay button & QR (0% BGOS fee)',
+    },
+    {
+      feature: isIntl ? '1-Tap SMS, WhatsApp & Email VIP Capture' : '1-Tap WhatsApp & Email VIP Capture',
+      linktree: 'Mailchimp/Kit integrations only on Pro',
+      bgosFree: 'Preview in studio',
+      bgosStarter: 'Built-in CRM lead & VIP tag capture',
+    },
+    {
+      feature: 'Views vs. Clicks + Per-Link CTR %',
+      linktree: 'Detailed insights paid on Pro',
+      bgosFree: 'Page clicks & basic metrics',
+      bgosStarter: '14-day chart + CTR % + ?src= attribution',
+    },
+    {
+      feature: 'Google Maps SEO, AI Reviews & Booking',
+      linktree: 'Not included',
+      bgosFree: 'Live Maps Growth Audit score',
+      bgosStarter: 'Appointment booking, 3×3 Geo-Grid & AI chat',
+    },
+  ];
 
-export default function BgosLinktreeAlternativePage() {
+  const FAQS = [
+    {
+      q: 'Why choose BGOS as a Linktree alternative?',
+      a: isIntl
+        ? 'Traditional link-in-bio tools stop at a list of external URLs and charge extra for custom design, commerce, or email capture. BGOS gives creators and storefronts a free Bio Card with wallpapers and QR, plus 0% BGOS-fee payment links, 1-Tap VIP alerts CRM, SMS/WhatsApp workflows, and Google Maps SEO starting at $16/mo.'
+        : 'Traditional link-in-bio tools stop at a list of external URLs and charge USD subscriptions for custom design or email capture. BGOS gives creators and storefronts a free Bio Card with wallpapers and QR, plus Indian UPI Pay links, 1-Tap VIP alerts CRM, WhatsApp workflows, and Google Maps SEO under one INR plan.',
+    },
+    {
+      q: 'Is BGOS free forever if I only need a link-in-bio page?',
+      a: 'Yes. BGOS Free Forever includes an active Bio Card and Link Hub at bgos.site/yourname with custom links, hero social icons, wallpapers, per-link share actions, and QR export with no credit card required.',
+    },
+    {
+      q: isIntl
+        ? 'Does BGOS charge transaction fees on bio link payments?'
+        : 'Does BGOS charge transaction fees on UPI payments?',
+      a: isIntl
+        ? 'No. BGOS charges 0% platform commission on direct Stripe, Apple Pay, Google Pay, or checkout payment buttons inside your bio page.'
+        : 'No. Your UPI ID generates a standard NPCI UPI deep link and QR code directly to your bank via GPay, PhonePe, Paytm, or BHIM with 0% BGOS platform cut.',
+    },
+  ];
+
   const faqSchema = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
@@ -97,11 +127,14 @@ export default function BgosLinktreeAlternativePage() {
             The Free Linktree Alternative Built to Convert Customers — Not Just Clicks
           </h1>
           <p className="mt-4 text-base text-slate-600 sm:text-lg">
-            Start free with our centered Bio Card and wallpapers, then unlock zero-fee UPI QR payments, VIP WhatsApp capture, and Google Business Profile automation from ₹499/mo.
+            Start free with our centered Bio Card and wallpapers, then unlock{' '}
+            {isIntl ? '0% fee payment links, VIP capture' : 'zero-fee UPI QR payments, VIP WhatsApp capture'}, and Google Business Profile automation from {starterLabel}.
           </p>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
             <a
-              href="/?auth=login"
+              href={playUrl}
+              target="_blank"
+              rel="noopener noreferrer"
               className="rounded-full bg-[#009F50] px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
             >
               Switch to BGOS Free →
@@ -121,8 +154,8 @@ export default function BgosLinktreeAlternativePage() {
               <tr className="border-b border-slate-200 bg-slate-50">
                 <th className="px-5 py-4 font-bold text-slate-900">Capability</th>
                 <th className="px-5 py-4 font-bold text-slate-500">Typical Linktree Plan</th>
-                <th className="px-5 py-4 font-bold text-emerald-800">BGOS Free Card (₹0)</th>
-                <th className="px-5 py-4 font-bold text-[#007339]">BGOS Starter (₹499/mo)</th>
+                <th className="px-5 py-4 font-bold text-emerald-800">BGOS Free Card ({freeLabel})</th>
+                <th className="px-5 py-4 font-bold text-[#007339]">BGOS Starter ({starterLabel})</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -142,7 +175,9 @@ export default function BgosLinktreeAlternativePage() {
           <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-bold text-slate-900">No Separate Store Needed</h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Accept service bookings, product orders, and instant UPI payments inside a single fast mobile link instead of paying for external storefront tools.
+              {isIntl
+                ? 'Accept service bookings, product orders, and instant Apple/Google Pay or Stripe payments inside a single fast mobile link instead of paying for external storefront tools.'
+                : 'Accept service bookings, product orders, and instant UPI payments inside a single fast mobile link instead of paying for external storefront tools.'}
             </p>
           </article>
           <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">

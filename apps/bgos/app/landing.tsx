@@ -26,8 +26,19 @@ import {
   Zap,
 } from 'lucide-react';
 import s from './landing.module.css';
+import {
+  BGOS_PLAY_STORE_URL,
+  BGOS_REGION_STORAGE_KEY,
+  buildBgosPlayStoreTrialUrl,
+  detectClientBgosLandingRegion,
+  getBgosLandingCopy,
+  getBgosLandingPlans,
+  type BgosAgentKey,
+  type BgosAuditPreset,
+  type BgosLandingRegion,
+} from '@/lib/bgos-landing-locale';
 
-const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.fieseros.bgos';
+const PLAY_STORE_URL = BGOS_PLAY_STORE_URL;
 const RING_CIRCUMFERENCE = 251.2;
 
 const NativeAgentChatEmbed = dynamic(
@@ -76,225 +87,6 @@ function Logo({ height = 54 }: { height?: number }) {
   );
 }
 
-const AUDIT_PRESETS = [
-  {
-    biz: 'ShieldHire SOS App',
-    city: 'Delhi',
-    label: 'ShieldHire SOS • Delhi',
-    score: 64,
-    rankText: '#5 in Local Pack',
-    ratingText: '4.3★ (68 reviews)',
-    completeText: '74% Complete',
-    missedText: '31% Calls Missed',
-  },
-  {
-    biz: 'Dr. Mehta Dental Clinic',
-    city: 'Mumbai',
-    label: 'Dr. Mehta Dental • Mumbai',
-    score: 72,
-    rankText: '#4 in Local Pack',
-    ratingText: '4.6★ (142 reviews)',
-    completeText: '82% Complete',
-    missedText: '22% Calls Missed',
-  },
-  {
-    biz: 'The Roast Cafe & Bakery',
-    city: 'Bengaluru',
-    label: 'The Roast Cafe • BLR',
-    score: 68,
-    rankText: '#5 in Local Pack',
-    ratingText: '4.4★ (118 reviews)',
-    completeText: '78% Complete',
-    missedText: '26% Calls Missed',
-  },
-  {
-    biz: 'SpeedX Auto Detailing',
-    city: 'Pune',
-    label: 'SpeedX Auto • Pune',
-    score: 61,
-    rankText: '#7 in Local Pack',
-    ratingText: '4.2★ (54 reviews)',
-    completeText: '69% Complete',
-    missedText: '35% Calls Missed',
-  },
-] as const;
-
-type AgentKey = 'reviews' | 'geogrid' | 'offers' | 'whatsapp' | 'competitors' | 'linkinbio';
-
-const AGENTS: Array<{
-  key: AgentKey;
-  tabLabel: string;
-  tag: string;
-  headline: string;
-  subcopy: string;
-  checklist: Array<{ bold: string; text: string }>;
-}> = [
-  {
-    key: 'reviews',
-    tabLabel: 'AI Review Responder',
-    tag: 'REPUTATION AUTOPILOT',
-    headline: 'Reply to Every Google Review in 12 Seconds with Local SEO Keywords',
-    subcopy:
-      'Google boosts storefronts that respond quickly and consistently. BGOS writes warm, human replies tailored to every review while naturally reinforcing your services and neighborhood.',
-    checklist: [
-      { bold: 'Auto-Replies 24/7:', text: 'Instant customized responses for 4★ and 5★ Google reviews in seconds.' },
-      { bold: 'Low-Rating WhatsApp Alert:', text: 'Private escalation for 1–3★ reviews before complaints cost more customers.' },
-      { bold: 'QR Review Standee & Funnel:', text: 'Turn walk-in customers into verified Google reviews via 1-tap QR standees.' },
-    ],
-  },
-  {
-    key: 'geogrid',
-    tabLabel: '3×3 Geo-Grid Tracker',
-    tag: 'GEO-GRID MAP TRACKER',
-    headline: 'See Your Exact #1–#3 Map Rankings Across Every Street',
-    subcopy:
-      'Your Google Maps rank changes every 500 meters. BGOS scans a live neighborhood grid and tunes your categories, service areas, and local keywords to expand your #1 visibility zone.',
-    checklist: [
-      { bold: 'Live 3×3 & 5×5 Geo-Grid Heatmap:', text: 'Pinpoint exact streets where competitors currently outrank your listing.' },
-      { bold: 'Auto Category & Service Tuning:', text: 'AI recommends high-converting secondary Google Business categories.' },
-      { bold: 'Instant Booking Short Link:', text: 'Pair Maps traffic with your hosted micro-site at bgos.site/your-business.' },
-    ],
-  },
-  {
-    key: 'offers',
-    tabLabel: 'Posts & Offer Autopilot',
-    tag: 'CONTENT & OFFER AUTOPILOT',
-    headline: 'Publish High-Converting Google Posts & Posters Every Week',
-    subcopy:
-      'Active Google Business Profiles earn 2.7x more customer actions. BGOS designs branded festival posters, weekly offers, and geo-tagged storefront updates automatically.',
-    checklist: [
-      { bold: 'AI Offer & Poster Studio:', text: 'Generates persuasive local promo creatives with Call Now or Book CTAs.' },
-      { bold: 'Regional Festival Calendar:', text: 'Pre-scheduled templates for Diwali, Eid, New Year, and weekend specials.' },
-      { bold: 'Geo-Tagged Photo Rhythm:', text: 'Keeps your Google storefront media gallery fresh without manual effort.' },
-    ],
-  },
-  {
-    key: 'whatsapp',
-    tabLabel: 'Missed-Call Rescue',
-    tag: 'MISSED-CALL WHATSAPP RESCUE',
-    headline: 'Never Lose a Caller to a Competitor During Rush Hours',
-    subcopy:
-      'When your front desk is busy or closed, BGOS triggers a polite automated WhatsApp response within seconds—capturing inquiries and confirming appointments 24/7.',
-    checklist: [
-      { bold: 'Instant WhatsApp Text-Back:', text: 'Engages callers before they dial the next local listing on Maps.' },
-      { bold: '24/7 AI Sales Concierge:', text: 'Answers pricing questions and collects booking details in English or Hindi.' },
-      { bold: 'Repeat & Comeback Campaigns:', text: 'Segment CRM customers by group to send targeted festive & comeback offers.' },
-    ],
-  },
-  {
-    key: 'competitors',
-    tabLabel: 'Competitor Spy',
-    tag: 'COMPETITOR SPY AGENT',
-    headline: 'Monitor Nearby Rivals 24/7 and Stay #1 in Your Local Pack',
-    subcopy:
-      'BGOS continuously benchmarks the top local competitors in your category—alerting you whenever rivals gain review velocity or update keywords so you always stay ahead.',
-    checklist: [
-      { bold: 'Live Local Leaderboard:', text: 'Compare ratings, total reviews, and response speeds against nearby listings.' },
-      { bold: 'Hidden Category Discovery:', text: 'Uncover the exact primary & secondary GBP categories helping rivals rank.' },
-      { bold: '1-Click Counter Actions:', text: 'Generate fresh posts and review sprints automatically when a rival surges.' },
-    ],
-  },
-  {
-    key: 'linkinbio',
-    tabLabel: 'Link in Bio + UPI',
-    tag: 'FREE BIO CARD • LINKTREE ALTERNATIVE',
-    headline: 'One Smart Link in Bio for Links, 0% Fee UPI Pay & VIP Capture',
-    subcopy:
-      'Replace paid link-in-bio tools with a centered bgos.site/yourname Bio Card featuring wallpapers, drag-and-drop links, App Store & Threads icons, direct UPI QR pay, and click attribution.',
-    checklist: [
-      { bold: 'Centered Bio Card & Wallpapers:', text: 'Free Link Card with per-link ⋮ share menu, drag-and-drop order, and PNG QR download.' },
-      { bold: 'Direct UPI Pay + 1-Tap VIP Capture:', text: 'Collect GPay/PhonePe payments with 0% commission and save VIP WhatsApp/email subscribers to CRM.' },
-      { bold: '14-Day Views vs. Clicks & CTR:', text: 'Track per-link CTR % and separate Instagram (?src=ig), WhatsApp (?src=wa), YouTube & Google Maps clicks.' },
-    ],
-  },
-];
-
-const INDUSTRIES = [
-  {
-    name: 'Dental & Clinics',
-    image: '/bgos/landing/dental.webp',
-    badge: '+68% Map Views',
-    desc: 'Auto-reply to patient reviews in 12s, fill chair slots, and convert nearby searches 24/7.',
-    sampleBusiness: 'SmileCare Dental Clinic',
-    sampleCity: 'Noida',
-  },
-  {
-    name: 'Salons & Spas',
-    image: '/bgos/landing/salon.webp',
-    badge: '4.9★ Avg Rating',
-    desc: 'Publish bridal & weekend grooming offers directly on Google Maps and WhatsApp.',
-    sampleBusiness: 'Aura Studio & Salon',
-    sampleCity: 'Delhi',
-  },
-  {
-    name: 'Restaurants & Cafes',
-    image: '/bgos/landing/cafe.webp',
-    badge: '3.2x Direction Clicks',
-    desc: 'Showcase chef specials, reply to diner reviews fast, and drive walk-ins with QR standees.',
-    sampleBusiness: 'The Roast Cafe & Bakery',
-    sampleCity: 'Bengaluru',
-  },
-  {
-    name: 'Tradies & Auto Repair',
-    image: '/bgos/landing/plumbing.webp',
-    badge: '0 Lost Emergency Calls',
-    desc: 'Instant WhatsApp follow-up on missed calls and automated job photo sync for top 3 rank.',
-    sampleBusiness: 'ProFix Home & Auto',
-    sampleCity: 'Pune',
-  },
-  {
-    name: 'Farmhouses & Real Estate',
-    image: '/bgos/landing/property.webp',
-    badge: '+64% Direct Leads',
-    desc: 'Accept direct bookings on bgos.site/your-brand with zero OTA commission fees.',
-    sampleBusiness: 'Delhi Farm Kanvi',
-    sampleCity: 'New Delhi',
-  },
-  {
-    name: 'Gyms & Wellness',
-    image: '/bgos/landing/fitness.webp',
-    badge: '+54% Trial Bookings',
-    desc: 'Convert local fitness & yoga searches into booked trial passes and repeat renewals.',
-    sampleBusiness: 'Apex Fitness Club',
-    sampleCity: 'Hyderabad',
-  },
-] as const;
-
-const FAQS = [
-  {
-    q: '1. Is BGOS 100% safe and compliant with Google Business Profile policies?',
-    a: 'Yes. BGOS connects strictly via official Google OAuth APIs and follows Google Business Profile guidelines. You keep full ownership of your listing and can pause or adjust any AI agent anytime.',
-  },
-  {
-    q: '2. Can I approve AI review replies and posts before they go live?',
-    a: 'Yes. Run Full Autopilot (auto-publishes replies to 4★ and 5★ reviews while routing 1–3★ alerts to WhatsApp) or Approval Mode where drafts wait for your 1-tap review.',
-  },
-  {
-    q: '3. How do Missed-Call Rescue & WhatsApp Campaigns work?',
-    a: 'BGOS helps capture missed inquiries via instant WhatsApp booking flows, lets you organize leads & customers into targeted CRM groups, and tracks repeat comeback campaigns in one dashboard.',
-  },
-  {
-    q: '4. How quickly will I see improvements in my Google Maps ranking?',
-    a: 'Most storefronts see higher profile engagement and review response consistency within the first 7–14 days, and measurable Top-3 Local Map Pack gains over 3 to 6 weeks.',
-  },
-  {
-    q: '5. Can I manage BGOS from Android, web, and across multiple branches?',
-    a: 'Yes. Manage 1 storefront or multi-location teams from the BGOS Android app on Google Play and our unified web studio dashboard using a single login.',
-  },
-  {
-    q: '6. Can I use BGOS as a free Link in Bio / Linktree alternative?',
-    a: 'Yes. Every BGOS Free Forever workspace gives you an instant Bio Card and Link Hub at bgos.site/yourname with wallpapers, drag-and-drop unlimited links, App Store and social icons, per-link share actions, and QR export with no card required.',
-  },
-  {
-    q: '7. Can customers pay me via UPI and join VIP updates from my bio link?',
-    a: 'Yes. Starter plans (₹499/mo) and above unlock Direct UPI QR & GPay/PhonePe/Paytm buttons with 0% BGOS platform fees plus 1-Tap VIP WhatsApp/email signup that writes straight into your CRM.',
-  },
-  {
-    q: '8. How do I track Instagram, WhatsApp, and Google Maps link clicks separately?',
-    a: 'Inside Business Page Studio under QR & Sharing, copy one-click tagged URLs (?src=ig, ?src=wa, ?src=gbp, ?src=youtube) and view daily Views vs. Clicks trends plus per-link CTR %.',
-  },
-] as const;
-
 function buildDiagnostics(biz: string, city: string, rankText: string, ratingText: string, completeText: string, missedText: string, score: number) {
   return [
     {
@@ -332,7 +124,15 @@ function buildDiagnostics(biz: string, city: string, rankText: string, ratingTex
   ];
 }
 
-export default function Landing() {
+export default function Landing({
+  initialRegion = 'india',
+  hasExplicitRegion = false,
+}: {
+  initialRegion?: BgosLandingRegion;
+  hasExplicitRegion?: boolean;
+}) {
+  const [region, setRegion] = useState<BgosLandingRegion>(initialRegion);
+  const copy = getBgosLandingCopy(region);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showStickyBar, setShowStickyBar] = useState(false);
   const [loadChatEmbed, setLoadChatEmbed] = useState(false);
@@ -341,17 +141,12 @@ export default function Landing() {
   const [demoModalOpen, setDemoModalOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
-  const [trialModal, setTrialModal] = useState<{ open: boolean; label: string; biz: string; plan: string }>({
-    open: false,
-    label: 'Start 7-Day Free Trial',
-    biz: '',
-    plan: 'growth',
-  });
-  const [trialEmail, setTrialEmail] = useState('');
 
   // Growth Audit State
-  const [auditBiz, setAuditBiz] = useState<string>(AUDIT_PRESETS[0].biz);
-  const [auditCity, setAuditCity] = useState<string>(AUDIT_PRESETS[0].city);
+  const initialPreset = copy.auditPresets[0];
+  const [auditDirty, setAuditDirty] = useState(false);
+  const [auditBiz, setAuditBiz] = useState<string>(initialPreset.biz);
+  const [auditCity, setAuditCity] = useState<string>(initialPreset.city);
   const [auditRunning, setAuditRunning] = useState(false);
   const [auditState, setAuditState] = useState<{
     biz: string;
@@ -362,19 +157,82 @@ export default function Landing() {
     completeText: string;
     missedText: string;
   }>({
-    biz: AUDIT_PRESETS[0].biz,
-    city: AUDIT_PRESETS[0].city,
-    score: AUDIT_PRESETS[0].score,
-    rankText: AUDIT_PRESETS[0].rankText,
-    ratingText: AUDIT_PRESETS[0].ratingText,
-    completeText: AUDIT_PRESETS[0].completeText,
-    missedText: AUDIT_PRESETS[0].missedText,
+    biz: initialPreset.biz,
+    city: initialPreset.city,
+    score: initialPreset.score,
+    rankText: initialPreset.rankText,
+    ratingText: initialPreset.ratingText,
+    completeText: initialPreset.completeText,
+    missedText: initialPreset.missedText,
   });
 
   // Agents, Pricing, FAQ State
-  const [activeAgent, setActiveAgent] = useState<AgentKey>('reviews');
+  const [activeAgent, setActiveAgent] = useState<BgosAgentKey>('reviews');
   const [annualBilling, setAnnualBilling] = useState(false);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+
+  const selectRegion = (nextRegion: BgosLandingRegion, persist = true) => {
+    setRegion(nextRegion);
+    if (persist) {
+      try {
+        window.localStorage.setItem(BGOS_REGION_STORAGE_KEY, nextRegion);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    if (!auditDirty) {
+      const nextPreset = getBgosLandingCopy(nextRegion).auditPresets[0];
+      setAuditBiz(nextPreset.biz);
+      setAuditCity(nextPreset.city);
+      setAuditState({
+        biz: nextPreset.biz,
+        city: nextPreset.city,
+        score: nextPreset.score,
+        rankText: nextPreset.rankText,
+        ratingText: nextPreset.ratingText,
+        completeText: nextPreset.completeText,
+        missedText: nextPreset.missedText,
+      });
+    }
+  };
+
+  // Refine region on client from saved preference, timezone, or GeoIP endpoint when not explicitly forced
+  useEffect(() => {
+    if (hasExplicitRegion) return;
+    let active = true;
+
+    try {
+      const saved = window.localStorage.getItem(BGOS_REGION_STORAGE_KEY);
+      if (saved === 'india' || saved === 'international') {
+        selectRegion(saved, false);
+        return;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    const tzHint = detectClientBgosLandingRegion();
+    if (tzHint && tzHint !== initialRegion) {
+      selectRegion(tzHint, false);
+      return;
+    }
+
+    fetch('/api/bgos/launch-offer', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.region) return;
+        const apiRegion: BgosLandingRegion =
+          data.region === 'international' ? 'international' : 'india';
+        if (apiRegion !== initialRegion) {
+          selectRegion(apiRegion, false);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [hasExplicitRegion]);
 
   // Defer sticky scroll listener + idle chat embed initialization
   useEffect(() => {
@@ -384,7 +242,6 @@ export default function Landing() {
         setMobileNavOpen(false);
         setDemoModalOpen(false);
         setQrModalOpen(false);
-        setTrialModal((prev) => ({ ...prev, open: false }));
       }
     };
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -400,7 +257,7 @@ export default function Landing() {
   }, []);
 
   // Keep landing modals clear of the third-party fixed chat widget
-  const anyModalOpen = demoModalOpen || qrModalOpen || trialModal.open;
+  const anyModalOpen = demoModalOpen || qrModalOpen;
   useEffect(() => {
     const widget = document.querySelector<HTMLElement>('.fieseros-widget-container');
     const frameModal = document.querySelector<HTMLElement>('.fieseros-iframe-modal');
@@ -429,9 +286,10 @@ export default function Landing() {
     };
   }, [qrModalOpen, qrDataUrl]);
 
-  const runAuditSimulation = (rawBiz: string, rawCity: string, preset?: (typeof AUDIT_PRESETS)[number]) => {
+  const runAuditSimulation = (rawBiz: string, rawCity: string, preset?: BgosAuditPreset) => {
+    setAuditDirty(true);
     const biz = rawBiz.trim() || 'My Local Business';
-    const city = rawCity.trim() || 'India';
+    const city = rawCity.trim() || copy.auditDefaultCity;
     setAuditBiz(biz);
     setAuditCity(city);
     setAuditRunning(true);
@@ -472,17 +330,8 @@ export default function Landing() {
     }, 380);
   };
 
-  const openTrial = (label: string, prefillBiz = '', plan = 'growth') => {
-    setTrialModal({ open: true, label, biz: prefillBiz, plan });
-  };
-
-  const handleTrialSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const params = new URLSearchParams({ auth: 'signup', plan: trialModal.plan });
-    if (trialModal.biz.trim()) params.set('business', trialModal.biz.trim());
-    if (trialEmail.trim()) params.set('email', trialEmail.trim());
-    window.location.href = `/?${params.toString()}`;
-  };
+  const trialHref = (plan = 'growth', source = 'landing_cta') =>
+    buildBgosPlayStoreTrialUrl({ plan, source, region });
 
   const gaugeOffset = RING_CIRCUMFERENCE - (RING_CIRCUMFERENCE * auditState.score) / 100;
   const gaugeColor = auditState.score >= 75 ? '#00a854' : auditState.score >= 65 ? '#f59e0b' : '#ef4444';
@@ -495,76 +344,8 @@ export default function Landing() {
     auditState.missedText,
     auditState.score
   );
-  const currentAgent = AGENTS.find((a) => a.key === activeAgent) ?? AGENTS[0];
-
-  const plans = [
-    {
-      key: 'free',
-      name: 'Free',
-      tag: '1 Location',
-      price: '₹0',
-      note: 'Free forever • No card needed',
-      features: [
-        'Free Bio Card & Link in Bio (bgos.site/yourname)',
-        'Unlimited links, wallpapers & per-link ⋮ share QR',
-        'Google Maps Growth Audit score',
-        '1 hosted intake form • QR review collector link',
-      ],
-      cta: 'Start Free',
-      featured: false,
-      onClick: () => openTrial('Free Forever Plan (₹0/mo)', '', 'free'),
-    },
-    {
-      key: 'starter',
-      name: 'Starter',
-      tag: '1 Location',
-      price: annualBilling ? '₹399' : '₹499',
-      note: annualBilling ? 'Billed annually (Save ₹1,200/yr)' : 'Billed monthly',
-      features: [
-        'Direct UPI Pay & QR, 1-Tap VIP alerts & CTR analytics',
-        'AI chatbot & shared inbox',
-        'Unlimited forms & appointment booking',
-        'GBP posts, SEO audit & 3×3 grid',
-        '200 AI studio images/mo • 1,000 contacts',
-      ],
-      cta: 'Start 7-Day Free Trial',
-      featured: false,
-      onClick: () => openTrial('Starter Plan 7-Day Trial', '', 'starter'),
-    },
-    {
-      key: 'growth',
-      name: 'Growth',
-      tag: 'Most Popular',
-      price: annualBilling ? '₹1,199' : '₹1,499',
-      note: annualBilling ? 'Up to 3 Locations • Billed annually (Save ₹3,600/yr)' : 'Up to 3 Locations • Billed monthly',
-      features: [
-        'Everything in Starter',
-        '1-Tap WhatsApp Business reviews & chat',
-        '12-Second AI review autopilot & alerts',
-        'Weekly auto-published GBP offers',
-        '600 AI studio images/mo • 10,000 contacts',
-      ],
-      cta: 'Start 7-Day Free Trial →',
-      featured: true,
-      onClick: () => openTrial('Growth Plan 7-Day Trial', '', 'growth'),
-    },
-    {
-      key: 'business',
-      name: 'Business',
-      tag: 'Multi-Location',
-      price: annualBilling ? '₹3,199' : '₹3,999',
-      note: annualBilling ? 'Up to 25 Team Seats • Save ₹9,600/yr' : 'Up to 25 Team Seats • Billed monthly',
-      features: [
-        'Everything in Growth',
-        'WhatsApp Repeat & Comeback Campaigns',
-        '5×5 Live Geo-Grid & Competitor Spy',
-        '2,500 lead credits • 100,000 contacts',
-      ],
-      cta: 'Start Business Trial',
-      featured: false,
-      onClick: () => openTrial('Business Plan 7-Day Trial', '', 'business'),
-    },
-  ];
+  const currentAgent = copy.agents.find((a) => a.key === activeAgent) ?? copy.agents[0];
+  const plans = getBgosLandingPlans(region, annualBilling);
 
   return (
     <div className={s.site}>
@@ -592,14 +373,16 @@ export default function Landing() {
             <a href="/?auth=login" className={s.loginBtn}>
               Log In
             </a>
-            <button
-              type="button"
+            <a
+              href={trialHref('growth', 'header')}
+              target="_blank"
+              rel="noopener noreferrer"
               className={s.trialBtn}
-              onClick={() => openTrial('Start 7-Day Free Trial')}
+              style={{ textDecoration: 'none' }}
             >
               <span>Start Free Trial</span>
               <ArrowRight size={15} />
-            </button>
+            </a>
             <button
               type="button"
               className={s.mobileMenuBtn}
@@ -655,16 +438,16 @@ export default function Landing() {
             </a>
 
             <div className={s.mobileDrawerCtaRow}>
-              <button
-                type="button"
+              <a
+                href={trialHref('growth', 'mobile_drawer')}
+                target="_blank"
+                rel="noopener noreferrer"
                 className={s.mobileDrawerPrimary}
-                onClick={() => {
-                  setMobileNavOpen(false);
-                  openTrial('Start 7-Day Free Trial');
-                }}
+                style={{ textDecoration: 'none' }}
+                onClick={() => setMobileNavOpen(false)}
               >
                 <span>Start Free Trial →</span>
-              </button>
+              </a>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <a href="/?auth=login" className={s.mobileDrawerSecondary} onClick={() => setMobileNavOpen(false)}>
                   <span>Log In</span>
@@ -700,18 +483,20 @@ export default function Landing() {
                   <span className={s.heroHighlight}>Grow Automatically.</span>
                 </h1>
                 <p className={s.heroSub}>
-                  <strong>Grow Your Local Business.</strong> BGOS connects directly to your Google Business Profile to reply to reviews in 12 seconds, climb into the Top-3 Map Pack, and rescue missed calls on WhatsApp.
+                  <strong>Grow Your Local Business.</strong> {copy.heroSub}
                 </p>
 
                 <div className={s.heroCtaRow}>
-                  <button
-                    type="button"
+                  <a
+                    href={trialHref('growth', 'hero')}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className={s.primaryBtn}
-                    onClick={() => openTrial('Start 7-Day Free Trial')}
+                    style={{ textDecoration: 'none' }}
                   >
                     <span>Start Free Trial</span>
                     <ArrowRight size={17} />
-                  </button>
+                  </a>
                   <button
                     type="button"
                     className={s.demoBtn}
@@ -724,7 +509,7 @@ export default function Landing() {
 
                 <div className={s.heroTrust}>
                   <Check size={14} color="#00a854" />
-                  <span>No credit card required • 7-day free Pro access</span>
+                  <span>No credit card required • 7-day free Pro access on Google Play</span>
                 </div>
               </div>
 
@@ -758,7 +543,7 @@ export default function Landing() {
                           </div>
                           <div>
                             <div className={s.storefrontNameRow}>
-                              <span>SmileCare Dental &amp; Implant</span>
+                              <span>{copy.heroStorefront.name}</span>
                               <ShieldCheck size={15} color="#0284c7" />
                             </div>
                             <div className={s.storefrontSub}>
@@ -788,7 +573,7 @@ export default function Landing() {
                           <span className={s.reviewReplyBadge}>AI Replied 12s</span>
                         </div>
                         <p className={s.reviewSnippetText}>
-                          &ldquo;Best dental clinic in Noida! Painless treatment and very polite doctors...&rdquo;
+                          {copy.heroStorefront.reviewQuote}
                         </p>
                       </div>
                     </div>
@@ -800,17 +585,17 @@ export default function Landing() {
                       <div className={s.whatsappBrand}>
                         <MessageSquare size={15} color="#4ade80" />
                         <div>
-                          <div>BGOS WhatsApp AI</div>
+                          <div>{copy.heroStorefront.rescueTitle}</div>
                           <div className={s.whatsappStatus}>● Online 24/7</div>
                         </div>
                       </div>
                       <span className={s.whatsappRescuedPill}>Rescued</span>
                     </div>
                     <div className={s.whatsappCallBox}>
-                      Missed call from <b>+91 98110-XXXXX</b> at 7:15 PM
+                      {copy.heroStorefront.missedCallText}
                     </div>
                     <div className={s.whatsappSentBox}>
-                      ✓ Sent WhatsApp booking link → Slot Booked!
+                      {copy.heroStorefront.rescuedText}
                     </div>
                   </div>
                 </div>
@@ -885,7 +670,7 @@ export default function Landing() {
                 <div className={s.stepNum}>02</div>
                 <h3 className={s.stepTitle}>Activate 5 AI Growth Agents</h3>
                 <p className={s.stepDesc}>
-                  AI replies to reviews in 12s, posts weekly offers, monitors your 3×3 geo-grid, and catches missed inquiries on WhatsApp.
+                  {copy.howItWorksStep2Desc}
                 </p>
               </div>
               <div className={s.stepCard}>
@@ -929,8 +714,11 @@ export default function Landing() {
                     type="text"
                     className={s.auditInput}
                     value={auditBiz}
-                    onChange={(e) => setAuditBiz(e.target.value)}
-                    placeholder="e.g. SmileCare Dental"
+                    onChange={(e) => {
+                      setAuditDirty(true);
+                      setAuditBiz(e.target.value);
+                    }}
+                    placeholder={`e.g. ${copy.auditPresets[0].biz}`}
                   />
                 </div>
                 <div className={s.auditInputGroup}>
@@ -942,8 +730,11 @@ export default function Landing() {
                     type="text"
                     className={s.auditInput}
                     value={auditCity}
-                    onChange={(e) => setAuditCity(e.target.value)}
-                    placeholder="e.g. Delhi, Mumbai"
+                    onChange={(e) => {
+                      setAuditDirty(true);
+                      setAuditCity(e.target.value);
+                    }}
+                    placeholder={copy.auditCityPlaceholder}
                   />
                 </div>
                 <button type="submit" className={s.auditBtn} disabled={auditRunning}>
@@ -954,7 +745,7 @@ export default function Landing() {
 
               <div className={s.auditPresets}>
                 <span className={s.presetLabel}>Sample listings:</span>
-                {AUDIT_PRESETS.map((preset) => (
+                {copy.auditPresets.map((preset) => (
                   <button
                     key={preset.biz}
                     type="button"
@@ -1056,13 +847,15 @@ export default function Landing() {
                         </div>
                         <div className={s.diagFixRow}>
                           <span className={s.diagFixNote}>{item.fixNote}</span>
-                          <button
-                            type="button"
+                          <a
+                            href={trialHref('growth', 'audit_autofix')}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className={s.diagFixBtn}
-                            onClick={() => openTrial(`Auto-Fix: ${item.fixLabel}`, auditState.biz)}
+                            style={{ textDecoration: 'none' }}
                           >
                             Auto-Fix →
-                          </button>
+                          </a>
                         </div>
                       </div>
                     ))}
@@ -1075,13 +868,15 @@ export default function Landing() {
                         Connect {auditState.biz} to inspect live search impressions, category gaps, and automated review replies.
                       </div>
                     </div>
-                    <button
-                      type="button"
+                    <a
+                      href={trialHref('growth', 'audit_connect')}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className={s.auditSolutionBtn}
-                      onClick={() => openTrial(`Connect Google Profile: ${auditState.biz}`, auditState.biz)}
+                      style={{ textDecoration: 'none' }}
                     >
                       Connect &amp; Fix Now →
-                    </button>
+                    </a>
                   </div>
                 </div>
               )}
@@ -1100,7 +895,7 @@ export default function Landing() {
 
             <div className={s.agentTabsWrap}>
               <div className={s.agentTabs} role="tablist" aria-label="BGOS AI Agents">
-                {AGENTS.map((agent) => {
+                {copy.agents.map((agent) => {
                   const isActive = agent.key === activeAgent;
                   return (
                     <button
@@ -1133,14 +928,16 @@ export default function Landing() {
                     </li>
                   ))}
                 </ul>
-                <button
-                  type="button"
+                <a
+                  href={trialHref('growth', `agent_${currentAgent.key}`)}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className={s.primaryBtn}
-                  onClick={() => openTrial(`Try ${currentAgent.tabLabel}`)}
+                  style={{ textDecoration: 'none' }}
                 >
                   <span>Activate {currentAgent.tabLabel}</span>
                   <ArrowRight size={16} />
-                </button>
+                </a>
               </div>
 
               {/* Dynamic Right Preview Panel */}
@@ -1154,11 +951,11 @@ export default function Landing() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                       <div style={{ padding: 14, borderRadius: 14, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700 }}>
-                          <span>Rahul Sharma • ★★★★★</span>
+                          <span>{copy.agentMock.reviewerName} • ★★★★★</span>
                           <span style={{ color: '#64748b' }}>2 mins ago</span>
                         </div>
                         <p style={{ fontSize: 12.5, color: '#475569', marginTop: 6 }}>
-                          &ldquo;Best dental clinic in Noida! Painless root canal and very polite doctors.&rdquo;
+                          {copy.agentMock.reviewSnippet}
                         </p>
                       </div>
                       <div style={{ padding: 14, borderRadius: 14, background: '#e6f7ee', border: '1px solid #bbf0d0', marginLeft: 14 }}>
@@ -1167,7 +964,7 @@ export default function Landing() {
                           <span>Published ✓</span>
                         </div>
                         <p style={{ fontSize: 12.5, color: '#1a2b3c', marginTop: 6 }}>
-                          &ldquo;Thank you, Rahul! We&apos;re glad your root canal treatment at our Noida clinic felt comfortable and smooth.&rdquo;
+                          {copy.agentMock.aiReplySnippet}
                         </p>
                       </div>
                     </div>
@@ -1230,7 +1027,7 @@ export default function Landing() {
                 {activeAgent === 'whatsapp' && (
                   <>
                     <div className={s.agentMockHeader}>
-                      <span>WhatsApp Missed-Call Rescue</span>
+                      <span>{copy.agentMock.rescueHeader}</span>
                       <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: '#fee2e2', color: '#be123c' }}>
                         Missed • 6:45 PM
                       </span>
@@ -1238,11 +1035,11 @@ export default function Landing() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div className={s.waBubbleOut}>
                         <div style={{ fontSize: 10.5, opacity: 0.85, fontWeight: 700, marginBottom: 3 }}>BGOS Auto-Reply (5s)</div>
-                        &ldquo;Hi! Sorry we missed your call at SmileCare Dental. Reply 1 to book an appointment slot.&rdquo;
+                        {copy.agentMock.rescueAutoReply}
                       </div>
                       <div className={s.waBubbleIn}>
                         <div style={{ fontSize: 10.5, color: '#64748b', fontWeight: 700, marginBottom: 3 }}>Caller • 6:46 PM</div>
-                        &ldquo;1 — Looking for a slot tomorrow at 11 AM.&rdquo;
+                        {copy.agentMock.rescueInbound}
                       </div>
                       <div className={s.waConfirmBox}>✓ Appointment Confirmed &amp; Logged to CRM</div>
                     </div>
@@ -1258,7 +1055,7 @@ export default function Landing() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div className={s.compRowYou}>
                         <div>
-                          <div style={{ fontWeight: 800 }}>#1 SmileCare Dental (You)</div>
+                          <div style={{ fontWeight: 800 }}>#1 {copy.heroStorefront.name.split(' & ')[0]} (You)</div>
                           <div style={{ fontSize: 11.5, color: '#007339', fontWeight: 600 }}>4.9★ • 318 reviews • 100% replied</div>
                         </div>
                         <span style={{ fontWeight: 800, color: '#007339' }}>94 Score</span>
@@ -1319,11 +1116,7 @@ export default function Landing() {
                         Be first. Be special. • Instagram / Threads
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 7, textAlign: 'left' }}>
-                        {[
-                          'Fest Club on App Store',
-                          'Pay Direct via UPI QR (0% Fee)',
-                          '1-Tap VIP WhatsApp Updates',
-                        ].map((row) => (
+                        {copy.agentMock.bioLinks.map((row) => (
                           <div
                             key={row}
                             style={{
@@ -1380,7 +1173,7 @@ export default function Landing() {
                     One Free Bio Link at bgos.site/yourname — Built for Conversion
                   </h3>
                   <p style={{ fontSize: 14, color: '#475569', lineHeight: 1.55 }}>
-                    Launch a centered Bio Card with wallpapers, drag-and-drop links, App Store &amp; social icons, direct UPI QR pay, and 1-Tap VIP capture in minutes.
+                    {copy.linkInBioSectionDesc}
                   </p>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
@@ -1411,8 +1204,8 @@ export default function Landing() {
                     <CreditCard size={18} />
                   </div>
                   <div>
-                    <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>0% Fee UPI QR Pay</div>
-                    <div className={s.metricLabel}>GPay, PhonePe &amp; Paytm in 1 tap</div>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>{copy.linkInBioPaymentTitle}</div>
+                    <div className={s.metricLabel}>{copy.linkInBioPaymentSub}</div>
                   </div>
                 </div>
 
@@ -1422,7 +1215,7 @@ export default function Landing() {
                   </div>
                   <div>
                     <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>1-Tap VIP Alerts</div>
-                    <div className={s.metricLabel}>WhatsApp/email signup to CRM</div>
+                    <div className={s.metricLabel}>{copy.linkInBioVipSub}</div>
                   </div>
                 </div>
 
@@ -1450,7 +1243,7 @@ export default function Landing() {
             </div>
 
             <div className={s.industryGrid}>
-              {INDUSTRIES.map((ind) => (
+              {copy.industries.map((ind) => (
                 <button
                   key={ind.name}
                   type="button"
@@ -1502,7 +1295,7 @@ export default function Landing() {
                   </li>
                   <li>
                     <X size={16} color="#e11d48" style={{ flexShrink: 0, marginTop: 2 }} />
-                    <span>Paying ₹20,000+/mo to agencies for slow, generic monthly posts.</span>
+                    <span>{copy.compareAgencyCost}</span>
                   </li>
                   <li>
                     <X size={16} color="#e11d48" style={{ flexShrink: 0, marginTop: 2 }} />
@@ -1533,13 +1326,13 @@ export default function Landing() {
                   <li>
                     <Check size={16} color="#00a854" style={{ flexShrink: 0, marginTop: 2 }} />
                     <span>
-                      <b>Starts Free (₹0/mo)</b> — full autopilot engine at 1/10th agency cost.
+                      <b>{copy.compareStartsFree}</b> — full autopilot engine at 1/10th agency cost.
                     </span>
                   </li>
                   <li>
                     <Check size={16} color="#00a854" style={{ flexShrink: 0, marginTop: 2 }} />
                     <span>
-                      <b>WhatsApp Rescue &amp; CRM Groups</b> capture and re-engage customers fast.
+                      <b>{copy.compareMessaging}</b> capture and re-engage customers fast.
                     </span>
                   </li>
                   <li>
@@ -1554,15 +1347,18 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* ── 6. PRICING SECTION (MONTHLY / ANNUAL TOGGLE) ──────────────────── */}
+        {/* ── 6. PRICING SECTION (MONTHLY / ANNUAL + REGION TOGGLE) ─────────── */}
         <section id="pricing" className={s.section}>
           <div className={s.container}>
             <div className={s.sectionHeader}>
-              <div className={s.badge}>TRANSPARENT INR PRICING</div>
+              <div className={s.badge}>{copy.pricingBadge}</div>
               <h2>Start Free. Upgrade As You Grow.</h2>
               <p>No credit card required to start. Switch plans or cancel anytime in 1 click.</p>
 
-              <div className={s.billingToggleWrap}>
+              <div
+                className={s.billingToggleWrap}
+                style={{ flexWrap: 'wrap', gap: 12 }}
+              >
                 <div className={s.billingToggle}>
                   <button
                     type="button"
@@ -1577,7 +1373,24 @@ export default function Landing() {
                     onClick={() => setAnnualBilling(true)}
                   >
                     <span>Annual</span>
-                    <span className={s.saveBadge}>Save 20%</span>
+                    <span className={s.saveBadge}>{copy.annualBadge}</span>
+                  </button>
+                </div>
+
+                <div className={s.billingToggle} role="group" aria-label="Pricing region and currency">
+                  <button
+                    type="button"
+                    className={region === 'india' ? s.billingBtnActive : s.billingBtn}
+                    onClick={() => selectRegion('india', true)}
+                  >
+                    🇮🇳 India (₹)
+                  </button>
+                  <button
+                    type="button"
+                    className={region === 'international' ? s.billingBtnActive : s.billingBtn}
+                    onClick={() => selectRegion('international', true)}
+                  >
+                    🌐 Global ($)
                   </button>
                 </div>
               </div>
@@ -1608,13 +1421,15 @@ export default function Landing() {
                     </ul>
                   </div>
 
-                  <button
-                    type="button"
+                  <a
+                    href={trialHref(plan.key, 'pricing_card')}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className={plan.featured ? s.planBtnPrimary : s.planBtnSecondary}
-                    onClick={plan.onClick}
+                    style={{ display: 'block', textDecoration: 'none' }}
                   >
                     {plan.cta}
-                  </button>
+                  </a>
                 </div>
               ))}
             </div>
@@ -1631,7 +1446,7 @@ export default function Landing() {
             </div>
 
             <div className={s.faqList}>
-              {FAQS.map((item, idx) => {
+              {copy.faqs.map((item, idx) => {
                 const isOpen = openFaqIdx === idx;
                 return (
                   <div key={item.q} className={s.faqItem}>
@@ -1678,15 +1493,17 @@ export default function Landing() {
               </div>
 
               <div className={s.ctaBannerActions}>
-                <button
-                  type="button"
+                <a
+                  href={trialHref('growth', 'bottom_banner')}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className={s.ctaTrialBtn}
-                  onClick={() => openTrial('Start 7-Day Free Trial')}
+                  style={{ textDecoration: 'none' }}
                 >
                   Start Free Trial →
-                </button>
+                </a>
                 <a
-                  href={PLAY_STORE_URL}
+                  href={trialHref('growth', 'bottom_play_badge')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={s.ctaPlayBtn}
@@ -1714,7 +1531,7 @@ export default function Landing() {
                 <Logo height={60} />
               </a>
               <p>
-                <b>BGOS (Business Growth OS)</b> is the autonomous AI growth platform built for local storefronts to rank higher on Google Maps, automate 5-star reviews, and convert inquiries 24/7.
+                {copy.footerTagline}
               </p>
             </div>
 
@@ -1784,94 +1601,15 @@ export default function Landing() {
               <div style={{ fontSize: 10.5, color: '#94a3b8' }}>7-Day Free Pro Trial</div>
             </div>
           </div>
-          <button
-            type="button"
+          <a
+            href={trialHref('growth', 'mobile_sticky')}
+            target="_blank"
+            rel="noopener noreferrer"
             className={s.trialBtn}
-            style={{ padding: '8px 13px', fontSize: 12 }}
-            onClick={() => openTrial('Mobile Sticky Trial')}
+            style={{ padding: '8px 13px', fontSize: 12, textDecoration: 'none' }}
           >
             Start Free →
-          </button>
-        </div>
-      )}
-
-      {/* ── TRIAL / ONBOARDING MODAL ────────────────────────────────────────── */}
-      {trialModal.open && (
-        <div
-          className={s.modalBackdrop}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="trial-modal-title"
-          onClick={() => setTrialModal((prev) => ({ ...prev, open: false }))}
-        >
-          <div className={s.modalCard} onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className={s.modalClose}
-              aria-label="Close modal"
-              onClick={() => setTrialModal((prev) => ({ ...prev, open: false }))}
-            >
-              <X size={16} />
-            </button>
-
-            <div className={s.modalHead}>
-              <img src="/bgos/icon-squircle.png?v=20261202" alt="BGOS" width={46} height={46} style={{ borderRadius: 11 }} />
-              <div>
-                <span className={s.badge} style={{ marginBottom: 4 }}>
-                  {trialModal.label}
-                </span>
-                <h3 id="trial-modal-title" className={s.modalTitle}>
-                  Grow Your Local Business.
-                </h3>
-              </div>
-            </div>
-
-            <p className={s.modalSub}>
-              Connect your storefront to sync your Google Business Profile and activate your 7-day free trial.
-            </p>
-
-            <form onSubmit={handleTrialSubmit}>
-              <div className={s.formField}>
-                <label htmlFor="modalBizInput" className={s.formLabel}>
-                  Business Name
-                </label>
-                <input
-                  id="modalBizInput"
-                  type="text"
-                  required
-                  className={s.formInput}
-                  value={trialModal.biz}
-                  onChange={(e) => setTrialModal((prev) => ({ ...prev, biz: e.target.value }))}
-                  placeholder="e.g. SmileCare Dental Clinic"
-                />
-              </div>
-              <div className={s.formField}>
-                <label htmlFor="modalEmailInput" className={s.formLabel}>
-                  Business Email (for Google OAuth &amp; Workspace)
-                </label>
-                <input
-                  id="modalEmailInput"
-                  type="email"
-                  className={s.formInput}
-                  value={trialEmail}
-                  onChange={(e) => setTrialEmail(e.target.value)}
-                  placeholder="owner@business.com"
-                />
-              </div>
-
-              <button type="submit" className={s.primaryBtn} style={{ width: '100%', marginTop: 6 }}>
-                <span>Continue to Google Business Setup</span>
-                <ArrowRight size={16} />
-              </button>
-            </form>
-
-            <div style={{ textAlign: 'center', marginTop: 14, fontSize: 12.5, color: '#64748b' }}>
-              Already have a workspace?{' '}
-              <a href="/?auth=login" style={{ fontWeight: 800, color: '#008f47' }}>
-                Log in here
-              </a>
-            </div>
-          </div>
+          </a>
         </div>
       )}
 
@@ -1929,16 +1667,16 @@ export default function Landing() {
                 <Clock size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
                 Free 7-day Pro trial • No credit card needed
               </span>
-              <button
-                type="button"
+              <a
+                href={trialHref('growth', 'demo_modal')}
+                target="_blank"
+                rel="noopener noreferrer"
                 className={s.trialBtn}
-                onClick={() => {
-                  setDemoModalOpen(false);
-                  openTrial('60s Demo Free Trial');
-                }}
+                style={{ textDecoration: 'none' }}
+                onClick={() => setDemoModalOpen(false)}
               >
                 <span>Start Free Trial Now →</span>
-              </button>
+              </a>
             </div>
           </div>
         </div>

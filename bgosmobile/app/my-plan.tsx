@@ -101,7 +101,7 @@ const BGOS_DEFAULT_PLANS = [
     code: 'starter',
     name: 'Starter',
     priceInr: 499,
-    priceUsd: 9,
+    priceUsd: 16,
     badge: 'Popular for solo shops',
     features: [
       'AI chatbot & shared customer inbox',

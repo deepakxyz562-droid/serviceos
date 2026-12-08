@@ -87,7 +87,7 @@ const PLANS = [
     code: 'starter',
     name: 'Starter Plan',
     priceInr: 499,
-    priceUsd: 9,
+    priceUsd: 16,
     badge: 'Solo Business',
     highlight: false,
     features: [

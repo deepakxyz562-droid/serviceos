@@ -1,10 +1,11 @@
 import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
+import { buildBgosPlayStoreTrialUrl } from '@/lib/bgos-landing-locale';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 
 export const metadata = buildBgosPageMetadata({
   title: 'AI Growth Agents, Free Link in Bio & Storefront Features — BGOS',
   description:
-    'Automate Google Maps ranking, 12-second review replies, WhatsApp missed-call rescue, and launch your free bgos.site/yourname Link in Bio card with UPI QR, VIP alerts & analytics.',
+    'Automate Google Maps ranking, 12-second review replies, missed-call SMS & WhatsApp rescue, and launch your free bgos.site/yourname Link in Bio card with 0% fee pay links, VIP alerts & analytics.',
   path: '/features',
 });
 
@@ -23,11 +24,11 @@ const CAPABILITIES = [
   },
   {
     title: 'Smart Link-in-Bio Hub & Booking Page (bgos.site/yourname)',
-    body: 'Launch a Bio Card with wallpapers, drag-and-drop links, App Store/Threads/Spotify icons, 0% fee UPI QR pay, 1-Tap VIP alerts, QR export, and CTR analytics.',
+    body: 'Launch a Bio Card with wallpapers, drag-and-drop links, App Store/Threads/Spotify icons, 0% fee payment links & UPI QR, 1-Tap VIP alerts, QR export, and CTR analytics.',
   },
   {
-    title: 'Missed-Call WhatsApp Rescue & Unified Inbox',
-    body: 'Capture enquiries 24/7 with an AI sales receptionist, QR review collectors, and automated WhatsApp follow-ups.',
+    title: 'Missed-Call SMS & WhatsApp Rescue + Inbox',
+    body: 'Capture enquiries 24/7 with an AI sales receptionist, QR review collectors, and automated SMS or WhatsApp follow-ups.',
   },
   {
     title: 'AI Poster & Visual Marketing Studio',
@@ -67,7 +68,9 @@ export default function BgosFeaturesPage() {
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <a
-              href="/?auth=login"
+              href={buildBgosPlayStoreTrialUrl({ plan: 'growth', source: 'features_page' })}
+              target="_blank"
+              rel="noopener noreferrer"
               className="rounded-full bg-[#009F50] px-6 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600"
             >
               Start 7-Day Free Trial

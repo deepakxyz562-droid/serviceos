@@ -95,7 +95,7 @@ type Billing = {
 
 const USD_PRICES: Record<string, number> = {
   free: 0,
-  starter: 9,
+  starter: 16,
   growth: 29,
   business: 79,
 };

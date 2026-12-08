@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { buildBgosPlayStoreTrialUrl } from '@/lib/bgos-landing-locale';
 import {
   getBgosBreadcrumbSchema,
   getBgosOrganizationSchema,
@@ -85,7 +86,9 @@ export function BgosMarketingShell({
               Log In
             </a>
             <a
-              href="/?auth=login"
+              href={buildBgosPlayStoreTrialUrl({ plan: 'growth', source: 'marketing_header' })}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center rounded-full bg-[#009F50] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors"
             >
               Start Free Trial
