@@ -453,7 +453,7 @@ export function ReviewsView({
     sms: true,
     commentToDm: true,
   });
-  const [autoGbpPosting, setAutoGbpPosting] = useState(true);
+  const [autoGbpPosting, setAutoGbpPosting] = useState(false);
 
   // Q&A local state (Google Q&A API is deprecated; FAQs are stored as workspace content)
   const [qnaItems, setQnaItems] = useState<Array<{ q: string; a: string }>>([]);

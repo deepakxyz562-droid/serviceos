@@ -123,8 +123,8 @@ export default function SetupScreen() {
 
   // Step 5 automations
   const [autoReplyReviews, setAutoReplyReviews] = useState(true);
-  const [autoGeneratePosts, setAutoGeneratePosts] = useState(true);
-  const [autoPublishPhotos, setAutoPublishPhotos] = useState(true);
+  const [autoGeneratePosts, setAutoGeneratePosts] = useState(false);
+  const [autoPublishPhotos, setAutoPublishPhotos] = useState(false);
   const [enableChatbot, setEnableChatbot] = useState(true);
 
   // Multi-location modal
@@ -257,8 +257,8 @@ export default function SetupScreen() {
       }
       if (res.automations) {
         setAutoReplyReviews(res.automations.autoReplyReviews ?? true);
-        setAutoGeneratePosts(res.automations.autoGeneratePosts ?? true);
-        setAutoPublishPhotos(res.automations.autoPublishPhotos ?? true);
+        setAutoGeneratePosts(res.automations.autoGeneratePosts ?? false);
+        setAutoPublishPhotos(res.automations.autoPublishPhotos ?? false);
         setEnableChatbot(res.automations.enableChatbot ?? true);
       }
 
@@ -331,8 +331,8 @@ export default function SetupScreen() {
           hours: DEFAULT_HOURS,
           automations: {
             autoReplyReviews: true,
-            autoGeneratePosts: true,
-            autoPublishPhotos: true,
+            autoGeneratePosts: false,
+            autoPublishPhotos: false,
           },
         };
 

@@ -102,8 +102,8 @@ export function BgosGbpOnboardingWizard({
 
   // Step 5 Automations
   const [autoReplyReviews, setAutoReplyReviews] = useState(true);
-  const [autoGeneratePosts, setAutoGeneratePosts] = useState(true);
-  const [autoPublishPhotos, setAutoPublishPhotos] = useState(true);
+  const [autoGeneratePosts, setAutoGeneratePosts] = useState(false);
+  const [autoPublishPhotos, setAutoPublishPhotos] = useState(false);
 
   // Multi-location modal
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
@@ -138,8 +138,8 @@ export function BgosGbpOnboardingWizard({
       }
       if (json.automations) {
         setAutoReplyReviews(json.automations.autoReplyReviews ?? true);
-        setAutoGeneratePosts(json.automations.autoGeneratePosts ?? true);
-        setAutoPublishPhotos(json.automations.autoPublishPhotos ?? true);
+        setAutoGeneratePosts(json.automations.autoGeneratePosts ?? false);
+        setAutoPublishPhotos(json.automations.autoPublishPhotos ?? false);
       }
 
       if (json.hasConnectedGbp && json.onboardingStep > 1) {

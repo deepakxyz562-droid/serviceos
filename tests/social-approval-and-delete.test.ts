@@ -65,6 +65,7 @@ import {
 import { generateDailyAutopilotPost } from '@/lib/social/autopilot';
 import { DELETE as deletePostRoute } from '@/app/api/social/posts/[id]/route';
 import { POST as batchApprovePost } from '@/app/api/social/posts/batch-approve/route';
+import { GET as getAutoReplyConfig } from '@/app/api/omnichannel/auto-reply/route';
 
 describe('Scheduled Social Post Approval & Post-Delete Guards', () => {
   beforeEach(() => {
@@ -250,5 +251,20 @@ describe('Scheduled Social Post Approval & Post-Delete Guards', () => {
         data: expect.objectContaining({ approvalStatus: 'approved', status: 'scheduled' }),
       }),
     );
+  });
+
+  it('GET /api/omnichannel/auto-reply defaults autoGbpPosting to false when unset', async () => {
+    mockDb.tenant.findUnique.mockResolvedValue({
+      settingsJson: '{}',
+      name: 'Test Business',
+      phone: '+911234567890',
+    });
+    mockDb.socialAccount.findMany.mockResolvedValue([]);
+
+    const req = new NextRequest('https://bgos.site/api/omnichannel/auto-reply');
+    const res = await getAutoReplyConfig(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.autoGbpPosting).toBe(false);
   });
 });

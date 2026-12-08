@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
           settings.omnichannelAutoReply?.sms?.scriptedMessage ??
           `Hi! Thanks for reaching out to ${tenant?.name || 'us'}. We got your text and will reply shortly. For urgent needs call ${tenant?.phone || 'our office'}.`,
       },
-      autoGbpPosting: settings.autoGbpPosting ?? true,
+      autoGbpPosting: settings.autoGbpPosting === true,
       reviewAutomation: settings.reviewAutomation ?? null,
       connectedChannels: {
         whatsapp: true, // Internal provider

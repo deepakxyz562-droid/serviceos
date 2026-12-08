@@ -106,8 +106,8 @@ export async function GET(request: NextRequest) {
     const hours = tenantSettings.businessHours || null;
     const automations = tenantSettings.gbpAutomations || {
       autoReplyReviews: true,
-      autoGeneratePosts: true,
-      autoPublishPhotos: true,
+      autoGeneratePosts: false,
+      autoPublishPhotos: false,
       enableChatbot: true,
     };
 
@@ -133,8 +133,8 @@ export async function GET(request: NextRequest) {
       hours,
       automations: {
         autoReplyReviews: true,
-        autoGeneratePosts: true,
-        autoPublishPhotos: true,
+        autoGeneratePosts: false,
+        autoPublishPhotos: false,
         enableChatbot: true,
         ...automations,
       },
