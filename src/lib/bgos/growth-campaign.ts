@@ -14,6 +14,7 @@ import {
   classifyBusinessCategory,
   renderBgosGrowthSequenceEmail,
 } from '@/lib/emails/bgos/growth-sequence';
+import { isDeliverableEmail } from '@/lib/emails/bgos/templates';
 import {
   DAY_MS,
   healthPause,
@@ -1413,4 +1414,635 @@ export async function getGrowthCampaignDashboard(campaignId?: string) {
       metadata: parseRecipientMetadata(m.metadataJson),
     })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Fieseros Marketplace User & Business Discovery
+// ---------------------------------------------------------------------------
+
+export type FieserosAudienceSourceType =
+  | 'claimed_owner'
+  | 'unclaimed_listing'
+  | 'registered_user'
+  | 'customer_user';
+
+export interface FieserosAudienceRecord {
+  email: string;
+  tenantId: string | null;
+  userId: string | null;
+  businessName: string;
+  category: string;
+  segmentKey: BgosBusinessSegment;
+  segmentLabel: string;
+  priority: number;
+  city: string;
+  state: string;
+  country: string;
+  phone: string;
+  website: string;
+  gbpUrl: string;
+  claimed: boolean;
+  listingTier: string;
+  sourceType: FieserosAudienceSourceType;
+  alreadyUsesBgos: boolean;
+  isSuppressed: boolean;
+  alreadyInCampaign: boolean;
+  campaignMessageStatus: string | null;
+  campaignCurrentStep: number;
+}
+
+export interface FieserosAudienceFilters {
+  campaignId?: string;
+  search?: string;
+  region?: 'all' | 'international' | 'india';
+  source?: 'all' | FieserosAudienceSourceType;
+  includeCustomerUsers?: boolean;
+  hideBgosUsers?: boolean;
+  hideAlreadyImported?: boolean;
+  hideSuppressed?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+export interface FieserosAudienceResponse {
+  items: FieserosAudienceRecord[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    totalDiscoverable: number;
+    claimedOwners: number;
+    unclaimedListings: number;
+    registeredUsers: number;
+    customerUsers: number;
+    internationalCount: number;
+    indiaCount: number;
+    alreadyBgosCount: number;
+    alreadyInCampaignCount: number;
+    suppressedCount: number;
+    readyEligibleCount: number;
+  };
+}
+
+function isIndiaCountry(rawCountry?: string | null): boolean {
+  const c = String(rawCountry || '').trim().toUpperCase();
+  return c === 'IN' || c === 'IND' || c === 'INDIA';
+}
+
+function isUsableAudienceEmail(email: string): boolean {
+  if (!email || !validEmail(email) || !isDeliverableEmail(email)) return false;
+  const localPart = email.split('@')[0] || '';
+  if (ROLE_LOCAL_PART_RE.test(localPart)) return false;
+  return true;
+}
+
+async function fetchPaginatedRows<T>(
+  fetcher: (skip: number, take: number) => Promise<T[]>,
+  maxPages = 25,
+): Promise<T[]> {
+  const pageSize = 1000;
+  const all: T[] = [];
+  for (let page = 0; page < maxPages; page++) {
+    const chunk = await fetcher(page * pageSize, pageSize);
+    if (!Array.isArray(chunk) || chunk.length === 0) break;
+    all.push(...chunk);
+    if (chunk.length < pageSize) break;
+  }
+  return all;
+}
+
+export async function collectFieserosMarketplaceAudience(options?: {
+  campaignId?: string;
+  includeCustomerUsers?: boolean;
+}): Promise<{
+  records: FieserosAudienceRecord[];
+  summary: FieserosAudienceResponse['summary'];
+}> {
+  const campaign = options?.campaignId
+    ? { id: options.campaignId }
+    : await getOrCreateGrowthCampaign();
+
+  const [tenants, users, bgosWorkspaces] = await Promise.all([
+    fetchPaginatedRows((skip, take) =>
+      db.tenant.findMany({
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          industry: true,
+          city: true,
+          state: true,
+          country: true,
+          phone: true,
+          website: true,
+          googleBusinessProfileUrl: true,
+          claimed: true,
+          listingTier: true,
+          signupMode: true,
+          outreachDisabled: true,
+          suspendedAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take,
+      }),
+    ),
+    fetchPaginatedRows((skip, take) =>
+      db.user.findMany({
+        where: { isActive: true, isSuperAdmin: false },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          tenantId: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take,
+      }),
+    ),
+    fetchPaginatedRows((skip, take) =>
+      db.productWorkspace.findMany({
+        where: { product: 'bgos', status: 'active' },
+        select: { tenantId: true },
+        skip,
+        take,
+      }),
+    ),
+  ]);
+
+  const bgosTenantIds = new Set(
+    bgosWorkspaces.map((w) => w.tenantId).filter((id): id is string => Boolean(id)),
+  );
+
+  const tenantMap = new Map<string, (typeof tenants)[number]>();
+  const ownerByTenantId = new Map<string, (typeof users)[number]>();
+
+  for (const t of tenants) {
+    tenantMap.set(t.id, t);
+  }
+
+  for (const u of users) {
+    if (!u.tenantId) continue;
+    const isOwnerLike = u.role === 'owner' || u.role === 'admin';
+    if (!isOwnerLike) continue;
+    const email = normalizeEmail(u.email || '');
+    if (!isUsableAudienceEmail(email)) continue;
+    if (!ownerByTenantId.has(u.tenantId)) {
+      ownerByTenantId.set(u.tenantId, u);
+    }
+  }
+
+  const byEmail = new Map<string, Omit<FieserosAudienceRecord, 'isSuppressed' | 'alreadyInCampaign' | 'campaignMessageStatus' | 'campaignCurrentStep'>>();
+
+  // Pass 1: Fieseros Marketplace & CRM Tenants (businesses)
+  for (const t of tenants) {
+    if (t.suspendedAt || t.outreachDisabled) continue;
+    const tenantEmail = normalizeEmail(t.email || '');
+    const ownerUser = ownerByTenantId.get(t.id);
+    const ownerEmail = normalizeEmail(ownerUser?.email || '');
+
+    const primaryEmail = isUsableAudienceEmail(tenantEmail)
+      ? tenantEmail
+      : isUsableAudienceEmail(ownerEmail)
+        ? ownerEmail
+        : '';
+
+    if (!primaryEmail || byEmail.has(primaryEmail)) continue;
+
+    const category = t.industry || '';
+    const seg = classifyBusinessCategory(category, t.name);
+    const sourceType: FieserosAudienceSourceType = t.claimed
+      ? 'claimed_owner'
+      : isUsableAudienceEmail(tenantEmail)
+        ? 'unclaimed_listing'
+        : 'registered_user';
+
+    byEmail.set(primaryEmail, {
+      email: primaryEmail,
+      tenantId: t.id,
+      userId: ownerUser?.id || null,
+      businessName: t.name || ownerUser?.name || 'Fieseros Business',
+      category,
+      segmentKey: seg.key,
+      segmentLabel: seg.label,
+      priority: seg.priority,
+      city: t.city || '',
+      state: t.state || '',
+      country: t.country || 'US',
+      phone: t.phone || '',
+      website: t.website || '',
+      gbpUrl: t.googleBusinessProfileUrl || '',
+      claimed: Boolean(t.claimed),
+      listingTier: t.listingTier || 'none',
+      sourceType,
+      alreadyUsesBgos: t.signupMode === 'bgos' || bgosTenantIds.has(t.id),
+    });
+  }
+
+  // Pass 2: Registered Fieseros Users not yet represented via Tenant.email
+  for (const u of users) {
+    if (u.role === 'customer' && !options?.includeCustomerUsers) continue;
+    const email = normalizeEmail(u.email || '');
+    if (!isUsableAudienceEmail(email) || byEmail.has(email)) continue;
+
+    const linkedTenant = u.tenantId ? tenantMap.get(u.tenantId) : undefined;
+    if (linkedTenant && (linkedTenant.suspendedAt || linkedTenant.outreachDisabled)) continue;
+
+    const businessName =
+      linkedTenant?.name || u.name?.trim() || 'Fieseros User';
+    const category = linkedTenant?.industry || '';
+    const seg = classifyBusinessCategory(category, businessName);
+    const sourceType: FieserosAudienceSourceType =
+      u.role === 'customer'
+        ? 'customer_user'
+        : linkedTenant?.claimed
+          ? 'claimed_owner'
+          : 'registered_user';
+
+    byEmail.set(email, {
+      email,
+      tenantId: linkedTenant?.id || u.tenantId || null,
+      userId: u.id,
+      businessName,
+      category,
+      segmentKey: seg.key,
+      segmentLabel: seg.label,
+      priority: seg.priority,
+      city: linkedTenant?.city || '',
+      state: linkedTenant?.state || '',
+      country: linkedTenant?.country || 'US',
+      phone: linkedTenant?.phone || '',
+      website: linkedTenant?.website || '',
+      gbpUrl: linkedTenant?.googleBusinessProfileUrl || '',
+      claimed: Boolean(linkedTenant?.claimed),
+      listingTier: linkedTenant?.listingTier || 'none',
+      sourceType,
+      alreadyUsesBgos:
+        linkedTenant?.signupMode === 'bgos' ||
+        Boolean(linkedTenant?.id && bgosTenantIds.has(linkedTenant.id)),
+    });
+  }
+
+  const candidateEmails = Array.from(byEmail.keys());
+  const suppressedEmails = new Set<string>();
+  const existingInCampaign = new Map<string, { status: string; currentStep: number }>();
+
+  for (let i = 0; i < candidateEmails.length; i += 500) {
+    const chunk = candidateEmails.slice(i, i + 500);
+    const [supRows, campRows] = await Promise.all([
+      db.emailSuppression.findMany({
+        where: { email: { in: chunk }, resolvedAt: null },
+        select: { email: true },
+      }),
+      db.campaignMessage.findMany({
+        where: { campaignId: campaign.id, recipientEmail: { in: chunk } },
+        select: { recipientEmail: true, status: true, metadataJson: true },
+      }),
+    ]);
+
+    for (const s of supRows) {
+      suppressedEmails.add(normalizeEmail(s.email));
+    }
+    for (const c of campRows) {
+      const em = normalizeEmail(c.recipientEmail || '');
+      if (!em) continue;
+      const meta = parseRecipientMetadata(c.metadataJson);
+      existingInCampaign.set(em, { status: c.status, currentStep: meta.currentStep });
+    }
+  }
+
+  const summary: FieserosAudienceResponse['summary'] = {
+    totalDiscoverable: 0,
+    claimedOwners: 0,
+    unclaimedListings: 0,
+    registeredUsers: 0,
+    customerUsers: 0,
+    internationalCount: 0,
+    indiaCount: 0,
+    alreadyBgosCount: 0,
+    alreadyInCampaignCount: 0,
+    suppressedCount: 0,
+    readyEligibleCount: 0,
+  };
+
+  const records: FieserosAudienceRecord[] = [];
+  for (const base of byEmail.values()) {
+    const isSuppressed = suppressedEmails.has(base.email);
+    const inCamp = existingInCampaign.get(base.email);
+    const alreadyInCampaign = Boolean(inCamp);
+
+    summary.totalDiscoverable++;
+    if (base.sourceType === 'claimed_owner') summary.claimedOwners++;
+    else if (base.sourceType === 'unclaimed_listing') summary.unclaimedListings++;
+    else if (base.sourceType === 'registered_user') summary.registeredUsers++;
+    else if (base.sourceType === 'customer_user') summary.customerUsers++;
+
+    if (isIndiaCountry(base.country)) summary.indiaCount++;
+    else summary.internationalCount++;
+
+    if (base.alreadyUsesBgos) summary.alreadyBgosCount++;
+    if (alreadyInCampaign) summary.alreadyInCampaignCount++;
+    if (isSuppressed) summary.suppressedCount++;
+    if (!base.alreadyUsesBgos && !alreadyInCampaign && !isSuppressed) {
+      summary.readyEligibleCount++;
+    }
+
+    records.push({
+      ...base,
+      isSuppressed,
+      alreadyInCampaign,
+      campaignMessageStatus: inCamp?.status || null,
+      campaignCurrentStep: inCamp?.currentStep ?? 0,
+    });
+  }
+
+  return { records, summary };
+}
+
+function filterAudienceRecords(
+  records: FieserosAudienceRecord[],
+  filters: FieserosAudienceFilters,
+): FieserosAudienceRecord[] {
+  const q = (filters.search || '').trim().toLowerCase();
+  const region = filters.region || 'all';
+  const source = filters.source || 'all';
+
+  return records.filter((r) => {
+    if (filters.hideBgosUsers && r.alreadyUsesBgos) return false;
+    if (filters.hideAlreadyImported && r.alreadyInCampaign) return false;
+    if (filters.hideSuppressed && r.isSuppressed) return false;
+    if (region === 'india' && !isIndiaCountry(r.country)) return false;
+    if (region === 'international' && isIndiaCountry(r.country)) return false;
+    if (source !== 'all' && r.sourceType !== source) return false;
+    if (q) {
+      const hay = `${r.email} ${r.businessName} ${r.city} ${r.state} ${r.country} ${r.category} ${r.segmentLabel}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+export async function listFieserosMarketplaceAudience(
+  filters: FieserosAudienceFilters = {},
+): Promise<FieserosAudienceResponse> {
+  const { records, summary } = await collectFieserosMarketplaceAudience({
+    campaignId: filters.campaignId,
+    includeCustomerUsers: filters.includeCustomerUsers,
+  });
+
+  const filtered = filterAudienceRecords(records, filters);
+  const limit = Math.min(200, Math.max(10, Number(filters.limit) || 50));
+  const total = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const page = Math.min(totalPages, Math.max(1, Number(filters.page) || 1));
+  const items = filtered.slice((page - 1) * limit, page * limit);
+
+  return {
+    items,
+    total,
+    page,
+    limit,
+    totalPages,
+    summary,
+  };
+}
+
+export async function importFieserosAudienceToCampaign(input: {
+  campaignId: string;
+  emails?: string[];
+  filters?: FieserosAudienceFilters;
+}) {
+  const { records } = await collectFieserosMarketplaceAudience({
+    campaignId: input.campaignId,
+    includeCustomerUsers: input.filters?.includeCustomerUsers,
+  });
+
+  let selectedRecords: FieserosAudienceRecord[];
+  if (Array.isArray(input.emails) && input.emails.length > 0) {
+    const emailSet = new Set(input.emails.map((e) => normalizeEmail(e)).filter(Boolean));
+    selectedRecords = records.filter((r) => emailSet.has(r.email));
+  } else {
+    selectedRecords = filterAudienceRecords(records, input.filters || { hideBgosUsers: true, hideSuppressed: true });
+  }
+
+  const parsedRows: ParsedGrowthCsvRow[] = selectedRecords.map((r) => ({
+    email: r.email,
+    businessName: r.businessName,
+    category: r.category,
+    segmentKey: r.segmentKey,
+    segmentLabel: r.segmentLabel,
+    priority: r.priority,
+    city: r.city,
+    state: r.state,
+    country: r.country,
+    phone: r.phone,
+    website: r.website,
+    gbpUrl: r.gbpUrl,
+  }));
+
+  const segmentCounts: Record<string, number> = {};
+  for (const row of parsedRows) {
+    segmentCounts[row.segmentKey] = (segmentCounts[row.segmentKey] || 0) + 1;
+  }
+
+  return importGrowthCsvRecipients(input.campaignId, {
+    rows: parsedRows,
+    totalRows: parsedRows.length,
+    invalid: 0,
+    duplicatesInCsv: 0,
+    roleSkipped: 0,
+    segmentCounts,
+  });
+}
+
+export async function sendToSelectedFieserosRecipients(input: {
+  campaignId: string;
+  emails: string[];
+  step: 1 | 2 | 3 | 4 | 5;
+}): Promise<{
+  ok: boolean;
+  sent: number;
+  failed: number;
+  skippedSuppressed: number;
+  error?: string;
+}> {
+  const targetEmails = Array.from(
+    new Set((input.emails || []).map((e) => normalizeEmail(e)).filter((e) => validEmail(e))),
+  );
+  if (targetEmails.length === 0) {
+    throw new Error('Select at least one valid Fieseros Marketplace email address.');
+  }
+
+  const campaign = await db.campaign.findUnique({ where: { id: input.campaignId } });
+  if (!campaign) throw new Error('Growth campaign not found.');
+
+  const config = parseBgosGrowthConfig(campaign.audienceFiltersJson);
+  if (!config.permissionConfirmed) {
+    throw new Error('Confirm contact permission / opt-in compliance before sending emails.');
+  }
+
+  const provider = await resolveGrowthEmailProvider(config.providerId);
+  if (!provider) {
+    throw new Error('No active AWS SES or email provider configured.');
+  }
+
+  // Ensure all selected Fieseros users exist as CampaignMessage rows for tracking & unsubscribe
+  await importFieserosAudienceToCampaign({
+    campaignId: campaign.id,
+    emails: targetEmails,
+    filters: { includeCustomerUsers: true },
+  });
+
+  // Load their CampaignMessage rows and dispatch selected step
+  const messageRows: Array<{
+    id: string;
+    recipientEmail: string | null;
+    metadataJson: string | null;
+  }> = [];
+  for (let i = 0; i < targetEmails.length; i += 500) {
+    const chunk = targetEmails.slice(i, i + 500);
+    const rows = await db.campaignMessage.findMany({
+      where: { campaignId: campaign.id, recipientEmail: { in: chunk } },
+      select: { id: true, recipientEmail: true, metadataJson: true },
+    });
+    messageRows.push(...rows);
+  }
+
+  const suppressedEmails = new Set<string>();
+  for (let i = 0; i < targetEmails.length; i += 500) {
+    const chunk = targetEmails.slice(i, i + 500);
+    const supRows = await db.emailSuppression.findMany({
+      where: { email: { in: chunk }, resolvedAt: null },
+      select: { email: true },
+    });
+    for (const s of supRows) suppressedEmails.add(normalizeEmail(s.email));
+  }
+
+  const dayAgo = new Date(Date.now() - DAY_MS);
+  const sentLast24h = await db.campaignMessage.count({
+    where: { campaignId: campaign.id, sentAt: { gte: dayAgo } },
+  });
+  let remainingDaily = Math.max(0, config.dailyLimit - sentLast24h);
+
+  const baseUrl = publicBaseUrl(config.trackingBaseUrl);
+  let sent = 0;
+  let failed = 0;
+  let skippedSuppressed = 0;
+
+  for (const row of messageRows) {
+    if (remainingDaily <= 0) break;
+    const recipientEmail = normalizeEmail(row.recipientEmail || '');
+    if (!validEmail(recipientEmail) || suppressedEmails.has(recipientEmail)) {
+      skippedSuppressed++;
+      continue;
+    }
+
+    const meta = parseRecipientMetadata(row.metadataJson);
+    try {
+      const token = await createUnsubscribeToken({
+        campaignId: campaign.id,
+        recipientEmail,
+        recipientRefId: row.id,
+        recipientSource: 'campaign_message',
+        tenantId: campaign.tenantId,
+      });
+      const unsubLink = unsubscribeUrl(token, baseUrl);
+
+      const rendered = renderBgosGrowthSequenceEmail({
+        step: input.step,
+        businessName: meta.businessName,
+        city: meta.city,
+        category: meta.category,
+        unsubscribeUrl: unsubLink,
+        auditUrl: config.auditUrl,
+        signupUrl: config.signupUrl,
+        demoUrl: config.demoUrl,
+        promoBannerImageUrl: config.promoBannerImageUrl || undefined,
+        regularPriceUsd: config.regularPriceUsd,
+        launchPriceUsd: config.launchPriceUsd,
+        trialDays: config.trialDays,
+        subjectOverride: config.subjectOverrides[String(input.step)],
+        customIntroOverride: config.customIntroOverrides[String(input.step)],
+      });
+
+      const trackedHtml = injectTracking(rendered.html, token, baseUrl);
+      const dispatch = await dispatchGrowthEmailViaProvider({
+        provider,
+        config,
+        toEmail: recipientEmail,
+        subject: rendered.subject,
+        html: trackedHtml,
+        text: rendered.text,
+        unsubLink,
+        campaignId: campaign.id,
+        messageIdTag: row.id,
+      });
+
+      const delayDeltaDays =
+        input.step < 5
+          ? Math.max(
+              1,
+              (config.stepDelaysDays[input.step] ?? input.step * 2) -
+                (config.stepDelaysDays[input.step - 1] ?? 0),
+            )
+          : 0;
+
+      const updatedMeta: RecipientMetadata = {
+        ...meta,
+        currentStep: input.step,
+        completed: input.step >= 5,
+        nextSendAt:
+          input.step < 5
+            ? new Date(Date.now() + delayDeltaDays * DAY_MS).toISOString()
+            : null,
+        lastError: null,
+      };
+
+      await db.campaignMessage.update({
+        where: { id: row.id },
+        data: {
+          status: 'sent',
+          externalId: dispatch.messageId,
+          sentAt: new Date(),
+          error: null,
+          metadataJson: JSON.stringify(updatedMeta),
+        },
+      });
+      sent++;
+      remainingDaily--;
+    } catch (err: any) {
+      failed++;
+      await db.campaignMessage.update({
+        where: { id: row.id },
+        data: {
+          status: 'failed',
+          error: err?.message || 'Send failed',
+          metadataJson: JSON.stringify({
+            ...meta,
+            lastError: err?.message || 'Send failed',
+          }),
+        },
+      });
+    }
+  }
+
+  config.lastRunAt = new Date().toISOString();
+  const [totalSent, totalFailed] = await Promise.all([
+    db.campaignMessage.count({ where: { campaignId: campaign.id, sentAt: { not: null } } }),
+    db.campaignMessage.count({ where: { campaignId: campaign.id, status: 'failed' } }),
+  ]);
+
+  await db.campaign.update({
+    where: { id: campaign.id },
+    data: {
+      sentCount: totalSent,
+      failedCount: totalFailed,
+      audienceFiltersJson: JSON.stringify(config),
+    },
+  });
+
+  return { ok: true, sent, failed, skippedSuppressed };
 }

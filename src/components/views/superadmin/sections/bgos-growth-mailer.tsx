@@ -6,16 +6,19 @@ import {
   AlertTriangle,
   CheckCircle2,
   Copy,
+  Database,
   Globe,
   Loader2,
   Mail,
   Pause,
   Play,
   RefreshCw,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
   Upload,
+  Users,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -136,6 +139,52 @@ interface DashboardResponse {
   sesDomain?: SesDomainStatus;
 }
 
+interface FieserosAudienceRecord {
+  email: string;
+  tenantId: string | null;
+  userId: string | null;
+  businessName: string;
+  category: string;
+  segmentKey: BgosBusinessSegment;
+  segmentLabel: string;
+  priority: number;
+  city: string;
+  state: string;
+  country: string;
+  phone: string;
+  website: string;
+  gbpUrl: string;
+  claimed: boolean;
+  listingTier: string;
+  sourceType: 'claimed_owner' | 'unclaimed_listing' | 'registered_user' | 'customer_user';
+  alreadyUsesBgos: boolean;
+  isSuppressed: boolean;
+  alreadyInCampaign: boolean;
+  campaignMessageStatus: string | null;
+  campaignCurrentStep: number;
+}
+
+interface FieserosAudienceResponse {
+  items: FieserosAudienceRecord[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  summary: {
+    totalDiscoverable: number;
+    claimedOwners: number;
+    unclaimedListings: number;
+    registeredUsers: number;
+    customerUsers: number;
+    internationalCount: number;
+    indiaCount: number;
+    alreadyBgosCount: number;
+    alreadyInCampaignCount: number;
+    suppressedCount: number;
+    readyEligibleCount: number;
+  };
+}
+
 /** Splits CSV text into logical row strings while respecting quoted newlines. */
 function splitCsvLogicalLines(csvText: string): string[] {
   const cleaned = csvText.replace(/^\uFEFF/, '');
@@ -194,7 +243,58 @@ export function BgosGrowthMailerSection() {
   const [sendingTest, setSendingTest] = useState(false);
   const [runningTick, setRunningTick] = useState(false);
 
+  const [audienceTab, setAudienceTab] = useState<'fieseros' | 'csv'>('fieseros');
+  const [fieserosData, setFieserosData] = useState<FieserosAudienceResponse | null>(null);
+  const [fieserosLoading, setFieserosLoading] = useState(false);
+  const [fieserosActionBusy, setFieserosActionBusy] = useState(false);
+  const [fieserosSearch, setFieserosSearch] = useState('');
+  const [fieserosRegion, setFieserosRegion] = useState<'all' | 'international' | 'india'>('all');
+  const [fieserosSource, setFieserosSource] = useState<string>('all');
+  const [fieserosHideBgos, setFieserosHideBgos] = useState(true);
+  const [fieserosHideImported, setFieserosHideImported] = useState(false);
+  const [fieserosIncludeCustomers, setFieserosIncludeCustomers] = useState(false);
+  const [fieserosPage, setFieserosPage] = useState(1);
+  const [selectedFieserosEmails, setSelectedFieserosEmails] = useState<string[]>([]);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const loadFieserosUsers = useCallback(
+    async (opts?: { page?: number }) => {
+      setFieserosLoading(true);
+      try {
+        const targetPage = opts?.page ?? fieserosPage;
+        const params = new URLSearchParams({
+          search: fieserosSearch,
+          region: fieserosRegion,
+          source: fieserosSource,
+          hideBgos: fieserosHideBgos ? '1' : '0',
+          hideImported: fieserosHideImported ? '1' : '0',
+          includeCustomers: fieserosIncludeCustomers ? '1' : '0',
+          page: String(targetPage),
+          limit: '50',
+        });
+        const res = await authFetch(
+          `/api/superadmin/bgos-growth-campaign/fieseros-users?${params.toString()}`,
+        );
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error || 'Failed to load Fieseros users');
+        setFieserosData(json);
+      } catch (err: any) {
+        toast.error(err?.message || 'Could not load Fieseros Marketplace emails');
+      } finally {
+        setFieserosLoading(false);
+      }
+    },
+    [
+      fieserosPage,
+      fieserosSearch,
+      fieserosRegion,
+      fieserosSource,
+      fieserosHideBgos,
+      fieserosHideImported,
+      fieserosIncludeCustomers,
+    ],
+  );
 
   const loadDashboard = useCallback(async (domain = 'tryfieseros.io') => {
     setLoading(true);
@@ -219,6 +319,105 @@ export function BgosGrowthMailerSection() {
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
+
+  useEffect(() => {
+    void loadFieserosUsers();
+  }, [loadFieserosUsers]);
+
+  const toggleFieserosEmail = (email: string) => {
+    setSelectedFieserosEmails((prev) =>
+      prev.includes(email) ? prev.filter((e) => e !== email) : [...prev, email],
+    );
+  };
+
+  const toggleSelectAllFieserosPage = () => {
+    const pageSelectable = (fieserosData?.items || [])
+      .filter((r) => !r.isSuppressed)
+      .map((r) => r.email);
+    if (pageSelectable.length === 0) return;
+    const allSelected = pageSelectable.every((em) => selectedFieserosEmails.includes(em));
+    if (allSelected) {
+      setSelectedFieserosEmails((prev) => prev.filter((em) => !pageSelectable.includes(em)));
+    } else {
+      setSelectedFieserosEmails((prev) => Array.from(new Set([...prev, ...pageSelectable])));
+    }
+  };
+
+  const handleFieserosAction = async (
+    action: 'import_selected' | 'import_filtered' | 'send_selected_now',
+  ) => {
+    if (action !== 'import_filtered' && selectedFieserosEmails.length === 0) {
+      toast.error('Select at least one Fieseros Marketplace email first.');
+      return;
+    }
+    if (action === 'send_selected_now' && !configDraft?.permissionConfirmed) {
+      toast.error('Enable Consent & Bulk-Sender Permission Confirmation below before sending.');
+      return;
+    }
+
+    setFieserosActionBusy(true);
+    try {
+      const payload =
+        action === 'import_filtered'
+          ? {
+              action,
+              filters: {
+                search: fieserosSearch,
+                region: fieserosRegion,
+                source: fieserosSource,
+                hideBgosUsers: fieserosHideBgos,
+                hideAlreadyImported: true,
+                includeCustomerUsers: fieserosIncludeCustomers,
+                hideSuppressed: true,
+              },
+            }
+          : action === 'send_selected_now'
+            ? {
+                action,
+                emails: selectedFieserosEmails,
+                step: activeStep,
+              }
+            : {
+                action,
+                emails: selectedFieserosEmails,
+              };
+
+      const res = await authFetch('/api/superadmin/bgos-growth-campaign/fieseros-users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || 'Action failed');
+
+      if (json.dashboard) {
+        setData((prev) => (prev ? { ...prev, ...json.dashboard } : json.dashboard));
+      }
+
+      if (action === 'send_selected_now') {
+        toast.success(
+          `Step ${activeStep} sent to ${json.sent || 0} Fieseros recipient(s)` +
+            (json.skippedSuppressed ? ` · ${json.skippedSuppressed} suppressed skipped` : '') +
+            (json.failed ? ` · ${json.failed} failed` : ''),
+        );
+      } else {
+        const s = json.summary || {};
+        toast.success(
+          `Queued ${(s.accepted || 0).toLocaleString()} Fieseros email(s) into campaign` +
+            (s.duplicates ? ` (${s.duplicates} already queued)` : ''),
+        );
+      }
+
+      if (action !== 'import_filtered') {
+        setSelectedFieserosEmails([]);
+      }
+      await loadFieserosUsers();
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not process Fieseros recipients');
+    } finally {
+      setFieserosActionBusy(false);
+    }
+  };
 
   const handleRefreshSes = async () => {
     setRefreshingSes(true);
@@ -652,52 +851,384 @@ export function BgosGrowthMailerSection() {
         </CardContent>
       </Card>
 
-      {/* 2. CSV Import & 10-Segment Classifier */}
+      {/* 2. Audience Builder: Existing Fieseros Marketplace Users + CSV Upload */}
       <Card>
         <CardHeader>
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2 text-lg">
-                <Upload className="h-5 w-5 text-emerald-600" />
-                Local Business CSV Import & 10-Segment Classifier
+                <Users className="h-5 w-5 text-emerald-600" />
+                Audience: Fieseros Marketplace Emails & CSV Upload
               </CardTitle>
               <CardDescription>
-                Upload your CSV (supports up to 1 lakh+ rows in chunked batches). Recognizes columns: email, business_name, category, city, state, country, phone, website, gbp_url.
+                Pick existing Fieseros Marketplace business/user email IDs to queue or email directly, or upload an external CSV (up to 1 lakh+ rows).
               </CardDescription>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,text/csv"
-                className="hidden"
-                onChange={(e) => handleCsvFileSelected(e.target.files?.[0] || null)}
-              />
+            <div className="flex items-center gap-1.5 rounded-lg border p-1 bg-muted/40">
               <Button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploadingCsv}
+                type="button"
+                size="sm"
+                variant={audienceTab === 'fieseros' ? 'default' : 'ghost'}
+                className={audienceTab === 'fieseros' ? 'bg-emerald-600 hover:bg-emerald-700' : ''}
+                onClick={() => setAudienceTab('fieseros')}
               >
-                {uploadingCsv ? (
-                  <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
-                ) : (
-                  <Upload className="h-4 w-4 mr-1.5" />
-                )}
-                {uploadingCsv ? 'Importing CSV...' : 'Upload Business CSV'}
+                <Database className="h-4 w-4 mr-1.5" />
+                Fieseros Marketplace Emails ({(fieserosData?.summary?.totalDiscoverable || 0).toLocaleString()})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={audienceTab === 'csv' ? 'default' : 'ghost'}
+                className={audienceTab === 'csv' ? 'bg-emerald-600 hover:bg-emerald-700' : ''}
+                onClick={() => setAudienceTab('csv')}
+              >
+                <Upload className="h-4 w-4 mr-1.5" />
+                Upload CSV
               </Button>
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
-          {uploadProgress && (
-            <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-900">
-              Processed <strong>{uploadProgress.done.toLocaleString()}</strong> /{' '}
-              <strong>{uploadProgress.total.toLocaleString()}</strong> rows — Accepted:{' '}
-              <strong>{uploadProgress.accepted.toLocaleString()}</strong> · Skipped:{' '}
-              <strong>{uploadProgress.skipped.toLocaleString()}</strong>
+        <CardContent className="space-y-5">
+          {audienceTab === 'fieseros' ? (
+            <div className="space-y-4">
+              {fieserosData?.summary && (
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <Badge variant="outline">
+                    Total Deliverable: {fieserosData.summary.totalDiscoverable.toLocaleString()}
+                  </Badge>
+                  <Badge variant="outline" className="border-emerald-300 text-emerald-700">
+                    Ready (Non-BGOS & Not Queued): {fieserosData.summary.readyEligibleCount.toLocaleString()}
+                  </Badge>
+                  <Badge variant="outline">
+                    International: {fieserosData.summary.internationalCount.toLocaleString()} · India:{' '}
+                    {fieserosData.summary.indiaCount.toLocaleString()}
+                  </Badge>
+                  <Badge variant="outline">
+                    Claimed Owners: {fieserosData.summary.claimedOwners.toLocaleString()} · Unclaimed Listings:{' '}
+                    {fieserosData.summary.unclaimedListings.toLocaleString()}
+                  </Badge>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                <div className="md:col-span-4">
+                  <Label className="text-xs">Search Email, Business, or City</Label>
+                  <div className="relative">
+                    <Search className="h-4 w-4 text-muted-foreground absolute left-2.5 top-2.5" />
+                    <Input
+                      className="pl-8 h-9"
+                      placeholder="e.g. gmail.com, austin, salon..."
+                      value={fieserosSearch}
+                      onChange={(e) => {
+                        setFieserosSearch(e.target.value);
+                        setFieserosPage(1);
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="md:col-span-2">
+                  <Label className="text-xs">Region</Label>
+                  <select
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
+                    value={fieserosRegion}
+                    onChange={(e) => {
+                      setFieserosRegion(e.target.value as 'all' | 'international' | 'india');
+                      setFieserosPage(1);
+                    }}
+                  >
+                    <option value="all">All Regions</option>
+                    <option value="international">International Only</option>
+                    <option value="india">India Only</option>
+                  </select>
+                </div>
+                <div className="md:col-span-3">
+                  <Label className="text-xs">Account Type</Label>
+                  <select
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
+                    value={fieserosSource}
+                    onChange={(e) => {
+                      setFieserosSource(e.target.value);
+                      setFieserosPage(1);
+                    }}
+                  >
+                    <option value="all">All Businesses & Users</option>
+                    <option value="claimed_owner">Claimed Marketplace Owners</option>
+                    <option value="unclaimed_listing">Unclaimed Listings</option>
+                    <option value="registered_user">Registered Account Users</option>
+                    {fieserosIncludeCustomers && (
+                      <option value="customer_user">Customer Users</option>
+                    )}
+                  </select>
+                </div>
+                <div className="md:col-span-3 flex flex-wrap items-center gap-3 text-xs pt-1">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={fieserosHideBgos}
+                      onChange={(e) => {
+                        setFieserosHideBgos(e.target.checked);
+                        setFieserosPage(1);
+                      }}
+                    />
+                    Hide BGOS users
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={fieserosHideImported}
+                      onChange={(e) => {
+                        setFieserosHideImported(e.target.checked);
+                        setFieserosPage(1);
+                      }}
+                    />
+                    Hide queued
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={fieserosIncludeCustomers}
+                      onChange={(e) => {
+                        setFieserosIncludeCustomers(e.target.checked);
+                        setFieserosPage(1);
+                      }}
+                    />
+                    Include customers
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 p-2.5">
+                <div className="text-xs text-muted-foreground">
+                  Selected: <strong>{selectedFieserosEmails.length}</strong> email(s) · Showing{' '}
+                  <strong>{fieserosData?.items.length || 0}</strong> of{' '}
+                  <strong>{(fieserosData?.total || 0).toLocaleString()}</strong> matching
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void loadFieserosUsers()}
+                    disabled={fieserosLoading}
+                  >
+                    {fieserosLoading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                    )}
+                    Reload
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={fieserosActionBusy || selectedFieserosEmails.length === 0}
+                    onClick={() => void handleFieserosAction('import_selected')}
+                  >
+                    Queue Selected ({selectedFieserosEmails.length})
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="bg-emerald-600 hover:bg-emerald-700"
+                    disabled={fieserosActionBusy || selectedFieserosEmails.length === 0}
+                    onClick={() => void handleFieserosAction('send_selected_now')}
+                  >
+                    {fieserosActionBusy ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5 mr-1.5" />
+                    )}
+                    Send Step {activeStep} Now ({selectedFieserosEmails.length})
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={fieserosActionBusy || (fieserosData?.total || 0) === 0}
+                    onClick={() => void handleFieserosAction('import_filtered')}
+                  >
+                    Queue All Filtered ({(fieserosData?.total || 0).toLocaleString()})
+                  </Button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/60 text-left">
+                    <tr>
+                      <th className="p-2.5 w-8">
+                        <input
+                          type="checkbox"
+                          checked={
+                            Boolean(fieserosData?.items.length) &&
+                            fieserosData!.items
+                              .filter((r) => !r.isSuppressed)
+                              .every((r) => selectedFieserosEmails.includes(r.email))
+                          }
+                          onChange={toggleSelectAllFieserosPage}
+                        />
+                      </th>
+                      <th className="p-2.5 font-semibold">Email ID</th>
+                      <th className="p-2.5 font-semibold">Business / User Name</th>
+                      <th className="p-2.5 font-semibold">Segment</th>
+                      <th className="p-2.5 font-semibold">Location</th>
+                      <th className="p-2.5 font-semibold">Source</th>
+                      <th className="p-2.5 font-semibold">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fieserosLoading && !fieserosData ? (
+                      <tr>
+                        <td colSpan={7} className="p-6 text-center text-muted-foreground">
+                          <Loader2 className="h-4 w-4 animate-spin inline mr-2" />
+                          Loading Fieseros Marketplace email IDs...
+                        </td>
+                      </tr>
+                    ) : !fieserosData || fieserosData.items.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="p-6 text-center text-muted-foreground">
+                          No Fieseros Marketplace emails match the current filters.
+                        </td>
+                      </tr>
+                    ) : (
+                      fieserosData.items.map((item) => {
+                        const checked = selectedFieserosEmails.includes(item.email);
+                        return (
+                          <tr
+                            key={item.email}
+                            className={`border-t hover:bg-muted/30 ${
+                              checked ? 'bg-emerald-50/50' : ''
+                            }`}
+                          >
+                            <td className="p-2.5">
+                              <input
+                                type="checkbox"
+                                disabled={item.isSuppressed}
+                                checked={checked}
+                                onChange={() => toggleFieserosEmail(item.email)}
+                              />
+                            </td>
+                            <td className="p-2.5 font-mono font-medium">{item.email}</td>
+                            <td className="p-2.5">{item.businessName}</td>
+                            <td className="p-2.5">
+                              <span className="text-muted-foreground">{item.segmentLabel}</span>
+                            </td>
+                            <td className="p-2.5">
+                              {[item.city, item.country].filter(Boolean).join(', ') || '—'}
+                            </td>
+                            <td className="p-2.5">
+                              <Badge variant="outline" className="text-[10px]">
+                                {item.sourceType === 'claimed_owner'
+                                  ? 'Claimed Owner'
+                                  : item.sourceType === 'unclaimed_listing'
+                                    ? 'Marketplace Listing'
+                                    : item.sourceType === 'customer_user'
+                                      ? 'Customer User'
+                                      : 'Registered User'}
+                              </Badge>
+                            </td>
+                            <td className="p-2.5">
+                              {item.isSuppressed ? (
+                                <Badge variant="destructive" className="text-[10px]">
+                                  Suppressed
+                                </Badge>
+                              ) : item.alreadyUsesBgos ? (
+                                <Badge variant="secondary" className="text-[10px]">
+                                  Already on BGOS
+                                </Badge>
+                              ) : item.alreadyInCampaign ? (
+                                <Badge variant="outline" className="text-[10px] border-blue-400 text-blue-700">
+                                  Queued (Step {item.campaignCurrentStep}/5 · {item.campaignMessageStatus})
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-[10px] border-emerald-400 text-emerald-700">
+                                  Ready
+                                </Badge>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {fieserosData && fieserosData.totalPages > 1 && (
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <span className="text-muted-foreground">
+                    Page {fieserosData.page} of {fieserosData.totalPages}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={fieserosPage <= 1 || fieserosLoading}
+                      onClick={() => setFieserosPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={fieserosPage >= fieserosData.totalPages || fieserosLoading}
+                      onClick={() =>
+                        setFieserosPage((p) => Math.min(fieserosData.totalPages, p + 1))
+                      }
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-dashed p-4 bg-muted/20">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">Upload Business Contact CSV (up to 1 lakh+ rows)</p>
+                  <p className="text-xs text-muted-foreground">
+                    Recognizes columns: email, business_name, category, city, state, country, phone, website, gbp_url. Processed in 2,000-row chunks.
+                  </p>
+                </div>
+                <div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={(e) => handleCsvFileSelected(e.target.files?.[0] || null)}
+                  />
+                  <Button
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadingCsv}
+                  >
+                    {uploadingCsv ? (
+                      <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                    ) : (
+                      <Upload className="h-4 w-4 mr-1.5" />
+                    )}
+                    {uploadingCsv ? 'Importing CSV...' : 'Upload Business CSV'}
+                  </Button>
+                </div>
+              </div>
+
+              {uploadProgress && (
+                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-900">
+                  Processed <strong>{uploadProgress.done.toLocaleString()}</strong> /{' '}
+                  <strong>{uploadProgress.total.toLocaleString()}</strong> rows — Accepted:{' '}
+                  <strong>{uploadProgress.accepted.toLocaleString()}</strong> · Skipped:{' '}
+                  <strong>{uploadProgress.skipped.toLocaleString()}</strong>
+                </div>
+              )}
             </div>
           )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+          {/* 10-Segment Breakdown (combined from Fieseros DB + CSV imports) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 pt-2 border-t">
             {(Object.keys(BGOS_SEGMENT_DEFINITIONS) as BgosBusinessSegment[]).map((key) => {
               const def = BGOS_SEGMENT_DEFINITIONS[key];
               const count = data?.segmentCounts?.[key] || 0;

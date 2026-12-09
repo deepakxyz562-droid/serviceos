@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   emailProviderFindUnique: vi.fn(),
   emailProviderFindFirst: vi.fn(),
   emailProviderFindMany: vi.fn(),
+  tenantFindMany: vi.fn(),
+  userFindMany: vi.fn(),
+  productWorkspaceFindMany: vi.fn(),
   createUnsubscribeToken: vi.fn(),
   sendEmail: vi.fn(),
   sesSend: vi.fn(),
@@ -61,6 +64,15 @@ vi.mock('@/lib/db', () => ({
       findFirst: mocks.emailProviderFindFirst,
       findMany: mocks.emailProviderFindMany,
     },
+    tenant: {
+      findMany: mocks.tenantFindMany,
+    },
+    user: {
+      findMany: mocks.userFindMany,
+    },
+    productWorkspace: {
+      findMany: mocks.productWorkspaceFindMany,
+    },
   },
 }));
 
@@ -83,8 +95,10 @@ vi.mock('@/lib/tenant-resolver', () => ({
 
 import {
   DEFAULT_BGOS_GROWTH_CONFIG,
+  listFieserosMarketplaceAudience,
   parseBgosGrowthCsvText,
   runBgosGrowthCampaignTick,
+  sendToSelectedFieserosRecipients,
 } from '@/lib/bgos/growth-campaign';
 import {
   BGOS_GROWTH_SEQUENCE_STEPS,
@@ -98,6 +112,9 @@ describe('BGOS International Growth Emailer & SES Domain', () => {
     vi.clearAllMocks();
     mocks.createUnsubscribeToken.mockResolvedValue('tok_unsub_123');
     mocks.emailSuppressionFindMany.mockResolvedValue([]);
+    mocks.tenantFindMany.mockResolvedValue([]);
+    mocks.userFindMany.mockResolvedValue([]);
+    mocks.productWorkspaceFindMany.mockResolvedValue([]);
     mocks.campaignMessageCreateMany.mockResolvedValue({ count: 0 });
     mocks.campaignMessageUpdate.mockResolvedValue({});
     mocks.campaignUpdate.mockResolvedValue({});
@@ -312,6 +329,219 @@ describe('BGOS International Growth Emailer & SES Domain', () => {
     expect(mocks.campaignMessageUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'msg_p1' },
+        data: expect.objectContaining({
+          status: 'sent',
+          externalId: 'ses_msg_abc123',
+        }),
+      }),
+    );
+  });
+
+  it('discovers available Fieseros Marketplace emails, filters synthetic/BGOS/customer accounts, and flags status', async () => {
+    mocks.tenantFindMany.mockResolvedValueOnce([
+      {
+        id: 't_us_salon',
+        name: 'Austin Glow Salon',
+        email: 'owner@austinglow.com',
+        industry: 'Hair Salon',
+        city: 'Austin',
+        state: 'TX',
+        country: 'US',
+        phone: '+15125550100',
+        website: 'https://austinglow.com',
+        googleBusinessProfileUrl: '',
+        claimed: true,
+        listingTier: 'claimed',
+        signupMode: 'crm_trial',
+        outreachDisabled: false,
+        suspendedAt: null,
+      },
+      {
+        id: 't_owner_fallback',
+        name: 'London Plumbing Co',
+        email: null, // fallback to owner user email below
+        industry: 'Plumbing',
+        city: 'London',
+        state: '',
+        country: 'UK',
+        phone: '+442079460999',
+        website: '',
+        googleBusinessProfileUrl: '',
+        claimed: true,
+        listingTier: 'claimed_free',
+        signupMode: 'listing_only',
+        outreachDisabled: false,
+        suspendedAt: null,
+      },
+      {
+        id: 't_already_bgos',
+        name: 'Existing BGOS User',
+        email: 'bgos@already.com',
+        industry: 'Cafe',
+        city: 'Toronto',
+        state: 'ON',
+        country: 'CA',
+        phone: '',
+        website: '',
+        googleBusinessProfileUrl: '',
+        claimed: true,
+        listingTier: 'pro',
+        signupMode: 'bgos',
+        outreachDisabled: false,
+        suspendedAt: null,
+      },
+      {
+        id: 't_opted_out',
+        name: 'Opted Out Shop',
+        email: 'no@optedout.com',
+        industry: 'Retail',
+        city: 'New York',
+        state: 'NY',
+        country: 'US',
+        phone: '',
+        website: '',
+        googleBusinessProfileUrl: '',
+        claimed: false,
+        listingTier: 'free',
+        signupMode: 'listing_only',
+        outreachDisabled: true,
+        suspendedAt: null,
+      },
+      {
+        id: 't_synthetic_phone',
+        name: 'Phone Only User',
+        email: 'phone_919876543210@bgos.fieseros.com',
+        industry: 'Salon',
+        city: 'Mumbai',
+        state: 'MH',
+        country: 'IN',
+        phone: '',
+        website: '',
+        googleBusinessProfileUrl: '',
+        claimed: false,
+        listingTier: 'free',
+        signupMode: 'listing_only',
+        outreachDisabled: false,
+        suspendedAt: null,
+      },
+    ]);
+
+    mocks.userFindMany.mockResolvedValueOnce([
+      {
+        id: 'u_plumber_owner',
+        email: 'boss@londonplumbing.co.uk',
+        name: 'John Plumber',
+        role: 'owner',
+        tenantId: 't_owner_fallback',
+      },
+      {
+        id: 'u_customer',
+        email: 'shopper@gmail.com',
+        name: 'End Customer',
+        role: 'customer',
+        tenantId: null,
+      },
+    ]);
+
+    mocks.productWorkspaceFindMany.mockResolvedValueOnce([{ tenantId: 't_already_bgos' }]);
+    mocks.campaignMessageFindMany.mockResolvedValueOnce([
+      {
+        recipientEmail: 'boss@londonplumbing.co.uk',
+        status: 'sent',
+        metadataJson: JSON.stringify({ currentStep: 1 }),
+      },
+    ]);
+
+    const res = await listFieserosMarketplaceAudience({
+      campaignId: 'camp_1',
+      hideBgosUsers: true,
+      includeCustomerUsers: false,
+    });
+
+    expect(res.summary.totalDiscoverable).toBe(3); // Austin Glow, London Plumbing, Existing BGOS (synthetic + opted_out + customer excluded)
+    expect(res.summary.alreadyBgosCount).toBe(1);
+    expect(res.summary.alreadyInCampaignCount).toBe(1);
+    expect(res.summary.readyEligibleCount).toBe(1); // Austin Glow
+    expect(res.items.map((i) => i.email)).toEqual([
+      'owner@austinglow.com',
+      'boss@londonplumbing.co.uk',
+    ]);
+    expect(res.items[0].segmentKey).toBe('salons');
+    expect(res.items[1].alreadyInCampaign).toBe(true);
+    expect(res.items[1].campaignCurrentStep).toBe(1);
+  });
+
+  it('imports and sends immediately to selected Fieseros Marketplace email IDs', async () => {
+    mocks.campaignFindUnique.mockResolvedValue({
+      id: 'camp_1',
+      tenantId: 'ten_platform',
+      status: 'draft',
+      audienceFiltersJson: JSON.stringify({
+        ...DEFAULT_BGOS_GROWTH_CONFIG,
+        permissionConfirmed: true,
+      }),
+    });
+
+    mocks.tenantFindMany.mockResolvedValueOnce([
+      {
+        id: 't_us_salon',
+        name: 'Austin Glow Salon',
+        email: 'owner@austinglow.com',
+        industry: 'Hair Salon',
+        city: 'Austin',
+        state: 'TX',
+        country: 'US',
+        phone: '+15125550100',
+        website: '',
+        googleBusinessProfileUrl: '',
+        claimed: true,
+        listingTier: 'claimed',
+        signupMode: 'crm_trial',
+        outreachDisabled: false,
+        suspendedAt: null,
+      },
+    ]);
+    mocks.userFindMany.mockResolvedValueOnce([]);
+    mocks.productWorkspaceFindMany.mockResolvedValueOnce([]);
+
+    // import step checks existing campaignMessage + count, then sendToSelectedFieserosRecipients loads row
+    mocks.campaignMessageFindMany
+      .mockResolvedValueOnce([]) // collectFieserosMarketplaceAudience check
+      .mockResolvedValueOnce([]) // importGrowthCsvRecipients existing check
+      .mockResolvedValueOnce([
+        {
+          id: 'msg_selected_1',
+          recipientEmail: 'owner@austinglow.com',
+          metadataJson: JSON.stringify({
+            businessName: 'Austin Glow Salon',
+            category: 'Hair Salon',
+            segmentKey: 'salons',
+            segmentLabel: 'Salons & Spas',
+            priority: 1,
+            city: 'Austin',
+            currentStep: 0,
+            completed: false,
+          }),
+        },
+      ]);
+    mocks.campaignMessageCount
+      .mockResolvedValueOnce(1) // totalRecipients after import
+      .mockResolvedValueOnce(0) // sentLast24h
+      .mockResolvedValueOnce(1) // totalSent
+      .mockResolvedValueOnce(0); // totalFailed
+
+    const result = await sendToSelectedFieserosRecipients({
+      campaignId: 'camp_1',
+      emails: ['owner@austinglow.com'],
+      step: 2,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.sent).toBe(1);
+    expect(mocks.sesSend).toHaveBeenCalledTimes(1);
+    expect(mocks.campaignMessageUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'msg_selected_1' },
         data: expect.objectContaining({
           status: 'sent',
           externalId: 'ses_msg_abc123',
