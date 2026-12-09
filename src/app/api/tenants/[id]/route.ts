@@ -615,7 +615,6 @@ export async function PATCH(
       // Provider service radius (km) — powers marketplace "near me" search.
       // 0 / null = "will travel anywhere". Default 25 (see schema).
       serviceRadiusKm,
-      emergencyServiceAvailable,
       // Canonical industry (single-select derived from businessCategories[0])
       industry,
       // Free-form JSON settings object. The client is expected to send a
@@ -759,9 +758,6 @@ export async function PATCH(
       if (!isNaN(n)) {
         updateData.serviceRadiusKm = Math.min(500, Math.max(0, n));
       }
-    }
-    if (emergencyServiceAvailable !== undefined) {
-      updateData.emergencyServiceAvailable = !!emergencyServiceAvailable;
     }
 
     // ── Persist ────────────────────────────────────────────────────────────
