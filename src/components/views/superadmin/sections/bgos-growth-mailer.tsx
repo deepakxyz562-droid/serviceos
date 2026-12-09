@@ -246,6 +246,7 @@ export function BgosGrowthMailerSection() {
   const [audienceTab, setAudienceTab] = useState<'fieseros' | 'csv'>('fieseros');
   const [fieserosData, setFieserosData] = useState<FieserosAudienceResponse | null>(null);
   const [fieserosLoading, setFieserosLoading] = useState(false);
+  const [fieserosError, setFieserosError] = useState<string | null>(null);
   const [fieserosActionBusy, setFieserosActionBusy] = useState(false);
   const [fieserosSearch, setFieserosSearch] = useState('');
   const [fieserosRegion, setFieserosRegion] = useState<'all' | 'international' | 'india'>('all');
@@ -261,6 +262,7 @@ export function BgosGrowthMailerSection() {
   const loadFieserosUsers = useCallback(
     async (opts?: { page?: number }) => {
       setFieserosLoading(true);
+      setFieserosError(null);
       try {
         const targetPage = opts?.page ?? fieserosPage;
         const params = new URLSearchParams({
@@ -280,7 +282,9 @@ export function BgosGrowthMailerSection() {
         if (!res.ok) throw new Error(json?.error || 'Failed to load Fieseros users');
         setFieserosData(json);
       } catch (err: any) {
-        toast.error(err?.message || 'Could not load Fieseros Marketplace emails');
+        const msg = err?.message || 'Could not load Fieseros Marketplace emails';
+        setFieserosError(msg);
+        toast.error(msg);
       } finally {
         setFieserosLoading(false);
       }
@@ -891,6 +895,23 @@ export function BgosGrowthMailerSection() {
         <CardContent className="space-y-5">
           {audienceTab === 'fieseros' ? (
             <div className="space-y-4">
+              {fieserosError && (
+                <div className="rounded-lg border border-red-300 bg-red-50 p-3 flex items-center justify-between gap-3 text-xs text-red-900">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-red-600 shrink-0" />
+                    <span>{fieserosError}</span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void loadFieserosUsers()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
+
               {fieserosData?.summary && (
                 <div className="flex flex-wrap gap-2 text-xs">
                   <Badge variant="outline">

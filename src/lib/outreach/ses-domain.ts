@@ -222,7 +222,15 @@ export async function ensurePlatformSesEmailProvider(input: {
     });
   }
 
-  const tenantId = await resolveFallbackTenantId(null);
+  let tenantId = await resolveFallbackTenantId({ isSuperAdmin: true });
+  if (!tenantId) {
+    const firstActive = await db.tenant.findFirst({
+      where: { suspendedAt: null },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    tenantId = firstActive?.id || null;
+  }
   if (!tenantId) {
     throw new Error('Unable to resolve platform tenant for SES provider creation.');
   }

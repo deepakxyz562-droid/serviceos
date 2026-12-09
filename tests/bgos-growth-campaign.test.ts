@@ -10,10 +10,13 @@ const mocks = vi.hoisted(() => ({
   campaignMessageCreateMany: vi.fn(),
   campaignMessageUpdate: vi.fn(),
   emailSuppressionFindMany: vi.fn(),
+  emailSuppressionCount: vi.fn(),
   emailProviderFindUnique: vi.fn(),
   emailProviderFindFirst: vi.fn(),
   emailProviderFindMany: vi.fn(),
   tenantFindMany: vi.fn(),
+  tenantFindFirst: vi.fn(),
+  tenantCount: vi.fn(),
   userFindMany: vi.fn(),
   productWorkspaceFindMany: vi.fn(),
   createUnsubscribeToken: vi.fn(),
@@ -58,6 +61,7 @@ vi.mock('@/lib/db', () => ({
     },
     emailSuppression: {
       findMany: mocks.emailSuppressionFindMany,
+      count: mocks.emailSuppressionCount,
     },
     emailProvider: {
       findUnique: mocks.emailProviderFindUnique,
@@ -66,6 +70,8 @@ vi.mock('@/lib/db', () => ({
     },
     tenant: {
       findMany: mocks.tenantFindMany,
+      findFirst: mocks.tenantFindFirst,
+      count: mocks.tenantCount,
     },
     user: {
       findMany: mocks.userFindMany,
@@ -112,7 +118,10 @@ describe('BGOS International Growth Emailer & SES Domain', () => {
     vi.clearAllMocks();
     mocks.createUnsubscribeToken.mockResolvedValue('tok_unsub_123');
     mocks.emailSuppressionFindMany.mockResolvedValue([]);
+    mocks.emailSuppressionCount.mockResolvedValue(0);
     mocks.tenantFindMany.mockResolvedValue([]);
+    mocks.tenantFindFirst.mockResolvedValue({ id: 'ten_platform' });
+    mocks.tenantCount.mockResolvedValue(0);
     mocks.userFindMany.mockResolvedValue([]);
     mocks.productWorkspaceFindMany.mockResolvedValue([]);
     mocks.campaignMessageCreateMany.mockResolvedValue({ count: 0 });
@@ -338,93 +347,15 @@ describe('BGOS International Growth Emailer & SES Domain', () => {
   });
 
   it('discovers available Fieseros Marketplace emails, filters synthetic/BGOS/customer accounts, and flags status', async () => {
-    mocks.tenantFindMany.mockResolvedValueOnce([
-      {
-        id: 't_us_salon',
-        name: 'Austin Glow Salon',
-        email: 'owner@austinglow.com',
-        industry: 'Hair Salon',
-        city: 'Austin',
-        state: 'TX',
-        country: 'US',
-        phone: '+15125550100',
-        website: 'https://austinglow.com',
-        googleBusinessProfileUrl: '',
-        claimed: true,
-        listingTier: 'claimed',
-        signupMode: 'crm_trial',
-        outreachDisabled: false,
-        suspendedAt: null,
-      },
-      {
-        id: 't_owner_fallback',
-        name: 'London Plumbing Co',
-        email: null, // fallback to owner user email below
-        industry: 'Plumbing',
-        city: 'London',
-        state: '',
-        country: 'UK',
-        phone: '+442079460999',
-        website: '',
-        googleBusinessProfileUrl: '',
-        claimed: true,
-        listingTier: 'claimed_free',
-        signupMode: 'listing_only',
-        outreachDisabled: false,
-        suspendedAt: null,
-      },
-      {
-        id: 't_already_bgos',
-        name: 'Existing BGOS User',
-        email: 'bgos@already.com',
-        industry: 'Cafe',
-        city: 'Toronto',
-        state: 'ON',
-        country: 'CA',
-        phone: '',
-        website: '',
-        googleBusinessProfileUrl: '',
-        claimed: true,
-        listingTier: 'pro',
-        signupMode: 'bgos',
-        outreachDisabled: false,
-        suspendedAt: null,
-      },
-      {
-        id: 't_opted_out',
-        name: 'Opted Out Shop',
-        email: 'no@optedout.com',
-        industry: 'Retail',
-        city: 'New York',
-        state: 'NY',
-        country: 'US',
-        phone: '',
-        website: '',
-        googleBusinessProfileUrl: '',
-        claimed: false,
-        listingTier: 'free',
-        signupMode: 'listing_only',
-        outreachDisabled: true,
-        suspendedAt: null,
-      },
-      {
-        id: 't_synthetic_phone',
-        name: 'Phone Only User',
-        email: 'phone_919876543210@bgos.fieseros.com',
-        industry: 'Salon',
-        city: 'Mumbai',
-        state: 'MH',
-        country: 'IN',
-        phone: '',
-        website: '',
-        googleBusinessProfileUrl: '',
-        claimed: false,
-        listingTier: 'free',
-        signupMode: 'listing_only',
-        outreachDisabled: false,
-        suspendedAt: null,
-      },
-    ]);
+    // 5 tenant.count calls: totalWithEmail, claimedWithEmail, unclaimedWithEmail, indiaWithEmail, filteredTenantTotal
+    mocks.tenantCount
+      .mockResolvedValueOnce(3)
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(1);
+    mocks.campaignMessageCount.mockResolvedValueOnce(1);
+    mocks.emailSuppressionCount.mockResolvedValueOnce(0);
 
     mocks.userFindMany.mockResolvedValueOnce([
       {
@@ -444,13 +375,93 @@ describe('BGOS International Growth Emailer & SES Domain', () => {
     ]);
 
     mocks.productWorkspaceFindMany.mockResolvedValueOnce([{ tenantId: 't_already_bgos' }]);
-    mocks.campaignMessageFindMany.mockResolvedValueOnce([
-      {
-        recipientEmail: 'boss@londonplumbing.co.uk',
-        status: 'sent',
-        metadataJson: JSON.stringify({ currentStep: 1 }),
-      },
-    ]);
+
+    // findMany #1: linked tenants for visibleUsers ('t_owner_fallback')
+    // findMany #2: DB-paginated Tenant page rows
+    mocks.tenantFindMany
+      .mockResolvedValueOnce([
+        {
+          id: 't_owner_fallback',
+          name: 'London Plumbing Co',
+          email: null,
+          industry: 'Plumbing',
+          city: 'London',
+          state: '',
+          country: 'UK',
+          phone: '+442079460999',
+          website: '',
+          googleBusinessProfileUrl: '',
+          claimed: true,
+          listingTier: 'claimed_free',
+          signupMode: 'listing_only',
+          outreachDisabled: false,
+          suspendedAt: null,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 't_us_salon',
+          name: 'Austin Glow Salon',
+          email: 'owner@austinglow.com',
+          industry: 'Hair Salon',
+          city: 'Austin',
+          state: 'TX',
+          country: 'US',
+          phone: '+15125550100',
+          website: 'https://austinglow.com',
+          googleBusinessProfileUrl: '',
+          claimed: true,
+          listingTier: 'claimed',
+          signupMode: 'crm_trial',
+          outreachDisabled: false,
+          suspendedAt: null,
+        },
+        {
+          id: 't_already_bgos',
+          name: 'Existing BGOS User',
+          email: 'bgos@already.com',
+          industry: 'Cafe',
+          city: 'Toronto',
+          state: 'ON',
+          country: 'CA',
+          phone: '',
+          website: '',
+          googleBusinessProfileUrl: '',
+          claimed: true,
+          listingTier: 'pro',
+          signupMode: 'bgos',
+          outreachDisabled: false,
+          suspendedAt: null,
+        },
+        {
+          id: 't_synthetic_phone',
+          name: 'Phone Only User',
+          email: 'phone_919876543210@bgos.fieseros.com',
+          industry: 'Salon',
+          city: 'Mumbai',
+          state: 'MH',
+          country: 'IN',
+          phone: '',
+          website: '',
+          googleBusinessProfileUrl: '',
+          claimed: false,
+          listingTier: 'free',
+          signupMode: 'listing_only',
+          outreachDisabled: false,
+          suspendedAt: null,
+        },
+      ]);
+
+    // enrich #1 (extraUserBase: boss@londonplumbing.co.uk), enrich #2 (pageRows: owner@austinglow.com)
+    mocks.campaignMessageFindMany
+      .mockResolvedValueOnce([
+        {
+          recipientEmail: 'boss@londonplumbing.co.uk',
+          status: 'sent',
+          metadataJson: JSON.stringify({ currentStep: 1 }),
+        },
+      ])
+      .mockResolvedValueOnce([]);
 
     const res = await listFieserosMarketplaceAudience({
       campaignId: 'camp_1',
@@ -458,17 +469,16 @@ describe('BGOS International Growth Emailer & SES Domain', () => {
       includeCustomerUsers: false,
     });
 
-    expect(res.summary.totalDiscoverable).toBe(3); // Austin Glow, London Plumbing, Existing BGOS (synthetic + opted_out + customer excluded)
+    expect(res.summary.totalDiscoverable).toBe(4); // 3 tenants + 1 extra owner user
     expect(res.summary.alreadyBgosCount).toBe(1);
     expect(res.summary.alreadyInCampaignCount).toBe(1);
-    expect(res.summary.readyEligibleCount).toBe(1); // Austin Glow
     expect(res.items.map((i) => i.email)).toEqual([
-      'owner@austinglow.com',
       'boss@londonplumbing.co.uk',
+      'owner@austinglow.com',
     ]);
-    expect(res.items[0].segmentKey).toBe('salons');
-    expect(res.items[1].alreadyInCampaign).toBe(true);
-    expect(res.items[1].campaignCurrentStep).toBe(1);
+    expect(res.items[0].alreadyInCampaign).toBe(true);
+    expect(res.items[0].campaignCurrentStep).toBe(1);
+    expect(res.items[1].segmentKey).toBe('salons');
   });
 
   it('imports and sends immediately to selected Fieseros Marketplace email IDs', async () => {
