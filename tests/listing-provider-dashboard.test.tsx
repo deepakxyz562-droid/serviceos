@@ -75,6 +75,11 @@ describe('ListingProviderDashboard', () => {
           email: 'owner@acme.test',
           city: 'Austin',
           marketplaceOptIn: true,
+          growthStats: {
+            profileViews30d: 42,
+            googleViews30d: 19,
+            enquiries30d: 5,
+          },
         },
       }),
     });
@@ -88,6 +93,10 @@ describe('ListingProviderDashboard', () => {
     expect(mocks.authFetch).toHaveBeenCalledWith('/api/tenants/tenant_123');
     expect(mocks.authFetch).not.toHaveBeenCalledWith('/api/settings/tenant');
     expect(screen.getByDisplayValue('Acme Painting')).toBeInTheDocument();
+    expect(screen.getByText('Business Growth (Last 30 Days)')).toBeInTheDocument();
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(screen.getByText('19 from Google Search')).toBeInTheDocument();
+    expect(screen.getByText('5')).toBeInTheDocument();
   });
 
   it('shows retry UI instead of endless spinner when tenant fetch fails', async () => {

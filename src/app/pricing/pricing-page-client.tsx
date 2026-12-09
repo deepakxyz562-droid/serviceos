@@ -1,7 +1,9 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { Check, Sparkles, ArrowRight, Zap, Calendar, FileText, Briefcase, PhoneCall } from 'lucide-react';
+import { trackFunnelEvent } from '@/lib/analytics/consent';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -82,6 +84,10 @@ const CRM_PLANS = [
 ];
 
 export function PricingPageClient() {
+  useEffect(() => {
+    trackFunnelEvent('pricing_page_view', { page: '/pricing' });
+  }, []);
+
   return (
     <div className="min-h-screen bg-slate-50">
       {/* Hero */}

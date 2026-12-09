@@ -90,3 +90,25 @@ export function trackPageView(url: string): void {
   if (typeof w.gtag !== "function") return;
   w.gtag("event", "page_view", { page_path: url });
 }
+
+export type FunnelEventName =
+  | "business_profile_view"
+  | "claim_business_click"
+  | "business_claim_completed"
+  | "phone_click"
+  | "website_click"
+  | "service_request_submitted"
+  | "provider_bid_submitted"
+  | "pricing_page_view"
+  | "trial_started"
+  | "subscription_purchased";
+
+/**
+ * Send a standardized marketplace/SaaS funnel event to GA4.
+ */
+export function trackFunnelEvent(
+  name: FunnelEventName,
+  params?: Record<string, unknown>,
+): void {
+  trackEvent(name, params);
+}

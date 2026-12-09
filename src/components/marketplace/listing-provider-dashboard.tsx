@@ -39,6 +39,9 @@ import {
   ShieldCheck,
   Globe,
   MapPin,
+  TrendingUp,
+  Eye,
+  MessageSquare,
 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -84,6 +87,11 @@ interface TenantSnapshot {
   emergencyServiceAvailable: boolean;
   website: string | null;
   marketplaceOptIn: boolean;
+  growthStats?: {
+    profileViews30d: number;
+    googleViews30d: number;
+    enquiries30d: number;
+  };
 }
 
 const COUNTRY_OPTIONS = [
@@ -146,6 +154,7 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
         emergencyServiceAvailable: Boolean(data.emergencyServiceAvailable),
         website: data.website || null,
         marketplaceOptIn: data.marketplaceOptIn ?? true,
+        growthStats: data.growthStats,
       });
     } catch (err) {
       setSnapError(err instanceof Error ? err.message : 'Failed to load business settings');
@@ -202,6 +211,63 @@ export function ListingProviderDashboard({ hideHeader = false, className }: List
           </Button>
         </CardContent>
       </Card>
+
+      {/* Business Growth Summary (Last 30 Days) */}
+      {tenantSnap && (
+        <Card>
+          <CardHeader className="pb-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <TrendingUp className="size-4 text-emerald-600" />
+                <CardTitle className="text-sm font-semibold">Business Growth (Last 30 Days)</CardTitle>
+              </div>
+              {(!tenantSnap.city || !tenantSnap.website || !tenantSnap.description) && (
+                <span className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
+                  Complete city, website &amp; description below to improve ranking
+                </span>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-lg border border-border bg-muted/20 p-3">
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Eye className="size-3.5 text-emerald-600" />
+                Profile Views (30d)
+              </div>
+              <div className="mt-1 text-xl font-bold">
+                {tenantSnap.growthStats?.profileViews30d ?? 0}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {tenantSnap.growthStats?.googleViews30d ?? 0} from Google Search
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/20 p-3">
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <MessageSquare className="size-3.5 text-emerald-600" />
+                Enquiries &amp; Leads (30d)
+              </div>
+              <div className="mt-1 text-xl font-bold">
+                {tenantSnap.growthStats?.enquiries30d ?? 0}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Direct customer leads tracked
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-muted/20 p-3">
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Store className="size-3.5 text-emerald-600" />
+                Marketplace Status
+              </div>
+              <div className="mt-1 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                {tenantSnap.marketplaceOptIn ? 'Listed & Active' : 'Public Page Only'}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Keep profile details &amp; hours current
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="w-full sm:w-auto">

@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useAppStore } from '@/store/app-store';
+import { trackFunnelEvent } from '@/lib/analytics/consent';
 
 /**
  * ClaimBusinessBanner
@@ -121,6 +122,11 @@ export function ClaimBusinessBanner({
   if (currentTenantId === tenantId) return null;
 
   function handleClick() {
+    trackFunnelEvent('claim_business_click', {
+      tenant_id: tenantId,
+      tenant_slug: tenantSlug,
+      authenticated: isAuthenticated,
+    });
     if (isAuthenticated) {
       setClaimOpen(true);
     } else {
@@ -181,14 +187,14 @@ export function ClaimBusinessBanner({
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-100">
-            Own this business?
+            Is this your business?
           </p>
           <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
-            Claim your profile to update info, respond to leads and grow your business.
+            Claim your free profile to update hours, website &amp; services, and receive customer enquiries.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700">
-          Claim business <ChevronRight className="h-3.5 w-3.5" />
+        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 shrink-0">
+          Claim for Free <ChevronRight className="h-3.5 w-3.5" />
         </span>
       </button>
 

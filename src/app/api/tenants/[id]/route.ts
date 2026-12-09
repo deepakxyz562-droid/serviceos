@@ -62,6 +62,45 @@ export async function GET(
       return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
     }
 
+    // 30-day Business Growth summary (best-effort, non-blocking)
+    let growthStats = { profileViews30d: 0, googleViews30d: 0, enquiries30d: 0 };
+    try {
+      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const thirtyDaysAgoDate = thirtyDaysAgo.toISOString().slice(0, 10);
+      const [snapshots, enquiries30d] = await Promise.all([
+        db.analyticsSnapshot
+          .findMany({
+            where: {
+              tenantId: tenant.id,
+              metric: 'public_page_impression',
+              date: { gte: thirtyDaysAgoDate },
+            },
+            select: { value: true, dimensionsJson: true },
+          })
+          .catch(() => [] as Array<{ value: number; dimensionsJson: string }>),
+        db.lead
+          .count({
+            where: {
+              tenantId: tenant.id,
+              createdAt: { gte: thirtyDaysAgo },
+            },
+          })
+          .catch(() => 0),
+      ]);
+      let profileViews30d = 0;
+      let googleViews30d = 0;
+      for (const s of snapshots) {
+        const val = Number(s.value) || 0;
+        profileViews30d += val;
+        if (s.dimensionsJson?.includes('"google"')) {
+          googleViews30d += val;
+        }
+      }
+      growthStats = { profileViews30d, googleViews30d, enquiries30d };
+    } catch {
+      // ignore non-critical growth rollup errors
+    }
+
     return NextResponse.json({
       tenant: {
         id: tenant.id,
@@ -117,6 +156,7 @@ export async function GET(
         seoTitle: tenant.seoTitle,
         seoDescription: tenant.seoDescription,
         emergencyServiceAvailable: tenant.emergencyServiceAvailable,
+        growthStats,
         // Provider service radius in km — powers marketplace "near me" search.
         // 0 / null = "will travel anywhere". Default 25 (see schema).
         serviceRadiusKm: tenant.serviceRadiusKm,
@@ -853,6 +893,7 @@ export async function PATCH(
         emergencySurchargePct: tenant.emergencySurchargePct,
         weekendSurchargePct: tenant.weekendSurchargePct,
         emergencyServiceAvailable: tenant.emergencyServiceAvailable,
+        growthStats,
         vatNumber: tenant.vatNumber,
         licenceNumber: tenant.licenceNumber,
         insuranceProvider: tenant.insuranceProvider,

@@ -21,6 +21,7 @@
  */
 
 import { useEffect } from 'react';
+import { trackFunnelEvent } from '@/lib/analytics/consent';
 
 interface ImpressionTrackerProps {
   /** The tenant slug (used in the API URL). */
@@ -29,6 +30,8 @@ interface ImpressionTrackerProps {
 
 export function ImpressionTracker({ slug }: ImpressionTrackerProps) {
   useEffect(() => {
+    trackFunnelEvent('business_profile_view', { business_slug: slug });
+
     // Fire-and-forget — use sendBeacon if available (doesn't block page unload),
     // otherwise fetch with keepalive.
     const url = `/api/public/business/${encodeURIComponent(slug)}/impression`;

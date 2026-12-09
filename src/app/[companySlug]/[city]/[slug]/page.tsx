@@ -74,6 +74,7 @@ import { ClaimBusinessBanner } from '@/components/marketplace/claim-business-ban
 import { CrmCtaSection } from '@/components/marketplace/crm-cta-section'
 import { FieserosPromoCard } from '@/components/public/fieseros-promo-card'
 import { ImpressionTracker } from '@/components/public/impression-tracker'
+import { TrackedOutboundLink } from '@/components/public/tracked-outbound-link'
 import { loadTenantPublicBranding } from '@/lib/tenant-branding'
 import {
   getIndustrySoftwareUrl,
@@ -1041,7 +1042,14 @@ export default async function PublicBusinessHubPage({
                     <InfoRow icon={MapPin} label="City" value={`${business.city}${business.state ? `, ${business.state}` : ''}`} />
                   )}
                   {cleanPhone && (
-                    <InfoRow icon={Phone} label="Phone" value={cleanPhone} href={`tel:${cleanPhone.replace(/[^+\d]/g, '')}`} />
+                    <InfoRow
+                      icon={Phone}
+                      label="Phone"
+                      value={cleanPhone}
+                      href={`tel:${cleanPhone.replace(/[^+\d]/g, '')}`}
+                      trackEvent="phone_click"
+                      businessSlug={business.slug}
+                    />
                   )}
 
                   {business.email && (
@@ -1066,6 +1074,8 @@ export default async function PublicBusinessHubPage({
                       })()}
                       href={business.website}
                       external
+                      trackEvent="website_click"
+                      businessSlug={business.slug}
                     />
                   )}
                   {(() => {
@@ -1505,12 +1515,16 @@ function InfoRow({
   value,
   href,
   external = false,
+  trackEvent,
+  businessSlug,
 }: {
   icon: React.ComponentType<{ className?: string }>
   label: string
   value: string
   href?: string
   external?: boolean
+  trackEvent?: 'phone_click' | 'website_click'
+  businessSlug?: string
 }) {
   const content = (
     <div className="flex items-start gap-2 text-xs">
@@ -1521,7 +1535,21 @@ function InfoRow({
       </div>
     </div>
   )
-  return href ? (
+  if (!href) return content
+  if (trackEvent) {
+    return (
+      <TrackedOutboundLink
+        href={href}
+        eventName={trackEvent}
+        eventParams={{ business_slug: businessSlug }}
+        external={external}
+        className="block hover:opacity-80 transition-opacity"
+      >
+        {content}
+      </TrackedOutboundLink>
+    )
+  }
+  return (
     <a
       href={href}
       className="block hover:opacity-80 transition-opacity"
@@ -1529,8 +1557,6 @@ function InfoRow({
     >
       {content}
     </a>
-  ) : (
-    content
   )
 }
 

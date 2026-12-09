@@ -57,12 +57,17 @@ export async function GET(request: NextRequest) {
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
     const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1, 0, 0, 0, 0);
 
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const thirtyDaysAgoDate = thirtyDaysAgo.toISOString().slice(0, 10);
+
     const [
       activeBookings,
       pendingQuotes,
       activeEmergencies,
       earningsAgg,
       featuredAgg,
+      impressionSnapshots,
+      enquiries30d,
     ] = await Promise.all([
       db.booking.count({
         where: {
@@ -99,7 +104,35 @@ export async function GET(request: NextRequest) {
         },
         _count: { _all: true },
       }),
+      db.analyticsSnapshot
+        .findMany({
+          where: {
+            tenantId: tenant.id,
+            metric: 'public_page_impression',
+            date: { gte: thirtyDaysAgoDate },
+          },
+          select: { value: true, dimensionsJson: true },
+        })
+        .catch(() => [] as Array<{ value: number; dimensionsJson: string }>),
+      db.lead
+        .count({
+          where: {
+            tenantId: tenant.id,
+            createdAt: { gte: thirtyDaysAgo },
+          },
+        })
+        .catch(() => 0),
     ]);
+
+    let profileViews30d = 0;
+    let googleViews30d = 0;
+    for (const snap of impressionSnapshots) {
+      const count = Number(snap.value) || 0;
+      profileViews30d += count;
+      if (snap.dimensionsJson?.includes('"google"')) {
+        googleViews30d += count;
+      }
+    }
 
     const stats = {
       activeBookings,
@@ -108,6 +141,9 @@ export async function GET(request: NextRequest) {
       thisMonthEarnings: earningsAgg._sum.providerAmount ?? 0,
       currency: tenant.currency || 'USD',
       isFeatured: featuredAgg._count._all > 0,
+      profileViews30d,
+      googleViews30d,
+      enquiries30d,
     };
 
     log.info(

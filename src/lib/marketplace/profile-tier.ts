@@ -105,10 +105,19 @@ export function computeProfileTier(inputs: ProfileTierInputs): ProfileTier {
 
   if (isTierA) return 'A'
 
-  // ── Tier B: medium — meets the "rich enough" baseline but isn't Tier A ─
-  // This covers: unclaimed listings with real descriptions, claimed
-  // listings with templated descriptions, claimed listings with <3
-  // services, etc. Indexable but lower sitemap priority than Tier A.
+  // ── Tier B quality gate: prevent indexing 0-signal unclaimed seed pages ──
+  // Unclaimed, 0-review, 0-badge listings with short or templated seed
+  // descriptions remain discoverable (`noindex, follow`) until claimed,
+  // reviewed, verified, or enriched with a custom ≥120-char description.
+  const hasQualitySignal =
+    inputs.claimed ||
+    inputs.reviewCount >= 1 ||
+    inputs.confirmedBadgeCount >= 1 ||
+    (descLen >= 120 && !inputs.isTemplatedDescription)
+
+  if (!hasQualitySignal) return 'C'
+
+  // ── Tier B: medium — has baseline quality signal, lower priority than A ─
   return 'B'
 }
 
