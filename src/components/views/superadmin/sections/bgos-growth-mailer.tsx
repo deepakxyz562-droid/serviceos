@@ -227,6 +227,7 @@ export function BgosGrowthMailerSection() {
   const [saving, setSaving] = useState(false);
   const [refreshingSes, setRefreshingSes] = useState(false);
   const [savingProvider, setSavingProvider] = useState(false);
+  const [showDnsSetup, setShowDnsSetup] = useState(false);
   const [uploadingCsv, setUploadingCsv] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
     done: number;
@@ -478,15 +479,20 @@ export function BgosGrowthMailerSection() {
     }
   };
 
-  const handleSaveConfig = async (nextStatus?: string) => {
+  const handleSaveConfig = async (
+    nextStatus?: string,
+    overrideConfig?: Partial<GrowthConfig>,
+  ) => {
     if (!configDraft) return;
+    const mergedDraft = overrideConfig ? { ...configDraft, ...overrideConfig } : configDraft;
+    if (overrideConfig) setConfigDraft(mergedDraft);
     setSaving(true);
     try {
       const res = await authFetch('/api/superadmin/bgos-growth-campaign', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...configDraft,
+          ...mergedDraft,
           ...(nextStatus ? { status: nextStatus } : {}),
         }),
       });
@@ -496,16 +502,24 @@ export function BgosGrowthMailerSection() {
       setConfigDraft(json.config);
       toast.success(
         nextStatus === 'running'
-          ? 'BGOS Growth Campaign started'
+          ? 'BGOS Growth Campaign activated (RUNNING)'
           : nextStatus === 'paused'
             ? 'BGOS Growth Campaign paused'
-            : 'Campaign settings saved',
+            : overrideConfig && 'permissionConfirmed' in overrideConfig
+              ? overrideConfig.permissionConfirmed
+                ? 'Permission consent confirmed'
+                : 'Permission consent disabled'
+              : 'Campaign settings saved',
       );
     } catch (err: any) {
       toast.error(err?.message || 'Failed to save campaign settings');
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleToggleConsent = (checked: boolean) => {
+    void handleSaveConfig(undefined, { permissionConfirmed: checked });
   };
 
   const handleCsvFileSelected = async (file: File | null) => {
@@ -671,6 +685,13 @@ export function BgosGrowthMailerSection() {
 
   const stats = data?.stats;
   const campaignStatus = data?.campaign?.status || 'draft';
+  const connectedSesProvider = (data?.activeProviders || []).find(
+    (p) =>
+      p.providerType === 'ses' &&
+      (!sesDomainInput || p.fromEmail.toLowerCase().includes(sesDomainInput.toLowerCase())),
+  );
+  const sesDomainReady = Boolean(sesStatus?.verifiedForSending && connectedSesProvider);
+  const consentReady = Boolean(configDraft?.permissionConfirmed);
 
   return (
     <div className="space-y-6">
@@ -684,18 +705,84 @@ export function BgosGrowthMailerSection() {
             10-segment 5-email acquisition engine via AWS SES ({sesDomainInput}) with $16/mo (Reg. $19/mo) USD pricing and built-in pilot & bounce guardrails.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Badge
             variant={campaignStatus === 'running' ? 'default' : 'secondary'}
-            className={campaignStatus === 'running' ? 'bg-emerald-600' : ''}
+            className={
+              campaignStatus === 'running'
+                ? 'bg-emerald-600 text-white'
+                : campaignStatus === 'draft'
+                  ? 'bg-amber-100 text-amber-900 border-amber-300'
+                  : ''
+            }
           >
-            Status: {campaignStatus.toUpperCase()}
+            {campaignStatus === 'running'
+              ? 'ACTIVE · RUNNING'
+              : campaignStatus === 'draft'
+                ? 'DRAFT · NOT ACTIVATED'
+                : `STATUS: ${campaignStatus.toUpperCase()}`}
           </Badge>
+          {campaignStatus === 'running' ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => handleSaveConfig('paused')}
+              disabled={saving}
+            >
+              <Pause className="h-4 w-4 mr-1.5" />
+              Pause
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              className="bg-emerald-600 hover:bg-emerald-700"
+              onClick={() => handleSaveConfig('running')}
+              disabled={saving || !consentReady || !sesDomainReady}
+              title={
+                !sesDomainReady
+                  ? 'Verify SES domain and save SES provider first'
+                  : !consentReady
+                    ? 'Confirm permission consent first'
+                    : 'Activate automated pilot campaign'
+              }
+            >
+              <Play className="h-4 w-4 mr-1.5" />
+              Activate Campaign
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => loadDashboard(sesDomainInput)}>
             <RefreshCw className="h-4 w-4 mr-1.5" />
             Refresh
           </Button>
         </div>
+      </div>
+
+      {/* Activation Status & Readiness Bar */}
+      <div className="rounded-lg border bg-muted/20 p-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline" className={sesStatus?.verifiedForSending ? 'border-emerald-400 text-emerald-700' : 'border-amber-400 text-amber-800'}>
+            1. SES Domain ({sesDomainInput}): {sesStatus?.verifiedForSending ? 'Verified' : 'Pending'}
+          </Badge>
+          <Badge variant="outline" className={connectedSesProvider ? 'border-emerald-400 text-emerald-700' : 'border-amber-400 text-amber-800'}>
+            2. SES Provider: {connectedSesProvider ? `Connected (${connectedSesProvider.fromEmail})` : 'Not Saved'}
+          </Badge>
+          <Badge variant="outline" className={consentReady ? 'border-emerald-400 text-emerald-700' : 'border-amber-400 text-amber-800'}>
+            3. Consent Confirmation: {consentReady ? 'Confirmed' : 'Required Before Sending'}
+          </Badge>
+          <Badge variant="outline" className={campaignStatus === 'running' ? 'border-emerald-400 text-emerald-700' : 'border-slate-300 text-slate-700'}>
+            4. Scheduler: {campaignStatus === 'running' ? 'Active (Running)' : 'Draft (Manual / Single Sends Only)'}
+          </Badge>
+        </div>
+        {configDraft && (
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-muted-foreground font-medium">Permission Confirmed:</span>
+            <Switch
+              checked={consentReady}
+              onCheckedChange={handleToggleConsent}
+              disabled={saving}
+            />
+          </div>
+        )}
       </div>
 
       {/* Top Metrics */}
@@ -752,108 +839,139 @@ export function BgosGrowthMailerSection() {
         </div>
       )}
 
-      {/* 1. AWS SES Domain Setup Card (tryfieseros.io) */}
-      <Card>
-        <CardHeader>
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Globe className="h-5 w-5 text-emerald-600" />
-                AWS SES Sending Domain Setup ({sesDomainInput})
-              </CardTitle>
-              <CardDescription>
-                Keep promotional outreach isolated from your primary app domain. Add these DNS records in your registrar to activate DKIM, SPF, and DMARC.
-              </CardDescription>
+      {/* 1. AWS SES Domain Setup Card (auto-collapses once verified & saved) */}
+      {sesDomainReady && !showDnsSetup ? (
+        <Card className="border-emerald-200 bg-emerald-50/40">
+          <CardContent className="py-3.5 px-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-emerald-950">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span className="font-semibold">
+                AWS SES Sending Ready: {sesStatus?.domain}
+              </span>
+              <span className="text-emerald-800">
+                · Provider: {connectedSesProvider?.fromEmail} · DKIM: {sesStatus?.dkimStatus} · MAIL FROM:{' '}
+                {sesStatus?.mailFromStatus} · Quota: {(sesStatus?.max24HourSend || 0).toLocaleString()}/24h
+              </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                value={sesDomainInput}
-                onChange={(e) => setSesDomainInput(e.target.value)}
-                className="w-44 h-9"
-                placeholder="tryfieseros.io"
-              />
-              <Button variant="outline" size="sm" onClick={handleRefreshSes} disabled={refreshingSes}>
-                {refreshingSes ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <RefreshCw className="h-4 w-4 mr-1" />}
-                Verify DNS Status
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={handleRefreshSes} disabled={refreshingSes}>
+                {refreshingSes ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <RefreshCw className="h-3 w-3 mr-1" />}
+                Re-check DNS
               </Button>
-              <Button size="sm" onClick={handleCreateSesProvider} disabled={savingProvider}>
-                {savingProvider ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <ShieldCheck className="h-4 w-4 mr-1" />}
-                Save as SES Provider
+              <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setShowDnsSetup(true)}>
+                Show DNS Records
               </Button>
             </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {sesStatus && (
-            <>
-              <div className="flex flex-wrap gap-2 text-xs">
-                <Badge variant={sesStatus.verifiedForSending ? 'default' : 'secondary'}>
-                  {sesStatus.verifiedForSending ? 'Verified For Sending' : `Verification: ${sesStatus.verificationStatus}`}
-                </Badge>
-                <Badge variant={sesStatus.dkimStatus === 'SUCCESS' ? 'default' : 'outline'}>
-                  DKIM: {sesStatus.dkimStatus}
-                </Badge>
-                <Badge variant={sesStatus.mailFromStatus === 'SUCCESS' ? 'default' : 'outline'}>
-                  MAIL FROM ({sesStatus.mailFromDomain}): {sesStatus.mailFromStatus}
-                </Badge>
-                <Badge variant="outline">
-                  Region: {sesStatus.region} · Quota: {sesStatus.max24HourSend.toLocaleString()}/24h ({sesStatus.maxSendRate}/sec)
-                </Badge>
-                {sesStatus.productionAccess && (
-                  <Badge className="bg-emerald-600">SES Production Access Enabled</Badge>
+          </CardContent>
+        </Card>
+      ) : (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Globe className="h-5 w-5 text-emerald-600" />
+                  AWS SES Sending Domain Setup ({sesDomainInput})
+                </CardTitle>
+                <CardDescription>
+                  Keep promotional outreach isolated from your primary app domain. Add these DNS records in your registrar to activate DKIM, SPF, and DMARC.
+                </CardDescription>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  value={sesDomainInput}
+                  onChange={(e) => setSesDomainInput(e.target.value)}
+                  className="w-44 h-9"
+                  placeholder="tryfieseros.io"
+                />
+                <Button variant="outline" size="sm" onClick={handleRefreshSes} disabled={refreshingSes}>
+                  {refreshingSes ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <RefreshCw className="h-4 w-4 mr-1" />}
+                  Verify DNS Status
+                </Button>
+                <Button size="sm" onClick={handleCreateSesProvider} disabled={savingProvider}>
+                  {savingProvider ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <ShieldCheck className="h-4 w-4 mr-1" />}
+                  Save as SES Provider
+                </Button>
+                {sesDomainReady && (
+                  <Button variant="ghost" size="sm" onClick={() => setShowDnsSetup(false)}>
+                    Hide DNS
+                  </Button>
                 )}
               </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {sesStatus && (
+              <>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <Badge variant={sesStatus.verifiedForSending ? 'default' : 'secondary'}>
+                    {sesStatus.verifiedForSending ? 'Verified For Sending' : `Verification: ${sesStatus.verificationStatus}`}
+                  </Badge>
+                  <Badge variant={sesStatus.dkimStatus === 'SUCCESS' ? 'default' : 'outline'}>
+                    DKIM: {sesStatus.dkimStatus}
+                  </Badge>
+                  <Badge variant={sesStatus.mailFromStatus === 'SUCCESS' ? 'default' : 'outline'}>
+                    MAIL FROM ({sesStatus.mailFromDomain}): {sesStatus.mailFromStatus}
+                  </Badge>
+                  <Badge variant="outline">
+                    Region: {sesStatus.region} · Quota: {sesStatus.max24HourSend.toLocaleString()}/24h ({sesStatus.maxSendRate}/sec)
+                  </Badge>
+                  {sesStatus.productionAccess && (
+                    <Badge className="bg-emerald-600">SES Production Access Enabled</Badge>
+                  )}
+                </div>
 
-              <div className="overflow-x-auto rounded-lg border">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/60 text-left">
-                    <tr>
-                      <th className="p-2.5 font-semibold">Purpose</th>
-                      <th className="p-2.5 font-semibold">Type</th>
-                      <th className="p-2.5 font-semibold">Host / Name</th>
-                      <th className="p-2.5 font-semibold">Value / Target</th>
-                      <th className="p-2.5 font-semibold text-right">Copy</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sesStatus.dnsRecords.map((rec, i) => (
-                      <tr key={`${rec.name}-${i}`} className="border-t">
-                        <td className="p-2.5 font-medium whitespace-nowrap">{rec.purpose}</td>
-                        <td className="p-2.5 font-mono">{rec.type}</td>
-                        <td className="p-2.5 font-mono break-all">{rec.name}</td>
-                        <td className="p-2.5 font-mono break-all">
-                          {rec.priority ? `${rec.priority} ` : ''}
-                          {rec.value}
-                        </td>
-                        <td className="p-2.5 text-right whitespace-nowrap space-x-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2"
-                            onClick={() => copyText(rec.name, 'host')}
-                          >
-                            <Copy className="h-3 w-3 mr-1" />
-                            Name
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2"
-                            onClick={() => copyText(rec.value, 'value')}
-                          >
-                            <Copy className="h-3 w-3 mr-1" />
-                            Value
-                          </Button>
-                        </td>
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/60 text-left">
+                      <tr>
+                        <th className="p-2.5 font-semibold">Purpose</th>
+                        <th className="p-2.5 font-semibold">Type</th>
+                        <th className="p-2.5 font-semibold">Host / Name</th>
+                        <th className="p-2.5 font-semibold">Value / Target</th>
+                        <th className="p-2.5 font-semibold text-right">Copy</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </CardContent>
-      </Card>
+                    </thead>
+                    <tbody>
+                      {sesStatus.dnsRecords.map((rec, i) => (
+                        <tr key={`${rec.name}-${i}`} className="border-t">
+                          <td className="p-2.5 font-medium whitespace-nowrap">{rec.purpose}</td>
+                          <td className="p-2.5 font-mono">{rec.type}</td>
+                          <td className="p-2.5 font-mono break-all">{rec.name}</td>
+                          <td className="p-2.5 font-mono break-all">
+                            {rec.priority ? `${rec.priority} ` : ''}
+                            {rec.value}
+                          </td>
+                          <td className="p-2.5 text-right whitespace-nowrap space-x-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2"
+                              onClick={() => copyText(rec.name, 'host')}
+                            >
+                              <Copy className="h-3 w-3 mr-1" />
+                              Name
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2"
+                              onClick={() => copyText(rec.value, 'value')}
+                            >
+                              <Copy className="h-3 w-3 mr-1" />
+                              Value
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* 2. Audience Builder: Existing Fieseros Marketplace Users + CSV Upload */}
       <Card>
@@ -1418,9 +1536,8 @@ export function BgosGrowthMailerSection() {
               </div>
               <Switch
                 checked={configDraft.permissionConfirmed}
-                onCheckedChange={(checked) =>
-                  setConfigDraft({ ...configDraft, permissionConfirmed: checked })
-                }
+                onCheckedChange={handleToggleConsent}
+                disabled={saving}
               />
             </div>
 
