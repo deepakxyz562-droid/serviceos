@@ -14,6 +14,12 @@ const mocks = vi.hoisted(() => ({
     user: { id: 'u_biz', email: 'deepakchandra076@gmail.com', tenantId: 't_biz' },
     logout: vi.fn(),
   },
+  apiRequest: vi.fn(),
+  openBrowserAsync: vi.fn(),
+}));
+
+vi.mock('../bgosmobile/src/lib/api', () => ({
+  apiRequest: (...args: unknown[]) => mocks.apiRequest(...args),
 }));
 
 vi.mock('../bgosmobile/src/hooks/use-resource', () => ({
@@ -62,7 +68,7 @@ vi.mock('@expo/vector-icons', () => ({
 }));
 
 vi.mock('expo-web-browser', () => ({
-  openBrowserAsync: vi.fn(),
+  openBrowserAsync: (...args: unknown[]) => mocks.openBrowserAsync(...args),
   WebBrowserPresentationStyle: { PAGE_SHEET: 'pageSheet' },
 }));
 
@@ -257,5 +263,50 @@ describe('bgosmobile PaywallGate verification & paywall state safety', () => {
     );
     expect(screen.queryByTestId('protected-app')).toBeNull();
     expect(screen.getByText(/Complete Payment to Continue/i)).toBeTruthy();
+  });
+
+  it('shows $16/$160 Starter pricing for international users and launches Creem checkout URL on subscribe', async () => {
+    mocks.billingState.data = {
+      subscription: { plan: 'starter', status: 'expired' },
+      entitlement: {
+        entitled: false,
+        isTrial: false,
+        isPaid: false,
+        trialExpired: true,
+        trialDaysLeft: 0,
+        status: 'expired',
+        plan: 'starter',
+      },
+      defaultRegion: 'international',
+      gateways: { razorpay: true, creem: true },
+    };
+    mocks.apiRequest.mockResolvedValue({
+      gateway: 'creem',
+      url: 'https://www.creem.io/checkout/prod_2tgKEgh6L06ZoW3qjI3VQn/ch_test_1',
+    });
+    mocks.openBrowserAsync.mockResolvedValue({ type: 'cancel' });
+
+    render(
+      <PaywallGate>
+        <div data-testid="protected-app">Business Dashboard</div>
+      </PaywallGate>,
+    );
+
+    expect(screen.getByText('$16')).toBeTruthy();
+    fireEvent.click(screen.getByText('Subscribe for $16/mo'));
+
+    await vi.waitFor(() => {
+      expect(mocks.apiRequest).toHaveBeenCalledWith('/api/bgos/billing', {
+        method: 'POST',
+        body: { plan: 'starter', billingCycle: 'monthly' },
+      });
+      expect(mocks.openBrowserAsync).toHaveBeenCalledWith(
+        'https://www.creem.io/checkout/prod_2tgKEgh6L06ZoW3qjI3VQn/ch_test_1',
+        expect.any(Object),
+      );
+    });
+
+    fireEvent.click(screen.getByText(/Yearly · Save 2 Months/i));
+    expect(screen.getByText('$160')).toBeTruthy();
   });
 });

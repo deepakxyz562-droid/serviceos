@@ -223,6 +223,39 @@ export function BgosLaunchOfferCard() {
           </div>
         </div>
 
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+          <div className="space-y-1">
+            <Label className="text-xs">Intl Regular ($/mo)</Label>
+            <Input
+              type="number"
+              value={draft.regularPriceUsd}
+              onChange={(e) => setDraft({ ...draft, regularPriceUsd: Number(e.target.value) || 19 })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Intl Price ($/mo)</Label>
+            <Input
+              type="number"
+              value={draft.ongoingPriceUsd}
+              onChange={(e) => setDraft({ ...draft, ongoingPriceUsd: Number(e.target.value) || 16 })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Intl Headline</Label>
+            <Input
+              value={draft.usdHeadline}
+              onChange={(e) => setDraft({ ...draft, usdHeadline: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Intl Subheadline</Label>
+            <Input
+              value={draft.usdSubheadline}
+              onChange={(e) => setDraft({ ...draft, usdSubheadline: e.target.value })}
+            />
+          </div>
+        </div>
+
         <div className="flex flex-wrap gap-6 pt-1">
           <label className="flex items-center gap-2 text-xs font-medium">
             <Switch

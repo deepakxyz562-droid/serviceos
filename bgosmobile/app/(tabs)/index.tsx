@@ -492,7 +492,7 @@ export default function HomeScreen() {
       return true;
     }
   }, [billingRegion]);
-  const launchOffer = isIndiaOfferRegion ? (bootstrap.data?.workspace?.launchOffer ?? null) : null;
+  const launchOffer = bootstrap.data?.workspace?.launchOffer ?? null;
   const planStatusLower = String(bootstrap.data?.workspace?.plan?.status || '').toLowerCase();
   const planCodeLower = String(bootstrap.data?.workspace?.plan?.code || '').toLowerCase();
   const isPaidActivePlan = planStatusLower === 'active' && planCodeLower !== 'free';
@@ -1160,16 +1160,24 @@ export default function HomeScreen() {
                       textDecorationLine: 'line-through',
                     }}
                   >
-                    ₹{launchOffer.regularPriceInr}/mo
+                    {isIndiaOfferRegion
+                      ? `₹${launchOffer.regularPriceInr}/mo`
+                      : `$${launchOffer.regularPriceUsd}/mo`}
                   </Text>
                 </View>
               ) : null}
               <Text style={{ color: '#92400E', fontSize: 13, fontWeight: '800', marginTop: launchOffer?.isActiveNow ? 2 : 0 }}>
-                {launchOffer?.isActiveNow ? launchOffer.headline : '7 Days Free Trial Active'}
+                {launchOffer?.isActiveNow
+                  ? isIndiaOfferRegion
+                    ? launchOffer.headline
+                    : launchOffer.usdHeadline || `${launchOffer.trialDays} Days Free + $${launchOffer.ongoingPriceUsd}/mo Launch Price`
+                  : '7 Days Free Trial Active'}
               </Text>
               <Text style={{ color: '#B45309', fontSize: 11, fontWeight: '600', marginTop: 1 }}>
                 {launchOffer?.isActiveNow
-                  ? launchOffer.subheadline
+                  ? isIndiaOfferRegion
+                    ? launchOffer.subheadline
+                    : launchOffer.usdSubheadline || `Regular $${launchOffer.regularPriceUsd}/mo · Lock in $${launchOffer.ongoingPriceUsd}/mo after trial`
                   : 'Full access to Google Growth & AI · Upgrade anytime'}
               </Text>
             </View>
@@ -2259,10 +2267,14 @@ export default function HomeScreen() {
 
               <View style={{ gap: 6 }}>
                 <Text style={{ fontSize: 20, fontWeight: '900', color: '#0F172A', letterSpacing: -0.3 }}>
-                  {launchOffer.popupTitle}
+                  {isIndiaOfferRegion
+                    ? launchOffer.popupTitle
+                    : launchOffer.usdPopupTitle || 'Special International Launch Price'}
                 </Text>
                 <Text style={{ fontSize: 13, color: '#475569', lineHeight: 19 }}>
-                  {launchOffer.popupSubtitle}
+                  {isIndiaOfferRegion
+                    ? launchOffer.popupSubtitle
+                    : launchOffer.usdPopupSubtitle || `Start with ${launchOffer.trialDays} Days Free, then lock in BGOS Starter for $${launchOffer.ongoingPriceUsd}/mo (Regular $${launchOffer.regularPriceUsd}/mo).`}
                 </Text>
               </View>
 
@@ -2288,18 +2300,26 @@ export default function HomeScreen() {
                       textDecorationLine: 'line-through',
                     }}
                   >
-                    Reg. ₹{launchOffer.regularPriceInr}/mo
+                    {isIndiaOfferRegion
+                      ? `Reg. ₹${launchOffer.regularPriceInr}/mo`
+                      : `Reg. $${launchOffer.regularPriceUsd}/mo`}
                   </Text>
                 </View>
 
                 <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
                   <Text style={{ fontSize: 30, fontWeight: '900', color: '#009F50' }}>
-                    ₹{launchOffer.introActiveNow ? launchOffer.introPriceInr : launchOffer.ongoingPriceInr}
+                    {isIndiaOfferRegion
+                      ? `₹${launchOffer.introActiveNow ? launchOffer.introPriceInr : launchOffer.ongoingPriceInr}`
+                      : `$${launchOffer.introUsdActiveNow ? launchOffer.introPriceUsd : launchOffer.ongoingPriceUsd}`}
                   </Text>
                   <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#065F46' }}>
-                    {launchOffer.introActiveNow
-                      ? `for ${launchOffer.introMonths} ${launchOffer.introMonths === 1 ? 'month' : 'months'} · then ₹${launchOffer.ongoingPriceInr}/mo`
-                      : '/month'}
+                    {isIndiaOfferRegion
+                      ? launchOffer.introActiveNow
+                        ? `for ${launchOffer.introMonths} ${launchOffer.introMonths === 1 ? 'month' : 'months'} · then ₹${launchOffer.ongoingPriceInr}/mo`
+                        : '/month'
+                      : launchOffer.introUsdActiveNow
+                        ? `for ${launchOffer.introMonths} ${launchOffer.introMonths === 1 ? 'month' : 'months'} · then $${launchOffer.ongoingPriceUsd}/mo`
+                        : '/month'}
                   </Text>
                 </View>
 
@@ -2321,7 +2341,9 @@ export default function HomeScreen() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <MaterialIcons name="check-circle" size={15} color="#009F50" />
                     <Text style={{ fontSize: 12, color: '#064E3B', fontWeight: '600' }}>
-                      Save {launchOffer.savingsPercentInr}% vs. standard ₹{launchOffer.regularPriceInr}/mo plan
+                      {isIndiaOfferRegion
+                        ? `Save ${launchOffer.savingsPercentInr}% vs. standard ₹${launchOffer.regularPriceInr}/mo plan`
+                        : `Save ${launchOffer.savingsPercentUsd ?? 16}% vs. standard $${launchOffer.regularPriceUsd}/mo plan`}
                     </Text>
                   </View>
                 </View>

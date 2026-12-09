@@ -25,18 +25,25 @@ export function BgosLaunchOfferBanner({
 }) {
   const [offer, setOffer] = useState<BgosLaunchOfferSummary | null>(null);
   const [popupOpen, setPopupOpen] = useState(false);
+  const [isIndia, setIsIndia] = useState(() => {
+    const loc = detectClientDeviceLocale();
+    return !loc.countryCode || loc.countryCode === 'IN';
+  });
 
   useEffect(() => {
     let cancelled = false;
-    const deviceCountry = detectClientDeviceLocale().country?.toUpperCase() || '';
-    if (deviceCountry && deviceCountry !== 'IN') {
-      return;
-    }
+    fetch('/api/bgos/workspace', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((ws) => {
+        if (!cancelled && ws?.billing?.region) {
+          setIsIndia(ws.billing.region === 'india');
+        }
+      })
+      .catch(() => {});
     fetch('/api/bgos/launch-offer', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data?.offer) return;
-        if (data.region && data.region !== 'india') return;
         const loaded = data.offer as BgosLaunchOfferSummary;
         setOffer(loaded);
         if (
@@ -60,6 +67,20 @@ export function BgosLaunchOfferBanner({
     return null;
   }
 
+  const displayRegular = isIndia ? `₹${offer.regularPriceInr}/mo` : `$${offer.regularPriceUsd}/mo`;
+  const displayHeadline = isIndia ? offer.headline : offer.usdHeadline || `${offer.trialDays} Days Free + $${offer.ongoingPriceUsd}/mo Launch Price`;
+  const displaySubheadline = isIndia ? offer.subheadline : offer.usdSubheadline || `Regular $${offer.regularPriceUsd}/mo · Lock in $${offer.ongoingPriceUsd}/mo after trial`;
+  const displayPopupTitle = isIndia ? offer.popupTitle : offer.usdPopupTitle || 'Special International Launch Price';
+  const displayPopupSubtitle = isIndia ? offer.popupSubtitle : offer.usdPopupSubtitle || `Start with ${offer.trialDays} Days Free, then lock in BGOS Starter for $${offer.ongoingPriceUsd}/mo (Regular $${offer.regularPriceUsd}/mo).`;
+  const useIntroPrice = isIndia ? offer.introActiveNow : Boolean(offer.introUsdActiveNow);
+  const displayMainPrice = isIndia
+    ? `₹${useIntroPrice ? offer.introPriceInr : offer.ongoingPriceInr}`
+    : `$${useIntroPrice ? offer.introPriceUsd : offer.ongoingPriceUsd}`;
+  const displayPriceSuffix = useIntroPrice
+    ? `for ${offer.introMonths} ${offer.introMonths === 1 ? 'month' : 'months'} · then ${isIndia ? `₹${offer.ongoingPriceInr}` : `$${offer.ongoingPriceUsd}`}/mo`
+    : '/month';
+  const savingsPct = isIndia ? offer.savingsPercentInr : (offer.savingsPercentUsd ?? 16);
+
   return (
     <>
       <div className="rounded-3xl border border-amber-300/80 bg-gradient-to-r from-amber-50 via-emerald-50/80 to-amber-50 dark:from-amber-950/35 dark:via-emerald-950/25 dark:to-amber-950/35 dark:border-amber-800/60 p-4 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
@@ -74,14 +95,14 @@ export function BgosLaunchOfferBanner({
                 {offer.badgeText}
               </span>
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 line-through">
-                Regular ₹{offer.regularPriceInr}/mo
+                Regular {displayRegular}
               </span>
             </div>
             <p className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100 mt-1">
-              {offer.headline}
+              {displayHeadline}
             </p>
             <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-              {offer.subheadline}
+              {displaySubheadline}
             </p>
           </div>
         </div>
@@ -114,8 +135,8 @@ export function BgosLaunchOfferBanner({
               <Sparkles className="size-3.5" />
               {offer.badgeText}
             </div>
-            <DialogTitle className="text-xl font-black">{offer.popupTitle}</DialogTitle>
-            <DialogDescription className="text-sm">{offer.popupSubtitle}</DialogDescription>
+            <DialogTitle className="text-xl font-black">{displayPopupTitle}</DialogTitle>
+            <DialogDescription className="text-sm">{displayPopupSubtitle}</DialogDescription>
           </DialogHeader>
 
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 dark:bg-emerald-950/30 dark:border-emerald-900 p-4 space-y-2.5">
@@ -124,17 +145,13 @@ export function BgosLaunchOfferBanner({
                 BGOS Starter Offer
               </span>
               <span className="text-xs font-semibold text-muted-foreground line-through">
-                Reg. ₹{offer.regularPriceInr}/mo
+                Reg. {displayRegular}
               </span>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-black text-[#009F50]">
-                ₹{offer.introActiveNow ? offer.introPriceInr : offer.ongoingPriceInr}
-              </span>
+              <span className="text-3xl font-black text-[#009F50]">{displayMainPrice}</span>
               <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {offer.introActiveNow
-                  ? `for ${offer.introMonths} ${offer.introMonths === 1 ? 'month' : 'months'} · then ₹${offer.ongoingPriceInr}/mo`
-                  : '/month'}
+                {displayPriceSuffix}
               </span>
             </div>
             <ul className="space-y-1.5 pt-1 text-xs text-slate-700 dark:text-slate-200">
@@ -148,10 +165,12 @@ export function BgosLaunchOfferBanner({
                 <CheckCircle2 className="size-3.5 text-[#009F50] shrink-0" />
                 <span>Google Business Profile SEO, Reviews &amp; AI Chatbot</span>
               </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="size-3.5 text-[#009F50] shrink-0" />
-                <span>Save up to {offer.savingsPercentInr}% vs. standard ₹{offer.regularPriceInr}/mo rate</span>
-              </li>
+              {savingsPct > 0 && (
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="size-3.5 text-[#009F50] shrink-0" />
+                  <span>Save {savingsPct}% vs. standard {displayRegular} rate</span>
+                </li>
+              )}
             </ul>
           </div>
 

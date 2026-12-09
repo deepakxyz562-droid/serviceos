@@ -448,7 +448,7 @@ export default function MyPlanScreen() {
           })}
         </View>
 
-        {region === 'india' && billingRes.data?.launchOffer?.isActiveNow && !isPaid ? (
+        {billingRes.data?.launchOffer?.isActiveNow && !isPaid ? (
           <View
             style={{
               backgroundColor: '#FFFBEB',
@@ -465,17 +465,23 @@ export default function MyPlanScreen() {
                   {billingRes.data.launchOffer.badgeText}
                 </Text>
               </View>
-              {region === 'india' ? (
-                <Text style={{ fontSize: 12, fontWeight: '700', color: '#94A3B8', textDecorationLine: 'line-through' }}>
-                  Reg. ₹{billingRes.data.launchOffer.regularPriceInr}/mo
-                </Text>
-              ) : null}
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#94A3B8', textDecorationLine: 'line-through' }}>
+                {region === 'india'
+                  ? `Reg. ₹${billingRes.data.launchOffer.regularPriceInr}/mo`
+                  : `Reg. $${billingRes.data.launchOffer.regularPriceUsd}/mo`}
+              </Text>
             </View>
             <Text style={{ fontSize: 15, fontWeight: '900', color: '#92400E' }}>
-              {billingRes.data.launchOffer.headline}
+              {region === 'india'
+                ? billingRes.data.launchOffer.headline
+                : (billingRes.data.launchOffer as any).usdHeadline ||
+                  `${billingRes.data.launchOffer.trialDays} Days Free + $${billingRes.data.launchOffer.ongoingPriceUsd}/mo Launch Price`}
             </Text>
             <Text style={{ fontSize: 11.5, color: '#B45309', fontWeight: '600' }}>
-              {billingRes.data.launchOffer.subheadline}
+              {region === 'india'
+                ? billingRes.data.launchOffer.subheadline
+                : (billingRes.data.launchOffer as any).usdSubheadline ||
+                  `Regular $${billingRes.data.launchOffer.regularPriceUsd}/mo · Lock in $${billingRes.data.launchOffer.ongoingPriceUsd}/mo after trial`}
             </Text>
           </View>
         ) : null}

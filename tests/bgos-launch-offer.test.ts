@@ -167,8 +167,15 @@ describe('BGOS Anchored Pricing & Launch Offer', () => {
     expect(diffDays).toBeLessThanOrEqual(93);
   });
 
-  it('hides launch offer banner, popup, and intro promo outside India while preserving $16/mo USD pricing', () => {
+  it('keeps India INR intro offer while gating international USD to $19/mo -> $16/mo without intro offer', () => {
     const resolved = resolveBgosLaunchOffer(DEFAULT_BGOS_LAUNCH_OFFER);
+    expect(resolved.regularPriceUsd).toBe(19);
+    expect(resolved.ongoingPriceUsd).toBe(16);
+    expect(resolved.introOfferUsdEnabled).toBe(false);
+    expect(resolved.introUsdActiveNow).toBe(false);
+    expect(resolved.savingsPercentUsd).toBe(16);
+    expect(resolved.usdHeadline).toContain('$16/mo');
+
     const indiaOffer = applyBgosLaunchOfferRegionGate({ ...resolved, introEligible: true }, 'india');
     expect(indiaOffer.isActiveNow).toBe(true);
     expect(indiaOffer.introActiveNow).toBe(true);
@@ -180,14 +187,16 @@ describe('BGOS Anchored Pricing & Launch Offer', () => {
       { ...resolved, introEligible: true },
       'international',
     );
-    expect(intlOffer.enabled).toBe(false);
-    expect(intlOffer.isActiveNow).toBe(false);
+    expect(intlOffer.enabled).toBe(true);
+    expect(intlOffer.isActiveNow).toBe(true);
     expect(intlOffer.introActiveNow).toBe(false);
     expect(intlOffer.introOfferEnabled).toBe(false);
+    expect(intlOffer.introUsdActiveNow).toBe(false);
     expect(intlOffer.introEligible).toBe(false);
-    expect(intlOffer.showBanner).toBe(false);
-    expect(intlOffer.showPopupOnHome).toBe(false);
+    expect(intlOffer.showBanner).toBe(true);
+    expect(intlOffer.showPopupOnHome).toBe(true);
+    expect(intlOffer.regularPriceUsd).toBe(19);
+    expect(intlOffer.ongoingPriceUsd).toBe(16);
     expect(intlOffer.effectiveStarterMonthlyUsd).toBe(16);
-    expect(intlOffer.regularPriceUsd).toBe(16);
   });
 });

@@ -188,7 +188,10 @@ export async function GET(request: NextRequest) {
             price: locationBilling.currency === 'INR' ? effectiveInr : effectiveUsd,
             currency: locationBilling.currency,
             checkoutEnabled: hasRazorpay || hasCreem,
-            ...(isStarter && launchOffer.introActiveNow && introEligible
+            ...(isStarter &&
+            introEligible &&
+            ((locationBilling.currency === 'INR' && launchOffer.introActiveNow) ||
+              (locationBilling.currency === 'USD' && launchOffer.introUsdActiveNow))
               ? {
                   introOffer: {
                     priceInr: launchOffer.introPriceInr,

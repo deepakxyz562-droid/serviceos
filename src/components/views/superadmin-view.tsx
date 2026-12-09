@@ -115,6 +115,7 @@ const CreemBillingSection = lazy(() => import('@/components/views/superadmin/sec
 const PlanCatalogSection = lazy(() => import('@/components/views/superadmin/sections/plan-catalog').then(m => ({ default: m.PlanCatalogSection })));
 const FailedPaymentsSection = lazy(() => import('@/components/views/superadmin/sections/failed-payments').then(m => ({ default: m.FailedPaymentsSection })));
 const OutreachSection = lazy(() => import('@/components/views/superadmin/sections/outreach').then(m => ({ default: m.OutreachSection })));
+const BgosGrowthMailerSection = lazy(() => import('@/components/views/superadmin/sections/bgos-growth-mailer').then(m => ({ default: m.BgosGrowthMailerSection })));
 
 // Lightweight Suspense fallback for lazy-loaded sections.
 function SectionLoader() {
@@ -383,7 +384,7 @@ type TabKey =
   // BILLING
   | 'creem-billing'
   // COMMUNICATION
-  | 'email-services' | 'sms-services' | 'whatsapp-providers' | 'push-notifications' | 'outreach'
+  | 'email-services' | 'sms-services' | 'whatsapp-providers' | 'push-notifications' | 'outreach' | 'bgos-growth-mailer'
   // SECURITY
   | 'authentication' | 'security-center' | 'audit-logs' | 'abuse-detection'
   // OPERATIONS
@@ -438,6 +439,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Communication',
     items: [
+      { key: 'bgos-growth-mailer', label: 'BGOS Growth Mailer', icon: Sparkles },
       { key: 'outreach', label: 'Outreach', icon: Send },
       { key: 'email-services', label: 'Email Services', icon: Mail },
       { key: 'sms-services', label: 'SMS Services', icon: MessageSquare },
@@ -1369,6 +1371,7 @@ export function SuperAdminView() {
         {activeTab === 'social-publishing-config' && <SocialPublishingConfigSection />}
         {activeTab === 'channel-catalog' && <ChannelCatalogSection />}
         {activeTab === 'outreach' && <OutreachSection />}
+        {activeTab === 'bgos-growth-mailer' && <BgosGrowthMailerSection />}
       </Suspense>
     );
   };

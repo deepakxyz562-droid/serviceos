@@ -327,7 +327,7 @@ export function getBgosLandingPlans(
           : 'Billed monthly'
         : annualBilling
           ? `Billed $${starterMonthlyUsd * 10}/yr (Save $${starterMonthlyUsd * 2}/yr)`
-          : '7-day free trial • Billed monthly',
+          : 'Reg. $19/mo • 7-day free trial • Billed monthly',
       features: [
         isIndia
           ? 'Direct UPI Pay & QR, 1-Tap VIP alerts & CTR analytics'

@@ -496,7 +496,7 @@ export function PaywallGate({ children }: PaywallGateProps) {
 
         {/* Pricing Cards */}
         <View style={styles.cardsContainer}>
-          {region === 'india' && billingRes.data?.launchOffer?.isActiveNow ? (
+          {billingRes.data?.launchOffer?.isActiveNow ? (
             <View
               style={{
                 backgroundColor: '#FFFBEB',
@@ -511,13 +511,19 @@ export function PaywallGate({ children }: PaywallGateProps) {
                 {billingRes.data.launchOffer.badgeText}
                 {region === 'india'
                   ? ` · REG. ₹${billingRes.data.launchOffer.regularPriceInr}/MO`
-                  : ''}
+                  : ` · REG. $${billingRes.data.launchOffer.regularPriceUsd}/MO`}
               </Text>
               <Text style={{ fontSize: 14.5, fontWeight: '900', color: '#92400E' }}>
-                {billingRes.data.launchOffer.headline}
+                {region === 'india'
+                  ? billingRes.data.launchOffer.headline
+                  : (billingRes.data.launchOffer as any).usdHeadline ||
+                    `${billingRes.data.launchOffer.trialDays} Days Free + $${billingRes.data.launchOffer.ongoingPriceUsd}/mo Launch Price`}
               </Text>
               <Text style={{ fontSize: 11.5, color: '#B45309', fontWeight: '600' }}>
-                {billingRes.data.launchOffer.subheadline}
+                {region === 'india'
+                  ? billingRes.data.launchOffer.subheadline
+                  : (billingRes.data.launchOffer as any).usdSubheadline ||
+                    `Regular $${billingRes.data.launchOffer.regularPriceUsd}/mo · Lock in $${billingRes.data.launchOffer.ongoingPriceUsd}/mo after trial`}
               </Text>
             </View>
           ) : null}

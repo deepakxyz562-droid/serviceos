@@ -49,6 +49,8 @@ type Billing = {
     badgeText: string;
     headline: string;
     subheadline: string;
+    usdHeadline?: string;
+    usdSubheadline?: string;
     regularPriceInr: number;
     regularPriceUsd: number;
     trialDays: number;
@@ -504,17 +506,23 @@ export function BgosBilling() {
                     <Sparkles className="size-3" />
                     {query.data.launchOffer.badgeText}
                   </span>
-                  {region === 'india' && (
-                    <span className="text-xs font-semibold text-muted-foreground line-through">
-                      Regular ₹{query.data.launchOffer.regularPriceInr}/mo
-                    </span>
-                  )}
+                  <span className="text-xs font-semibold text-muted-foreground line-through">
+                    {region === 'india'
+                      ? `Regular ₹${query.data.launchOffer.regularPriceInr}/mo`
+                      : `Regular $${query.data.launchOffer.regularPriceUsd}/mo`}
+                  </span>
                 </div>
                 <p className="text-base font-extrabold text-slate-900 dark:text-slate-100">
-                  {query.data.launchOffer.headline}
+                  {region === 'india'
+                    ? query.data.launchOffer.headline
+                    : query.data.launchOffer.usdHeadline ||
+                      `${query.data.launchOffer.trialDays} Days Free + $${query.data.launchOffer.ongoingPriceUsd}/mo Launch Price`}
                 </p>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {query.data.launchOffer.subheadline}
+                  {region === 'india'
+                    ? query.data.launchOffer.subheadline
+                    : query.data.launchOffer.usdSubheadline ||
+                      `Regular $${query.data.launchOffer.regularPriceUsd}/mo · Lock in $${query.data.launchOffer.ongoingPriceUsd}/mo after trial`}
                 </p>
               </div>
               {region === 'india' &&

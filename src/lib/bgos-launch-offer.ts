@@ -8,10 +8,13 @@ export interface BgosLaunchOfferConfig {
   badgeText: string;
   headline: string;
   subheadline: string;
+  usdHeadline: string;
+  usdSubheadline: string;
   regularPriceInr: number;
   regularPriceUsd: number;
   trialDays: number;
   introOfferEnabled: boolean;
+  introOfferUsdEnabled: boolean;
   introPriceInr: number;
   introPriceUsd: number;
   introMonths: number;
@@ -19,6 +22,8 @@ export interface BgosLaunchOfferConfig {
   ongoingPriceUsd: number;
   popupTitle: string;
   popupSubtitle: string;
+  usdPopupTitle: string;
+  usdPopupSubtitle: string;
   showBanner: boolean;
   showPopupOnHome: boolean;
   expiresAt: string | null;
@@ -27,8 +32,10 @@ export interface BgosLaunchOfferConfig {
 export interface BgosLaunchOfferResolved extends BgosLaunchOfferConfig {
   isActiveNow: boolean;
   introActiveNow: boolean;
+  introUsdActiveNow: boolean;
   introLabel: string;
   savingsPercentInr: number;
+  savingsPercentUsd: number;
   effectiveStarterMonthlyInr: number;
   effectiveStarterMonthlyUsd: number;
   updatedAt?: string | null;
@@ -40,18 +47,24 @@ export const DEFAULT_BGOS_LAUNCH_OFFER: BgosLaunchOfferConfig = {
   badgeText: 'LIMITED-TIME LAUNCH OFFER',
   headline: '7 Days Free + ₹333 Intro Offer',
   subheadline: 'Regular ₹999/mo · Lock in ₹499/mo after intro offer',
+  usdHeadline: '7 Days Free + $16/mo Launch Price',
+  usdSubheadline: 'Regular $19/mo · Lock in $16/mo after 7-day free trial',
   regularPriceInr: 999,
-  regularPriceUsd: 24,
+  regularPriceUsd: 19,
   trialDays: 7,
   introOfferEnabled: true,
+  introOfferUsdEnabled: false,
   introPriceInr: 333,
-  introPriceUsd: 5,
+  introPriceUsd: 16,
   introMonths: 3,
   ongoingPriceInr: 499,
   ongoingPriceUsd: 16,
   popupTitle: 'Special Business Growth Offer',
   popupSubtitle:
     'Start with 7 Days Free, then unlock 3 months of BGOS Starter for ₹333 (Reg. ₹999/mo). Continue at ₹499/mo before this offer ends.',
+  usdPopupTitle: 'Special International Launch Price',
+  usdPopupSubtitle:
+    'Start with 7 Days Free, then lock in BGOS Starter for $16/mo (Regular $19/mo). Cancel anytime.',
   showBanner: true,
   showPopupOnHome: true,
   expiresAt: null,
@@ -149,6 +162,8 @@ export function normalizeBgosLaunchOfferConfig(
     badgeText: sanitizeText(raw.badgeText, DEFAULT_BGOS_LAUNCH_OFFER.badgeText, 80),
     headline: sanitizeText(raw.headline, DEFAULT_BGOS_LAUNCH_OFFER.headline, 120),
     subheadline: sanitizeText(raw.subheadline, DEFAULT_BGOS_LAUNCH_OFFER.subheadline, 180),
+    usdHeadline: sanitizeText(raw.usdHeadline, DEFAULT_BGOS_LAUNCH_OFFER.usdHeadline, 120),
+    usdSubheadline: sanitizeText(raw.usdSubheadline, DEFAULT_BGOS_LAUNCH_OFFER.usdSubheadline, 180),
     regularPriceInr,
     regularPriceUsd,
     trialDays,
@@ -156,6 +171,10 @@ export function normalizeBgosLaunchOfferConfig(
       typeof raw.introOfferEnabled === 'boolean'
         ? raw.introOfferEnabled
         : DEFAULT_BGOS_LAUNCH_OFFER.introOfferEnabled,
+    introOfferUsdEnabled:
+      typeof raw.introOfferUsdEnabled === 'boolean'
+        ? raw.introOfferUsdEnabled
+        : DEFAULT_BGOS_LAUNCH_OFFER.introOfferUsdEnabled,
     introPriceInr,
     introPriceUsd,
     introMonths,
@@ -163,6 +182,12 @@ export function normalizeBgosLaunchOfferConfig(
     ongoingPriceUsd,
     popupTitle: sanitizeText(raw.popupTitle, DEFAULT_BGOS_LAUNCH_OFFER.popupTitle, 120),
     popupSubtitle: sanitizeText(raw.popupSubtitle, DEFAULT_BGOS_LAUNCH_OFFER.popupSubtitle, 320),
+    usdPopupTitle: sanitizeText(raw.usdPopupTitle, DEFAULT_BGOS_LAUNCH_OFFER.usdPopupTitle, 120),
+    usdPopupSubtitle: sanitizeText(
+      raw.usdPopupSubtitle,
+      DEFAULT_BGOS_LAUNCH_OFFER.usdPopupSubtitle,
+      320,
+    ),
     showBanner:
       typeof raw.showBanner === 'boolean' ? raw.showBanner : DEFAULT_BGOS_LAUNCH_OFFER.showBanner,
     showPopupOnHome:
@@ -182,6 +207,7 @@ export function resolveBgosLaunchOffer(
   const notExpired = expiresMs === null || (!Number.isNaN(expiresMs) && expiresMs > nowMs);
   const isActiveNow = Boolean(config.enabled && notExpired);
   const introActiveNow = Boolean(isActiveNow && config.introOfferEnabled);
+  const introUsdActiveNow = Boolean(isActiveNow && config.introOfferUsdEnabled);
 
   const effectiveStarterMonthlyInr = isActiveNow
     ? config.ongoingPriceInr
@@ -203,12 +229,19 @@ export function resolveBgosLaunchOffer(
         ? Math.min(95, Math.max(1, Math.round(((config.regularPriceInr - config.ongoingPriceInr) / config.regularPriceInr) * 100)))
         : 0;
 
+  const savingsPercentUsd =
+    isActiveNow && config.regularPriceUsd > config.ongoingPriceUsd
+      ? Math.min(95, Math.max(1, Math.round(((config.regularPriceUsd - config.ongoingPriceUsd) / config.regularPriceUsd) * 100)))
+      : 0;
+
   return {
     ...config,
     isActiveNow,
     introActiveNow,
+    introUsdActiveNow,
     introLabel,
     savingsPercentInr,
+    savingsPercentUsd,
     effectiveStarterMonthlyInr,
     effectiveStarterMonthlyUsd,
     updatedAt: options?.updatedAt ?? null,
@@ -216,24 +249,24 @@ export function resolveBgosLaunchOffer(
 }
 
 /**
- * Gates the India INR launch offer banner, popup, and intro promo strictly to India (`region === 'india'`).
- * Outside India, promo banners/popups are disabled while USD Starter stays at standard ongoing `$16/mo`.
+ * Applies regional pricing/intro-offer rules:
+ * - India (`region === 'india'`): keeps full INR intro offer (₹999 -> ₹333 for 3 mo -> ₹499/mo).
+ * - International (`region === 'international'`): keeps anchored USD pricing ($19/mo -> $16/mo + 7-day free trial)
+ *   and banner/popup visibility, while disabling the India INR intro offer (unless introOfferUsdEnabled is toggled).
  */
 export function applyBgosLaunchOfferRegionGate<
   T extends BgosLaunchOfferResolved & { introEligible?: boolean },
 >(offer: T, region: 'india' | 'international'): T {
   if (region === 'india') return offer;
+  const allowUsdIntro = Boolean(offer.isActiveNow && offer.introOfferUsdEnabled);
   return {
     ...offer,
-    enabled: false,
-    isActiveNow: false,
-    introActiveNow: false,
-    introOfferEnabled: false,
-    ...(typeof offer.introEligible === 'boolean' ? { introEligible: false } : {}),
-    showBanner: false,
-    showPopupOnHome: false,
-    regularPriceUsd: offer.ongoingPriceUsd,
-    effectiveStarterMonthlyUsd: offer.ongoingPriceUsd,
+    introActiveNow: allowUsdIntro,
+    introOfferEnabled: allowUsdIntro,
+    introUsdActiveNow: allowUsdIntro,
+    ...(typeof offer.introEligible === 'boolean'
+      ? { introEligible: allowUsdIntro ? offer.introEligible : false }
+      : {}),
   };
 }
 
@@ -284,6 +317,7 @@ export async function saveBgosLaunchOffer(
     regularPriceUsd: merged.regularPriceUsd,
     trialDays: merged.trialDays,
     introOfferEnabled: merged.introOfferEnabled,
+    introOfferUsdEnabled: merged.introOfferUsdEnabled,
     introPriceInr: merged.introPriceInr,
     introPriceUsd: merged.introPriceUsd,
     introMonths: merged.introMonths,
@@ -296,8 +330,12 @@ export async function saveBgosLaunchOffer(
     badgeText: merged.badgeText,
     headline: merged.headline,
     subheadline: merged.subheadline,
+    usdHeadline: merged.usdHeadline,
+    usdSubheadline: merged.usdSubheadline,
     popupTitle: merged.popupTitle,
     popupSubtitle: merged.popupSubtitle,
+    usdPopupTitle: merged.usdPopupTitle,
+    usdPopupSubtitle: merged.usdPopupSubtitle,
     showBanner: merged.showBanner,
     showPopupOnHome: merged.showPopupOnHome,
     expiresAt: merged.expiresAt,
