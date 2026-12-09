@@ -18,10 +18,13 @@
       }
     },
     "production": {
-      "credentialsSource": "local",
       "environment": "production",
       "android": {
+        "credentialsSource": "local",
         "buildType": "app-bundle"
+      },
+      "ios": {
+        "credentialsSource": "remote"
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://bgos.site",
@@ -32,6 +35,8 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {}
+    }
   }
 }

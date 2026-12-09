@@ -28,12 +28,21 @@ export default ({ config, projectRoot }: ConfigContext): any => {
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.fieseros.bgos',
+    buildNumber: '1',
     usesAppleSignIn: true,
     associatedDomains: ['applinks:bgos.site'],
     ...(hasIosGoogleServicesPlist ? { googleServicesFile: './GoogleService-Info.plist' } : {}),
     infoPlist: {
       CFBundleDisplayName: 'BGOS',
-      NSNotificationsUsageDescription: 'BGOS sends instant push notifications when new leads, messages, or appointment requests arrive.',
+      ITSAppUsesNonExemptEncryption: false,
+      NSCameraUsageDescription:
+        'BGOS uses your camera so you can capture storefront and service photos to publish to Google Business Profile and social channels.',
+      NSPhotoLibraryUsageDescription:
+        'BGOS accesses your photo library so you can select and upload business photos, logos, and marketing media.',
+      NSPhotoLibraryAddUsageDescription:
+        'BGOS saves generated QR standees, marketing posters, and reports to your photo library when exported.',
+      NSNotificationsUsageDescription:
+        'BGOS sends instant push notifications when new leads, messages, or appointment requests arrive.',
     },
   },
   android: {
