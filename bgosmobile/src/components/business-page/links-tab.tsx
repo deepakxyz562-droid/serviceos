@@ -164,7 +164,7 @@ export function MobileLinksAndUpiTab({
                   id: `lnk_${Date.now().toString(36)}`,
                   title: 'Book an Appointment',
                   subtitle: 'Pick date & time',
-                  url: `https://bgos.site/${publicSlug || 'business'}/book`,
+                  url: `https://${publicSlug || 'business'}.bgos.site/book`,
                   icon: 'calendar',
                   featured: true,
                   enabled: true,

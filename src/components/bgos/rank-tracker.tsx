@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { authFetch } from '@/lib/client-auth';
+import { WebPositionMap } from '@/components/bgos/web-position-map';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
@@ -797,7 +798,16 @@ export function RankTracker() {
           </div>
 
           {activeGridScan ? (
-            <div className="rounded-xl border bg-card p-5 space-y-4">
+            <div className="space-y-4">
+              <WebPositionMap
+                scans={data?.gridScans || [activeGridScan]}
+                activeScan={activeGridScan}
+                onSelectScanId={(id) => {
+                  setSelectedGridId(id);
+                  setSelectedPointKey(null);
+                }}
+              />
+              <div className="rounded-xl border bg-card p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -902,6 +912,7 @@ export function RankTracker() {
                   </div>
                 );
               })()}
+              </div>
             </div>
           ) : (
             <div className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground">

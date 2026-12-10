@@ -32,6 +32,7 @@ export interface GbpDiscoveredProfile {
   shortId: string;
   initial: string;
   isPrimary?: boolean;
+  isActive?: boolean;
   category?: string;
   address?: string;
 }
@@ -71,7 +72,6 @@ export async function GET(request: NextRequest) {
     let socialAccounts = await db.socialAccount.findMany({
       where: {
         platform: 'googlebusiness',
-        isActive: true,
         OR: [
           { connectedById: user.id },
           ...(allUserTenantIds.length > 0 ? [{ tenantId: { in: allUserTenantIds } }] : []),
@@ -123,7 +123,6 @@ export async function GET(request: NextRequest) {
           db.socialAccount.findMany({
             where: {
               platform: 'googlebusiness',
-              isActive: true,
               OR: [
                 { connectedById: user.id },
                 ...(allUserTenantIds.length > 0 ? [{ tenantId: { in: allUserTenantIds } }] : []),
@@ -183,6 +182,7 @@ export async function GET(request: NextRequest) {
         shortId,
         initial,
         isPrimary,
+        isActive: Boolean(sa.isActive),
         category: typeof meta.category === 'string' ? meta.category : undefined,
         address: typeof meta.address === 'string' ? meta.address : undefined,
       });
@@ -375,10 +375,15 @@ export async function POST(request: NextRequest) {
       where: {
         tenantId: user.tenantId,
         platform: 'googlebusiness',
-        isActive: true,
         accountId: profileId,
       },
     });
+    if (targetAccount && !targetAccount.isActive) {
+      await db.socialAccount
+        .update({ where: { id: targetAccount.id }, data: { isActive: true } })
+        .catch(() => null);
+      targetAccount.isActive = true;
+    }
 
     const userWorkspaces = await listUserBgosWorkspaces(
       user.id,

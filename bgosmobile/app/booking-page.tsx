@@ -342,7 +342,7 @@ export default function BusinessPageSettingsScreen() {
     normalizeSlugPreview(workspace.data?.links?.profile?.replace(/^\/b\//, '') || '') ||
     'your-business';
 
-  const fullPublicUrl = `https://bgos.site/${slugCandidate}`;
+  const fullPublicUrl = `https://${slugCandidate}.bgos.site`;
   const currencySymbol = workspace.data?.billing?.currency === 'USD' ? '$' : '₹';
 
   const showToast = (msg: string) => {
@@ -1045,7 +1045,7 @@ export default function BusinessPageSettingsScreen() {
                   <MaterialIcons name="link" size={18} color="#009F50" style={{ marginRight: 8 }} />
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A' }} numberOfLines={1}>
-                      https://bgos.site/{slugCandidate}
+                      https://{slugCandidate}.bgos.site
                     </Text>
                     <Text style={{ fontSize: 11, fontWeight: '500', color: '#64748B' }} numberOfLines={1}>
                       Official public link shared across Home &amp; Business Page
@@ -1079,7 +1079,7 @@ export default function BusinessPageSettingsScreen() {
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#DCFCE7' }}>
                         <MaterialIcons name="check-circle" size={16} color="#15803D" />
                         <Text style={{ fontSize: 12, fontWeight: '600', color: '#15803D' }}>
-                          Available: bgos.site/{slugCandidate}
+                          Available: {slugCandidate}.bgos.site
                         </Text>
                       </View>
                     ) : (

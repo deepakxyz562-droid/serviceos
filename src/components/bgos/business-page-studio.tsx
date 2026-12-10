@@ -297,7 +297,7 @@ export function BgosBusinessPageStudio() {
 
   const liveUrl = useMemo(() => {
     const slug = (publicSlug || workspace?.publicSlug || 'your-business').trim();
-    return `https://bgos.site/${slug}`;
+    return `https://${slug}.bgos.site`;
   }, [publicSlug, workspace?.publicSlug]);
 
   useEffect(() => {
@@ -383,8 +383,8 @@ export function BgosBusinessPageStudio() {
       const data = await res.json();
       setSlugCheckMsg(
         data.available
-          ? `bgos.site/${data.slug || clean} is available`
-          : data.reason || 'That short URL is already taken',
+          ? `${data.slug || clean}.bgos.site is available`
+          : data.reason || 'That subdomain is already taken',
       );
     } catch {
       setSlugCheckMsg('Could not check slug availability');
@@ -640,7 +640,7 @@ export function BgosBusinessPageStudio() {
                       handleAddPresetLink({
                         title: 'Book an Appointment',
                         subtitle: 'Pick a time slot online',
-                        url: `https://bgos.site/${publicSlug || workspace?.publicSlug || 'business'}/book`,
+                        url: `https://${publicSlug || workspace?.publicSlug || 'business'}.bgos.site/book`,
                         icon: 'calendar',
                         featured: true,
                       })
@@ -943,9 +943,29 @@ export function BgosBusinessPageStudio() {
               </div>
 
               <div className="rounded-2xl border border-border bg-card p-5 space-y-3">
-                <h2 className="text-sm font-bold text-foreground">Custom Short URL (`bgos.site/...`)</h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-foreground">Custom Subdomain (<span className="font-mono text-xs">{publicSlug || 'your-business'}.bgos.site</span>)</h2>
+                  <a
+                    href={liveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-semibold text-emerald-700 hover:underline"
+                  >
+                    Preview ↗
+                  </a>
+                </div>
                 <div className="flex gap-2">
-                  <Input value={publicSlug} onChange={(e) => setPublicSlug(e.target.value)} placeholder="rahul-salon" />
+                  <div className="flex flex-1 items-center rounded-md border border-input bg-background overflow-hidden">
+                    <Input
+                      value={publicSlug}
+                      onChange={(e) => setPublicSlug(e.target.value)}
+                      placeholder="rahul-salon"
+                      className="border-0 focus-visible:ring-0"
+                    />
+                    <span className="px-2.5 text-xs font-mono text-muted-foreground bg-muted/50 h-full flex items-center border-l">
+                      .bgos.site
+                    </span>
+                  </div>
                   <Button variant="outline" size="sm" onClick={handleCheckSlug}>Check Availability</Button>
                 </div>
                 {slugCheckMsg && <p className="text-xs font-medium text-emerald-700">{slugCheckMsg}</p>}

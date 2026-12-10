@@ -138,7 +138,7 @@ export async function generateSlugSuggestions(options: {
  */
 export async function checkBgosSlugAvailability(options: CheckSlugOptions): Promise<SlugCheckResult> {
   const normalized = normalizeBgosSlug(options.slug);
-  const url = `https://bgos.site/${normalized}`;
+  const url = `https://${normalized}.bgos.site`;
 
   const validation = validateBgosSlug(normalized);
   if (!validation.valid) {
@@ -182,7 +182,7 @@ export async function checkBgosSlugAvailability(options: CheckSlugOptions): Prom
         available: false,
         slug: normalized,
         url,
-        reason: `The short URL "bgos.site/${normalized}" is already taken by another business.`,
+        reason: `The subdomain "${normalized}.bgos.site" is already taken by another business.`,
         suggestions,
       };
     }

@@ -320,7 +320,7 @@ export default function SettingsScreen() {
           <MenuRowItem
             icon="language"
             title="Public Website & Short URL"
-            subtitle={workspace.data?.publicSlug ? `https://bgos.site/${workspace.data.publicSlug}` : 'https://bgos.site/...'}
+            subtitle={workspace.data?.publicSlug ? `https://${workspace.data.publicSlug}.bgos.site` : 'https://your-business.bgos.site'}
             onPress={() => router.push({ pathname: '/booking-page', params: { tab: 'info' } })}
           />
           <MenuRowItem

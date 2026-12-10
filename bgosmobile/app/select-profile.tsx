@@ -32,6 +32,7 @@ interface GbpProfile {
   category?: string;
   address?: string;
   isPrimary?: boolean;
+  isActive?: boolean;
 }
 
 interface DiscoverResponse {
@@ -98,6 +99,8 @@ export default function SelectProfileScreen() {
       .catch(() => {});
   }, [discover]);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [profileTab, setProfileTab] = useState<'active' | 'inactive'>('active');
+  const [profileSearch, setProfileSearch] = useState('');
   const localParams = useLocalSearchParams<{ error?: string; google?: string }>();
   const [connectingGoogle, setConnectingGoogle] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -586,17 +589,213 @@ export default function SelectProfileScreen() {
           </View>
         )}
 
-        {/* Profiles Card */}
-        <View
-          style={{
-            backgroundColor: '#FFFFFF',
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: '#E2E8F0',
-            overflow: 'hidden',
-          }}
-        >
-          {profiles.length === 0 ? (
+        {/* Profiles Card with Active / Inactive Tabs + Search */}
+        {profiles.length > 0 && (() => {
+          const activeProfiles = profiles.filter((p: any) => p.isActive !== false || p.id === activeId || p.isBoundToOtherWorkspace);
+          const inactiveProfiles = profiles.filter((p: any) => p.isActive === false && p.id !== activeId && !p.isBoundToOtherWorkspace);
+          const q = profileSearch.trim().toLowerCase();
+          const baseList = profileTab === 'inactive' && inactiveProfiles.length > 0 ? inactiveProfiles : activeProfiles;
+          const visibleProfiles = q
+            ? baseList.filter((p: any) =>
+                String(p.name || '').toLowerCase().includes(q) ||
+                String(p.address || '').toLowerCase().includes(q) ||
+                String(p.category || '').toLowerCase().includes(q),
+              )
+            : baseList;
+
+          return (
+            <View style={{ gap: 10 }}>
+              {inactiveProfiles.length > 0 && (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setProfileTab('active')}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      backgroundColor: profileTab === 'active' ? '#0F172A' : '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: profileTab === 'active' ? '#0F172A' : '#E2E8F0',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: profileTab === 'active' ? '#FFFFFF' : '#475569' }}>
+                      Active ({activeProfiles.length})
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setProfileTab('inactive')}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      backgroundColor: profileTab === 'inactive' ? '#0F172A' : '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: profileTab === 'inactive' ? '#0F172A' : '#E2E8F0',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: profileTab === 'inactive' ? '#FFFFFF' : '#475569' }}>
+                      Inactive ({inactiveProfiles.length})
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+
+              {profiles.length > 2 && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    paddingHorizontal: 12,
+                    height: 42,
+                    gap: 8,
+                  }}
+                >
+                  <MaterialIcons name="search" size={18} color="#94A3B8" />
+                  <TextInput
+                    value={profileSearch}
+                    onChangeText={setProfileSearch}
+                    placeholder="Search your profiles..."
+                    placeholderTextColor="#94A3B8"
+                    style={{ flex: 1, fontSize: 13.5, color: '#0F172A' }}
+                  />
+                  {profileSearch.length > 0 && (
+                    <Pressable onPress={() => setProfileSearch('')} hitSlop={8}>
+                      <MaterialIcons name="close" size={16} color="#94A3B8" />
+                    </Pressable>
+                  )}
+                </View>
+              )}
+
+              <View
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: '#E2E8F0',
+                  overflow: 'hidden',
+                }}
+              >
+                {visibleProfiles.length === 0 ? (
+                  <View style={{ padding: 20, alignItems: 'center', gap: 6 }}>
+                    <Text style={{ fontSize: 13.5, fontWeight: '700', color: '#1E293B' }}>
+                      No matching profiles
+                    </Text>
+                    <Text style={{ fontSize: 12, color: '#64748B', textAlign: 'center' }}>
+                      Try a different search term or switch tabs.
+                    </Text>
+                  </View>
+                ) : (
+                  visibleProfiles.map((p: any, idx: number) => {
+                    const isSelected = p.id === activeId;
+                    const isSwitching = switchingId === p.id;
+                    const colorScheme = AVATAR_COLORS[p.initial] || { bg: '#F1F5F9', text: '#0F172A' };
+                    const displayCat = p.category && !/corporate|holding/i.test(p.category) ? p.category : 'Google Business Profile';
+
+                    return (
+                      <Pressable
+                        key={p.id}
+                        accessibilityRole="button"
+                        onPress={() => handleSelectProfileRow(p)}
+                        style={({ pressed }) => ({
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          paddingHorizontal: 16,
+                          paddingVertical: 14,
+                          gap: 14,
+                          backgroundColor: pressed ? '#F8FAFC' : isSelected ? '#F0FDF4' : '#FFFFFF',
+                          borderBottomWidth: idx < visibleProfiles.length - 1 ? 1 : 0,
+                          borderBottomColor: '#F1F5F9',
+                        })}
+                      >
+                        {/* Avatar */}
+                        <View
+                          style={{
+                            width: 44,
+                            height: 44,
+                            borderRadius: 12,
+                            backgroundColor: colorScheme.bg,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Text style={{ fontSize: 18, fontWeight: '800', color: colorScheme.text }}>
+                            {p.initial}
+                          </Text>
+                        </View>
+
+                        {/* Profile info */}
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 15, fontWeight: '700', color: '#0F172A' }}>
+                            {p.name}
+                          </Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
+                            <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500' }}>
+                              {p.shortId}
+                            </Text>
+                            <Text style={{ fontSize: 12, color: '#CBD5E1' }}>•</Text>
+                            <View style={{ backgroundColor: '#F1F5F9', paddingHorizontal: 7, paddingVertical: 1.5, borderRadius: 6 }}>
+                              <Text style={{ fontSize: 11, color: '#475569', fontWeight: '600' }} numberOfLines={1}>
+                                {displayCat}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+
+                        {/* Indicator / Spinner / Action */}
+                        {isSwitching ? (
+                          <ActivityIndicator size="small" color="#2563EB" />
+                        ) : isSelected ? (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <View
+                              style={{
+                                backgroundColor: '#DCFCE7',
+                                paddingHorizontal: 8,
+                                paddingVertical: 3,
+                                borderRadius: 10,
+                              }}
+                            >
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: '#16A34A' }}>Active</Text>
+                            </View>
+                            <MaterialIcons name="edit" size={17} color="#16A34A" />
+                          </View>
+                        ) : p.isBoundToOtherWorkspace ? (
+                          <View style={{ backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10 }}>
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#2563EB' }}>Switch</Text>
+                          </View>
+                        ) : p.isActive === false ? (
+                          <View style={{ backgroundColor: '#2563EB', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 }}>
+                            <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>Activate</Text>
+                          </View>
+                        ) : (
+                          <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
+                        )}
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
+            </View>
+          );
+        })()}
+
+        {profiles.length === 0 && (
+          <View
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: '#E2E8F0',
+              overflow: 'hidden',
+            }}
+          >
             <View style={{ padding: 24, alignItems: 'center', justifyContent: 'center', gap: 8 }}>
               <MaterialIcons name="storefront" size={36} color="#94A3B8" />
               <Text style={{ fontSize: 14, fontWeight: '700', color: '#1E293B' }}>
@@ -606,92 +805,8 @@ export default function SelectProfileScreen() {
                 Connect your Google account below to discover all verified business locations on Google Maps.
               </Text>
             </View>
-          ) : (
-            profiles.map((p: any, idx) => {
-              const isSelected = p.id === activeId;
-              const isSwitching = switchingId === p.id;
-              const colorScheme = AVATAR_COLORS[p.initial] || { bg: '#F1F5F9', text: '#0F172A' };
-              const displayCat = p.category && !/corporate|holding/i.test(p.category) ? p.category : 'Google Business Profile';
-
-              return (
-                <Pressable
-                  key={p.id}
-                  accessibilityRole="button"
-                  onPress={() => handleSelectProfileRow(p)}
-                  style={({ pressed }) => ({
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingHorizontal: 16,
-                    paddingVertical: 14,
-                    gap: 14,
-                    backgroundColor: pressed ? '#F8FAFC' : isSelected ? '#F0FDF4' : '#FFFFFF',
-                    borderBottomWidth: idx < profiles.length - 1 ? 1 : 0,
-                    borderBottomColor: '#F1F5F9',
-                  })}
-                >
-                  {/* Avatar */}
-                  <View
-                    style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 12,
-                      backgroundColor: colorScheme.bg,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Text style={{ fontSize: 18, fontWeight: '800', color: colorScheme.text }}>
-                      {p.initial}
-                    </Text>
-                  </View>
-
-                  {/* Profile info */}
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 15, fontWeight: '700', color: '#0F172A' }}>
-                      {p.name}
-                    </Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
-                      <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500' }}>
-                        {p.shortId}
-                      </Text>
-                      <Text style={{ fontSize: 12, color: '#CBD5E1' }}>•</Text>
-                      <View style={{ backgroundColor: '#F1F5F9', paddingHorizontal: 7, paddingVertical: 1.5, borderRadius: 6 }}>
-                        <Text style={{ fontSize: 11, color: '#475569', fontWeight: '600' }} numberOfLines={1}>
-                          {displayCat}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* Indicator / Spinner / Action */}
-                  {isSwitching ? (
-                    <ActivityIndicator size="small" color="#2563EB" />
-                  ) : isSelected ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <View
-                        style={{
-                          backgroundColor: '#DCFCE7',
-                          paddingHorizontal: 8,
-                          paddingVertical: 3,
-                          borderRadius: 10,
-                        }}
-                      >
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#16A34A' }}>Active</Text>
-                      </View>
-                      <MaterialIcons name="edit" size={17} color="#16A34A" />
-                    </View>
-                  ) : p.isBoundToOtherWorkspace ? (
-                    <View style={{ backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10 }}>
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#2563EB' }}>Switch</Text>
-                    </View>
-                  ) : (
-                    <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
-                  )}
-                </Pressable>
-              );
-            })
-          )}
-        </View>
+          </View>
+        )}
 
         {/* Connection Action Section */}
         <Pressable

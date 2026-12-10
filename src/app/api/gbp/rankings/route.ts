@@ -461,9 +461,67 @@ export async function GET(request: NextRequest) {
     },
     rankedKeywords: rawKeywords,
     geoGrid,
-    gridScans: gridScans.slice(0, 10),
+    gridScans: gridScans.slice(0, 10).map(enrichGridScan),
     organicScans: organicScans.slice(0, 15),
   });
+}
+
+function enrichGridScan(scan: any) {
+  const pts = Array.isArray(scan?.points) ? scan.points : [];
+  if (pts.length === 0) {
+    return {
+      ...scan,
+      visibilityPct: 0,
+      areaDifficulty: 'LOW' as const,
+      competitors: [] as Array<{ rank: number; name: string; rating: number | null; appearances: number }>,
+    };
+  }
+
+  let scoreSum = 0;
+  const compMap = new Map<string, { name: string; rating: number | null; appearances: number }>();
+
+  for (const pt of pts) {
+    const r = typeof pt.rank === 'number' ? pt.rank : null;
+    if (r !== null && r > 0) {
+      if (r <= 3) scoreSum += 100;
+      else if (r <= 10) scoreSum += 60;
+      else if (r <= 20) scoreSum += 25;
+    }
+    const compName = typeof pt.topCompetitorName === 'string' ? pt.topCompetitorName.trim() : '';
+    if (compName) {
+      const key = compName.toLowerCase();
+      const prev = compMap.get(key);
+      const rating = typeof pt.topCompetitorRating === 'number' ? pt.topCompetitorRating : null;
+      if (prev) {
+        prev.appearances += 1;
+        if (prev.rating == null && rating != null) prev.rating = rating;
+      } else {
+        compMap.set(key, { name: compName, rating, appearances: 1 });
+      }
+    }
+  }
+
+  const visibilityPct = Math.round(scoreSum / pts.length);
+  const competitors = Array.from(compMap.values())
+    .sort((a, b) => b.appearances - a.appearances || (b.rating ?? 0) - (a.rating ?? 0))
+    .slice(0, 15)
+    .map((c, idx) => ({ rank: idx + 1, ...c }));
+
+  const rated = competitors.filter((c) => c.rating != null);
+  const avgCompRating = rated.length > 0 ? rated.reduce((s, c) => s + (c.rating || 0), 0) / rated.length : 0;
+  const areaDifficulty =
+    competitors.length >= 6 && avgCompRating >= 4.6
+      ? ('HIGH' as const)
+      : competitors.length >= 3 && avgCompRating >= 4.2
+        ? ('MEDIUM' as const)
+        : ('LOW' as const);
+
+  return {
+    ...scan,
+    visibilityPct,
+    areaDifficulty,
+    competitors,
+  };
 }
 
 async function updateTrackedKeywordRanks(params: {

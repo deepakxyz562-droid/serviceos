@@ -1738,26 +1738,100 @@ export default function ReviewRepliesScreen() {
                 </View>
               </View>
             </View>
+
+            {/* Slide 3: What Customers Say (Sentiment & Top Themes) */}
+            <View style={{ width: SCREEN_WIDTH - 32, padding: 14, gap: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A' }}>What Customers Say</Text>
+                <View style={{ backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#2563EB' }}>AI Summary</Text>
+                </View>
+              </View>
+              {(() => {
+                const total = all.length;
+                if (total === 0) {
+                  return (
+                    <Text style={{ fontSize: 12.5, color: '#64748B', paddingVertical: 14 }}>
+                      Sync your Google reviews to see customer sentiment and top mentioned themes.
+                    </Text>
+                  );
+                }
+                const positive = all.filter((r) => (r.rating || 0) >= 4).length;
+                const neutral = all.filter((r) => (r.rating || 0) === 3).length;
+                const critical = all.filter((r) => (r.rating || 0) > 0 && (r.rating || 0) <= 2).length;
+                const posPct = Math.round((positive / total) * 100);
+                const stopWords = new Set(['that','this','with','from','they','were','have','been','very','good','great','best','nice','their','there','about','would','which','really','always','service','services','company','business','place']);
+                const freq = new Map<string, number>();
+                for (const r of all) {
+                  const words = String(r.comment || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/);
+                  for (const w of words) {
+                    if (w.length < 4 || stopWords.has(w)) continue;
+                    freq.set(w, (freq.get(w) || 0) + 1);
+                  }
+                }
+                const topThemes = Array.from(freq.entries())
+                  .sort((a, b) => b[1] - a[1])
+                  .slice(0, 5);
+
+                return (
+                  <View style={{ gap: 10 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#16A34A' }}>
+                        {posPct}% Positive ({positive})
+                      </Text>
+                      <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '600' }}>
+                        {neutral} Neutral · {critical} Critical
+                      </Text>
+                    </View>
+                    <View style={{ height: 8, borderRadius: 4, backgroundColor: '#F1F5F9', flexDirection: 'row', overflow: 'hidden' }}>
+                      {positive > 0 && <View style={{ flex: positive, backgroundColor: '#22C55E' }} />}
+                      {neutral > 0 && <View style={{ flex: neutral, backgroundColor: '#F59E0B' }} />}
+                      {critical > 0 && <View style={{ flex: critical, backgroundColor: '#EF4444' }} />}
+                    </View>
+                    {topThemes.length > 0 ? (
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                        {topThemes.map(([word, count]) => (
+                          <View
+                            key={word}
+                            style={{
+                              backgroundColor: '#F8FAFC',
+                              borderWidth: 1,
+                              borderColor: '#E2E8F0',
+                              paddingHorizontal: 9,
+                              paddingVertical: 4,
+                              borderRadius: 12,
+                            }}
+                          >
+                            <Text style={{ fontSize: 11.5, fontWeight: '600', color: '#334155' }}>
+                              {word} ({count})
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : (
+                      <Text style={{ fontSize: 12, color: '#64748B' }}>
+                        Most reviews are star-only ratings without written comments yet.
+                      </Text>
+                    )}
+                  </View>
+                );
+              })()}
+            </View>
           </ScrollView>
 
-          {/* 2 Carousel dots indicator */}
+          {/* 3 Carousel dots indicator */}
           <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, paddingBottom: 10 }}>
-            <View
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: 3,
-                backgroundColor: topSlide === 0 ? '#2563EB' : '#E2E8F0',
-              }}
-            />
-            <View
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: 3,
-                backgroundColor: topSlide === 1 ? '#2563EB' : '#E2E8F0',
-              }}
-            />
+            {[0, 1, 2].map((dotIdx) => (
+              <View
+                key={dotIdx}
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor: topSlide === dotIdx ? '#2563EB' : '#E2E8F0',
+                }}
+              />
+            ))}
           </View>
         </View>
 

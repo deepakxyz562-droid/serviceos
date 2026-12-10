@@ -507,8 +507,31 @@ export async function GET(request: NextRequest) {
   }
 
   // ── 6. For each account, list its locations ────────────────────────────
-  // We then create one SocialAccount row per location. Locations are the
-  // actual publish targets — a single GBP account can manage many locations.
+  // We then create one SocialAccount row per location. For BGOS, only one
+  // location is active per tenant unless explicitly activated, preventing
+  // accidental cross-location publishing when a Google account manages many profiles.
+  let boundOrActiveGbpId: string | null = null;
+  let tenantBizName = '';
+  if (state.tenantId && state.product === 'bgos') {
+    const tenantRow = await db.tenant
+      .findUnique({
+        where: { id: state.tenantId },
+        select: { name: true, settingsJson: true },
+      })
+      .catch(() => null);
+    tenantBizName = (tenantRow?.name || '').trim().toLowerCase();
+    if (tenantRow?.settingsJson) {
+      try {
+        const parsed = JSON.parse(tenantRow.settingsJson);
+        boundOrActiveGbpId = parsed.boundGbpLocationId || parsed.activeGbpLocationId || null;
+      } catch {}
+    }
+  }
+
+  const discoveredBatch: Array<{
+    accountName: string;
+    location: Awaited<ReturnType<typeof fetchAllGbpLocations>>[number];
+  }> = [];
 
   for (const account of accounts) {
     let locations: Awaited<ReturnType<typeof fetchAllGbpLocations>>;
@@ -524,46 +547,63 @@ export async function GET(request: NextRequest) {
       continue;
     }
 
-    // NOTE: listGbpAdmins was REMOVED from the OAuth callback to reduce API
-    // calls (was causing 429 rate limit). The admin role is NOT needed during
-    // the initial OAuth connection — it can be fetched later during the
-    // verification step (google-business-service.ts) if needed.
-
     for (const location of locations) {
-      allFoundLocationNames.push(location.title || location.name);
-      try {
-        await upsertLocationAccount({
-          tenantId: state.tenantId!,
-          userId: state.userId!,
-          accountName: account.name, // "accounts/{id}"
-          locationName: location.name, // "accounts/{id}/locations/{locId}"
-          locationTitle: location.title,
-          category: location.category,
-          placeId: location.placeId,
-          mapsUri: location.mapsUri,
-          address: location.address,
-          phone: location.phone,
-          website: location.website,
-          accessToken,
-          refreshToken,
-          tokenExpiry,
-          scopes,
-          googleEmail: googleUser.email,
-          googleName: googleUser.name,
-          googlePicture: googleUser.picture,
-        });
-        createdAccounts.push({
-          accountName: account.name,
-          locationName: location.title || location.name,
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error(
-          `[oauth/googlebusiness/callback] Failed to upsert SocialAccount for ${location.name}:`,
-          msg,
-        );
-        if (!firstError) firstError = msg;
-      }
+      discoveredBatch.push({ accountName: account.name, location });
+    }
+  }
+
+  let primaryLocationKey: string | null = boundOrActiveGbpId ? extractLocationId(boundOrActiveGbpId) : null;
+  if (!primaryLocationKey && state.product === 'bgos' && discoveredBatch.length > 1) {
+    const nameMatch = tenantBizName
+      ? discoveredBatch.find((item) => {
+          const t = (item.location.title || '').trim().toLowerCase();
+          return t && (t === tenantBizName || t.includes(tenantBizName) || tenantBizName.includes(t));
+        })
+      : undefined;
+    primaryLocationKey = extractLocationId((nameMatch || discoveredBatch[0]).location.name);
+  }
+
+  for (const { accountName: accName, location } of discoveredBatch) {
+    allFoundLocationNames.push(location.title || location.name);
+    const locKey = extractLocationId(location.name);
+    const shouldActivate =
+      state.product !== 'bgos' ||
+      discoveredBatch.length <= 1 ||
+      !primaryLocationKey ||
+      locKey === primaryLocationKey;
+    try {
+      await upsertLocationAccount({
+        tenantId: state.tenantId!,
+        userId: state.userId!,
+        accountName: accName, // "accounts/{id}"
+        locationName: location.name, // "accounts/{id}/locations/{locId}"
+        locationTitle: location.title,
+        category: location.category,
+        placeId: location.placeId,
+        mapsUri: location.mapsUri,
+        address: location.address,
+        phone: location.phone,
+        website: location.website,
+        accessToken,
+        refreshToken,
+        tokenExpiry,
+        scopes,
+        isActive: shouldActivate,
+        googleEmail: googleUser.email,
+        googleName: googleUser.name,
+        googlePicture: googleUser.picture,
+      });
+      createdAccounts.push({
+        accountName: accName,
+        locationName: location.title || location.name,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[oauth/googlebusiness/callback] Failed to upsert SocialAccount for ${location.name}:`,
+        msg,
+      );
+      if (!firstError) firstError = msg;
     }
   }
 
@@ -811,6 +851,7 @@ async function upsertLocationAccount(args: {
   // Truthfulness flag: when Google's GBP API has 0 QPM (pending Google approval),
   // the stored location is a placeholder until Google approves API access.
   pendingApiApproval?: boolean;
+  isActive?: boolean;
   googleEmail?: string;
   googleName?: string;
   googlePicture?: string;
@@ -892,7 +933,7 @@ async function upsertLocationAccount(args: {
       scopes: args.scopes,
       metadata,
       connectedById: args.userId,
-      isActive: true,
+      isActive: args.isActive ?? true,
     },
     update: {
       accountName: accountNameDisplay,
@@ -902,7 +943,7 @@ async function upsertLocationAccount(args: {
       scopes: args.scopes,
       metadata,
       connectedById: args.userId,
-      isActive: true,
+      ...(args.isActive !== undefined ? { isActive: args.isActive } : {}),
     },
     select: { id: true, accountName: true },
   });

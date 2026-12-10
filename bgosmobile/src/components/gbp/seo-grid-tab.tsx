@@ -42,6 +42,9 @@ export interface RankingsResponse {
     centerLng?: number | null;
     avgRank: number | null;
     top3Pct: number;
+    visibilityPct?: number;
+    areaDifficulty?: 'LOW' | 'MEDIUM' | 'HIGH';
+    competitors?: Array<{ rank: number; name: string; rating: number | null; appearances: number }>;
     providerMode?: string;
     points: GeoGridPointItem[];
   }>;
@@ -516,6 +519,96 @@ export function SeoGridTab({
           centerLng={activeGrid?.centerLng ?? data?.autoDefaults?.centerLng}
           points={activeGrid?.points || []}
         />
+
+        {activeGrid && (() => {
+          const vis = activeGrid.visibilityPct ?? activeGrid.top3Pct ?? 0;
+          const diff = activeGrid.areaDifficulty || 'LOW';
+          const comps = activeGrid.competitors || [];
+          const activeIdx = scans.findIndex((s) => s.id === activeGrid.id);
+          const hasOlder = activeIdx >= 0 && activeIdx < scans.length - 1;
+          const hasNewer = activeIdx > 0;
+
+          return (
+            <View style={{ gap: 10, paddingTop: 4 }}>
+              {scans.length > 1 && (
+                <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10, backgroundColor: colors.background }]}>
+                  <Pressable
+                    disabled={!hasOlder}
+                    onPress={() => hasOlder && setSelectedScanId(scans[activeIdx + 1].id)}
+                    style={{ opacity: hasOlder ? 1 : 0.3, padding: 4 }}
+                  >
+                    <MaterialIcons name="chevron-left" size={20} color={colors.ink} />
+                  </Pressable>
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.ink }}>
+                    {new Date(activeGrid.date).toLocaleString()}
+                  </Text>
+                  <Pressable
+                    disabled={!hasNewer}
+                    onPress={() => hasNewer && setSelectedScanId(scans[activeIdx - 1].id)}
+                    style={{ opacity: hasNewer ? 1 : 0.3, padding: 4 }}
+                  >
+                    <MaterialIcons name="chevron-right" size={20} color={colors.ink} />
+                  </Pressable>
+                </View>
+              )}
+
+              <View style={{ padding: 12, borderRadius: 12, backgroundColor: colors.background, gap: 8 }}>
+                <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.ink }}>Business Visibility</Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.ink }}>{vis}%</Text>
+                </View>
+                <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.line, overflow: 'hidden' }}>
+                  <View
+                    style={{
+                      height: '100%',
+                      width: `${Math.max(4, Math.min(100, vis))}%`,
+                      backgroundColor: vis >= 60 ? '#16A34A' : vis >= 25 ? '#F59E0B' : '#EF4444',
+                      borderRadius: 3,
+                    }}
+                  />
+                </View>
+                <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.ink }}>Area Difficulty</Text>
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: '800',
+                      color: diff === 'HIGH' ? '#DC2626' : diff === 'MEDIUM' ? '#D97706' : '#16A34A',
+                    }}
+                  >
+                    {diff}
+                  </Text>
+                </View>
+              </View>
+
+              {comps.length > 0 && (
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.ink }}>
+                    Top Map Competitors ({comps.length})
+                  </Text>
+                  {comps.slice(0, 6).map((c) => (
+                    <View
+                      key={`${c.rank}-${c.name}`}
+                      style={[ui.row, { justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.line }]}
+                    >
+                      <View style={[ui.row, { gap: 8, flex: 1, alignItems: 'center' }]}>
+                        <View style={{ backgroundColor: '#DCFCE7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#166534' }}>#{c.rank}</Text>
+                        </View>
+                        <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.ink, flex: 1 }} numberOfLines={1}>
+                          {c.name}
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#D97706' }}>
+                        {c.rating != null ? `${c.rating.toFixed(1)}★ · ` : ''}{c.appearances} pin{c.appearances === 1 ? '' : 's'}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          );
+        })()}
       </Card>
 
       {/* Google Web & AI Overviews Card */}

@@ -401,8 +401,8 @@ export async function resolveWorkspaceData(
         profile:
           isAgencyMode && profile?.isEnabled && profile.handle
             ? `/p/${encodeURIComponent(profile.handle)}`
-            : `https://bgos.site/${encodeURIComponent(businessSlug)}`,
-        booking: `https://bgos.site/${encodeURIComponent(businessSlug)}/book`,
+            : `https://${encodeURIComponent(businessSlug)}.bgos.site`,
+        booking: `https://${encodeURIComponent(businessSlug)}.bgos.site/book`,
         form: form?.slug ? `/f/${encodeURIComponent(form.slug)}` : null,
         review: tenant.googlePlaceId ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(tenant.googlePlaceId)}` : null,
         brochure: brochureUrl,
@@ -426,6 +426,23 @@ export async function resolveWorkspaceData(
         },
       },
       plan: { code: resolvedPlan, status: resolvedStatus },
+      usage: await (async () => {
+        const [customerCount, leadCount, formCount] = await Promise.all([
+          typeof db.customer?.count === 'function'
+            ? db.customer.count({ where: { tenantId: user.tenantId } }).catch(() => 0)
+            : Promise.resolve(0),
+          typeof db.lead?.count === 'function'
+            ? db.lead.count({ where: { tenantId: user.tenantId } }).catch(() => 0)
+            : Promise.resolve(0),
+          typeof db.form?.count === 'function'
+            ? db.form.count({ where: { tenantId: user.tenantId, status: 'active' } }).catch(() => 0)
+            : Promise.resolve(0),
+        ]);
+        return {
+          contacts: customerCount + leadCount,
+          forms: formCount,
+        };
+      })(),
       launchOffer: await (async () => {
         const [offer, introEligible] = await Promise.all([
           getBgosLaunchOffer(),
@@ -639,7 +656,7 @@ export async function PATCH(request: NextRequest) {
         nextCfg.customSlugLocked = Boolean(targetBizSlug && check.slug !== targetBizSlug);
         updateData.publicSlug = check.slug;
         updateData.slug = check.slug;
-        const nextHostedUrl = `https://bgos.site/${check.slug}`;
+        const nextHostedUrl = `https://${check.slug}.bgos.site`;
         if (isFieserosHostedUrl(tenant.website)) {
           updateData.website = nextHostedUrl;
         }

@@ -23,7 +23,16 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json().catch(() => ({}));
     if(!body||typeof body!=='object'||Array.isArray(body))return NextResponse.json({error:'Send a JSON object'},{status:400});
-    const { syncToGoogle = true } = body;
+    const { syncToGoogle = true, template, accentColor } = body;
+    const allowedTemplates = ['clean', 'elegant', 'bold', 'warm', 'direct', 'gallery'];
+    const resolvedTemplate =
+      typeof template === 'string' && allowedTemplates.includes(template.toLowerCase())
+        ? template.toLowerCase()
+        : undefined;
+    const resolvedAccent =
+      typeof accentColor === 'string' && /^#[0-9a-f]{6}$/i.test(accentColor.trim())
+        ? accentColor.trim()
+        : undefined;
 
     const tenant = await db.tenant.findUnique({
       where: { id: user.tenantId },
@@ -42,7 +51,7 @@ export async function POST(request: NextRequest) {
 
     // Ensure slug is clean and publicProfileEnabled is true
     const slug = tenant.slug || tenant.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const websiteUrl = `https://bgos.site/${slug}`;
+    const websiteUrl = `https://${slug}.bgos.site`;
 
     const { getTenantSeoContext } = await import('@/lib/gbp/seo-context');
     const { revalidatePublicBusiness } = await import('@/lib/public-business');
@@ -236,12 +245,43 @@ export async function POST(request: NextRequest) {
     } catch {}
 
     settings.businessWebsite = {
+      ...(settings.businessWebsite || {}),
       url: websiteUrl,
       previousWebsiteUrl,
       generatedAt: new Date().toISOString(),
       syncedToGoogle,
       status: syncedToGoogle ? 'published' : 'published_unverified',
+      template: resolvedTemplate || settings.businessWebsite?.template || 'clean',
+      ...(resolvedAccent ? { accentColor: resolvedAccent } : {}),
     };
+
+    const publishedPosts = typeof db.socialPost?.findMany === 'function'
+      ? await db.socialPost
+          .findMany({
+            where: { tenantId: user.tenantId, status: 'published' },
+            orderBy: { publishedAt: 'desc' },
+            take: 6,
+            select: { id: true, content: true, mediaUrls: true, publishedAt: true },
+          })
+          .catch(() => [])
+      : [];
+
+    const blogPosts = publishedPosts.map((p: any) => {
+      let media: string[] = [];
+      try {
+        const parsed = JSON.parse(p.mediaUrls || '[]');
+        if (Array.isArray(parsed)) media = parsed.filter((u: unknown) => typeof u === 'string');
+      } catch {}
+      return {
+        id: p.id,
+        excerpt: String(p.content || '').slice(0, 180),
+        imageUrl: media[0] || null,
+        publishedAt: p.publishedAt || null,
+      };
+    });
+
+    const schemaUrl = `https://bgos.site/api/public/schema/${encodeURIComponent(slug)}`;
+    const schemaSnippet = `<script>\nfetch("${schemaUrl}")\n  .then(function(r){return r.json()})\n  .then(function(data){\n    var s=document.createElement("script");\n    s.type="application/ld+json";\n    s.textContent=JSON.stringify(data);\n    document.head.appendChild(s);\n  });\n</script>`;
 
     await db.tenant.update({
       where: { id: user.tenantId },
@@ -269,6 +309,11 @@ export async function POST(request: NextRequest) {
       success: true,
       websiteUrl,
       slug,
+      template: settings.businessWebsite.template,
+      accentColor: settings.businessWebsite.accentColor || null,
+      blogPosts,
+      schemaUrl,
+      schemaSnippet,
       preservedCustomWebsite: existingCustomWebsite,
       syncedToGoogle,
       googleNotice,

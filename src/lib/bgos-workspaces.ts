@@ -444,7 +444,6 @@ export async function cloneGoogleAccountToTenant(
   let source = await db.socialAccount.findFirst({
     where: {
       platform: 'googlebusiness',
-      isActive: true,
       accountId: profileId,
       OR: [
         { connectedById: userId },

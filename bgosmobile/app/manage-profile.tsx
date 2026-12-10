@@ -240,7 +240,7 @@ export default function ManageGoogleProfileScreen() {
     place?.defaultBookingUrl ||
     placeRes.data?.tenantFallback?.defaultBookingUrl ||
     (workspaceRes.data?.publicSlug
-      ? `https://bgos.site/${encodeURIComponent(workspaceRes.data.publicSlug)}/book`
+      ? `https://${encodeURIComponent(workspaceRes.data.publicSlug)}.bgos.site/book`
       : null);
   const isBookingLocked =
     place?.pendingGoogleUpdate?.status === 'PENDING' ||
@@ -1217,9 +1217,9 @@ export default function ManageGoogleProfileScreen() {
               <View style={styles.rowItem}>
                 <MaterialIcons name="link" size={20} color="#009F50" style={styles.rowIcon} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.rowLabel}>BGOS Short URL</Text>
+                  <Text style={styles.rowLabel}>BGOS Subdomain</Text>
                   <Text numberOfLines={1} style={[styles.rowValue, { color: '#009F50', fontWeight: '700' }]}>
-                    https://bgos.site/{workspaceRes.data?.publicSlug || 'your-business'}
+                    https://{workspaceRes.data?.publicSlug || 'your-business'}.bgos.site
                   </Text>
                 </View>
                 <Pressable
