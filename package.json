@@ -60,7 +60,6 @@
   },
   "workspaces": [
     "bosmobile",
-    "bgosmobile",
     "mobile-customer",
     "mobile-pro",
     "mobile-employee",
