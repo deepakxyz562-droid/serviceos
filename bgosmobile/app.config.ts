@@ -94,6 +94,7 @@ export default ({ config, projectRoot }: ConfigContext): any => {
     'expo-asset',
     'expo-status-bar',
     './plugins/withAndroidReleaseOptimizations',
+    './plugins/withIosFirebaseStaticLinkFix',
     ...(hasIosGoogleServicesPlist
       ? ['@react-native-firebase/app', '@react-native-firebase/auth']
       : ['./plugins/withAndroidFirebase']),
