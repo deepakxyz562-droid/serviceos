@@ -4,6 +4,7 @@ import {
   issueAuthTokens,
   getRefreshSessionMetadata,
   setAuthCookies,
+  getPublicOrigin,
 } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -17,18 +18,19 @@ export const dynamic = 'force-dynamic';
  * and issue a JWT session token.
  */
 export async function POST(request: NextRequest) {
+  const origin = getPublicOrigin(request);
   try {
     const formData = await request.formData();
     const samlResponse = formData.get('SAMLResponse') as string;
     const relayState = formData.get('RelayState') as string; // tenantId
 
     if (!samlResponse) {
-      return NextResponse.redirect(new URL('/login?saml_error=no_response', request.url));
+      return NextResponse.redirect(new URL('/login?saml_error=no_response', origin));
     }
 
     const tenantId = relayState;
     if (!tenantId) {
-      return NextResponse.redirect(new URL('/login?saml_error=no_tenant', request.url));
+      return NextResponse.redirect(new URL('/login?saml_error=no_tenant', origin));
     }
 
     // Get tenant's SAML config
@@ -44,7 +46,7 @@ export async function POST(request: NextRequest) {
     }).catch(() => null);
 
     if (!tenant?.samlEnabled || !tenant.samlCert) {
-      return NextResponse.redirect(new URL('/login?saml_error=not_configured', request.url));
+      return NextResponse.redirect(new URL('/login?saml_error=not_configured', origin));
     }
 
     // Decode the SAML response (base64)
@@ -59,7 +61,7 @@ export async function POST(request: NextRequest) {
     const name = nameMatch?.[1]?.trim() || email;
 
     if (!email) {
-      return NextResponse.redirect(new URL('/login?saml_error=no_email', request.url));
+      return NextResponse.redirect(new URL('/login?saml_error=no_email', origin));
     }
 
     // JIT provisioning: find or create user
@@ -81,7 +83,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!user) {
-      return NextResponse.redirect(new URL('/login?saml_error=user_create_failed', request.url));
+      return NextResponse.redirect(new URL('/login?saml_error=user_create_failed', origin));
     }
 
     // Issue JWT session token
@@ -99,12 +101,12 @@ export async function POST(request: NextRequest) {
     const tokens = await issueAuthTokens(authUser, getRefreshSessionMetadata(request));
 
     // Set cookie + redirect to app
-    const response = NextResponse.redirect(new URL('/app', request.url));
+    const response = NextResponse.redirect(new URL('/app', origin));
     setAuthCookies(response.cookies, tokens);
 
     return response;
   } catch (error: any) {
     console.error('[saml/callback] Error:', error);
-    return NextResponse.redirect(new URL('/login?saml_error=' + encodeURIComponent(error.message), request.url));
+    return NextResponse.redirect(new URL('/login?saml_error=' + encodeURIComponent(error.message), origin));
   }
 }

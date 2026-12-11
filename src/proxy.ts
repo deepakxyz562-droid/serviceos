@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { apiLimiter, getClientIp } from '@/lib/rate-limit';
 import { generateRequestId } from '@/lib/logger';
-import { BRAND } from '@/lib/brand';
+import { BRAND, getPublicOrigin } from '@/lib/brand';
 import { productForHostname } from '../shared/product-context';
 import {
   extractBgosShortPathSlug,
@@ -313,7 +313,7 @@ export async function proxy(request: NextRequest) {
     if (isBgosStaticAssetPath(pathname)) {
       const iconDest = bgosIconRedirect('bgos', pathname);
       if (iconDest && ['GET', 'HEAD'].includes(request.method)) {
-        const iconResponse = NextResponse.redirect(new URL(iconDest, request.url), 307);
+        const iconResponse = NextResponse.redirect(new URL(iconDest, getPublicOrigin(request)), 307);
         iconResponse.headers.set('Cache-Control', 'no-store');
         return iconResponse;
       }
@@ -377,7 +377,7 @@ export async function proxy(request: NextRequest) {
   }
   const productIcon = bosIconRedirect(appProduct, pathname) || bgosIconRedirect(appProduct, pathname);
   if (productIcon && ['GET', 'HEAD'].includes(request.method)) {
-    const response = NextResponse.redirect(new URL(productIcon, request.url), 307);
+    const response = NextResponse.redirect(new URL(productIcon, getPublicOrigin(request)), 307);
     response.headers.set('Cache-Control', 'no-store');
     return response;
   }

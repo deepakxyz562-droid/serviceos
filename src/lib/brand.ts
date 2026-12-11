@@ -178,6 +178,68 @@ export function getAppUrl(): string {
 }
 
 /**
+ * Returns true if the supplied host or hostname is an internal wildcard bind
+ * address (`0.0.0.0` or `::`) that must never be emitted in public redirects.
+ */
+export function isInternalBindHost(hostOrHostname?: string | null): boolean {
+  if (!hostOrHostname) return true;
+  const trimmed = hostOrHostname.trim().toLowerCase();
+  if (!trimmed || trimmed === '::') return true;
+  const hostname = trimmed.startsWith('[')
+    ? trimmed.replace(/^\[([^\]]+)\].*$/, '$1')
+    : trimmed.split(':')[0];
+  return hostname === '0.0.0.0' || hostname === '::';
+}
+
+/**
+ * Resolve the public external origin (protocol + host) for an incoming request.
+ * In Docker/Coolify standalone builds (`HOSTNAME=0.0.0.0`, `PORT=3000`),
+ * `request.url` contains `0.0.0.0:3000` instead of the public host, so callers
+ * constructing redirect URLs must use this helper instead of `new URL(..., request.url)`.
+ */
+export function getPublicOrigin(
+  request?: { headers?: { get(name: string): string | null }; url?: string } | null,
+  fallbackOrigin?: string,
+): string {
+  const defaultFallback = (fallbackOrigin || getAppUrl()).replace(/\/+$/, '');
+  if (!request) return defaultFallback;
+
+  const forwardedHost = request.headers?.get('x-forwarded-host')?.split(',')[0]?.trim() || '';
+  const directHost = request.headers?.get('host')?.split(',')[0]?.trim() || '';
+  const candidateHost =
+    forwardedHost && !isInternalBindHost(forwardedHost)
+      ? forwardedHost
+      : directHost && !isInternalBindHost(directHost)
+        ? directHost
+        : '';
+
+  const rawProto = request.headers?.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  const validProto = rawProto === 'http' || rawProto === 'https' ? rawProto : '';
+
+  if (candidateHost) {
+    const lowerHost = candidateHost.toLowerCase();
+    const isLocalHost = lowerHost.startsWith('localhost') || lowerHost.startsWith('127.0.0.1');
+    const proto = validProto || (isLocalHost ? 'http' : 'https');
+    return `${proto}://${candidateHost}`.replace(/\/+$/, '');
+  }
+
+  if (request.url) {
+    try {
+      const parsed = new URL(request.url);
+      if (!isInternalBindHost(parsed.hostname)) {
+        const isLocalHost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+        const proto = validProto || parsed.protocol.replace(/:$/, '') || (isLocalHost ? 'http' : 'https');
+        return `${proto}://${parsed.host}`.replace(/\/+$/, '');
+      }
+    } catch {
+      // fall through to defaultFallback
+    }
+  }
+
+  return defaultFallback;
+}
+
+/**
  * Build a tenant subdomain URL.
  * @example buildTenantUrl('abc-plumbing') → 'https://abc-plumbing.fieseros.com'
  */

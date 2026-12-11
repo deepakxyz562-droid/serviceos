@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser, issueAuthTokens, getRefreshSessionMetadata, setAuthCookies } from '@/lib/auth';
+import { getAuthUser, issueAuthTokens, getRefreshSessionMetadata, setAuthCookies, getPublicOrigin } from '@/lib/auth';
 import { sealHandoffTicket, verifyHandoffTicket } from '@/lib/bgos-mobile-auth';
 
 /**
@@ -79,13 +79,14 @@ export async function PUT(request: NextRequest) {
  * first-party HTTP-only cookies on the current host, and redirects to `next`.
  */
 export async function GET(request: NextRequest) {
+  const origin = getPublicOrigin(request, process.env.BGOS_PUBLIC_URL || 'https://bgos.site');
   const ticket = request.nextUrl.searchParams.get('ticket') || '';
   const rawNext = request.nextUrl.searchParams.get('next') || '/app?product=bgos';
   const safeNext = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/app?product=bgos';
 
   const verified = ticket ? verifyHandoffTicket(ticket) : null;
   if (!verified || verified.role === 'customer') {
-    const loginUrl = new URL('/login?product=bgos&error=session_expired', request.url);
+    const loginUrl = new URL('/login?product=bgos&error=session_expired', origin);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -101,7 +102,7 @@ export async function GET(request: NextRequest) {
     },
     getRefreshSessionMetadata(request),
   );
-  const res = NextResponse.redirect(new URL(safeNext, request.url));
+  const res = NextResponse.redirect(new URL(safeNext, origin));
   res.headers.set('Cache-Control', 'no-store');
   setAuthCookies(res.cookies, tokens, request);
   return res;

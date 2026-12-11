@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authLimiter, applyRateLimit, rateLimitResponse } from '@/lib/rate-limit';
-import { getAppUrl } from '@/lib/auth';
+import { getAppUrl, getPublicOrigin, isInternalBindHost } from '@/lib/auth';
 
 /**
  * Compute the canonical OAuth redirect URI.
@@ -38,10 +38,12 @@ export async function GET(request: NextRequest) {
   const rawApp = searchParams.get('app') || '';
   const rawProduct = searchParams.get('product') || '';
 
-  const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
-  const host = rawHost.toLowerCase().split(':')[0];
-  const originProto = request.headers.get('x-forwarded-proto') || (request.url.startsWith('https') ? 'https' : 'http');
-  const originHost = host ? `${originProto}://${rawHost}` : getAppUrl();
+  const rawHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() || request.headers.get('host')?.split(',')[0]?.trim() || '';
+  const host = (!isInternalBindHost(rawHost) ? rawHost : '').toLowerCase().split(':')[0];
+  const originHost = getPublicOrigin(
+    request,
+    rawApp === 'bgos' || rawProduct === 'bgos' ? (process.env.BGOS_PUBLIC_URL || 'https://bgos.site') : undefined,
+  );
 
   // Infer target Fieseros app surface (customer | pro | admin | bgos | bos | business)
   const inferredApp =

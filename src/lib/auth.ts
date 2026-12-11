@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { cookies, headers } from 'next/headers';
 import { recordUserActivity } from '@/lib/presence';
-import { getCookieDomain } from '@/lib/brand';
+import { getCookieDomain, getPublicOrigin, isInternalBindHost } from '@/lib/brand';
 import { db } from '@/lib/db';
 import {
   issueRefreshSession,
@@ -395,6 +395,8 @@ export function getAppUrl(request?: { headers: { get(name: string): string | nul
   return 'https://fieseros.com';
 }
 
+export { getPublicOrigin, isInternalBindHost };
+
 /**
  * Product-aware application base URL.
  * Unlike `getAppUrl()` (which is pinned to `NEXT_PUBLIC_APP_URL` for Google OAuth
@@ -402,24 +404,24 @@ export function getAppUrl(request?: { headers: { get(name: string): string | nul
  * `https://bgos.fieseros.com` (or localhost in local dev).
  */
 export function getProductAppUrl(
-  request?: { headers: { get(name: string): string | null } },
+  request?: { headers: { get(name: string): string | null }; url?: string },
   product?: string | null,
 ): string {
-  const rawHost =
-    request?.headers?.get('x-forwarded-host') ||
-    request?.headers?.get('host') ||
-    '';
-  const host = rawHost.toLowerCase();
-  const proto =
-    request?.headers?.get('x-forwarded-proto') ||
-    (host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https');
+  const publicOrigin = getPublicOrigin(request);
+  const host = (() => {
+    try {
+      return new URL(publicOrigin).host.toLowerCase();
+    } catch {
+      return '';
+    }
+  })();
 
   if (host.includes('bgos.')) {
-    return `${proto}://${rawHost}`.replace(/\/+$/, '');
+    return publicOrigin;
   }
   if (product === 'bgos') {
     if (host.startsWith('localhost') || host.startsWith('127.0.0.1')) {
-      return `${proto}://${rawHost}`.replace(/\/+$/, '');
+      return publicOrigin;
     }
     return (process.env.BGOS_PUBLIC_URL || 'https://bgos.site').replace(/\/+$/, '');
   }

@@ -7,7 +7,7 @@ import {
   generateSlug,
   getAppUrl,
 } from '@/lib/auth';
-import { BRAND } from '@/lib/brand';
+import { BRAND, isInternalBindHost } from '@/lib/brand';
 import { resolveSignupDefaultPlan } from '@/lib/billing-seed';
 import { getOrCreateBusinessForUser } from '@/lib/quote-flow-session';
 import { MOBILE_COOKIE, MOBILE_RETURN, readMobileState, sealMobileState } from '@/lib/bgos-mobile-auth';
@@ -317,6 +317,7 @@ function isAllowedOriginHost(uriOrHost: string): boolean {
     const url = uriOrHost.startsWith('http://') || uriOrHost.startsWith('https://')
       ? new URL(uriOrHost)
       : new URL(`https://${uriOrHost}`);
+    if (isInternalBindHost(url.hostname)) return false;
     const canonicalUrl = getAppUrl();
     const canonicalHost = new URL(canonicalUrl).host;
     if (url.host === canonicalHost) return true;
