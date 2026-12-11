@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import { authFetch } from '@/lib/client-auth';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -213,7 +214,7 @@ function SeedTab() {
       setProgress({ current: i, total: selectedCats.length, catName });
 
       try {
-        const res = await fetch('/api/superadmin/marketplace/seed', {
+        const res = await authFetch('/api/superadmin/marketplace/seed', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -560,7 +561,7 @@ function ManageTab() {
     try {
       if (it.isFeatured) {
         // Remove from featured
-        const res = await fetch(
+        const res = await authFetch(
           `/api/superadmin/marketplace/listings/${it.id}/featured`,
           { method: 'DELETE' },
         );
@@ -569,7 +570,7 @@ function ManageTab() {
         toast.success(`Removed "${it.name}" from featured listings`);
       } else {
         // Add to featured
-        const res = await fetch(
+        const res = await authFetch(
           `/api/superadmin/marketplace/listings/${it.id}/featured`,
           {
             method: 'POST',
@@ -618,7 +619,7 @@ function ManageTab() {
       // Set the trial to end at midnight (end of the selected day) in the
       // server's local timezone.
       const end = new Date(`${trialDate}T23:59:59`);
-      const res = await fetch(
+      const res = await authFetch(
         `/api/superadmin/marketplace/listings/${trialDialog.id}/trial`,
         {
           method: 'PATCH',
@@ -645,7 +646,7 @@ function ManageTab() {
     if (!trialDialog) return;
     setTrialSaving(true);
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `/api/superadmin/marketplace/listings/${trialDialog.id}/trial`,
         {
           method: 'PATCH',
@@ -675,7 +676,7 @@ function ManageTab() {
             : new Date()
           : new Date();
       const end = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
-      const res = await fetch(
+      const res = await authFetch(
         `/api/superadmin/marketplace/listings/${it.id}/trial`,
         {
           method: 'PATCH',
@@ -715,7 +716,7 @@ function ManageTab() {
       if (countryFilter !== 'all') params.set('country', countryFilter);
       if (cityFilter !== 'all') params.set('city', cityFilter);
 
-      const res = await fetch(`/api/superadmin/marketplace/listings?${params.toString()}`);
+      const res = await authFetch(`/api/superadmin/marketplace/listings?${params.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { items: Listing[]; total: number; page: number; limit: number };
       setItems(data.items || []);
@@ -830,7 +831,7 @@ function ManageTab() {
 
     setSaving(true);
     try {
-      const res = await fetch('/api/superadmin/marketplace/listings/bulk', {
+      const res = await authFetch('/api/superadmin/marketplace/listings/bulk', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids, fields }),
@@ -860,7 +861,7 @@ function ManageTab() {
 
     setSaving(true);
     try {
-      const res = await fetch('/api/superadmin/marketplace/listings/bulk', {
+      const res = await authFetch('/api/superadmin/marketplace/listings/bulk', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids, mode: deleteMode }),
@@ -1601,7 +1602,7 @@ function SeoIndexNowTab() {
   const handlePrimeIndexNow = async () => {
     setSubmitting(true);
     try {
-      const res = await fetch('/api/indexnow', {
+      const res = await authFetch('/api/indexnow', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ submitAll: true }),
@@ -1632,7 +1633,7 @@ function SeoIndexNowTab() {
 
     setCustomSubmitting(true);
     try {
-      const res = await fetch('/api/indexnow', {
+      const res = await authFetch('/api/indexnow', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ urls }),
@@ -1654,7 +1655,7 @@ function SeoIndexNowTab() {
   const handleCheckSitemapStatus = async () => {
     setSitemapLoading(true);
     try {
-      const res = await fetch('/api/sitemap-status');
+      const res = await authFetch('/api/sitemap-status');
       const data = await res.json();
       setSitemapInfo(data);
       toast.success('Sitemap status retrieved');
@@ -1668,7 +1669,7 @@ function SeoIndexNowTab() {
   const handleWarmSitemapCache = async () => {
     setSitemapLoading(true);
     try {
-      const res = await fetch('/api/sitemap-warm');
+      const res = await authFetch('/api/sitemap-warm');
       const data = await res.json();
       toast.success(data.message || 'Sitemap cache warmed successfully!');
     } catch {
@@ -1681,7 +1682,7 @@ function SeoIndexNowTab() {
   const handleClearSitemapCache = async () => {
     setSitemapLoading(true);
     try {
-      const res = await fetch('/api/sitemap-clear', { method: 'POST' });
+      const res = await authFetch('/api/sitemap-clear', { method: 'POST' });
       const data = await res.json();
       toast.success(data.message || 'Sitemap cache purged!');
     } catch {

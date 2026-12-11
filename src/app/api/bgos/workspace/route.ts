@@ -118,6 +118,7 @@ const patch = z.object({
     mediaSchedule: z.boolean().optional(),
   }).optional(),
   socialProfiles: socialProfilesSchema.optional(),
+  websiteTemplate: z.enum(['clean', 'elegant', 'bold', 'warm', 'direct', 'gallery', 'original']).optional(),
   bookingPageConfig: z.object({
     businessName: z.string().optional(),
     phone: z.string().optional(),
@@ -620,6 +621,10 @@ export async function PATCH(request: NextRequest) {
           return NextResponse.json({ error: 'Accent color must be a valid hex code (e.g. #0f766e).' }, { status: 400 });
         }
         nextCfg.accentColor = cleanAccent;
+        settings.businessWebsite = {
+          ...(settings.businessWebsite || {}),
+          accentColor: cleanAccent,
+        };
         settings.brandBrain = {
           ...(settings.brandBrain || {}),
           brandDetails: {
@@ -735,6 +740,12 @@ export async function PATCH(request: NextRequest) {
       updateData.socialLinksJson = JSON.stringify(nextSocial);
     }
 
+    if (input.data.websiteTemplate !== undefined) {
+      settings.businessWebsite = {
+        ...(settings.businessWebsite || {}),
+        template: input.data.websiteTemplate,
+      };
+    }
     if (input.data.intakeFormId !== undefined) {
       settings.intakeFormId = input.data.intakeFormId;
     }
@@ -763,7 +774,7 @@ export async function PATCH(request: NextRequest) {
         .updateMany({ where: { tenantId: user.tenantId }, data: { slug: updateData.slug } })
         .catch(() => {});
     }
-    if (cfg || input.data.socialProfiles) {
+    if (cfg || input.data.socialProfiles || input.data.websiteTemplate !== undefined) {
       for (const s of [tenant.slug, tenant.publicSlug, settings.bookingPageConfig?.publicSlug, updateData.slug]) {
         if (typeof s === 'string' && s) {
           try { revalidatePublicBusiness(s); } catch {}

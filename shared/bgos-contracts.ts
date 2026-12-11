@@ -202,6 +202,7 @@ export interface BgosWorkspace {
   name: string;
   mode: 'local' | 'agency';
   publicSlug?: string;
+  websiteTemplate?: string;
   locale?: {
     country: string;
     countryName: string;

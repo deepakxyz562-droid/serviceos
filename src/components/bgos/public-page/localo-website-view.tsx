@@ -135,7 +135,7 @@ export function LocaloWebsiteView({
 }) {
   const tplKey = (profile.websiteTemplate || 'clean').toLowerCase();
   const theme = TEMPLATE_CONFIGS[tplKey] || TEMPLATE_CONFIGS.clean;
-  const accent = profile.websiteAccentColor || theme.defaultAccent;
+  const accent = profile.accentColor || profile.websiteAccentColor || theme.defaultAccent;
   const accentText = getAccentContrastColor(accent);
 
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);

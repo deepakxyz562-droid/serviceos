@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   BarChart3,
@@ -192,6 +192,9 @@ export function BgosBusinessPageStudio() {
   const [previewMode, setPreviewMode] = useState<'computer' | 'phone'>('computer');
   const [previewNonce, setPreviewNonce] = useState(0);
   const [savingWebsiteTpl, setSavingWebsiteTpl] = useState(false);
+  const [designSaveState, setDesignSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const designSaveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const accentHexDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [wallpaper, setWallpaper] = useState<BgosPageWallpaper>('default');
   const [buttonStyle, setButtonStyle] = useState<BgosButtonStyle>('rounded');
   const [onlineBookingEnabled, setOnlineBookingEnabled] = useState(true);
@@ -246,6 +249,7 @@ export function BgosBusinessPageStudio() {
     setPublicSlug(cfg.publicSlug || ws.publicSlug || '');
     setAccentColor(cfg.accentColor || '#009F50');
     setTheme(cfg.theme || 'classic');
+    setWebsiteTemplate(ws.websiteTemplate || 'original');
     setWallpaper(cfg.wallpaper || 'default');
     setButtonStyle(cfg.buttonStyle || 'rounded');
     setOnlineBookingEnabled(cfg.onlineBookingEnabled ?? true);
@@ -311,8 +315,141 @@ export function BgosBusinessPageStudio() {
 
   const iframePreviewUrl = useMemo(() => {
     if (!resolvedSlug) return null;
-    return `/b/${encodeURIComponent(resolvedSlug)}?preview=1`;
-  }, [resolvedSlug]);
+    return `/b/${encodeURIComponent(resolvedSlug)}?preview=1&v=${previewNonce}`;
+  }, [resolvedSlug, previewNonce]);
+
+  const queueDesignAutoSave = useCallback(
+    (patch: {
+      websiteTemplate?: string;
+      bookingPageConfig?: {
+        theme?: BgosPageTheme;
+        wallpaper?: BgosPageWallpaper;
+        buttonStyle?: BgosButtonStyle;
+        accentColor?: string;
+      };
+    }) => {
+      setDesignSaveState('saving');
+      designSaveChainRef.current = designSaveChainRef.current
+        .catch(() => {})
+        .then(async () => {
+          try {
+            const res = await authFetch('/api/bgos/workspace', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(patch),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              throw new Error(data?.error || 'Could not save design setting');
+            }
+            if (data?.workspace) {
+              setWorkspace(data.workspace);
+            }
+            setPreviewNonce((n) => n + 1);
+            setDesignSaveState('saved');
+          } catch (err: any) {
+            setDesignSaveState('idle');
+            toast.error(err?.message || 'Failed to save design change');
+          }
+        });
+      return designSaveChainRef.current;
+    },
+    [],
+  );
+
+  const handleSelectWebsiteTemplate = useCallback(
+    async (tplId: string, tplName: string) => {
+      setWebsiteTemplate(tplId);
+      setSavingWebsiteTpl(true);
+      try {
+        await queueDesignAutoSave({
+          websiteTemplate: tplId,
+          bookingPageConfig: { accentColor },
+        });
+        toast.success(`Website template set to ${tplName}`);
+      } finally {
+        setSavingWebsiteTpl(false);
+      }
+    },
+    [accentColor, queueDesignAutoSave],
+  );
+
+  const handleSelectBioTheme = useCallback(
+    (nextTheme: BgosPageTheme) => {
+      setTheme(nextTheme);
+      const needsTemplateSwitch = websiteTemplate !== 'original';
+      if (needsTemplateSwitch) {
+        setWebsiteTemplate('original');
+      }
+      void queueDesignAutoSave({
+        ...(needsTemplateSwitch ? { websiteTemplate: 'original' } : {}),
+        bookingPageConfig: { theme: nextTheme },
+      });
+    },
+    [queueDesignAutoSave, websiteTemplate],
+  );
+
+  const handleSelectWallpaper = useCallback(
+    (nextWallpaper: BgosPageWallpaper) => {
+      setWallpaper(nextWallpaper);
+      const needsTemplateSwitch = websiteTemplate !== 'original';
+      if (needsTemplateSwitch) {
+        setWebsiteTemplate('original');
+      }
+      void queueDesignAutoSave({
+        ...(needsTemplateSwitch ? { websiteTemplate: 'original' } : {}),
+        bookingPageConfig: { wallpaper: nextWallpaper },
+      });
+    },
+    [queueDesignAutoSave, websiteTemplate],
+  );
+
+  const handleSelectButtonStyle = useCallback(
+    (nextButtonStyle: BgosButtonStyle) => {
+      setButtonStyle(nextButtonStyle);
+      const needsTemplateSwitch = websiteTemplate !== 'original';
+      if (needsTemplateSwitch) {
+        setWebsiteTemplate('original');
+      }
+      void queueDesignAutoSave({
+        ...(needsTemplateSwitch ? { websiteTemplate: 'original' } : {}),
+        bookingPageConfig: { buttonStyle: nextButtonStyle },
+      });
+    },
+    [queueDesignAutoSave, websiteTemplate],
+  );
+
+  const handleAccentColorChange = useCallback(
+    (rawColor: string, immediate = false) => {
+      setAccentColor(rawColor);
+      if (accentHexDebounceRef.current) {
+        clearTimeout(accentHexDebounceRef.current);
+        accentHexDebounceRef.current = null;
+      }
+      const cleanHex = rawColor.trim();
+      if (!/^#[0-9a-f]{6}$/i.test(cleanHex)) return;
+      if (immediate) {
+        void queueDesignAutoSave({
+          bookingPageConfig: { accentColor: cleanHex },
+        });
+      } else {
+        accentHexDebounceRef.current = setTimeout(() => {
+          void queueDesignAutoSave({
+            bookingPageConfig: { accentColor: cleanHex },
+          });
+        }, 350);
+      }
+    },
+    [queueDesignAutoSave],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (accentHexDebounceRef.current) {
+        clearTimeout(accentHexDebounceRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!liveUrl) return;
@@ -328,6 +465,7 @@ export function BgosBusinessPageStudio() {
     setSaving(true);
     try {
       const payload = {
+        websiteTemplate,
         socialProfiles: {
           instagram: socialProfiles.instagram || '',
           youtube: socialProfiles.youtube || '',
@@ -888,27 +1026,7 @@ export function BgosBusinessPageStudio() {
                       <button
                         key={tpl.id}
                         type="button"
-                        onClick={async () => {
-                          setWebsiteTemplate(tpl.id);
-                          setSavingWebsiteTpl(true);
-                          try {
-                            await authFetch('/api/gbp/website/generate', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({
-                                template: tpl.id,
-                                accentColor,
-                                syncToGoogle: false,
-                              }),
-                            });
-                            toast.success(`Website template set to ${tpl.name}`);
-                            setPreviewNonce((n) => n + 1);
-                          } catch {
-                            toast.error('Could not save website template');
-                          } finally {
-                            setSavingWebsiteTpl(false);
-                          }
-                        }}
+                        onClick={() => void handleSelectWebsiteTemplate(tpl.id, tpl.name)}
                         className={`rounded-xl border p-3 text-left transition-all ${
                           selected ? 'border-[#009F50] ring-2 ring-[#009F50]/20 bg-emerald-50/30' : 'border-border hover:bg-muted/40'
                         }`}
@@ -929,7 +1047,24 @@ export function BgosBusinessPageStudio() {
               </div>
 
               <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
-                <h2 className="text-sm font-bold text-foreground">Bio Card Theme</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-foreground">Bio Card Theme & Brand Colors</h2>
+                    <p className="text-[11px] text-muted-foreground">
+                      Changes auto-save automatically. Selecting a Bio Card Theme, Wallpaper, or Button Style switches layout to Original look.
+                    </p>
+                  </div>
+                  {designSaveState === 'saving' && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 border border-amber-200">
+                      <Loader2 className="h-3 w-3 animate-spin" /> Saving...
+                    </span>
+                  )}
+                  {designSaveState === 'saved' && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+                      <Check className="h-3 w-3" /> Auto-saved
+                    </span>
+                  )}
+                </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {THEME_OPTIONS.map((t) => {
                     const selected = theme === t.id;
@@ -937,7 +1072,7 @@ export function BgosBusinessPageStudio() {
                       <button
                         key={t.id}
                         type="button"
-                        onClick={() => setTheme(t.id)}
+                        onClick={() => handleSelectBioTheme(t.id)}
                         className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-all ${
                           selected ? 'border-[#009F50] ring-2 ring-[#009F50]/20 bg-emerald-50/40' : 'border-border hover:bg-muted/40'
                         }`}
@@ -964,7 +1099,7 @@ export function BgosBusinessPageStudio() {
                       <button
                         key={w.id}
                         type="button"
-                        onClick={() => setWallpaper(w.id)}
+                        onClick={() => handleSelectWallpaper(w.id)}
                         className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
                           wallpaper === w.id
                             ? 'border-[#009F50] ring-2 ring-[#009F50]/20 bg-emerald-50/40'
@@ -985,7 +1120,7 @@ export function BgosBusinessPageStudio() {
                       <button
                         key={b.id}
                         type="button"
-                        onClick={() => setButtonStyle(b.id)}
+                        onClick={() => handleSelectButtonStyle(b.id)}
                         className={`rounded-xl border px-3 py-1.5 text-xs font-semibold ${
                           buttonStyle === b.id
                             ? 'border-[#009F50] bg-[#009F50] text-white'
@@ -999,21 +1134,28 @@ export function BgosBusinessPageStudio() {
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-xs font-bold text-foreground">Brand Accent Color</label>
+                  <label className="mb-2 block text-xs font-bold text-foreground">Brand Accent Color (auto-saves)</label>
                   <div className="flex flex-wrap items-center gap-2">
                     {ACCENT_PRESETS.map((hex) => (
                       <button
                         key={hex}
                         type="button"
-                        onClick={() => setAccentColor(hex)}
+                        onClick={() => handleAccentColorChange(hex, true)}
                         className={`h-8 w-8 rounded-full border-2 ${accentColor.toLowerCase() === hex.toLowerCase() ? 'border-slate-900 scale-110' : 'border-white shadow-xs'}`}
                         style={{ backgroundColor: hex }}
                         aria-label={`Select color ${hex}`}
                       />
                     ))}
+                    <input
+                      type="color"
+                      aria-label="Pick custom accent color"
+                      value={/^#[0-9a-f]{6}$/i.test(accentColor.trim()) ? accentColor.trim() : '#009F50'}
+                      onChange={(e) => handleAccentColorChange(e.target.value, false)}
+                      className="h-8 w-9 cursor-pointer rounded-md border border-border bg-background p-0.5"
+                    />
                     <Input
                       value={accentColor}
-                      onChange={(e) => setAccentColor(e.target.value)}
+                      onChange={(e) => handleAccentColorChange(e.target.value, false)}
                       className="w-28 font-mono text-xs"
                     />
                   </div>
@@ -1368,6 +1510,18 @@ export function BgosBusinessPageStudio() {
                     <p className="font-semibold text-slate-700">Set your subdomain slug and click Save Changes to load the live preview.</p>
                   </div>
                 )}
+              </div>
+            ) : iframePreviewUrl ? (
+              <div className="mx-auto w-[340px] max-w-full overflow-hidden rounded-[2.2rem] border-4 border-slate-900 bg-white shadow-lg">
+                <div className="flex items-center justify-center border-b bg-slate-900 py-1.5">
+                  <div className="h-1.5 w-14 rounded-full bg-slate-700" />
+                </div>
+                <iframe
+                  key={`phone-${iframePreviewUrl}-${websiteTemplate}-${previewNonce}`}
+                  title="Mobile Website Live Preview"
+                  src={iframePreviewUrl}
+                  className="h-[520px] w-full border-0"
+                />
               </div>
             ) : (
             <div

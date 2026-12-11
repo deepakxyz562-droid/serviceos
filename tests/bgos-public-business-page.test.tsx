@@ -568,4 +568,20 @@ describe('BGOS Public Business Page (Mobile-First UI/UX)', () => {
     expect(screen.getByText(`bgos.site/${bioProfile.slug}`)).toBeInTheDocument();
     expect(screen.queryByLabelText(/whatsapp number or email for vip updates/i)).not.toBeInTheDocument();
   });
+
+  it('applies profile.accentColor (#DC2626) inside Localo website templates', () => {
+    render(
+      <BgosPublicBusinessPage
+        profile={{
+          ...baseProfile,
+          accentColor: '#DC2626',
+          websiteTemplate: 'clean',
+          websiteAccentColor: '#009F50',
+        }}
+      />,
+    );
+
+    const bookBtn = screen.getByRole('link', { name: /book appointment/i });
+    expect(bookBtn.getAttribute('style') || '').toMatch(/rgb\(220,\s*38,\s*38\)|#DC2626/i);
+  });
 });
