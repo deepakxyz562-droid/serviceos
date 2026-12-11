@@ -42,7 +42,7 @@ export async function generateMetadata({ params }: RouteProps): Promise<Metadata
   if (!profile) return { title: 'Post Not Found' };
   const post = (profile.activities || []).find((a) => a.id === postId);
   if (!post) return { title: profile.businessName };
-  const cleaned = cleanPostCopy(post.summary || post.title);
+  const cleaned = cleanPostCopy(post.fullContent || post.summary || post.title);
   return {
     title: `${cleaned.headline.slice(0, 60)} | ${profile.businessName}`,
     description: cleaned.body.join(' ').slice(0, 155) || profile.seoDescription,
@@ -63,7 +63,7 @@ export default async function BgosBlogPostDetailPage({ params }: RouteProps) {
   const isBold = template === 'bold';
   const accent = profile.websiteAccentColor || (isBold ? '#FACC15' : profile.accentColor || '#2563EB');
   const accentText = isBold ? '#111827' : '#FFFFFF';
-  const cleaned = cleanPostCopy(post.summary || post.title);
+  const cleaned = cleanPostCopy(post.fullContent || post.summary || post.title);
   const telHref = profile.phone ? `tel:${profile.phone.replace(/[^+\d]/g, '')}` : null;
 
   return (
@@ -155,7 +155,7 @@ export default async function BgosBlogPostDetailPage({ params }: RouteProps) {
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {otherPosts.map((item) => {
-                const c = cleanPostCopy(item.summary || item.title);
+                const c = cleanPostCopy(item.fullContent || item.summary || item.title);
                 return (
                   <article
                     key={item.id}

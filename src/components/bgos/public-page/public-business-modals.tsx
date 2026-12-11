@@ -387,9 +387,9 @@ export function ActivityDetailsModal({
             </div>
           )}
 
-          {activity.summary && (
+          {(activity.fullContent || activity.summary) && (
             <div className="whitespace-pre-line text-sm leading-relaxed text-slate-700">
-              {activity.summary}
+              {activity.fullContent || activity.summary}
             </div>
           )}
 
@@ -427,6 +427,14 @@ export function ActivityDetailsModal({
                 Inquire Online
               </button>
             </div>
+
+            <a
+              href={`/blog/${encodeURIComponent(activity.id)}`}
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
+            >
+              <span>Open Full Post Page</span>
+              <ExternalLink className="h-3 w-3 text-slate-400" />
+            </a>
 
             {(activity.searchUrl || profile.mapsUrl || profile.googlePlaceId) && (
               <a

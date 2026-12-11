@@ -83,6 +83,7 @@ export interface BgosPublicActivity {
   type: 'offer' | 'event' | 'whats_new';
   title: string;
   summary: string;
+  fullContent?: string;
   imageUrl: string | null;
   startDate: string | null;
   endDate: string | null;
@@ -958,7 +959,11 @@ export async function getBgosPublicBusinessProfileUncached(
             ? offerMeta.endDate.trim().slice(0, 10)
             : null;
         if (endDate && endDate < todayYmd) return null;
-        const lines = String(post.content || '')
+        const rawCleanedContent = String(post.content || '')
+          .replace(/^here['’]s a high-converting social media post[^:\n]*:\s*/i, '')
+          .replace(/\*\*/g, '')
+          .trim();
+        const lines = rawCleanedContent
           .split('\n')
           .map((l) => l.trim())
           .filter(Boolean);
@@ -967,12 +972,18 @@ export async function getBgosPublicBusinessProfileUncached(
           (typeof offerMeta.title === 'string' && offerMeta.title.trim()) ||
           lines[0] ||
           (rawType === 'offer' ? 'Special Offer' : rawType === 'event' ? 'Upcoming Event' : 'Business Update');
-        const summary =
+        const bodyFull =
           lines.length > 1
-            ? lines.slice(1).join(' ')
+            ? lines.slice(1).join('\n\n')
             : lines[0] && lines[0] !== title
               ? lines[0]
-              : String(post.content || '').trim();
+              : rawCleanedContent;
+        const summaryFlat = bodyFull.replace(/\s+/g, ' ').trim();
+        const summaryTruncated =
+          summaryFlat.length > 260
+            ? `${summaryFlat.slice(0, 260).replace(/\s+\S*$/, '')}…`
+            : summaryFlat;
+        const fullContent = [title, bodyFull].filter(Boolean).join('\n\n');
         const mediaArr = safeJsonArray(post.mediaUrls);
         const imageUrl =
           typeof mediaArr[0] === 'string' ? sanitizePublicImageUrl(mediaArr[0]) || null : null;
@@ -997,7 +1008,8 @@ export async function getBgosPublicBusinessProfileUncached(
           id: String(post.id),
           type: rawType,
           title: title.slice(0, 120),
-          summary: summary.slice(0, 320),
+          summary: summaryTruncated,
+          fullContent,
           imageUrl,
           startDate:
             typeof offerMeta.startDate === 'string' && offerMeta.startDate.trim()

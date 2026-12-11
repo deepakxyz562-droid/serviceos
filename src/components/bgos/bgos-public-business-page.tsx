@@ -1973,6 +1973,14 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                               {act.summary}
                             </p>
                           ) : null}
+                          <Link
+                            href={`/blog/${encodeURIComponent(act.id)}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-block text-xs font-bold hover:underline"
+                            style={{ color: accent }}
+                          >
+                            Read full post →
+                          </Link>
                         </div>
 
                         <div className="space-y-2 pt-1">
