@@ -129,9 +129,9 @@ export async function resolveAndApplyChatAutoAssignment(params: {
           agentId: { in: pool.map((a) => a.id) },
           ...(config.strategy === 'least_loaded' ? { status: 'active' } : {}),
         },
-        orderBy: { assignedAt: 'desc' },
+        orderBy: { createdAt: 'desc' },
         take: 200,
-        select: { agentId: true, assignedAt: true },
+        select: { agentId: true, createdAt: true },
       }).catch(() => []);
 
       if (config.strategy === 'least_loaded') {
@@ -147,7 +147,7 @@ export async function resolveAndApplyChatAutoAssignment(params: {
         const latestByAgent = new Map<string, number>();
         for (const row of activeAssignments) {
           if (row.agentId && !latestByAgent.has(row.agentId)) {
-            latestByAgent.set(row.agentId, new Date(row.assignedAt).getTime());
+            latestByAgent.set(row.agentId, new Date(row.createdAt).getTime());
           }
         }
         selected = [...pool].sort(
@@ -163,7 +163,7 @@ export async function resolveAndApplyChatAutoAssignment(params: {
         agentId: selected.id,
         agentName,
         status: 'active',
-        notes: `Auto-assigned (${config.strategy})`,
+        transferReason: `Auto-assigned (${config.strategy})`,
       },
     });
 

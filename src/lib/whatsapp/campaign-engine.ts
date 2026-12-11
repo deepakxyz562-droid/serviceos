@@ -1,6 +1,6 @@
 import { db } from '@/lib/db';
 import { sendWhatsAppMessage } from '@/lib/whatsapp-send';
-import { sendEmail, resolveSmtpConfig } from '@/lib/email-send';
+import { sendEmail } from '@/lib/email-send';
 import { getAppUrl } from '@/lib/auth';
 
 export interface PostReplyFlowConfig {
@@ -135,21 +135,16 @@ export async function handleWhatsAppCampaignStatusWebhook(status: Record<string,
     let fallbackNote = '';
     if (cfg.fallback?.enabled && cfg.fallback.channel === 'email' && cm.recipientEmail && campaign.tenantId) {
       try {
-        const smtp = await resolveSmtpConfig(campaign.tenantId);
-        if (smtp) {
-          const fallbackBody = cfg.fallback.message || campaign.messageContent;
-          const emailRes = await sendEmail(
-            {
-              to: cm.recipientEmail,
-              subject: cfg.fallback.subject || campaign.name,
-              html: `<p>${fallbackBody.replace(/\n/g, '<br>')}</p>`,
-              text: fallbackBody,
-            },
-            smtp,
-          );
-          if (emailRes.success) {
-            fallbackNote = 'fallback_email_sent';
-          }
+        const fallbackBody = cfg.fallback.message || campaign.messageContent;
+        const emailRes = await sendEmail({
+          to: cm.recipientEmail,
+          subject: cfg.fallback.subject || campaign.name,
+          html: `<p>${fallbackBody.replace(/\n/g, '<br>')}</p>`,
+          text: fallbackBody,
+          tenantId: campaign.tenantId,
+        });
+        if (emailRes.success) {
+          fallbackNote = 'fallback_email_sent';
         }
       } catch {}
     }
@@ -320,12 +315,12 @@ export async function handleInboundCampaignReplyFlow(params: {
     const wf = await db.workflow.findFirst({ where: { id: postReply.workflowId, tenantId, active: true } }).catch(() => null);
     if (wf) {
       const { executeWorkflow } = await import('@/lib/workflow-executor');
-      await executeWorkflow(
-        wf.id,
-        JSON.parse(wf.nodesJson || '[]'),
-        JSON.parse(wf.edgesJson || '[]'),
-        { triggerType: 'campaign_reply', tenantId, senderPhone, messageText, campaignId: campaign.id },
-      );
+      await executeWorkflow({
+        workflowId: wf.id,
+        nodes: JSON.parse(wf.nodesJson || '[]'),
+        edges: JSON.parse(wf.edgesJson || '[]'),
+        triggerData: { triggerType: 'campaign_reply', tenantId, senderPhone, messageText, campaignId: campaign.id },
+      });
     }
     return { handled: true, actionExecuted: 'trigger_workflow' };
   }

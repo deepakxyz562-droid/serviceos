@@ -15,7 +15,7 @@ async function findOrCreateContactForConversation(conv: {
   tenantId: string | null;
   workspaceId: string | null;
   customerPhone: string | null;
-  customerEmail: string | null;
+  customerEmail?: string | null;
   customerName: string | null;
 }, createIfMissing: boolean) {
   if (!conv.tenantId) return null;
@@ -34,13 +34,12 @@ async function findOrCreateContactForConversation(conv: {
   }).catch(() => null);
 
   if (!contact && createIfMissing) {
-    const parts = (conv.customerName || conv.customerPhone || 'Customer').trim().split(/\s+/);
+    const fullName = (conv.customerName || conv.customerPhone || 'Customer').trim();
     contact = await db.contact.create({
       data: {
         tenantId: conv.tenantId,
         workspaceId: conv.workspaceId || null,
-        firstName: parts[0] || 'Customer',
-        lastName: parts.slice(1).join(' ') || null,
+        name: fullName,
         phone: conv.customerPhone || null,
         email: conv.customerEmail || null,
         source: 'inbox',
@@ -72,7 +71,6 @@ export async function GET(
       tenantId: true,
       workspaceId: true,
       customerPhone: true,
-      customerEmail: true,
       customerName: true,
       customerId: true,
     },
@@ -167,7 +165,6 @@ export async function PATCH(
       tenantId: true,
       workspaceId: true,
       customerPhone: true,
-      customerEmail: true,
       customerName: true,
     },
   });
@@ -193,8 +190,8 @@ export async function PATCH(
   }
 
   if (Array.isArray(body.tags)) {
-    const cleanNames = Array.from(
-      new Set(body.tags.map((t: unknown) => String(t || '').trim()).filter(Boolean)),
+    const cleanNames: string[] = Array.from(
+      new Set<string>(body.tags.map((t: unknown) => String(t || '').trim()).filter(Boolean)),
     ).slice(0, 50);
 
     await db.contactTag.deleteMany({ where: { contactId: contact.id } }).catch(() => null);

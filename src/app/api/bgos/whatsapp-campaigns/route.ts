@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
         tenantId: user.tenantId,
         ...(user.workspaceId ? { OR: [{ workspaceId: user.workspaceId }, { workspaceId: null }] } : {}),
       },
-      select: { id: true, firstName: true, lastName: true, phone: true, email: true, customFieldsJson: true },
+      select: { id: true, name: true, phone: true, email: true, customFieldsJson: true },
       take: 500,
     }),
     audienceType === 'leads' || audienceType === 'all'
@@ -125,7 +125,7 @@ export async function POST(request: NextRequest) {
     const key = digits.slice(-10);
     if (seenPhones.has(key)) continue;
     seenPhones.add(key);
-    const fullName = [c.firstName, c.lastName].filter(Boolean).join(' ').trim() || 'Customer';
+    const fullName = (c.name || '').trim() || 'Customer';
     recipients.push({ id: c.id, name: fullName, phone: c.phone, email: c.email || null });
   }
 
