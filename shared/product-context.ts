@@ -95,6 +95,11 @@ export function productForHostname(hostname: string): ProductApp {
 export function getAppProduct(auth?: ProductIdentity): ProductApp {
   if (auth?.user?.isSuperAdmin || ['superadmin', 'super_admin'].includes(auth?.user?.role || '')) return 'admin';
   if (typeof window !== 'undefined') {
+    const qp = new URLSearchParams(window.location.search).get('product')?.toLowerCase().trim();
+    if (qp === 'bgos' || qp === 'chatbotly' || qp === 'chatboly' || qp === 'forms' || qp === 'gptform') return 'bgos';
+    if (qp === 'bos' || qp === 'quoteflow' || qp === 'marketplace' || qp === 'customer' || qp === 'pro' || qp === 'admin') {
+      return qp as ProductApp;
+    }
     const product = productForHostname(window.location.hostname);
     if (product !== 'crm') return product;
   }

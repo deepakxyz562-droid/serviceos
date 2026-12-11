@@ -71,3 +71,38 @@ export async function PUT(request: NextRequest) {
   setAuthCookies(res.cookies, tokens, request);
   return res;
 }
+
+/**
+ * GET /api/bgos/mobile-auth/handoff?ticket=...&next=/app?product=bgos
+ * Browser cross-domain redirect handoff (e.g. after Google OAuth on fieseros.com
+ * redirecting back to bgos.site): verifies the 60s single-use ticket, sets
+ * first-party HTTP-only cookies on the current host, and redirects to `next`.
+ */
+export async function GET(request: NextRequest) {
+  const ticket = request.nextUrl.searchParams.get('ticket') || '';
+  const rawNext = request.nextUrl.searchParams.get('next') || '/app?product=bgos';
+  const safeNext = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/app?product=bgos';
+
+  const verified = ticket ? verifyHandoffTicket(ticket) : null;
+  if (!verified || verified.role === 'customer') {
+    const loginUrl = new URL('/login?product=bgos&error=session_expired', request.url);
+    return NextResponse.redirect(loginUrl);
+  }
+
+  const tokens = await issueAuthTokens(
+    {
+      id: verified.userId,
+      email: verified.email,
+      name: null,
+      role: verified.role as any,
+      tenantId: verified.tenantId,
+      workspaceId: null,
+      avatar: null,
+    },
+    getRefreshSessionMetadata(request),
+  );
+  const res = NextResponse.redirect(new URL(safeNext, request.url));
+  res.headers.set('Cache-Control', 'no-store');
+  setAuthCookies(res.cookies, tokens, request);
+  return res;
+}

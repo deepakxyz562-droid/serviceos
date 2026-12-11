@@ -380,9 +380,8 @@ export function LocaloWebsiteView({
 
       {chatbotMeta && profile.pageVisibility.showChatbot && (
         <BgosBusinessChatWidget
-          slug={chatbotMeta.slug}
-          businessName={profile.businessName}
-          accentColor={accent}
+          profile={profile}
+          initialMeta={chatbotMeta}
         />
       )}
     </div>

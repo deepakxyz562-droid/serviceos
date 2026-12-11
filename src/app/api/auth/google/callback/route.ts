@@ -322,6 +322,7 @@ function isAllowedOriginHost(uriOrHost: string): boolean {
     if (url.host === canonicalHost) return true;
     const rootDomain = BRAND.domain;
     if (url.host === rootDomain || url.host.endsWith(`.${rootDomain}`)) return true;
+    if (url.host === 'bgos.site' || url.host.endsWith('.bgos.site')) return true;
     if (url.host.startsWith('localhost') || /^\d+\.\d+\.\d+\.\d+$/.test(url.host)) return true;
     return false;
   } catch {
@@ -336,6 +337,41 @@ function isAllowedOriginHost(uriOrHost: string): boolean {
  *   - the canonical app host derived from `NEXT_PUBLIC_APP_URL` / BRAND.url
  *   - localhost (dev only)
  */
+function isCrossHostRedirect(request: NextRequest, targetUrl: string): boolean {
+  try {
+    const reqHost = (request.headers.get('x-forwarded-host') || request.headers.get('host') || new URL(request.url).host).toLowerCase();
+    const tgtHost = new URL(targetUrl).host.toLowerCase();
+    return Boolean(reqHost && tgtHost && reqHost !== tgtHost);
+  } catch {
+    return false;
+  }
+}
+
+async function buildCrossDomainOrDirectResponse(
+  request: NextRequest,
+  targetUrl: string,
+  tokens: Awaited<ReturnType<typeof issueAuthTokens>>,
+  userInfo: { userId: string; tenantId: string; role: string; email: string },
+) {
+  if (isCrossHostRedirect(request, targetUrl) && userInfo.role !== 'customer') {
+    const { sealHandoffTicket } = await import('@/lib/bgos-mobile-auth');
+    const parsed = new URL(targetUrl);
+    const ticket = sealHandoffTicket({
+      userId: userInfo.userId,
+      tenantId: userInfo.tenantId,
+      role: userInfo.role,
+      email: userInfo.email,
+    });
+    const handoffUrl = new URL('/api/bgos/mobile-auth/handoff', parsed.origin);
+    handoffUrl.searchParams.set('ticket', ticket);
+    handoffUrl.searchParams.set('next', `${parsed.pathname}${parsed.search}`);
+    return NextResponse.redirect(handoffUrl);
+  }
+  const response = NextResponse.redirect(targetUrl);
+  setAuthCookies(response.cookies, tokens, request);
+  return response;
+}
+
 function isAllowedRedirectUri(uri: string): boolean {
   return isAllowedOriginHost(uri);
 }
@@ -781,9 +817,12 @@ export async function GET(request: NextRequest) {
         }
 
         const isStandalone = tenant.signupMode === 'standalone' || tenant.plan === 'standalone_starter' || tenant.plan === 'standalone_business';
-        const response = NextResponse.redirect(buildSuccessUrl(baseUrl, isStandalone, true));
-        setAuthCookies(response.cookies, tokens, request);
-        return response;
+        return buildCrossDomainOrDirectResponse(
+          request,
+          buildSuccessUrl(baseUrl, isStandalone, true),
+          tokens,
+          { userId: existingUser.id, tenantId: tenant.id, role: existingUser.role, email: existingUser.email },
+        );
       }
 
       try {
@@ -811,9 +850,12 @@ export async function GET(request: NextRequest) {
 
       const isStandalone = existingUser.tenant?.signupMode === 'standalone' || existingUser.tenant?.plan === 'standalone_starter' || existingUser.tenant?.plan === 'standalone_business';
       const needsOnboarding = !existingUser.tenant?.onboardingCompleted;
-      const response = NextResponse.redirect(buildSuccessUrl(baseUrl, !!isStandalone, needsOnboarding));
-      setAuthCookies(response.cookies, tokens, request);
-      return response;
+      return buildCrossDomainOrDirectResponse(
+        request,
+        buildSuccessUrl(baseUrl, !!isStandalone, needsOnboarding),
+        tokens,
+        { userId: existingUser.id, tenantId: existingUser.tenantId || '', role: existingUser.role, email: existingUser.email },
+      );
     }
 
     // ─── NEW USER: Create user + tenant immediately ───
@@ -877,9 +919,12 @@ export async function GET(request: NextRequest) {
     }
 
     const isStandalone = tenant.signupMode === 'standalone' || tenant.plan === 'standalone_starter' || tenant.plan === 'standalone_business';
-    const response = NextResponse.redirect(buildSuccessUrl(baseUrl, isStandalone, true));
-    setAuthCookies(response.cookies, tokens, request);
-    return response;
+    return buildCrossDomainOrDirectResponse(
+      request,
+      buildSuccessUrl(baseUrl, isStandalone, true),
+      tokens,
+      { userId: tempUser.id, tenantId: tenant.id, role: tempUser.role, email: tempUser.email },
+    );
   } catch (error) {
     console.error('Google OAuth callback error:', error);
     const baseUrl = getAppUrl();

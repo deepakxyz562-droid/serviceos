@@ -547,12 +547,12 @@ export async function createBgosBusinessWorkspace(input: CreateBgosWorkspaceInpu
 
   // Auto-hydrate GBP location metadata from the connected SocialAccount when creating from a GBP listing
   let gbpMeta: Record<string, any> = {};
+  let verifiedGoogleOwnership = false;
   if (input.profileId) {
     const sourceAccount = await db.socialAccount
       .findFirst({
         where: {
           platform: 'googlebusiness',
-          isActive: true,
           accountId: input.profileId,
           OR: [
             { connectedById: input.userId },
@@ -562,14 +562,82 @@ export async function createBgosBusinessWorkspace(input: CreateBgosWorkspaceInpu
           ],
         },
         orderBy: { updatedAt: 'desc' },
-        select: { metadata: true },
+        select: { metadata: true, connectedById: true },
       })
       .catch(() => null);
-    if (sourceAccount?.metadata) {
-      gbpMeta =
-        typeof sourceAccount.metadata === 'string'
-          ? parseWorkspaceJson(sourceAccount.metadata)
-          : (sourceAccount.metadata as Record<string, any>);
+    if (sourceAccount) {
+      verifiedGoogleOwnership = sourceAccount.connectedById === input.userId;
+      if (sourceAccount.metadata) {
+        gbpMeta =
+          typeof sourceAccount.metadata === 'string'
+            ? parseWorkspaceJson(sourceAccount.metadata)
+            : (sourceAccount.metadata as Record<string, any>);
+      }
+    }
+
+    // Deduplicate: if this user proved via Google OAuth that they manage this GBP location,
+    // and another BGOS workspace is already bound to the same locationId, join it instead of
+    // creating a duplicate tenant.
+    if (
+      verifiedGoogleOwnership &&
+      typeof (db as any).tenant?.findFirst === 'function' &&
+      typeof (db as any).workspace?.findFirst === 'function'
+    ) {
+      const existingTenantForGbp = await (db as any).tenant
+        .findFirst({
+          where: {
+            settingsJson: { contains: `"boundGbpLocationId":"${input.profileId}"` },
+          },
+          select: { id: true, name: true, slug: true, plan: true, planStatus: true },
+        })
+        .catch(() => null);
+
+      if (existingTenantForGbp?.id) {
+        const existingWsForGbp = await (db as any).workspace
+          .findFirst({
+            where: { tenantId: existingTenantForGbp.id, productType: 'bgos' },
+            select: { id: true, name: true, slug: true, tenantId: true },
+          })
+          .catch(() => null);
+
+        if (existingWsForGbp?.id && typeof (db as any).productMembership?.upsert === 'function') {
+          await (db as any).productMembership
+            .upsert({
+              where: {
+                workspaceId_userId: {
+                  workspaceId: existingWsForGbp.id,
+                  userId: input.userId,
+                },
+              },
+              create: {
+                workspaceId: existingWsForGbp.id,
+                userId: input.userId,
+                role: 'admin',
+                status: 'active',
+              },
+              update: {
+                status: 'active',
+              },
+            })
+            .catch(() => null);
+
+          const switched = await switchUserBgosWorkspace(input.userId, existingWsForGbp.id);
+          return {
+            alreadyExisted: true,
+            workspace: {
+              workspaceId: existingWsForGbp.id,
+              tenantId: existingWsForGbp.tenantId,
+              name: existingWsForGbp.name,
+              slug: existingWsForGbp.slug,
+              planTier: normalizeBgosPlanCode(existingTenantForGbp.plan) || 'free',
+              planStatus: existingTenantForGbp.planStatus || 'active',
+              boundGbpLocationId: input.profileId,
+              isCurrent: true,
+            },
+            switched,
+          };
+        }
+      }
     }
   }
 

@@ -113,8 +113,8 @@ export function BgosBusinessChatWidget({
   const restoredSessionRef = useRef(false);
 
   const accent = useMemo(
-    () => getSafeAccentHex(meta?.accentColor || profile.accentColor),
-    [meta?.accentColor, profile.accentColor],
+    () => getSafeAccentHex(meta?.accentColor || profile?.accentColor),
+    [meta?.accentColor, profile?.accentColor],
   );
 
   const assistantName = meta?.agentName || `${profile.businessName} Assistant`;
