@@ -426,6 +426,7 @@ export async function resolveWorkspaceData(
         },
       },
       plan: { code: resolvedPlan, status: resolvedStatus },
+      websiteTemplate: typeof settings.businessWebsite?.template === 'string' ? settings.businessWebsite.template : 'original',
       usage: await (async () => {
         const [customerCount, leadCount, formCount] = await Promise.all([
           typeof db.customer?.count === 'function'

@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     if(!body||typeof body!=='object'||Array.isArray(body))return NextResponse.json({error:'Send a JSON object'},{status:400});
     const { syncToGoogle = true, template, accentColor } = body;
-    const allowedTemplates = ['clean', 'elegant', 'bold', 'warm', 'direct', 'gallery'];
+    const allowedTemplates = ['clean', 'elegant', 'bold', 'warm', 'direct', 'gallery', 'original'];
     const resolvedTemplate =
       typeof template === 'string' && allowedTemplates.includes(template.toLowerCase())
         ? template.toLowerCase()

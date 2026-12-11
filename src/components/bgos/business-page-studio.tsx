@@ -188,6 +188,9 @@ export function BgosBusinessPageStudio() {
   const [slugCheckMsg, setSlugCheckMsg] = useState<string | null>(null);
   const [accentColor, setAccentColor] = useState('#009F50');
   const [theme, setTheme] = useState<BgosPageTheme>('classic');
+  const [websiteTemplate, setWebsiteTemplate] = useState<string>('original');
+  const [previewMode, setPreviewMode] = useState<'computer' | 'phone'>('computer');
+  const [savingWebsiteTpl, setSavingWebsiteTpl] = useState(false);
   const [wallpaper, setWallpaper] = useState<BgosPageWallpaper>('default');
   const [buttonStyle, setButtonStyle] = useState<BgosButtonStyle>('rounded');
   const [onlineBookingEnabled, setOnlineBookingEnabled] = useState(true);
@@ -851,7 +854,69 @@ export function BgosBusinessPageStudio() {
           {tab === 'design' && (
             <div className="space-y-5">
               <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
-                <h2 className="text-sm font-bold text-foreground">Page Template &amp; Theme</h2>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-foreground">Website Template</h2>
+                    <p className="text-[11px] text-muted-foreground">Choose how your live site looks at {liveUrl.replace('https://', '')}</p>
+                  </div>
+                  {savingWebsiteTpl && <Loader2 className="h-4 w-4 animate-spin text-[#009F50]" />}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {[
+                    { id: 'clean', name: 'Clean', desc: 'Spacious, photo beside heading', bg: '#ffffff', bar: '#2563EB' },
+                    { id: 'elegant', name: 'Elegant', desc: 'Serif headings & fine lines', bg: '#FAF8F5', bar: '#1C1917' },
+                    { id: 'bold', name: 'Bold', desc: 'Strong headings over dark hero', bg: '#141414', bar: '#FACC15' },
+                    { id: 'warm', name: 'Warm', desc: 'Rounded shapes & friendly type', bg: '#FFFBF5', bar: '#D97706' },
+                    { id: 'direct', name: 'Direct', desc: 'Phone & hours front and center', bg: '#F8FAFC', bar: '#009F50' },
+                    { id: 'gallery', name: 'Gallery', desc: 'Leads with your photos', bg: '#0A0A0A', bar: '#38BDF8' },
+                    { id: 'original', name: 'Original look', desc: 'Classic BGOS smart bio page', bg: '#F1F5F9', bar: '#0F172A' },
+                  ].map((tpl) => {
+                    const selected = websiteTemplate === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={async () => {
+                          setWebsiteTemplate(tpl.id);
+                          setSavingWebsiteTpl(true);
+                          try {
+                            await authFetch('/api/gbp/website/generate', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                template: tpl.id,
+                                accentColor,
+                                syncToGoogle: false,
+                              }),
+                            });
+                            toast.success(`Website template set to ${tpl.name}`);
+                          } catch {
+                            toast.error('Could not save website template');
+                          } finally {
+                            setSavingWebsiteTpl(false);
+                          }
+                        }}
+                        className={`rounded-xl border p-3 text-left transition-all ${
+                          selected ? 'border-[#009F50] ring-2 ring-[#009F50]/20 bg-emerald-50/30' : 'border-border hover:bg-muted/40'
+                        }`}
+                      >
+                        <div className="h-12 w-full rounded-md border border-slate-300/60 p-1.5 flex flex-col justify-between mb-2" style={{ backgroundColor: tpl.bg }}>
+                          <div className="h-1.5 w-10 rounded-full" style={{ backgroundColor: tpl.bar }} />
+                          <div className="flex gap-1">
+                            <div className="h-2.5 w-8 rounded-sm opacity-30 bg-current" />
+                            <div className="h-2.5 w-5 rounded-sm" style={{ backgroundColor: tpl.bar }} />
+                          </div>
+                        </div>
+                        <p className="text-xs font-bold text-foreground">{tpl.name}</p>
+                        <p className="mt-0.5 text-[10.5px] text-muted-foreground leading-snug">{tpl.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
+                <h2 className="text-sm font-bold text-foreground">Bio Card Theme</h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {THEME_OPTIONS.map((t) => {
                     const selected = theme === t.id;
@@ -1232,14 +1297,49 @@ export function BgosBusinessPageStudio() {
           )}
         </div>
 
-        {/* Sticky Live Mobile Preview */}
+        {/* Sticky Live Preview (Computer | Phone) */}
         <div className="lg:col-span-5">
           <div className="sticky top-6 rounded-3xl border border-border bg-card p-5 shadow-sm space-y-3">
-            <div className="flex items-center justify-between text-xs font-bold text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5"><Eye className="h-3.5 w-3.5" /> Live Mobile Preview</span>
-              <span className="truncate font-mono text-[11px]">{liveUrl.replace('https://', '')}</span>
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5"><Eye className="h-3.5 w-3.5" /> Preview</span>
+              <div className="inline-flex rounded-full border border-border bg-muted/40 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('computer')}
+                  className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                    previewMode === 'computer' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground'
+                  }`}
+                >
+                  Computer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('phone')}
+                  className={`rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                    previewMode === 'phone' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground'
+                  }`}
+                >
+                  Phone
+                </button>
+              </div>
             </div>
 
+            {previewMode === 'computer' ? (
+              <div className="overflow-hidden rounded-xl border border-border bg-white shadow-sm">
+                <div className="flex items-center justify-between border-b bg-slate-100 px-3 py-1.5 text-[10.5px] font-mono text-slate-600">
+                  <span className="truncate">{liveUrl}</span>
+                  <a href={liveUrl} target="_blank" rel="noopener noreferrer" className="font-sans font-bold text-[#009F50] hover:underline shrink-0 ml-2">
+                    Open ↗
+                  </a>
+                </div>
+                <iframe
+                  key={`${liveUrl}-${websiteTemplate}`}
+                  title="Website Live Preview"
+                  src={liveUrl}
+                  className="h-[460px] w-full border-0"
+                />
+              </div>
+            ) : (
             <div
               className={`mx-auto max-w-[330px] overflow-hidden rounded-[2rem] border-4 border-slate-900 shadow-lg ${
                 isPreviewDark
@@ -1351,6 +1451,7 @@ export function BgosBusinessPageStudio() {
                 )}
               </div>
             </div>
+            )}
           </div>
         </div>
       </div>

@@ -129,6 +129,8 @@ export interface BgosPublicBusinessProfile {
   services: BgosPublicService[];
   products: BgosProduct[];
   activities?: BgosPublicActivity[];
+  websiteTemplate?: string | null;
+  websiteAccentColor?: string | null;
   storeSettings: BgosStoreSettings;
   gallery: BgosPublicGalleryItem[];
   reviews: BgosPublicReview[];
@@ -1103,6 +1105,8 @@ export async function getBgosPublicBusinessProfileUncached(
       services,
       products,
       activities,
+      websiteTemplate: typeof settings?.businessWebsite?.template === 'string' ? settings.businessWebsite.template : null,
+      websiteAccentColor: typeof settings?.businessWebsite?.accentColor === 'string' ? settings.businessWebsite.accentColor : null,
       storeSettings,
       gallery,
       reviews,

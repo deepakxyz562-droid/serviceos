@@ -44,6 +44,7 @@ import type {
   BgosPublicService,
 } from '@/lib/bgos-public-business';
 import { BgosBusinessChatWidget } from '@/components/bgos/bgos-business-chat-widget';
+import { LocaloWebsiteView } from '@/components/bgos/public-page/localo-website-view';
 import { buildBusinessFaviconUrl } from '@/lib/bgos/business-favicon-meta';
 import {
   buildWhatsappBagText,
@@ -710,6 +711,11 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
     : isFreeLinkMode || tokens.isLinkHub
       ? 'max-w-2xl'
       : 'max-w-5xl';
+
+  const websiteTpl = (profile.websiteTemplate || '').toLowerCase();
+  if (!isFreeLinkMode && ['clean', 'elegant', 'bold', 'warm', 'direct', 'gallery'].includes(websiteTpl)) {
+    return <LocaloWebsiteView profile={profile} chatbotMeta={chatbotMeta} />;
+  }
 
   return (
     <div className={`min-h-screen transition-colors ${tokens.pageBgClass} ${bottomPaddingClass}`}>
