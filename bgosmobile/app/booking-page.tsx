@@ -195,6 +195,7 @@ export default function BusinessPageSettingsScreen() {
 
   useEffect(() => {
     if (
+      params.tab === 'design' ||
       params.tab === 'links' ||
       params.tab === 'info' ||
       params.tab === 'services' ||
@@ -833,6 +834,86 @@ export default function BusinessPageSettingsScreen() {
           {tab === 'design' ? (
             <>
               <Card>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text style={ui.heading}>Website Template</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    {savingTemplate ? <ActivityIndicator size="small" color={resolvedAccent} /> : null}
+                    <Pressable
+                      onPress={openLivePage}
+                      style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: '#F1F5F9' }}
+                    >
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.brand }}>Preview ↗</Text>
+                    </Pressable>
+                  </View>
+                </View>
+                <Text style={{ fontSize: 12, color: colors.muted, marginBottom: 6 }}>
+                  Applies to https://{slugCandidate}.bgos.site
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {[
+                    { id: 'clean', label: 'Clean', bg: '#FFFFFF', dot: '#2563EB' },
+                    { id: 'elegant', label: 'Elegant', bg: '#FAF8F5', dot: '#1C1917' },
+                    { id: 'bold', label: 'Bold', bg: '#141414', dot: '#FACC15' },
+                    { id: 'warm', label: 'Warm', bg: '#FFFBF4', dot: '#D97706' },
+                    { id: 'direct', label: 'Direct', bg: '#F8FAFC', dot: '#009F50' },
+                    { id: 'gallery', label: 'Gallery', bg: '#0B0D10', dot: '#38BDF8' },
+                    { id: 'original', label: 'Original look', bg: '#F1F5F9', dot: '#0F172A' },
+                  ].map((tpl) => {
+                    const active = websiteTemplate === tpl.id;
+                    return (
+                      <Pressable
+                        key={tpl.id}
+                        onPress={async () => {
+                          setWebsiteTemplate(tpl.id);
+                          setSavingTemplate(true);
+                          try {
+                            await apiRequest('/api/gbp/website/generate', {
+                              method: 'POST',
+                              body: {
+                                template: tpl.id,
+                                accentColor: resolvedAccent,
+                                syncToGoogle: false,
+                              },
+                            });
+                            showToast(`Website template updated to ${tpl.label}`);
+                          } catch {
+                            Alert.alert('Template Update Failed', 'Please try again.');
+                          } finally {
+                            setSavingTemplate(false);
+                          }
+                        }}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          borderRadius: 12,
+                          borderWidth: 1.5,
+                          borderColor: active ? resolvedAccent : '#E2E8F0',
+                          backgroundColor: active ? `${resolvedAccent}15` : '#FFFFFF',
+                          paddingHorizontal: 11,
+                          paddingVertical: 8,
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 14,
+                            height: 14,
+                            borderRadius: 7,
+                            backgroundColor: tpl.bg,
+                            borderWidth: 2,
+                            borderColor: tpl.dot,
+                          }}
+                        />
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: active ? resolvedAccent : colors.ink }}>
+                          {tpl.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </Card>
+
+              <Card>
                 <View style={styles.cardHeaderRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={ui.heading}>Cover Banner</Text>
@@ -928,65 +1009,6 @@ export default function BusinessPageSettingsScreen() {
                   placeholder="#009F50"
                   autoCapitalize="none"
                 />
-              </Card>
-
-              <Card>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={ui.heading}>Website Template</Text>
-                  {savingTemplate ? <ActivityIndicator size="small" color={resolvedAccent} /> : null}
-                </View>
-                <Text style={{ fontSize: 12, color: colors.muted, marginBottom: 4 }}>
-                  Applies to https://{slugCandidate}.bgos.site
-                </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {[
-                    { id: 'clean', label: 'Clean' },
-                    { id: 'elegant', label: 'Elegant' },
-                    { id: 'bold', label: 'Bold' },
-                    { id: 'warm', label: 'Warm' },
-                    { id: 'direct', label: 'Direct' },
-                    { id: 'gallery', label: 'Gallery' },
-                    { id: 'original', label: 'Original look' },
-                  ].map((tpl) => {
-                    const active = websiteTemplate === tpl.id;
-                    return (
-                      <Pressable
-                        key={tpl.id}
-                        onPress={async () => {
-                          setWebsiteTemplate(tpl.id);
-                          setSavingTemplate(true);
-                          try {
-                            await apiRequest('/api/gbp/website/generate', {
-                              method: 'POST',
-                              body: {
-                                template: tpl.id,
-                                accentColor: resolvedAccent,
-                                syncToGoogle: false,
-                              },
-                            });
-                            showToast(`Website template updated to ${tpl.label}`);
-                          } catch {
-                            Alert.alert('Template Update Failed', 'Please try again.');
-                          } finally {
-                            setSavingTemplate(false);
-                          }
-                        }}
-                        style={{
-                          borderRadius: 12,
-                          borderWidth: 1.5,
-                          borderColor: active ? resolvedAccent : '#E2E8F0',
-                          backgroundColor: active ? `${resolvedAccent}15` : '#FFFFFF',
-                          paddingHorizontal: 12,
-                          paddingVertical: 8,
-                        }}
-                      >
-                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: active ? resolvedAccent : colors.ink }}>
-                          {tpl.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
               </Card>
 
               <Card>
