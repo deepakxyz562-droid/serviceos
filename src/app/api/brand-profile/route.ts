@@ -63,9 +63,15 @@ interface BrandProfileInput {
     autoAssignLeads?: boolean;
     instantReviewDrafts?: boolean;
   };
+  inboxAutoAssign?: {
+    enabled?: boolean;
+    strategy?: 'round_robin' | 'least_loaded' | 'specific';
+    defaultAgentId?: string | null;
+  };
   preferences?: {
     timezone?: string;
     currency?: string;
+    customFields?: unknown[];
   };
   bgosEmailPrefs?: {
     productNudges?: boolean;
@@ -194,6 +200,7 @@ export async function GET(request: NextRequest) {
     let defaultTaxRate: string | null = null;
     let notifications: any = null;
     let automation: any = null;
+    let inboxAutoAssign: any = null;
     let preferences: any = null;
 
     if (tenant?.settingsJson) {
@@ -205,6 +212,7 @@ export async function GET(request: NextRequest) {
         if (typeof taxCompliance.defaultTaxRate === 'string') defaultTaxRate = taxCompliance.defaultTaxRate;
         if (parsed.notifications && typeof parsed.notifications === 'object') notifications = parsed.notifications;
         if (parsed.automation && typeof parsed.automation === 'object') automation = parsed.automation;
+        if (parsed.inboxAutoAssign && typeof parsed.inboxAutoAssign === 'object') inboxAutoAssign = parsed.inboxAutoAssign;
         if (parsed.preferences && typeof parsed.preferences === 'object') preferences = parsed.preferences;
       } catch {}
     }
@@ -260,6 +268,7 @@ export async function GET(request: NextRequest) {
       defaultTaxRate,
       notifications,
       automation,
+      inboxAutoAssign,
       preferences,
       bgosEmailPrefs,
       brandDetails,
@@ -503,13 +512,36 @@ export async function PUT(request: NextRequest) {
           };
         }
 
+        // Enforce custom fields limit per plan if preferences.customFields is updated
+        let nextPreferences = body.preferences;
+        if (nextPreferences && Array.isArray(nextPreferences.customFields)) {
+          const tenantPlanRow = await db.tenant.findUnique({ where: { id: tenantId }, select: { plan: true } }).catch(() => null);
+          const planKey = String(tenantPlanRow?.plan || 'starter').toLowerCase();
+          const customFieldLimits: Record<string, number> = {
+            free: 5,
+            trial: 15,
+            starter: 15,
+            growth: 25,
+            business: 30,
+            enterprise: 10000,
+          };
+          const maxFields = customFieldLimits[planKey] ?? 25;
+          if (nextPreferences.customFields.length > maxFields) {
+            nextPreferences = {
+              ...nextPreferences,
+              customFields: nextPreferences.customFields.slice(0, maxFields),
+            };
+          }
+        }
+
         settingsJson = JSON.stringify({
           ...existingSettings,
           taxCompliance: mergedTaxCompliance,
           brandBrain: mergedBrandBrain,
           ...(body.notifications !== undefined ? { notifications: body.notifications } : {}),
           ...(body.automation !== undefined ? { automation: body.automation } : {}),
-          ...(body.preferences !== undefined ? { preferences: body.preferences } : {}),
+          ...(body.inboxAutoAssign !== undefined ? { inboxAutoAssign: body.inboxAutoAssign } : {}),
+          ...(nextPreferences !== undefined ? { preferences: nextPreferences } : {}),
           ...(mergedBgosEmailPrefs !== undefined ? { bgosEmailPrefs: mergedBgosEmailPrefs } : {}),
         });
       }

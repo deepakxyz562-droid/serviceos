@@ -4,18 +4,69 @@ import { normalizeWhatsAppAccessToken } from '@/lib/whatsapp-config'
 
 const WHATSAPP_API_BASE = 'https://graph.facebook.com/v25.0'
 
-interface SendWhatsAppOptions {
+export interface SendWhatsAppOptions {
   to: string
   message: string
   credentialId?: string
-  type?: 'text' | 'template' | 'document' | 'image' | 'interactive'
+  type?:
+    | 'text'
+    | 'template'
+    | 'document'
+    | 'image'
+    | 'video'
+    | 'interactive'
+    | 'interactive_list'
+    | 'catalog'
+    | 'flow'
+    | 'order_details'
   mediaUrl?: string
   mediaFilename?: string
   templateName?: string
   templateLanguage?: string
   templateComponents?: Array<Record<string, unknown>>
   interactiveButtons?: Array<{ id: string; title: string }>
+  interactiveHeader?: string
   interactiveFooter?: string
+  interactiveList?: {
+    buttonText: string
+    sections: Array<{
+      title?: string
+      rows: Array<{ id: string; title: string; description?: string }>
+    }>
+  }
+  catalogMessage?: {
+    catalogId?: string
+    thumbnailProductRetailerId?: string
+    productRetailerId?: string
+    sections?: Array<{
+      title: string
+      productItems: Array<{ product_retailer_id: string }>
+    }>
+  }
+  flowMessage?: {
+    flowId: string
+    flowCta: string
+    flowToken?: string
+    screenId?: string
+    flowAction?: 'navigate' | 'data_exchange'
+    data?: Record<string, unknown>
+    mode?: 'draft' | 'published'
+  }
+  orderDetails?: {
+    referenceId: string
+    paymentConfiguration?: string
+    upiVpa?: string
+    merchantName?: string
+    currency?: string
+    totalAmountMinor: number // in paise/cents (offset 100)
+    items: Array<{
+      retailer_id?: string
+      name: string
+      amount: { value: number; offset: number }
+      quantity: number
+    }>
+    type?: 'digital-goods' | 'physical-goods'
+  }
   tenantId?: string
 }
 
@@ -284,6 +335,172 @@ export async function sendWhatsAppMessage(options: SendWhatsAppOptions): Promise
       image: {
         link: options.mediaUrl,
         ...(message ? { caption: message } : {}),
+      },
+    }
+  } else if (type === 'video' && options.mediaUrl) {
+    payload = {
+      messaging_product: 'whatsapp',
+      to: recipientPhone,
+      type: 'video',
+      video: {
+        link: options.mediaUrl,
+        ...(message ? { caption: message } : {}),
+      },
+    }
+  } else if (
+    type === 'interactive_list' &&
+    options.interactiveList &&
+    Array.isArray(options.interactiveList.sections) &&
+    options.interactiveList.sections.length > 0
+  ) {
+    payload = {
+      messaging_product: 'whatsapp',
+      to: recipientPhone,
+      type: 'interactive',
+      interactive: {
+        type: 'list',
+        ...(options.interactiveHeader ? { header: { type: 'text', text: options.interactiveHeader.slice(0, 60) } } : {}),
+        body: { text: message.slice(0, 1024) },
+        ...(options.interactiveFooter ? { footer: { text: options.interactiveFooter.slice(0, 60) } } : {}),
+        action: {
+          button: (options.interactiveList.buttonText || 'View Options').slice(0, 20),
+          sections: options.interactiveList.sections.slice(0, 10).map((sec) => ({
+            title: (sec.title || 'Options').slice(0, 24),
+            rows: sec.rows.slice(0, 10).map((row) => ({
+              id: String(row.id).slice(0, 200),
+              title: String(row.title).slice(0, 24),
+              ...(row.description ? { description: String(row.description).slice(0, 72) } : {}),
+            })),
+          })),
+        },
+      },
+    }
+  } else if (type === 'catalog' && options.catalogMessage) {
+    const cm = options.catalogMessage
+    if (cm.sections && cm.sections.length > 0 && cm.catalogId) {
+      payload = {
+        messaging_product: 'whatsapp',
+        to: recipientPhone,
+        type: 'interactive',
+        interactive: {
+          type: 'product_list',
+          header: { type: 'text', text: (options.interactiveHeader || 'Product Catalog').slice(0, 60) },
+          body: { text: message.slice(0, 1024) },
+          ...(options.interactiveFooter ? { footer: { text: options.interactiveFooter.slice(0, 60) } } : {}),
+          action: {
+            catalog_id: cm.catalogId,
+            sections: cm.sections.slice(0, 10).map((s) => ({
+              title: s.title.slice(0, 24),
+              product_items: s.productItems.slice(0, 30),
+            })),
+          },
+        },
+      }
+    } else if (cm.catalogId && cm.productRetailerId) {
+      payload = {
+        messaging_product: 'whatsapp',
+        to: recipientPhone,
+        type: 'interactive',
+        interactive: {
+          type: 'product',
+          body: { text: message.slice(0, 1024) },
+          ...(options.interactiveFooter ? { footer: { text: options.interactiveFooter.slice(0, 60) } } : {}),
+          action: {
+            catalog_id: cm.catalogId,
+            product_retailer_id: cm.productRetailerId,
+          },
+        },
+      }
+    } else {
+      payload = {
+        messaging_product: 'whatsapp',
+        to: recipientPhone,
+        type: 'interactive',
+        interactive: {
+          type: 'catalog_message',
+          body: { text: message.slice(0, 1024) },
+          ...(options.interactiveFooter ? { footer: { text: options.interactiveFooter.slice(0, 60) } } : {}),
+          action: {
+            name: 'catalog_message',
+            ...(cm.thumbnailProductRetailerId
+              ? { parameters: { thumbnail_product_retailer_id: cm.thumbnailProductRetailerId } }
+              : {}),
+          },
+        },
+      }
+    }
+  } else if (type === 'flow' && options.flowMessage?.flowId) {
+    const fm = options.flowMessage
+    payload = {
+      messaging_product: 'whatsapp',
+      to: recipientPhone,
+      type: 'interactive',
+      interactive: {
+        type: 'flow',
+        ...(options.interactiveHeader ? { header: { type: 'text', text: options.interactiveHeader.slice(0, 60) } } : {}),
+        body: { text: message.slice(0, 1024) },
+        ...(options.interactiveFooter ? { footer: { text: options.interactiveFooter.slice(0, 60) } } : {}),
+        action: {
+          name: 'flow',
+          parameters: {
+            flow_message_version: '3',
+            flow_token: fm.flowToken || `bgos_flow_${Date.now()}`,
+            flow_id: fm.flowId,
+            flow_cta: (fm.flowCta || 'Open Form').slice(0, 20),
+            flow_action: fm.flowAction || 'navigate',
+            ...(fm.mode ? { mode: fm.mode } : {}),
+            ...(fm.screenId || fm.data
+              ? {
+                  flow_action_payload: {
+                    ...(fm.screenId ? { screen: fm.screenId } : {}),
+                    ...(fm.data ? { data: fm.data } : {}),
+                  },
+                }
+              : {}),
+          },
+        },
+      },
+    }
+  } else if (type === 'order_details' && options.orderDetails) {
+    const od = options.orderDetails
+    const paymentSettings: Array<Record<string, unknown>> = od.upiVpa
+      ? [{
+          type: 'upi',
+          upi: {
+            vpa: od.upiVpa,
+            merchant_name: od.merchantName || 'Merchant',
+            mcc: '5999',
+            purpose_code: '00',
+          },
+        }]
+      : od.paymentConfiguration
+        ? [{ type: 'payment_gateway', payment_gateway: { type: 'razorpay', configuration_name: od.paymentConfiguration } }]
+        : []
+    payload = {
+      messaging_product: 'whatsapp',
+      to: recipientPhone,
+      type: 'interactive',
+      interactive: {
+        type: 'order_details',
+        ...(options.interactiveHeader ? { header: { type: 'text', text: options.interactiveHeader.slice(0, 60) } } : {}),
+        body: { text: message.slice(0, 1024) },
+        ...(options.interactiveFooter ? { footer: { text: options.interactiveFooter.slice(0, 60) } } : {}),
+        action: {
+          name: 'review_and_pay',
+          parameters: {
+            reference_id: od.referenceId,
+            type: od.type || 'digital-goods',
+            payment_type: 'upi',
+            payment_settings: paymentSettings,
+            currency: od.currency || 'INR',
+            total_amount: { value: od.totalAmountMinor, offset: 100 },
+            order: {
+              status: 'pending',
+              items: od.items,
+              subtotal: { value: od.totalAmountMinor, offset: 100 },
+            },
+          },
+        },
       },
     }
   } else if (

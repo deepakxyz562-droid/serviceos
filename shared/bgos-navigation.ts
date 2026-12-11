@@ -18,6 +18,7 @@ export const BGOS_NAVIGATION = [
     title: 'Growth & CRM',
     items: [
       { view: 'leads', label: 'Leads & CRM', iconName: 'Users' },
+      { view: 'campaigns', label: 'WA Campaigns', iconName: 'Send' },
       { view: 'businessPage', label: 'Business Page', iconName: 'Globe' },
       { view: 'socialMedia', label: 'Google Business Studio', iconName: 'Sparkles' },
       { view: 'formBuilder', label: 'Forms', iconName: 'FileInput' },
@@ -46,12 +47,12 @@ const allowed = new Set<string>([
 export function bgosView(view: string): string {
   if (view === 'workflowAutomations') return 'workflows';
   if (view === 'chatbotBuilder' || view === 'aiReceptionist' || view === 'aiCallHistory' || view === 'aiAgents') return 'agentStudio';
-  if (view === 'formsDashboard' || view === 'campaigns' || view === 'callTracker' || view === 'callLogs') return 'dashboard';
+  if (view === 'formsDashboard' || view === 'callTracker' || view === 'callLogs') return 'dashboard';
   return allowed.has(view) ? view : 'dashboard';
 }
 
 export function bgosNavigationView(view: string): string {
-  if (view === 'contacts' || view === 'campaigns' || view === 'leadDiscovery') return 'leads';
+  if (view === 'contacts' || view === 'leadDiscovery') return 'leads';
   if (view === 'formSubmissions') return 'formBuilder';
   if (['booking', 'calendar', 'meetingTypes', 'appointmentTypes'].includes(view)) return 'scheduling';
   if (['socialAccounts', 'postComposer', 'postsList', 'socialAnalytics', 'reviews', 'gbpAI'].includes(view)) return 'socialMedia';

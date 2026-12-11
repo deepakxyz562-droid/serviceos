@@ -73,6 +73,28 @@ export async function POST(request: NextRequest) {
 
     const trimmedName = String(name).trim();
 
+    // Enforce plan-based tag limit
+    const [existingTagCount, tenantRow] = await Promise.all([
+      db.tag.count({ where: { tenantId } }),
+      db.tenant.findUnique({ where: { id: tenantId }, select: { plan: true } }).catch(() => null),
+    ]);
+    const planKey = String(tenantRow?.plan || 'starter').toLowerCase();
+    const maxTagsByPlan: Record<string, number> = {
+      free: 10,
+      trial: 15,
+      starter: 15,
+      growth: 30,
+      business: 45,
+      enterprise: 10000,
+    };
+    const tagLimit = maxTagsByPlan[planKey] ?? 30;
+    if (existingTagCount >= tagLimit) {
+      return NextResponse.json(
+        { error: `Tag limit reached (${tagLimit}) for your current plan. Upgrade to create more custom tags.` },
+        { status: 403 },
+      );
+    }
+
     // Check for existing tag with same name in tenant
     const existing = await db.tag.findFirst({
       where: { tenantId, name: trimmedName },

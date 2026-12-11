@@ -247,6 +247,9 @@ async function handleMessageStatus(status: Record<string, unknown>) {
 
     console.log(`Message ${messageId} status: ${messageStatus} for recipient ${recipientId}`);
 
+    const { handleWhatsAppCampaignStatusWebhook } = await import('@/lib/whatsapp/campaign-engine');
+    await handleWhatsAppCampaignStatusWebhook(status).catch(() => false);
+
     // Find the job associated with this message
     const job = await db.job.findFirst({
       where: { whatsappMessageId: messageId },
@@ -343,6 +346,50 @@ async function handleIncomingMessage(
         // Other non-text, non-interactive types (image, audio, location,
         // document, etc.) — log and ignore. Auto-reply only fires on text.
         console.log('[WhatsApp Callback] Non-text non-interactive message received, ignoring');
+      }
+      return;
+    }
+
+    // ─── Handle Meta WhatsApp Flow submission (nfm_reply) ───────────────────
+    if (interactive.type === 'nfm_reply') {
+      const nfm = interactive.nfm_reply as { response_json?: string; body?: string; name?: string } | undefined;
+      const rawJson = nfm?.response_json || '{}';
+      let flowData: Record<string, any> = {};
+      try { flowData = JSON.parse(rawJson); } catch {}
+      const phoneNumberId =
+        (value as { metadata?: { phone_number_id?: string } })?.metadata?.phone_number_id || '';
+      const tenantId = await resolveTenantIdByPhoneNumberId(phoneNumberId, true);
+      if (tenantId) {
+        const contactName =
+          String(flowData.full_name || flowData.name || contactProfileName || senderPhone).trim();
+        await db.lead.create({
+          data: {
+            tenantId,
+            name: contactName,
+            phone: String(flowData.phone || senderPhone),
+            email: typeof flowData.email === 'string' ? flowData.email : null,
+            source: 'whatsapp_flow',
+            status: 'new',
+            description: `WhatsApp Flow (${nfm?.name || 'flow'}): ${JSON.stringify(flowData).slice(0, 400)}`,
+          },
+        }).catch(() => null);
+        await db.timelineEvent.create({
+          data: {
+            tenantId,
+            customerId: senderPhone,
+            eventType: 'form_submission',
+            title: 'WhatsApp Flow Submitted',
+            description: JSON.stringify(flowData).slice(0, 300),
+            actorType: 'customer',
+            metadataJson: JSON.stringify({ flowData, rawBody: nfm?.body || null }),
+          },
+        }).catch(() => null);
+        await sendWhatsAppMessage({
+          tenantId,
+          to: senderPhone,
+          message: `Thank you ${contactName}! We received your form submission and our team will reach out shortly.`,
+          type: 'text',
+        }).catch(() => null);
       }
       return;
     }
@@ -984,6 +1031,27 @@ async function handlePlainTextInbound(
     // backward compat with any existing reads, but canonical reads come
     // from InboxMessage via the omnichannel conversations API.
     // (The fallback above is only used during the pre-migration rollout window.)
+
+    // ── 5. Auto-Assignment + Campaign Opt-Out / Post-Reply Flows ─────────
+    if (tenantId) {
+      const { resolveAndApplyChatAutoAssignment } = await import('@/lib/inbox-auto-assign');
+      await resolveAndApplyChatAutoAssignment({
+        tenantId,
+        conversationId,
+        channel: 'whatsapp',
+        messageText: textBody,
+      }).catch(() => null);
+
+      const { handleInboundCampaignReplyFlow } = await import('@/lib/whatsapp/campaign-engine');
+      const postReplyResult = await handleInboundCampaignReplyFlow({
+        tenantId,
+        senderPhone: from,
+        messageText: textBody,
+      }).catch(() => ({ handled: false }));
+      if (postReplyResult.handled) {
+        return;
+      }
+    }
 
     // ── 5.5 Commerce Engine (NEW) ─────────────────────────────────────
     // Check if this tenant has a commerce config. If so, route the

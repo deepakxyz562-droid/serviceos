@@ -39,6 +39,7 @@ import { authFetch } from '@/lib/api';
 import { TeamSettings } from '@/components/settings/sections/team-settings';
 import { GoogleBusinessProfileSettings } from '@/components/settings/sections/google-business-profile-settings';
 import { SecuritySettings } from '@/components/settings/sections/security-settings';
+import { DeveloperSettings } from '@/components/settings/sections/developer-settings';
 import { BgosBilling } from './billing';
 import { useAppStore } from '@/store/app-store';
 import { META_ACCOUNT_CONFIG } from '@/lib/bgos-meta-templates';
@@ -50,6 +51,7 @@ type TopSettingsTab =
   | 'notifications'
   | 'integrations'
   | 'automation'
+  | 'developer'
   | 'security'
   | 'preferences';
 
@@ -178,6 +180,9 @@ function normalizeTab(raw?: string | null): TopSettingsTab {
   ) {
     return 'integrations';
   }
+  if (raw === 'developer' || raw === 'api' || raw === 'webhooks') {
+    return 'developer';
+  }
   if (raw === 'security' || raw === 'privacy') return 'security';
   if (
     raw === 'notifications' ||
@@ -302,6 +307,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
   const [dailyGrowthTips, setDailyGrowthTips] = useState(true);
   const [rawTypePrefs, setRawTypePrefs] = useState<Record<string, unknown>>({});
   const [autoAssignLeads, setAutoAssignLeads] = useState(true);
+  const [autoAssignStrategy, setAutoAssignStrategy] = useState<'round_robin' | 'least_loaded' | 'specific'>('round_robin');
   const [instantReviewDrafts, setInstantReviewDrafts] = useState(true);
   const [timezone, setTimezone] = useState('Australia/Brisbane (AEST, UTC+10:00)');
   const [currency, setCurrency] = useState('AUD ($)');
@@ -380,6 +386,9 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
           if (data?.automation) {
             if (typeof data.automation.autoAssignLeads === 'boolean') setAutoAssignLeads(data.automation.autoAssignLeads);
             if (typeof data.automation.instantReviewDrafts === 'boolean') setInstantReviewDrafts(data.automation.instantReviewDrafts);
+          }
+          if (data?.inboxAutoAssign?.strategy) {
+            setAutoAssignStrategy(data.inboxAutoAssign.strategy);
           }
           if (data?.preferences) {
             if (data.preferences.timezone) setTimezone(data.preferences.timezone);
@@ -484,6 +493,10 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
           automation: {
             autoAssignLeads,
             instantReviewDrafts,
+          },
+          inboxAutoAssign: {
+            enabled: autoAssignLeads,
+            strategy: autoAssignStrategy,
           },
           preferences: {
             timezone,
@@ -611,6 +624,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'integrations', label: 'Integrations', icon: Plug },
     { id: 'automation', label: 'Automation', icon: Zap },
+    { id: 'developer', label: 'API & Webhooks', icon: FileText },
     { id: 'security', label: 'Security', icon: Shield },
     { id: 'preferences', label: 'Preferences', icon: Sliders },
   ];
@@ -1670,6 +1684,8 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
 
         {tab === 'billing' && <BgosBilling />}
 
+        {tab === 'developer' && <DeveloperSettings />}
+
         {tab === 'integrations' && (
           <div className="space-y-6">
             {/* Meta Cloud API & WhatsApp Business Integration Card */}
@@ -1909,10 +1925,10 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
               <label className="flex items-center justify-between rounded-xl border border-slate-200 p-4">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">
-                    Auto-Assign Incoming Leads
+                    Auto-Assign Incoming Chats &amp; Leads
                   </p>
                   <p className="text-xs text-slate-500">
-                    Automatically route new website and WhatsApp inquiries to available specialists.
+                    Automatically route new WhatsApp and website inbox conversations to active team agents.
                   </p>
                 </div>
                 <input
@@ -1922,6 +1938,23 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
                   className="size-4 accent-[#009F50]"
                 />
               </label>
+              {autoAssignLeads && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-900">Chat Assignment Strategy</p>
+                    <p className="text-[11px] text-slate-500">Choose how incoming chats are balanced across team agents.</p>
+                  </div>
+                  <select
+                    value={autoAssignStrategy}
+                    onChange={(e) => setAutoAssignStrategy(e.target.value as any)}
+                    className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"
+                  >
+                    <option value="round_robin">Round Robin</option>
+                    <option value="least_loaded">Least Active Chats</option>
+                    <option value="specific">Primary / Default Owner</option>
+                  </select>
+                </div>
+              )}
               <label className="flex items-center justify-between rounded-xl border border-slate-200 p-4">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">

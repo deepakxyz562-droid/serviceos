@@ -6,11 +6,27 @@
  */
 
 export interface BgosMetaTemplateButton {
-  type: 'QUICK_REPLY' | 'URL' | 'CALL';
+  type: 'QUICK_REPLY' | 'URL' | 'CALL' | 'COPY_CODE' | 'FLOW' | 'CATALOG' | 'MPM' | 'ORDER_DETAILS';
   text: string;
   url?: string;
   example?: string[];
   phoneNumber?: string;
+  flowId?: string;
+  flowAction?: 'navigate' | 'data_exchange';
+  navigateScreen?: string;
+  couponCode?: string;
+}
+
+export interface BgosMetaTemplateCarouselCard {
+  headerFormat: 'IMAGE' | 'VIDEO';
+  headerMediaUrl: string;
+  bodyText: string;
+  buttons: BgosMetaTemplateButton[];
+}
+
+export interface BgosMetaTemplateLtoConfig {
+  text: string;
+  hasExpiration: boolean;
 }
 
 export interface BgosMetaTemplate {
@@ -20,10 +36,15 @@ export interface BgosMetaTemplate {
   category: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
   language: string;
   status: 'APPROVED' | 'PENDING' | 'REJECTED' | 'DRAFT';
+  templateType?: 'text' | 'image' | 'video' | 'document' | 'carousel' | 'limited_time_offer' | 'catalog' | 'flow' | 'payment';
   headerText?: string;
+  headerMediaUrl?: string;
+  headerMediaType?: string;
   bodyText: string;
   footerText?: string;
   buttons?: BgosMetaTemplateButton[];
+  limitedTimeOffer?: BgosMetaTemplateLtoConfig;
+  carouselCards?: BgosMetaTemplateCarouselCard[];
   variableDescriptions: string[];
   defaultExampleValues: string[];
   serviceTouchpoint: 'booking' | 'reminder' | 'completion' | 'invoice' | 'dispatch' | 'support' | 'marketing';
@@ -620,16 +641,70 @@ export function stripVariablesFromMetaFooter(footerText: string): string {
   return footerText.replace(/\{\{\d+\}\}/g, '').replace(/\s{2,}/g, ' ').trim();
 }
 
+export interface RichMetaTemplateExtras {
+  limitedTimeOffer?: BgosMetaTemplateLtoConfig;
+  carouselCards?: BgosMetaTemplateCarouselCard[];
+  headerMediaHandle?: string;
+  paymentConfigName?: string;
+}
+
+/**
+ * Extract rich template extras (LTO, carousel, payment config) stored inside `tagsJson`
+ * alongside string tags so `CampaignTemplate` needs no schema migration.
+ */
+export function parseRichTemplateExtras(tagsJson?: string | null): RichMetaTemplateExtras {
+  if (!tagsJson) return {};
+  try {
+    const parsed = JSON.parse(tagsJson);
+    if (Array.isArray(parsed)) {
+      const metaEntry = parsed.find(
+        (item) => item && typeof item === 'object' && item.__metaTemplateExtras === true,
+      );
+      if (metaEntry && typeof metaEntry === 'object') {
+        return {
+          limitedTimeOffer: metaEntry.limitedTimeOffer,
+          carouselCards: Array.isArray(metaEntry.carouselCards) ? metaEntry.carouselCards : undefined,
+          headerMediaHandle: typeof metaEntry.headerMediaHandle === 'string' ? metaEntry.headerMediaHandle : undefined,
+          paymentConfigName: typeof metaEntry.paymentConfigName === 'string' ? metaEntry.paymentConfigName : undefined,
+        };
+      }
+    }
+  } catch { /* ignore */ }
+  return {};
+}
+
+export function serializeTemplateTagsWithExtras(
+  baseTags: string[],
+  extras?: RichMetaTemplateExtras,
+): string {
+  const list: unknown[] = [...baseTags];
+  if (
+    extras &&
+    (extras.limitedTimeOffer ||
+      (extras.carouselCards && extras.carouselCards.length > 0) ||
+      extras.headerMediaHandle ||
+      extras.paymentConfigName)
+  ) {
+    list.push({ __metaTemplateExtras: true, ...extras });
+  }
+  return JSON.stringify(list);
+}
+
 /**
  * Build Meta Cloud API template creation/submission payload for Graph `/message_templates`.
+ * Supports standard text/media headers, Limited Time Offer (LTO), Carousel cards,
+ * Meta Flow buttons, Catalog/MPM buttons, Order Details (WhatsApp Pay), and up to 10 buttons.
  */
 export function buildMetaTemplatePayload(
   template: {
     name: string;
     content: string;
     headerText: string | null;
+    headerMediaUrl?: string | null;
+    headerMediaType?: string | null;
     footerText: string | null;
     buttonsJson: string;
+    tagsJson?: string | null;
     templateType: string;
     language: string;
   },
@@ -642,15 +717,84 @@ export function buildMetaTemplatePayload(
     .replace(/^_|_$/g, '')
     .slice(0, 512);
 
+  const normalizedType = String(template.templateType || 'text').toLowerCase();
+  const extras = parseRichTemplateExtras(template.tagsJson);
+
   const payload: Record<string, unknown> = {
     name: cleanName,
     category: metaCategory,
     language: template.language === 'en' ? 'en_US' : template.language,
   };
 
+  const mapButtonPayload = (btn: Record<string, any>) => {
+    const rawType = String(btn.type || 'QUICK_REPLY').toUpperCase();
+    const mappedType =
+      rawType === 'QUICK_REPLY' || rawType === 'quick_reply'
+        ? 'QUICK_REPLY'
+        : rawType;
+
+    let cleanBtnText = stripTemplateEmojis(String(btn.text || ''))
+      .replace(/[*_~`]/g, '')
+      .trim()
+      .slice(0, 25);
+    if (!cleanBtnText) cleanBtnText = mappedType === 'CATALOG' ? 'View catalog' : 'Option';
+
+    const btnPayload: Record<string, unknown> = {
+      type: mappedType,
+      text: cleanBtnText,
+    };
+
+    if (mappedType === 'URL' && btn.url) {
+      btnPayload.url = btn.url;
+      if (/\{\{\d+\}\}/.test(String(btn.url))) {
+        btnPayload.example =
+          Array.isArray(btn.example) && btn.example.length > 0
+            ? btn.example
+            : [String(btn.url).replace(/\{\{\d+\}\}/g, 'sample-business')];
+      }
+    } else if ((mappedType === 'CALL' || mappedType === 'PHONE_NUMBER') && btn.phoneNumber) {
+      btnPayload.type = 'PHONE_NUMBER';
+      btnPayload.phone_number = btn.phoneNumber;
+    } else if (mappedType === 'COPY_CODE') {
+      btnPayload.type = 'COPY_CODE';
+      btnPayload.example = btn.couponCode || (Array.isArray(btn.example) ? btn.example[0] : 'SAVE20');
+    } else if (mappedType === 'FLOW') {
+      btnPayload.type = 'FLOW';
+      if (btn.flowId) btnPayload.flow_id = btn.flowId;
+      btnPayload.flow_action = btn.flowAction || 'navigate';
+      if (btn.navigateScreen) btnPayload.navigate_screen = btn.navigateScreen;
+    } else if (mappedType === 'CATALOG') {
+      btnPayload.type = 'CATALOG';
+    } else if (mappedType === 'MPM') {
+      btnPayload.type = 'MPM';
+    } else if (mappedType === 'ORDER_DETAILS') {
+      btnPayload.type = 'ORDER_DETAILS';
+    }
+
+    return btnPayload;
+  };
+
   const components: Record<string, unknown>[] = [];
 
-  if (template.headerText) {
+  if (normalizedType === 'image' || normalizedType === 'video' || normalizedType === 'document') {
+    const mediaHandle = extras.headerMediaHandle || template.headerMediaUrl || '';
+    const headerComp: Record<string, unknown> = {
+      type: 'HEADER',
+      format: normalizedType.toUpperCase(),
+    };
+    if (mediaHandle) {
+      headerComp.example = { header_handle: [mediaHandle] };
+    }
+    components.push(headerComp);
+  } else if (normalizedType === 'limited_time_offer') {
+    components.push({
+      type: 'LIMITED_TIME_OFFER',
+      limited_time_offer: {
+        text: (extras.limitedTimeOffer?.text || template.headerText || 'Limited time offer!').slice(0, 16),
+        has_expiration: extras.limitedTimeOffer?.hasExpiration !== false,
+      },
+    });
+  } else if (template.headerText) {
     const cleanHeader = stripTemplateEmojis(template.headerText)
       .replace(/[*_~`]/g, '')
       .replace(/\n/g, ' ')
@@ -694,7 +838,29 @@ export function buildMetaTemplatePayload(
     components.push(bodyComp);
   }
 
-  if (template.footerText) {
+  if (normalizedType === 'carousel' && extras.carouselCards && extras.carouselCards.length > 0) {
+    components.push({
+      type: 'CAROUSEL',
+      cards: extras.carouselCards.slice(0, 10).map((card) => ({
+        components: [
+          {
+            type: 'HEADER',
+            format: card.headerFormat || 'IMAGE',
+            ...(card.headerMediaUrl ? { example: { header_handle: [card.headerMediaUrl] } } : {}),
+          },
+          {
+            type: 'BODY',
+            text: stripTemplateEmojis(card.bodyText || '').slice(0, 160),
+          },
+          ...(card.buttons && card.buttons.length > 0
+            ? [{ type: 'BUTTONS', buttons: card.buttons.slice(0, 2).map(mapButtonPayload) }]
+            : []),
+        ],
+      })),
+    });
+  }
+
+  if (template.footerText && normalizedType !== 'limited_time_offer' && normalizedType !== 'carousel') {
     const cleanFooter = stripTemplateEmojis(stripVariablesFromMetaFooter(template.footerText));
     if (cleanFooter) {
       components.push({
@@ -705,46 +871,10 @@ export function buildMetaTemplatePayload(
   }
 
   try {
-    const buttons = JSON.parse(template.buttonsJson) as Array<{
-      type: string;
-      text: string;
-      url?: string;
-      example?: string[];
-      phoneNumber?: string;
-    }>;
+    const buttons = JSON.parse(template.buttonsJson) as Array<Record<string, any>>;
     if (buttons.length > 0) {
-      const metaButtons = buttons.slice(0, 3).map((btn) => {
-        let cleanBtnText = stripTemplateEmojis(btn.text)
-          .replace(/[*_~`]/g, '')
-          .trim()
-          .slice(0, 25);
-
-        if (!cleanBtnText) cleanBtnText = 'Option';
-
-        const btnPayload: Record<string, unknown> = {
-          type: btn.type === 'quick_reply' ? 'QUICK_REPLY' : btn.type.toUpperCase(),
-          text: cleanBtnText,
-        };
-
-        if (btn.type.toUpperCase() === 'URL' && btn.url) {
-          btnPayload.url = btn.url;
-          if (/\{\{\d+\}\}/.test(btn.url)) {
-            const exampleUrls = Array.isArray(btn.example) && btn.example.length > 0
-              ? btn.example
-              : [btn.url.replace(/\{\{\d+\}\}/g, 'sample-business')];
-            btnPayload.example = exampleUrls;
-          }
-        }
-        if (btn.type.toUpperCase() === 'CALL' && btn.phoneNumber) {
-          btnPayload.phone_number = btn.phoneNumber;
-        }
-        if (btn.type.toUpperCase() === 'COPY_CODE') {
-          btnPayload.type = 'COPY_CODE';
-          btnPayload.otp_type = 'ONE_TIME_AUTH_CODE';
-        }
-
-        return btnPayload;
-      });
+      // Meta supports up to 10 mixed buttons (Quick Reply, URL, Phone, Copy Code, Flow, Catalog, MPM)
+      const metaButtons = buttons.slice(0, 10).map(mapButtonPayload);
       components.push({ type: 'BUTTONS', buttons: metaButtons });
     }
   } catch { /* no buttons */ }

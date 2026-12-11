@@ -55,6 +55,8 @@ const TAG_COLOR_MAP: Record<string, string> = {
 export function ConversationDetailPanel({
   conversation: conv,
   customerContext,
+  onToggleAssign,
+  assignBusy,
   onToggleAiHandled,
   onCreateBooking,
   onCreateQuote,
@@ -71,25 +73,44 @@ export function ConversationDetailPanel({
   const [customNotes, setCustomNotes] = useState<Record<string, { text: string; date: string; author: string }[]>>({});
   const [addingNote, setAddingNote] = useState(false);
   const [newNoteInput, setNewNoteInput] = useState('');
+  const [fieldDefs, setFieldDefs] = useState<Array<{ id: string; name: string; type: string }>>([
+    { id: 'source', name: 'Source', type: 'text' },
+    { id: 'interestedIn', name: 'Interested In', type: 'text' },
+    { id: 'preferredDate', name: 'Preferred Date', type: 'text' },
+    { id: 'address', name: 'Address', type: 'text' },
+    { id: 'notes', name: 'Notes', type: 'text' },
+  ]);
 
   // Editable custom fields state per conversation
   const [editingCustomFields, setEditingCustomFields] = useState(false);
-  const [customFieldsStore, setCustomFieldsStore] = useState<
-    Record<
-      string,
-      {
-        source: string;
-        interestedIn: string;
-        preferredDate: string;
-        address: string;
-        notes: string;
-      }
-    >
-  >({});
+  const [customFieldsStore, setCustomFieldsStore] = useState<Record<string, Record<string, string>>>({});
 
   React.useEffect(() => {
     setIsAiHandled(!conv.aiPaused);
   }, [conv.id, conv.aiPaused]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    if (!conv.id || conv.id.startsWith('conv_')) return;
+    fetch(`/api/omnichannel/conversations/${conv.id}/crm`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || cancelled) return;
+        if (Array.isArray(data.tags) && data.tags.length > 0) {
+          setCustomTags((prev) => ({ ...prev, [conv.id]: data.tags }));
+        }
+        if (Array.isArray(data.fieldDefs) && data.fieldDefs.length > 0) {
+          setFieldDefs(data.fieldDefs);
+        }
+        if (data.customFields && typeof data.customFields === 'object') {
+          setCustomFieldsStore((prev) => ({ ...prev, [conv.id]: data.customFields }));
+        }
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [conv.id]);
 
   // Derived or fallback data for Customer 360 Dossier
   const totalSpent = conv.totalSpent ?? 12450;
@@ -145,8 +166,16 @@ export function ConversationDetailPanel({
     const trimmed = newTagInput.trim();
     if (!trimmed) return;
     if (!activeTags.includes(trimmed)) {
-      setCustomTags((prev) => ({ ...prev, [conv.id]: [...activeTags, trimmed] }));
+      const nextTags = [...activeTags, trimmed];
+      setCustomTags((prev) => ({ ...prev, [conv.id]: nextTags }));
       toast.success(`Tag "${trimmed}" added`);
+      if (!conv.id.startsWith('conv_')) {
+        void fetch(`/api/omnichannel/conversations/${conv.id}/crm`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tags: nextTags }),
+        }).catch(() => null);
+      }
     }
     setNewTagInput('');
     setAddingTag(false);
@@ -166,10 +195,7 @@ export function ConversationDetailPanel({
     toast.success('Customer note saved');
   };
 
-  const updateCustomField = (
-    field: 'source' | 'interestedIn' | 'preferredDate' | 'address' | 'notes',
-    value: string
-  ) => {
+  const updateCustomField = (field: string, value: string) => {
     setCustomFieldsStore((prev) => ({
       ...prev,
       [conv.id]: {
@@ -177,6 +203,18 @@ export function ConversationDetailPanel({
         [field]: value,
       },
     }));
+  };
+
+  const handleSaveCustomFields = async () => {
+    setEditingCustomFields(false);
+    toast.success('Custom fields updated');
+    if (!conv.id.startsWith('conv_')) {
+      await fetch(`/api/omnichannel/conversations/${conv.id}/crm`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customFields: activeCustomFields }),
+      }).catch(() => null);
+    }
   };
 
   return (
@@ -228,6 +266,15 @@ export function ConversationDetailPanel({
                       <Badge className="text-[10px] bg-[#E8F8EF] text-[#009F50] hover:bg-[#E8F8EF] border-none font-semibold px-2 py-0.5 rounded-md">
                         {conv.leadStatusBadge || 'New Lead'}
                       </Badge>
+                      <button
+                        type="button"
+                        disabled={assignBusy === conv.id}
+                        onClick={(e) => onToggleAssign(conv, e)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200 hover:border-[#009F50] hover:text-[#009F50] transition-colors"
+                      >
+                        <UserPlus className="size-3" />
+                        <span>{conv.assigneeName ? `Assigned: ${conv.assigneeName}` : 'Assign to me'}</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -389,9 +436,10 @@ export function ConversationDetailPanel({
                   type="button"
                   onClick={() => {
                     if (editingCustomFields) {
-                      toast.success('Custom fields updated');
+                      void handleSaveCustomFields();
+                    } else {
+                      setEditingCustomFields(true);
                     }
-                    setEditingCustomFields((prev) => !prev);
                   }}
                   className="text-xs font-semibold text-[#009F50] hover:underline"
                 >
@@ -401,23 +449,15 @@ export function ConversationDetailPanel({
 
               {editingCustomFields ? (
                 <div className="space-y-2 text-xs">
-                  {(
-                    [
-                      { key: 'source', label: 'Source' },
-                      { key: 'interestedIn', label: 'Interested In' },
-                      { key: 'preferredDate', label: 'Preferred Date' },
-                      { key: 'address', label: 'Address' },
-                      { key: 'notes', label: 'Notes' },
-                    ] as const
-                  ).map((item) => (
-                    <div key={item.key} className="space-y-1">
+                  {fieldDefs.map((item) => (
+                    <div key={item.id} className="space-y-1">
                       <label className="text-[11px] text-slate-500 font-medium">
-                        {item.label}
+                        {item.name}
                       </label>
                       <input
                         type="text"
-                        value={activeCustomFields[item.key]}
-                        onChange={(e) => updateCustomField(item.key, e.target.value)}
+                        value={activeCustomFields[item.id] ?? ''}
+                        onChange={(e) => updateCustomField(item.id, e.target.value)}
                         className="w-full px-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                       />
                     </div>
@@ -425,36 +465,14 @@ export function ConversationDetailPanel({
                 </div>
               ) : (
                 <div className="space-y-2 text-xs">
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="text-slate-500 shrink-0">Source</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                      {activeCustomFields.source}
-                    </span>
-                  </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="text-slate-500 shrink-0">Interested In</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                      {activeCustomFields.interestedIn}
-                    </span>
-                  </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="text-slate-500 shrink-0">Preferred Date</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                      {activeCustomFields.preferredDate}
-                    </span>
-                  </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="text-slate-500 shrink-0">Address</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                      {activeCustomFields.address}
-                    </span>
-                  </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="text-slate-500 shrink-0">Notes</span>
-                    <span className="font-medium text-slate-700 dark:text-slate-300 text-right leading-snug max-w-[165px]">
-                      {activeCustomFields.notes}
-                    </span>
-                  </div>
+                  {fieldDefs.map((item) => (
+                    <div key={item.id} className="flex items-start justify-between gap-3">
+                      <span className="text-slate-500 shrink-0">{item.name}</span>
+                      <span className="font-semibold text-slate-800 dark:text-slate-200 text-right max-w-[165px] leading-snug">
+                        {activeCustomFields[item.id] || '—'}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

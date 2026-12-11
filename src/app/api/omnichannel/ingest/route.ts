@@ -132,6 +132,18 @@ export async function POST(request: NextRequest) {
       })
     }
 
+    // ── Step 2b: Auto-assign inbound chat if configured ──
+    if (tenantId) {
+      const { resolveAndApplyChatAutoAssignment } = await import('@/lib/inbox-auto-assign');
+      await resolveAndApplyChatAutoAssignment({
+        tenantId,
+        workspaceId,
+        conversationId: conversation.conversationId,
+        channel,
+        messageText: message || undefined,
+      }).catch(() => null);
+    }
+
     // ── Step 3: Check channel config for autoCreateLead ──
     let lead: Awaited<ReturnType<typeof db.lead.create>> | null = null
     let autoLeadCreated = false

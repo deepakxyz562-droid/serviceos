@@ -50,7 +50,9 @@ import {
   buildMetaTemplateSendPayload,
   formatBgosMetaTemplateBody,
   hasDynamicUrlButton,
+  parseRichTemplateExtras,
   type BgosMetaTemplate,
+  type BgosMetaTemplateButton,
 } from '@/lib/bgos-meta-templates';
 
 export function BgosMetaTemplatesWorkstation() {
@@ -80,8 +82,15 @@ export function BgosMetaTemplatesWorkstation() {
   const [newTemplateName, setNewTemplateName] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newCategory, setNewCategory] = useState<'UTILITY' | 'MARKETING'>('UTILITY');
+  const [newTemplateType, setNewTemplateType] = useState<NonNullable<BgosMetaTemplate['templateType']>>('text');
+  const [newHeaderText, setNewHeaderText] = useState('');
+  const [newHeaderMediaUrl, setNewHeaderMediaUrl] = useState('');
+  const [newLtoText, setNewLtoText] = useState('Limited time offer');
   const [newBodyText, setNewBodyText] = useState('');
   const [newFooterText, setNewFooterText] = useState('BGOS');
+  const [newButtons, setNewButtons] = useState<BgosMetaTemplateButton[]>([]);
+  const [newCarouselCardBody, setNewCarouselCardBody] = useState('');
+  const [newCarouselCardImg, setNewCarouselCardImg] = useState('');
   const [creatingTemplate, setCreatingTemplate] = useState(false);
 
   // Reset variable test values whenever selected template changes
@@ -164,6 +173,7 @@ export function BgosMetaTemplatesWorkstation() {
               }
             } catch { /* keep canonical buttons */ }
           }
+          const extras = parseRichTemplateExtras(t.tagsJson);
           return {
             ...(canonical || {}),
             name: t.name,
@@ -175,9 +185,15 @@ export function BgosMetaTemplatesWorkstation() {
               : canonical?.category || 'UTILITY') as BgosMetaTemplate['category'],
             language: t.language || canonical?.language || 'en_US',
             status: resolvedStatus,
+            templateType: (t.templateType || canonical?.templateType || 'text') as BgosMetaTemplate['templateType'],
+            headerText: t.headerText || canonical?.headerText,
+            headerMediaUrl: t.headerMediaUrl || canonical?.headerMediaUrl,
+            headerMediaType: t.headerMediaType || canonical?.headerMediaType,
             bodyText: t.content || t.bodyText || canonical?.bodyText || '',
             footerText: t.footerText || canonical?.footerText,
             buttons: parsedButtons,
+            limitedTimeOffer: extras.limitedTimeOffer || canonical?.limitedTimeOffer,
+            carouselCards: extras.carouselCards || canonical?.carouselCards,
             variableDescriptions: canonical?.variableDescriptions || [],
             defaultExampleValues: canonical?.defaultExampleValues || [],
             serviceTouchpoint: canonical?.serviceTouchpoint || 'marketing',
@@ -323,17 +339,48 @@ export function BgosMetaTemplatesWorkstation() {
     setCreatingTemplate(true);
 
     try {
+      const sanitizedButtons = newButtons
+        .slice(0, 10)
+        .filter((b) => b.text?.trim())
+        .map((b) => ({
+          ...b,
+          text: b.text.trim(),
+          ...(b.url ? { url: b.url.trim() } : {}),
+          ...(b.phoneNumber ? { phoneNumber: b.phoneNumber.trim() } : {}),
+          ...(b.flowId ? { flowId: b.flowId.trim() } : {}),
+          ...(b.couponCode ? { couponCode: b.couponCode.trim() } : {}),
+        }));
       const res = await authFetch('/api/whatsapp/templates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'create',
           name: cleanName,
+          description: newDisplayName.trim() || undefined,
           category: newCategory,
           metaCategory: newCategory,
+          templateType: newTemplateType,
           language: 'en_US',
+          headerText: newHeaderText.trim() || undefined,
+          headerMediaUrl: newHeaderMediaUrl.trim() || undefined,
+          limitedTimeOffer:
+            newTemplateType === 'limited_time_offer'
+              ? { text: newLtoText.trim() || 'Limited time offer', hasExpiration: true }
+              : undefined,
+          carouselCards:
+            newTemplateType === 'carousel' && newCarouselCardBody.trim()
+              ? [
+                  {
+                    headerFormat: 'IMAGE',
+                    headerMediaUrl: newCarouselCardImg.trim(),
+                    bodyText: newCarouselCardBody.trim(),
+                    buttons: sanitizedButtons.slice(0, 2),
+                  },
+                ]
+              : undefined,
           bodyText: newBodyText.trim(),
           footerText: newFooterText.trim() || undefined,
+          buttons: sanitizedButtons,
           submitToMeta: true,
         }),
       });
@@ -360,10 +407,14 @@ export function BgosMetaTemplatesWorkstation() {
         name: cleanName,
         displayName: newDisplayName.trim() || cleanName,
         category: newCategory,
+        templateType: newTemplateType,
         language: 'en_US',
         status: resolvedStatus,
+        headerText: newHeaderText.trim() || undefined,
+        headerMediaUrl: newHeaderMediaUrl.trim() || undefined,
         bodyText: newBodyText.trim(),
         footerText: newFooterText.trim() || undefined,
+        buttons: sanitizedButtons,
         variableDescriptions: Array.from({ length: uniqueCount }, (_, i) => `Variable ${i + 1}`),
         defaultExampleValues: Array.from({ length: uniqueCount }, (_, i) => `Sample ${i + 1}`),
         serviceTouchpoint: 'marketing',
@@ -374,7 +425,12 @@ export function BgosMetaTemplatesWorkstation() {
       setCreateModalOpen(false);
       setNewTemplateName('');
       setNewDisplayName('');
+      setNewHeaderText('');
+      setNewHeaderMediaUrl('');
       setNewBodyText('');
+      setNewButtons([]);
+      setNewCarouselCardBody('');
+      setNewCarouselCardImg('');
       toast.success(data?.message || `Template "${cleanName}" saved (${resolvedStatus})`);
       void loadTemplateStatus(false);
     } catch {
@@ -812,7 +868,7 @@ export function BgosMetaTemplatesWorkstation() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-2 text-xs">
+          <div className="space-y-3 py-2 text-xs max-h-[68vh] overflow-y-auto pr-1">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs font-semibold">Template Key *</Label>
@@ -835,18 +891,95 @@ export function BgosMetaTemplatesWorkstation() {
               </div>
             </div>
 
-            <div>
-              <Label className="text-xs font-semibold">Meta Category *</Label>
-              <Select value={newCategory} onValueChange={(val: any) => setNewCategory(val)}>
-                <SelectTrigger className="mt-1 h-9 rounded-xl text-xs">
-                  <SelectValue placeholder="Select Category" />
-                </SelectTrigger>
-                <SelectContent className="rounded-xl text-xs">
-                  <SelectItem value="UTILITY">UTILITY (Booking, Order, Customer Service)</SelectItem>
-                  <SelectItem value="MARKETING">MARKETING (Promotions, Seasonal, Re-engagement)</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs font-semibold">Meta Category *</Label>
+                <Select value={newCategory} onValueChange={(val: any) => setNewCategory(val)}>
+                  <SelectTrigger className="mt-1 h-9 rounded-xl text-xs">
+                    <SelectValue placeholder="Select Category" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl text-xs">
+                    <SelectItem value="UTILITY">UTILITY (Booking, Order, Service)</SelectItem>
+                    <SelectItem value="MARKETING">MARKETING (Promo, LTO, Carousel)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <Label className="text-xs font-semibold">Template Format</Label>
+                <Select value={newTemplateType} onValueChange={(val: any) => setNewTemplateType(val)}>
+                  <SelectTrigger className="mt-1 h-9 rounded-xl text-xs">
+                    <SelectValue placeholder="Select Format" />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl text-xs">
+                    <SelectItem value="text">Standard Text Header</SelectItem>
+                    <SelectItem value="image">Image Header</SelectItem>
+                    <SelectItem value="video">Video Header</SelectItem>
+                    <SelectItem value="document">Document (PDF) Header</SelectItem>
+                    <SelectItem value="limited_time_offer">Limited Time Offer (LTO)</SelectItem>
+                    <SelectItem value="carousel">Multi-Card Carousel</SelectItem>
+                    <SelectItem value="catalog">Products / Catalog</SelectItem>
+                    <SelectItem value="flow">WhatsApp Form (Meta Flow)</SelectItem>
+                    <SelectItem value="payment">WhatsApp Pay (Order Details)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
+
+            {newTemplateType === 'text' && (
+              <div>
+                <Label className="text-xs font-semibold">Header Text (Optional)</Label>
+                <Input
+                  value={newHeaderText}
+                  onChange={(e) => setNewHeaderText(e.target.value)}
+                  placeholder="Optional title (max 60 chars)"
+                  className="mt-1 h-9 rounded-xl text-xs"
+                />
+              </div>
+            )}
+
+            {(newTemplateType === 'image' || newTemplateType === 'video' || newTemplateType === 'document') && (
+              <div>
+                <Label className="text-xs font-semibold">Sample Header Media URL / Handle</Label>
+                <Input
+                  value={newHeaderMediaUrl}
+                  onChange={(e) => setNewHeaderMediaUrl(e.target.value)}
+                  placeholder="https://... (media handle or public asset URL)"
+                  className="mt-1 h-9 rounded-xl text-xs"
+                />
+              </div>
+            )}
+
+            {newTemplateType === 'limited_time_offer' && (
+              <div>
+                <Label className="text-xs font-semibold">Offer Headline (LTO Badge, max 16 chars)</Label>
+                <Input
+                  value={newLtoText}
+                  onChange={(e) => setNewLtoText(e.target.value)}
+                  maxLength={16}
+                  placeholder="Flash Sale 20%"
+                  className="mt-1 h-9 rounded-xl text-xs"
+                />
+              </div>
+            )}
+
+            {newTemplateType === 'carousel' && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2 bg-slate-50/70 dark:bg-slate-800/40">
+                <Label className="text-xs font-semibold">First Carousel Card</Label>
+                <Input
+                  value={newCarouselCardImg}
+                  onChange={(e) => setNewCarouselCardImg(e.target.value)}
+                  placeholder="Card image URL / media handle"
+                  className="h-8 rounded-xl text-xs"
+                />
+                <Input
+                  value={newCarouselCardBody}
+                  onChange={(e) => setNewCarouselCardBody(e.target.value)}
+                  placeholder="Card description text (max 160 chars)"
+                  className="h-8 rounded-xl text-xs"
+                />
+              </div>
+            )}
 
             <div>
               <div className="flex items-center justify-between">
@@ -862,14 +995,138 @@ export function BgosMetaTemplatesWorkstation() {
               />
             </div>
 
-            <div>
-              <Label className="text-xs font-semibold">Footer Text (Optional)</Label>
-              <Input
-                value={newFooterText}
-                onChange={(e) => setNewFooterText(e.target.value)}
-                placeholder="BGOS"
-                className="mt-1 h-9 rounded-xl text-xs"
-              />
+            {newTemplateType !== 'limited_time_offer' && newTemplateType !== 'carousel' && (
+              <div>
+                <Label className="text-xs font-semibold">Footer Text (Optional)</Label>
+                <Input
+                  value={newFooterText}
+                  onChange={(e) => setNewFooterText(e.target.value)}
+                  placeholder="BGOS"
+                  className="mt-1 h-9 rounded-xl text-xs"
+                />
+              </div>
+            )}
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold">Interactive Buttons ({newButtons.length}/10)</Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={newButtons.length >= 10}
+                  onClick={() =>
+                    setNewButtons((prev) => [
+                      ...prev,
+                      { type: 'QUICK_REPLY', text: `Option ${prev.length + 1}` },
+                    ])
+                  }
+                  className="h-7 rounded-lg text-[11px] px-2"
+                >
+                  <Plus className="size-3 mr-1" /> Add Button
+                </Button>
+              </div>
+
+              {newButtons.map((btn, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                  <div className="col-span-4">
+                    <Select
+                      value={btn.type}
+                      onValueChange={(val: any) =>
+                        setNewButtons((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, type: val } : item)),
+                        )
+                      }
+                    >
+                      <SelectTrigger className="h-8 rounded-lg text-[11px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="text-xs">
+                        <SelectItem value="QUICK_REPLY">Quick Reply</SelectItem>
+                        <SelectItem value="URL">Visit URL</SelectItem>
+                        <SelectItem value="CALL">Call Phone</SelectItem>
+                        <SelectItem value="COPY_CODE">Copy Code</SelectItem>
+                        <SelectItem value="FLOW">WhatsApp Flow</SelectItem>
+                        <SelectItem value="CATALOG">View Catalog</SelectItem>
+                        <SelectItem value="ORDER_DETAILS">WhatsApp Pay</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="col-span-4">
+                    <Input
+                      value={btn.text}
+                      onChange={(e) =>
+                        setNewButtons((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, text: e.target.value } : item)),
+                        )
+                      }
+                      placeholder="Button label"
+                      className="h-8 rounded-lg text-[11px]"
+                    />
+                  </div>
+                  <div className="col-span-3">
+                    {btn.type === 'URL' && (
+                      <Input
+                        value={btn.url || ''}
+                        onChange={(e) =>
+                          setNewButtons((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, url: e.target.value } : item)),
+                          )
+                        }
+                        placeholder="https://..."
+                        className="h-8 rounded-lg text-[11px]"
+                      />
+                    )}
+                    {btn.type === 'CALL' && (
+                      <Input
+                        value={btn.phoneNumber || ''}
+                        onChange={(e) =>
+                          setNewButtons((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, phoneNumber: e.target.value } : item)),
+                          )
+                        }
+                        placeholder="+91..."
+                        className="h-8 rounded-lg text-[11px]"
+                      />
+                    )}
+                    {btn.type === 'COPY_CODE' && (
+                      <Input
+                        value={btn.couponCode || ''}
+                        onChange={(e) =>
+                          setNewButtons((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, couponCode: e.target.value } : item)),
+                          )
+                        }
+                        placeholder="SAVE20"
+                        className="h-8 rounded-lg text-[11px]"
+                      />
+                    )}
+                    {btn.type === 'FLOW' && (
+                      <Input
+                        value={btn.flowId || ''}
+                        onChange={(e) =>
+                          setNewButtons((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, flowId: e.target.value } : item)),
+                          )
+                        }
+                        placeholder="Flow ID"
+                        className="h-8 rounded-lg text-[11px]"
+                      />
+                    )}
+                  </div>
+                  <div className="col-span-1 flex justify-end">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setNewButtons((prev) => prev.filter((_, i) => i !== idx))}
+                      className="h-8 w-7 p-0 text-slate-400 hover:text-red-500"
+                    >
+                      ×
+                    </Button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 

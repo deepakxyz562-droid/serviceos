@@ -7,6 +7,7 @@ import { resolveWhatsAppConfig } from '@/lib/whatsapp-config';
 import {
   buildMetaTemplatePayload,
   stripVariablesFromMetaFooter,
+  serializeTemplateTagsWithExtras,
 } from '@/lib/bgos-meta-templates';
 
 const WHATSAPP_API_BASE = 'https://graph.facebook.com/v25.0';
@@ -144,13 +145,39 @@ export async function POST(request: NextRequest) {
           ? 'auth'
           : 'general';
       const language = String(body.language || 'en_US').trim() || 'en_US';
+      const validTypes = new Set([
+        'text',
+        'image',
+        'video',
+        'document',
+        'carousel',
+        'limited_time_offer',
+        'catalog',
+        'flow',
+        'payment',
+      ]);
+      const rawType = String(body.templateType || 'text').trim().toLowerCase();
+      const templateType = validTypes.has(rawType) ? rawType : 'text';
       const headerText = typeof body.headerText === 'string' && body.headerText.trim() ? body.headerText.trim() : null;
+      const headerMediaUrl =
+        typeof body.headerMediaUrl === 'string' && body.headerMediaUrl.trim() ? body.headerMediaUrl.trim() : null;
+      const headerMediaType =
+        typeof body.headerMediaType === 'string' && body.headerMediaType.trim() ? body.headerMediaType.trim() : null;
       const rawFooter = typeof body.footerText === 'string' && body.footerText.trim()
         ? stripVariablesFromMetaFooter(body.footerText.trim())
         : null;
       const footerText = rawFooter || null;
-      const buttons = Array.isArray(body.buttons) ? body.buttons : [];
+      const buttons = Array.isArray(body.buttons) ? body.buttons.slice(0, 10) : [];
       const buttonsJson = JSON.stringify(buttons);
+      const tagsJson = serializeTemplateTagsWithExtras(
+        [metaCategory.toLowerCase(), businessCategory, templateType],
+        {
+          limitedTimeOffer: body.limitedTimeOffer && typeof body.limitedTimeOffer === 'object' ? body.limitedTimeOffer : undefined,
+          carouselCards: Array.isArray(body.carouselCards) ? body.carouselCards.slice(0, 10) : undefined,
+          headerMediaHandle: typeof body.headerMediaHandle === 'string' ? body.headerMediaHandle : undefined,
+          paymentConfigName: typeof body.paymentConfigName === 'string' ? body.paymentConfigName : undefined,
+        },
+      );
       const detectedVars = detectVariablesFromContent(rawBodyText, headerText, footerText);
 
       const existing = await db.campaignTemplate.findFirst({
@@ -165,10 +192,13 @@ export async function POST(request: NextRequest) {
               content: rawBodyText,
               variablesJson: JSON.stringify(detectedVars),
               language,
+              templateType,
               headerText,
+              headerMediaUrl,
+              headerMediaType,
               footerText,
               buttonsJson,
-              tagsJson: JSON.stringify([metaCategory.toLowerCase(), businessCategory]),
+              tagsJson,
               isApproved: false,
               status: 'draft',
             },
@@ -184,12 +214,14 @@ export async function POST(request: NextRequest) {
               tenantId,
               workspaceId: user.workspaceId || null,
               language,
-              templateType: 'text',
+              templateType,
               headerText,
+              headerMediaUrl,
+              headerMediaType,
               footerText,
               buttonsJson,
               status: 'draft',
-              tagsJson: JSON.stringify([metaCategory.toLowerCase(), businessCategory]),
+              tagsJson,
             },
           });
 
