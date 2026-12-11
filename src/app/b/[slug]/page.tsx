@@ -56,6 +56,8 @@ export async function generateMetadata({
     host.includes('bgos.site') ||
     host.startsWith('bgos.') ||
     host.includes('.bgos.');
+  const isPreview =
+    getFirstString((resolvedSearch as Record<string, string | string[] | undefined>)?.preview) === '1';
   const forceView = resolveForceView(resolvedSearch);
   const profile = await getBgosPublicBusinessProfile(slug);
   const decision = shouldRenderBgosCardHost({
@@ -64,7 +66,7 @@ export async function generateMetadata({
     forceView,
   });
 
-  if (!isBgosHost && decision.action === 'redirect_marketplace') {
+  if (!isPreview && !isBgosHost && decision.action === 'redirect_marketplace') {
     const canonical = await getCanonicalUrlBySlug(slug);
     return {
       robots: { index: false, follow: false },
@@ -170,6 +172,8 @@ export default async function ShortBusinessUrlPage({
     host.includes('bgos.site') ||
     host.startsWith('bgos.') ||
     host.includes('.bgos.');
+  const isPreview =
+    getFirstString((resolvedSearch as Record<string, string | string[] | undefined>)?.preview) === '1';
   const forceView = resolveForceView(resolvedSearch);
   const profile = await getBgosPublicBusinessProfile(slug);
   const decision = shouldRenderBgosCardHost({
@@ -178,14 +182,14 @@ export default async function ShortBusinessUrlPage({
     forceView,
   });
 
-  if (!isBgosHost && decision.action === 'redirect_marketplace') {
+  if (!isPreview && !isBgosHost && decision.action === 'redirect_marketplace') {
     const canonical = await getCanonicalUrlBySlug(slug);
     if (canonical) {
       permanentRedirect(canonical);
     }
   }
 
-  if (!isBgosHost && decision.action === 'redirect_bgos_host') {
+  if (!isPreview && !isBgosHost && decision.action === 'redirect_bgos_host') {
     if (profile) {
       permanentRedirect(getBgosPublicCanonicalUrl(profile.slug));
     }

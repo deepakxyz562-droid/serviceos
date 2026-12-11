@@ -190,6 +190,7 @@ export function BgosBusinessPageStudio() {
   const [theme, setTheme] = useState<BgosPageTheme>('classic');
   const [websiteTemplate, setWebsiteTemplate] = useState<string>('original');
   const [previewMode, setPreviewMode] = useState<'computer' | 'phone'>('computer');
+  const [previewNonce, setPreviewNonce] = useState(0);
   const [savingWebsiteTpl, setSavingWebsiteTpl] = useState(false);
   const [wallpaper, setWallpaper] = useState<BgosPageWallpaper>('default');
   const [buttonStyle, setButtonStyle] = useState<BgosButtonStyle>('rounded');
@@ -298,10 +299,20 @@ export function BgosBusinessPageStudio() {
     }
   }, [tab, analyticsDays, loadAnalytics]);
 
+  const resolvedSlug = useMemo(
+    () => (publicSlug || workspace?.publicSlug || '').trim(),
+    [publicSlug, workspace?.publicSlug],
+  );
+
   const liveUrl = useMemo(() => {
-    const slug = (publicSlug || workspace?.publicSlug || 'your-business').trim();
+    const slug = resolvedSlug || 'your-business';
     return `https://${slug}.bgos.site`;
-  }, [publicSlug, workspace?.publicSlug]);
+  }, [resolvedSlug]);
+
+  const iframePreviewUrl = useMemo(() => {
+    if (!resolvedSlug) return null;
+    return `/b/${encodeURIComponent(resolvedSlug)}?preview=1`;
+  }, [resolvedSlug]);
 
   useEffect(() => {
     if (!liveUrl) return;
@@ -370,6 +381,7 @@ export function BgosBusinessPageStudio() {
       toast.success('Business Page updated and published!');
       setSlugCheckMsg(null);
       await loadWorkspace();
+      setPreviewNonce((n) => n + 1);
     } catch (err: any) {
       toast.error(err?.message || 'Save failed');
     } finally {
@@ -890,6 +902,7 @@ export function BgosBusinessPageStudio() {
                               }),
                             });
                             toast.success(`Website template set to ${tpl.name}`);
+                            setPreviewNonce((n) => n + 1);
                           } catch {
                             toast.error('Could not save website template');
                           } finally {
@@ -1328,16 +1341,33 @@ export function BgosBusinessPageStudio() {
               <div className="overflow-hidden rounded-xl border border-border bg-white shadow-sm">
                 <div className="flex items-center justify-between border-b bg-slate-100 px-3 py-1.5 text-[10.5px] font-mono text-slate-600">
                   <span className="truncate">{liveUrl}</span>
-                  <a href={liveUrl} target="_blank" rel="noopener noreferrer" className="font-sans font-bold text-[#009F50] hover:underline shrink-0 ml-2">
-                    Open ↗
-                  </a>
+                  <div className="flex items-center gap-2 shrink-0 ml-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewNonce((n) => n + 1)}
+                      title="Refresh preview"
+                      className="text-slate-500 hover:text-slate-900 transition-colors"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                    </button>
+                    <a href={liveUrl} target="_blank" rel="noopener noreferrer" className="font-sans font-bold text-[#009F50] hover:underline">
+                      Open ↗
+                    </a>
+                  </div>
                 </div>
-                <iframe
-                  key={`${liveUrl}-${websiteTemplate}`}
-                  title="Website Live Preview"
-                  src={liveUrl}
-                  className="h-[460px] w-full border-0"
-                />
+                {iframePreviewUrl ? (
+                  <iframe
+                    key={`${iframePreviewUrl}-${websiteTemplate}-${previewNonce}`}
+                    title="Website Live Preview"
+                    src={iframePreviewUrl}
+                    className="h-[460px] w-full border-0"
+                  />
+                ) : (
+                  <div className="flex h-[460px] flex-col items-center justify-center p-6 text-center text-xs text-slate-500">
+                    <Globe className="h-8 w-8 text-slate-300 mb-2" />
+                    <p className="font-semibold text-slate-700">Set your subdomain slug and click Save Changes to load the live preview.</p>
+                  </div>
+                )}
               </div>
             ) : (
             <div

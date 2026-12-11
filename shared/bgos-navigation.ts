@@ -9,10 +9,9 @@ export const BGOS_NAVIGATION = [
     ],
   },
   {
-    title: 'AI & Calls',
+    title: 'AI',
     items: [
       { view: 'agentStudio', label: 'AI Assistant', iconName: 'Bot' },
-      { view: 'callTracker', label: 'Call Tracker & Leads', iconName: 'PhoneCall' },
     ],
   },
   {
@@ -40,15 +39,14 @@ const allowed = new Set<string>([
   'contacts', 'formSubmissions', 'booking', 'calendar', 'meetingTypes', 'appointmentTypes',
   'creatorProfile', 'creatorOffers', 'canvas', 'notifications', 'activityLogs', 'helpAdmin',
   'socialAccounts', 'postComposer', 'postsList', 'socialAnalytics', 'emailProviders',
-  'aiCallHistory', 'aiAgents', 'workflows', 'formsAnalytics', 'leadDiscovery', 'employees',
-  'liveChat', 'billing', 'aiReceptionist', 'callLogs',
+  'aiAgents', 'workflows', 'formsAnalytics', 'leadDiscovery', 'employees',
+  'liveChat', 'billing',
 ]);
 
 export function bgosView(view: string): string {
   if (view === 'workflowAutomations') return 'workflows';
-  if (view === 'chatbotBuilder') return 'agentStudio';
-  if (view === 'formsDashboard' || view === 'campaigns') return 'dashboard';
-  if (view === 'aiReceptionist' || view === 'callLogs') return 'callTracker';
+  if (view === 'chatbotBuilder' || view === 'aiReceptionist' || view === 'aiCallHistory' || view === 'aiAgents') return 'agentStudio';
+  if (view === 'formsDashboard' || view === 'campaigns' || view === 'callTracker' || view === 'callLogs') return 'dashboard';
   return allowed.has(view) ? view : 'dashboard';
 }
 
@@ -57,7 +55,7 @@ export function bgosNavigationView(view: string): string {
   if (view === 'formSubmissions') return 'formBuilder';
   if (['booking', 'calendar', 'meetingTypes', 'appointmentTypes'].includes(view)) return 'scheduling';
   if (['socialAccounts', 'postComposer', 'postsList', 'socialAnalytics', 'reviews', 'gbpAI'].includes(view)) return 'socialMedia';
-  if (['aiCallHistory', 'aiAgents', 'aiReceptionist', 'callLogs'].includes(view)) return 'callTracker';
+  if (['aiCallHistory', 'aiAgents', 'aiReceptionist', 'chatbotBuilder'].includes(view)) return 'agentStudio';
   if (view === 'creatorOffers') return 'creatorProfile';
   if (view === 'employees' || view === 'billing') return 'settings';
   if (view === 'liveChat') return 'omnichannel';

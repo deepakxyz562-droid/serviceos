@@ -1138,8 +1138,8 @@ const DEMO_SOURCE_BREAKDOWN = [
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  toast.success('Initiating AI Assistant Test Call');
-                  setCurrentView('aiReceptionist');
+                  toast.success('Opening AI Assistant Studio');
+                  setCurrentView('agentStudio');
                 }}
                 className="h-6 text-[11px] font-bold px-2 rounded-lg border-teal-200 text-teal-600 hover:bg-teal-50"
               >
@@ -1391,7 +1391,7 @@ const DEMO_SOURCE_BREAKDOWN = [
         {/* Action 6: Test Phone Agent */}
         <button
           type="button"
-          onClick={() => setCurrentView('aiReceptionist')}
+          onClick={() => setCurrentView('agentStudio')}
           className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-emerald-300 hover:shadow-xs transition-all text-left flex items-start justify-between group"
         >
           <div className="space-y-1 min-w-0">

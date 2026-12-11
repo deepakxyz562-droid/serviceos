@@ -13,7 +13,7 @@ describe('BGOS product boundaries', () => {
   it('has one entry per feature and no BOS operations', () => {
     const views = BGOS_NAVIGATION.flatMap(s => s.items.map(i => i.view));
     expect(new Set(views).size).toBe(views.length);
-    for (const view of ['commerce','invoices','inventory','pos','jobs','expenses']) {
+    for (const view of ['commerce','invoices','inventory','pos','jobs','expenses','callTracker']) {
       expect(views).not.toContain(view);
       expect(bgosView(view)).toBe('dashboard');
     }
@@ -21,8 +21,8 @@ describe('BGOS product boundaries', () => {
     expect(bgosView('canvas')).toBe('canvas');
   });
   it('groups existing child screens under one canonical feature', () => {
-    for (const [child, parent] of [['contacts', 'leads'], ['formSubmissions', 'formBuilder'], ['postsList', 'socialMedia'], ['socialAccounts', 'socialMedia'], ['aiCallHistory', 'callTracker'], ['calendar', 'scheduling'], ['employees', 'settings'], ['liveChat', 'omnichannel']]) {
-      expect(bgosView(child)).toBe(child);
+    for (const [child, parent] of [['contacts', 'leads'], ['formSubmissions', 'formBuilder'], ['postsList', 'socialMedia'], ['socialAccounts', 'socialMedia'], ['aiReceptionist', 'agentStudio'], ['calendar', 'scheduling'], ['employees', 'settings'], ['liveChat', 'omnichannel']]) {
+      expect(bgosView(child)).toBe(child === 'aiReceptionist' ? 'agentStudio' : child);
       expect(bgosNavigationView(child)).toBe(parent);
     }
     expect(bgosView('salesPipeline')).toBe('dashboard');
