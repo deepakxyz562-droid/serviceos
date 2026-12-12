@@ -191,7 +191,7 @@ async function scanMapsPoint(
       Authorization: `Basic ${Buffer.from(`${login}:${password}`).toString('base64')}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify([{ keyword, location_coordinate: locationCoord, language_code: 'en', depth: 20, search_places: false }]),
+    body: JSON.stringify([{ keyword, location_coordinate: locationCoord, language_code: 'en', depth: 60, search_places: false }]),
     signal: AbortSignal.timeout(45000),
   });
   if (!response.ok) throw new Error(`Rank provider HTTP ${response.status}`);
@@ -217,7 +217,7 @@ async function scanMapsPoint(
       address: typeof item?.address === 'string' ? item.address : null,
     }));
   return {
-    rank: Number.isInteger(rankRaw) && rankRaw > 0 && rankRaw <= 20 ? rankRaw : null,
+    rank: Number.isInteger(rankRaw) && rankRaw > 0 && rankRaw <= 60 ? rankRaw : null,
     cost: Number(task.cost) || 0,
     topCompetitorName: typeof top?.title === 'string' ? top.title : null,
     topCompetitorRating: typeof top?.rating?.value === 'number' ? top.rating.value : null,

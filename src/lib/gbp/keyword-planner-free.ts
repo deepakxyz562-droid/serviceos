@@ -147,43 +147,69 @@ export async function fetchGoogleAutocompleteSuggestions(
   return out.slice(0, 15);
 }
 
-async function searchPlacesForKeyword(params: {
+type PlacesSearchItem = {
+  id?: string;
+  name?: string;
+  rating?: number;
+  userRatingCount?: number;
+  websiteUri?: string;
+  primaryTypeDisplayName?: string;
+  address?: string;
+};
+
+async function runPlacesSearchRequest(params: {
   apiKey: string;
   keyword: string;
   regionCode: string;
   centerLat?: number;
   centerLng?: number;
   radiusMeters?: number;
-  maxResultCount?: number;
-}): Promise<
-  Array<{
-    id?: string;
-    name?: string;
-    rating?: number;
-    userRatingCount?: number;
-    websiteUri?: string;
-    primaryTypeDisplayName?: string;
-    address?: string;
-  }>
-> {
+  useRestriction?: boolean;
+  pageSize?: number;
+  pageToken?: string;
+}): Promise<{ places: PlacesSearchItem[]; nextPageToken?: string }> {
+  const pageSize = Math.min(20, Math.max(1, params.pageSize ?? 20));
   const body: Record<string, unknown> = {
     textQuery: params.keyword,
-    maxResultCount: params.maxResultCount ?? 10,
+    pageSize,
     regionCode: params.regionCode,
   };
-  if (
+  const hasCoords =
     typeof params.centerLat === 'number' &&
     typeof params.centerLng === 'number' &&
     Number.isFinite(params.centerLat) &&
     Number.isFinite(params.centerLng) &&
-    !(params.centerLat === 0 && params.centerLng === 0)
-  ) {
-    body.locationBias = {
-      circle: {
-        center: { latitude: params.centerLat, longitude: params.centerLng },
-        radius: params.radiusMeters ?? 5000,
-      },
-    };
+    !(params.centerLat === 0 && params.centerLng === 0);
+
+  if (hasCoords && params.centerLat != null && params.centerLng != null) {
+    const radiusM = Math.max(500, params.radiusMeters ?? 2500);
+    if (params.useRestriction) {
+      const halfKm = radiusM / 1000;
+      const dLat = halfKm / 111.32;
+      const dLng = halfKm / (111.32 * Math.max(0.2, Math.cos((params.centerLat * Math.PI) / 180)));
+      body.locationRestriction = {
+        rectangle: {
+          low: {
+            latitude: Number((params.centerLat - dLat).toFixed(6)),
+            longitude: Number((params.centerLng - dLng).toFixed(6)),
+          },
+          high: {
+            latitude: Number((params.centerLat + dLat).toFixed(6)),
+            longitude: Number((params.centerLng + dLng).toFixed(6)),
+          },
+        },
+      };
+    } else {
+      body.locationBias = {
+        circle: {
+          center: { latitude: params.centerLat, longitude: params.centerLng },
+          radius: radiusM,
+        },
+      };
+    }
+  }
+  if (params.pageToken) {
+    body.pageToken = params.pageToken;
   }
 
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
@@ -192,24 +218,92 @@ async function searchPlacesForKeyword(params: {
       'Content-Type': 'application/json',
       'X-Goog-Api-Key': params.apiKey,
       'X-Goog-FieldMask':
-        'places.id,places.displayName,places.rating,places.userRatingCount,places.websiteUri,places.primaryTypeDisplayName,places.shortFormattedAddress',
+        'places.id,places.displayName,places.rating,places.userRatingCount,places.websiteUri,places.primaryTypeDisplayName,places.shortFormattedAddress,nextPageToken',
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) return [];
-  const data = (await res.json().catch(() => ({}))) as { places?: any[] };
+  if (!res.ok) return { places: [] };
+  const data = (await res.json().catch(() => ({}))) as { places?: any[]; nextPageToken?: string };
   const list = Array.isArray(data.places) ? data.places : [];
-  return list.map((p) => ({
-    id: typeof p?.id === 'string' ? p.id : undefined,
-    name: typeof p?.displayName?.text === 'string' ? p.displayName.text : undefined,
-    rating: typeof p?.rating === 'number' ? p.rating : undefined,
-    userRatingCount: typeof p?.userRatingCount === 'number' ? p.userRatingCount : undefined,
-    websiteUri: typeof p?.websiteUri === 'string' ? p.websiteUri : undefined,
-    primaryTypeDisplayName:
-      typeof p?.primaryTypeDisplayName?.text === 'string' ? p.primaryTypeDisplayName.text : undefined,
-    address: typeof p?.shortFormattedAddress === 'string' ? p.shortFormattedAddress : undefined,
-  }));
+  return {
+    places: list.map((p) => ({
+      id: typeof p?.id === 'string' ? p.id : undefined,
+      name: typeof p?.displayName?.text === 'string' ? p.displayName.text : undefined,
+      rating: typeof p?.rating === 'number' ? p.rating : undefined,
+      userRatingCount: typeof p?.userRatingCount === 'number' ? p.userRatingCount : undefined,
+      websiteUri: typeof p?.websiteUri === 'string' ? p.websiteUri : undefined,
+      primaryTypeDisplayName:
+        typeof p?.primaryTypeDisplayName?.text === 'string' ? p.primaryTypeDisplayName.text : undefined,
+      address: typeof p?.shortFormattedAddress === 'string' ? p.shortFormattedAddress : undefined,
+    })),
+    nextPageToken: typeof data.nextPageToken === 'string' ? data.nextPageToken : undefined,
+  };
+}
+
+async function searchPlacesForKeyword(params: {
+  apiKey: string;
+  keyword: string;
+  regionCode: string;
+  centerLat?: number;
+  centerLng?: number;
+  radiusMeters?: number;
+  maxResultCount?: number;
+  useViewportRestriction?: boolean;
+  maxPages?: 1 | 2 | 3;
+  targetMatch?: { placeId?: string | null; businessName?: string | null };
+  minPages?: number;
+}): Promise<PlacesSearchItem[]> {
+  const maxPages = params.maxPages ?? (params.maxResultCount && params.maxResultCount > 20 ? 3 : 1);
+  const pageSize = params.maxResultCount && params.maxResultCount < 20 ? params.maxResultCount : 20;
+  let useRestriction = Boolean(params.useViewportRestriction);
+
+  const collected: PlacesSearchItem[] = [];
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < maxPages; page++) {
+    const res = await runPlacesSearchRequest({
+      apiKey: params.apiKey,
+      keyword: params.keyword,
+      regionCode: params.regionCode,
+      centerLat: params.centerLat,
+      centerLng: params.centerLng,
+      radiusMeters: params.radiusMeters,
+      useRestriction,
+      pageSize,
+      pageToken,
+    });
+
+    // Sparse suburban/rural fallback: if strict viewport box has <5 listings on page 1, widen via locationBias
+    if (page === 0 && useRestriction && res.places.length < 5 && !res.nextPageToken) {
+      useRestriction = false;
+      const widened = await runPlacesSearchRequest({
+        apiKey: params.apiKey,
+        keyword: params.keyword,
+        regionCode: params.regionCode,
+        centerLat: params.centerLat,
+        centerLng: params.centerLng,
+        radiusMeters: params.radiusMeters,
+        useRestriction: false,
+        pageSize,
+      });
+      collected.push(...widened.places);
+      pageToken = widened.nextPageToken;
+    } else {
+      collected.push(...res.places);
+      pageToken = res.nextPageToken;
+    }
+
+    const foundTarget =
+      params.targetMatch &&
+      collected.some((item) => matchesGooglePlaceListing(item, params.targetMatch!));
+    const reachedMinPages = page + 1 >= (params.minPages ?? 1);
+    if (!pageToken || (foundTarget && reachedMinPages)) {
+      break;
+    }
+  }
+
+  return collected;
 }
 
 /**
@@ -430,12 +524,12 @@ export async function scanPlacesGridFallback(params: {
   }
 
   const normalizedTargetPlaceId = normalizePlaceId(params.placeId);
-  const businessLower = (params.businessName || '').trim().toLowerCase();
   const gridSize: 3 | 5 = params.gridSize === 5 ? 5 : 3;
   const radiusKm = Math.min(25, Math.max(0.5, Number(params.radiusKm) || 3));
   const coords = buildGeoGridCoordinates(params.centerLat, params.centerLng, gridSize, radiusKm, 15);
   const keyword = params.keyword.trim();
-  const pinRadiusMeters = Math.max(800, Math.round((radiusKm * 1000) / Math.max(1, gridSize - 1)));
+  const centerIdx = Math.floor(gridSize / 2);
+  const pinRadiusMeters = Math.max(1200, Math.round((radiusKm * 1000) / Math.max(1, gridSize - 1)));
   const points: GeoGridPointResult[] = [];
 
   const BATCH_SIZE = 5;
@@ -443,6 +537,7 @@ export async function scanPlacesGridFallback(params: {
     const batch = coords.slice(i, i + BATCH_SIZE);
     const settled = await Promise.all(
       batch.map(async (pt) => {
+        const isCenter = pt.row === centerIdx && pt.col === centerIdx;
         const list = await searchPlacesForKeyword({
           apiKey,
           keyword,
@@ -450,7 +545,13 @@ export async function scanPlacesGridFallback(params: {
           centerLat: pt.lat,
           centerLng: pt.lng,
           radiusMeters: pinRadiusMeters,
-          maxResultCount: 20,
+          useViewportRestriction: true,
+          maxPages: 3,
+          minPages: isCenter ? 3 : 1,
+          targetMatch: {
+            placeId: normalizedTargetPlaceId,
+            businessName: params.businessName,
+          },
         });
         const matchIdx = list.findIndex((item) =>
           matchesGooglePlaceListing(item, {
@@ -461,7 +562,7 @@ export async function scanPlacesGridFallback(params: {
         const top = list[0];
         const topCompetitors = list
           .filter((item) => typeof item?.name === 'string' && item.name.trim())
-          .slice(0, 15)
+          .slice(0, isCenter ? 60 : 20)
           .map((item, idx) => ({
             rank: idx + 1,
             placeId: item.id || null,
@@ -826,8 +927,13 @@ export async function scanTargetKeywordsBatch(params: {
           regionCode,
           centerLat: pt.lat,
           centerLng: pt.lng,
-          radiusMeters: 2000,
-          maxResultCount: 20,
+          radiusMeters: 1500,
+          useViewportRestriction: true,
+          maxPages: 3,
+          targetMatch: {
+            placeId,
+            businessName: bizName,
+          },
         }).catch(() => []);
         const matchIdx = list.findIndex((item) =>
           matchesGooglePlaceListing(item, {

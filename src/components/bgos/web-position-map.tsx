@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import 'leaflet/dist/leaflet.css';
 import { ChevronLeft, ChevronRight, Clock, ExternalLink, Loader2, Sparkles, Star, Trophy } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
@@ -79,8 +80,8 @@ export interface WebBusinessSummary {
 }
 
 export function formatGridRankLabel(rank: number | null | undefined): string {
-  if (typeof rank !== 'number' || !Number.isFinite(rank) || rank <= 0 || rank > 20) {
-    return '20+';
+  if (typeof rank !== 'number' || !Number.isFinite(rank) || rank <= 0 || rank > 60) {
+    return '60+';
   }
   return Number.isInteger(rank) ? `#${rank}` : `#${rank.toFixed(1)}`;
 }
@@ -93,124 +94,25 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function buildLeafletMapHtml(scan: WebGridScan): string {
-  const centerIdx = Math.floor(scan.gridSize / 2);
-  const stepKm = scan.radiusKm / Math.max(1, centerIdx);
-  const haloRadiusMeters = Math.max(260, Math.min(2200, Math.round(stepKm * 620)));
-
-  const ptsJson = JSON.stringify(
-    scan.points.map((p) => ({
-      lat: p.lat,
-      lng: p.lng,
-      rank: typeof p.rank === 'number' && p.rank > 0 && p.rank <= 20 ? p.rank : null,
-      isCenter: p.row === centerIdx && p.col === centerIdx,
-      comp: p.topCompetitorName ? escapeHtml(p.topCompetitorName) : '',
-      rating: p.topCompetitorRating ?? null,
-      topCompetitors: Array.isArray(p.topCompetitors)
-        ? p.topCompetitors.slice(0, 3).map((c) => ({
-            rank: c.rank,
-            name: escapeHtml(c.name),
-            rating: c.rating ?? null,
-          }))
-        : [],
-    })),
-  );
-
-  return `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<style>
-  html,body,#map{margin:0;padding:0;width:100%;height:100%;background:#eef2f4;font-family:system-ui,-apple-system,sans-serif;}
-  .pin-wrap{display:flex;flex-direction:column;align-items:center;text-align:center;}
-  .rank-pin{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9999px;color:#fff;font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,.28);}
-  .r-top{background:#16a34a;}
-  .r-mid{background:#f59e0b;color:#111827;}
-  .r-low{background:#991b1b;}
-  .center-ring{box-shadow:0 0 0 3px rgba(37,99,235,0.45), 0 3px 8px rgba(15,23,42,.35);}
-  .loc-tag{margin-top:2px;padding:1px 6px;border-radius:6px;background:rgba(15,23,42,.88);color:#fff;font-size:10px;font-weight:700;white-space:nowrap;}
-  .leaflet-popup-content{font-size:12px;line-height:1.45;margin:8px 10px;}
-</style>
-</head>
-<body>
-<div id="map"></div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-  var pts = ${ptsJson};
-  var map = L.map('map', { zoomControl: true, attributionControl: true }).setView([${scan.centerLat}, ${scan.centerLng}], 13);
-  var positron = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-    maxZoom: 19,
-    subdomains: 'abcd',
-    attribution: '&copy; OpenStreetMap &copy; CARTO'
-  });
-  var osmFallbackAdded = false;
-  positron.on('tileerror', function() {
-    if (osmFallbackAdded) return;
-    osmFallbackAdded = true;
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      attribution: '&copy; OpenStreetMap'
-    }).addTo(map);
-  });
-  positron.addTo(map);
-
-  var bounds = L.latLngBounds([[${scan.centerLat}, ${scan.centerLng}]]);
-  pts.forEach(function(pt) {
-    if (!Number.isFinite(pt.lat) || !Number.isFinite(pt.lng)) return;
-    bounds.extend([pt.lat, pt.lng]);
-    var label = pt.rank ? String(pt.rank) : '20+';
-    var cls = !pt.rank || pt.rank > 10 ? 'r-low' : (pt.rank <= 3 ? 'r-top' : 'r-mid');
-    var haloColor = !pt.rank || pt.rank > 10 ? '#991b1b' : (pt.rank <= 3 ? '#16a34a' : '#f59e0b');
-    L.circle([pt.lat, pt.lng], {
-      radius: ${haloRadiusMeters},
-      color: haloColor,
-      weight: 0,
-      fillColor: haloColor,
-      fillOpacity: 0.14
-    }).addTo(map);
-
-    var html = '<div class="pin-wrap"><div class="rank-pin ' + cls + (pt.isCenter ? ' center-ring' : '') + '">' + label + '</div>' +
-      (pt.isCenter ? '<div class="loc-tag">Your Business</div>' : '') + '</div>';
-    var icon = L.divIcon({
-      className: '',
-      html: html,
-      iconSize: pt.isCenter ? [90, 50] : [30, 30],
-      iconAnchor: pt.isCenter ? [45, 15] : [15, 15]
-    });
-
-    var popupLines = ['<b>Your Rank: ' + (pt.rank ? '#' + pt.rank : '20+') + '</b>'];
-    if (pt.topCompetitors && pt.topCompetitors.length > 0) {
-      popupLines.push('<div style="margin-top:4px;font-weight:600;color:#475569;">Top Nearby:</div>');
-      pt.topCompetitors.forEach(function(c) {
-        popupLines.push('#' + c.rank + ' ' + c.name + (c.rating ? ' (' + Number(c.rating).toFixed(1) + '★)' : ''));
-      });
-    } else if (pt.comp) {
-      popupLines.push('<br/>Top #1: ' + pt.comp + (pt.rating ? ' (' + Number(pt.rating).toFixed(1) + '★)' : ''));
-    }
-    L.marker([pt.lat, pt.lng], { icon: icon, zIndexOffset: pt.isCenter ? 600 : 100 })
-      .bindPopup(popupLines.join('<br/>'))
-      .addTo(map);
-  });
-  if (bounds.isValid()) {
-    map.fitBounds(bounds, { padding: [36, 44], maxZoom: 14 });
-  }
-</script>
-</body>
-</html>`;
-}
-
 function rankBadgeTone(rank: number | null | undefined, hasScan = true): string {
   if (!hasScan && rank == null) {
     return 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
   }
-  if (typeof rank !== 'number' || rank <= 0 || rank > 20) {
+  if (typeof rank !== 'number' || rank <= 0 || rank > 60) {
     return 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300';
   }
   if (rank <= 3) return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300';
   if (rank <= 10) return 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300';
-  return 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300';
+  return 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300';
+}
+
+function pinColors(rank: number | null): { bg: string; fg: string; halo: string; label: string } {
+  if (typeof rank === 'number' && Number.isFinite(rank) && rank > 0 && rank <= 60) {
+    if (rank <= 3) return { bg: '#16a34a', fg: '#ffffff', halo: '#16a34a', label: String(rank) };
+    if (rank <= 10) return { bg: '#f59e0b', fg: '#111827', halo: '#f59e0b', label: String(rank) };
+    return { bg: '#991b1b', fg: '#ffffff', halo: '#991b1b', label: String(rank) };
+  }
+  return { bg: '#7f1d1d', fg: '#ffffff', halo: '#991b1b', label: '60+' };
 }
 
 export function WebPositionMap({
@@ -221,15 +123,19 @@ export function WebPositionMap({
   businessSummary,
   scanningKeyword,
   onScanKeyword,
+  fallbackCenter,
 }: {
   scans: WebGridScan[];
-  activeScan: WebGridScan;
+  activeScan?: WebGridScan | null;
   onSelectScanId: (id: string) => void;
   trackedKeywordsWithRanks?: WebTrackedKeywordRank[];
   businessSummary?: WebBusinessSummary | null;
   scanningKeyword?: string | null;
   onScanKeyword?: (keyword: string) => void;
+  fallbackCenter?: { lat?: number | null; lng?: number | null } | null;
 }) {
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+
   const keywordEntries = useMemo<WebTrackedKeywordRank[]>(() => {
     const map = new Map<string, WebTrackedKeywordRank>();
     for (const item of trackedKeywordsWithRanks || []) {
@@ -241,7 +147,7 @@ export function WebPositionMap({
       const key = s.keyword.trim().toLowerCase();
       if (!key) continue;
       const existing = map.get(key);
-      const normRank = typeof s.avgRank === 'number' && s.avgRank > 0 && s.avgRank <= 20 ? s.avgRank : null;
+      const normRank = typeof s.avgRank === 'number' && s.avgRank > 0 && s.avgRank <= 60 ? s.avgRank : null;
       if (!existing) {
         map.set(key, {
           keyword: s.keyword,
@@ -262,38 +168,182 @@ export function WebPositionMap({
     return Array.from(map.values());
   }, [trackedKeywordsWithRanks, scans]);
 
+  const activeKwLower = (activeScan?.keyword || '').trim().toLowerCase();
   const keywordScans = useMemo(
-    () => scans.filter((s) => s.keyword.trim().toLowerCase() === activeScan.keyword.trim().toLowerCase()),
-    [scans, activeScan.keyword],
+    () => (activeKwLower ? scans.filter((s) => s.keyword.trim().toLowerCase() === activeKwLower) : []),
+    [scans, activeKwLower],
   );
   const historyList = keywordScans.length > 0 ? keywordScans : scans;
-  const activeIdx = historyList.findIndex((s) => s.id === activeScan.id);
+  const activeIdx = activeScan ? historyList.findIndex((s) => s.id === activeScan.id) : -1;
   const hasPrev = activeIdx >= 0 && activeIdx < historyList.length - 1;
   const hasNext = activeIdx > 0;
 
-  const visibilityPct = activeScan.visibilityPct ?? activeScan.top3Pct ?? 0;
-  const difficulty = activeScan.areaDifficulty || 'LOW';
-  const competitors = activeScan.competitors || [];
-  const totalCompCount = activeScan.totalCompetitorsCount ?? competitors.length;
+  const visibilityPct = activeScan?.visibilityPct ?? activeScan?.top3Pct ?? 0;
+  const difficulty = activeScan?.areaDifficulty || 'LOW';
+  const competitors = activeScan?.competitors || [];
+  const totalCompCount = activeScan?.totalCompetitorsCount ?? competitors.length;
   const normalizedAvg =
-    typeof activeScan.avgRank === 'number' && activeScan.avgRank > 0 && activeScan.avgRank <= 20
+    activeScan && typeof activeScan.avgRank === 'number' && activeScan.avgRank > 0 && activeScan.avgRank <= 60
       ? activeScan.avgRank
       : null;
-  const rankedPts = activeScan.rankedPoints ?? activeScan.points.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 20).length;
-  const totalPts = activeScan.totalPoints ?? activeScan.points.length;
+  const rankedPts = activeScan
+    ? activeScan.rankedPoints ??
+      activeScan.points.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 60).length
+    : 0;
+  const totalPts = activeScan ? activeScan.totalPoints ?? activeScan.points.length : 0;
 
   const mapsUrl =
     businessSummary?.mapsUrl ||
-    (activeScan.placeId
-      ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(activeScan.placeId)}`
+    (activeScan?.placeId || businessSummary?.placeId
+      ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(
+          activeScan?.placeId || businessSummary?.placeId || '',
+        )}`
       : null);
 
-  const mapHtml = useMemo(() => buildLeafletMapHtml(activeScan), [activeScan]);
+  const centerLat = activeScan?.centerLat ?? fallbackCenter?.lat ?? 25.5941;
+  const centerLng = activeScan?.centerLng ?? fallbackCenter?.lng ?? 85.1376;
+
+  // Render local bundled Leaflet directly (no external unpkg.com CDN script blocked by CSP)
+  useEffect(() => {
+    const el = mapContainerRef.current;
+    if (!el || !Number.isFinite(centerLat) || !Number.isFinite(centerLng)) return;
+
+    let cancelled = false;
+    let mapInstance: import('leaflet').Map | null = null;
+
+    (async () => {
+      const L = (await import('leaflet')).default;
+      if (cancelled || !mapContainerRef.current) return;
+
+      const container = mapContainerRef.current as HTMLDivElement & { _leaflet_id?: number };
+      if (container._leaflet_id) {
+        container.innerHTML = '';
+        delete container._leaflet_id;
+      }
+
+      mapInstance = L.map(container, {
+        zoomControl: true,
+        attributionControl: true,
+        scrollWheelZoom: true,
+      }).setView([centerLat, centerLng], 13);
+
+      const positron = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        subdomains: 'abcd',
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+      });
+      let osmFallbackAdded = false;
+      positron.on('tileerror', () => {
+        if (osmFallbackAdded || !mapInstance) return;
+        osmFallbackAdded = true;
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 18,
+          attribution: '&copy; OpenStreetMap',
+        }).addTo(mapInstance);
+      });
+      positron.addTo(mapInstance);
+
+      const bounds = L.latLngBounds([[centerLat, centerLng]]);
+      if (activeScan && activeScan.points.length > 0) {
+        const centerIdx = Math.floor(activeScan.gridSize / 2);
+        const stepKm = activeScan.radiusKm / Math.max(1, centerIdx);
+        const haloRadiusMeters = Math.max(260, Math.min(2200, Math.round(stepKm * 620)));
+
+        for (const pt of activeScan.points) {
+          if (!Number.isFinite(pt.lat) || !Number.isFinite(pt.lng)) continue;
+          bounds.extend([pt.lat, pt.lng]);
+
+          const cleanRank = typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null;
+          const colors = pinColors(cleanRank);
+          const isCenter = pt.row === centerIdx && pt.col === centerIdx;
+
+          L.circle([pt.lat, pt.lng], {
+            radius: haloRadiusMeters,
+            color: colors.halo,
+            weight: 0,
+            fillColor: colors.halo,
+            fillOpacity: 0.14,
+          }).addTo(mapInstance);
+
+          const pinHtml = `<div style="display:flex;flex-direction:column;align-items:center;text-align:center;">
+            <div style="display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:9999px;background:${colors.bg};color:${colors.fg};font-weight:800;font-size:11px;border:2px solid #fff;box-shadow:${
+              isCenter
+                ? '0 0 0 3px rgba(37,99,235,0.45), 0 3px 8px rgba(15,23,42,.35)'
+                : '0 2px 6px rgba(15,23,42,.28)'
+            };">${colors.label}</div>
+            ${
+              isCenter
+                ? '<div style="margin-top:2px;padding:1px 6px;border-radius:6px;background:rgba(15,23,42,.88);color:#fff;font-size:10px;font-weight:700;white-space:nowrap;">Your Business</div>'
+                : ''
+            }
+          </div>`;
+
+          const icon = L.divIcon({
+            className: '',
+            html: pinHtml,
+            iconSize: isCenter ? [94, 52] : [32, 32],
+            iconAnchor: isCenter ? [47, 16] : [16, 16],
+          });
+
+          const popupLines = [`<b>Your Rank: ${cleanRank ? `#${cleanRank}` : '60+'}</b>`];
+          if (Array.isArray(pt.topCompetitors) && pt.topCompetitors.length > 0) {
+            popupLines.push('<div style="margin-top:4px;font-weight:600;color:#475569;">Top Nearby:</div>');
+            for (const c of pt.topCompetitors.slice(0, 4)) {
+              popupLines.push(
+                `#${c.rank} ${escapeHtml(c.name)}${c.rating != null ? ` (${c.rating.toFixed(1)}★)` : ''}`,
+              );
+            }
+          } else if (pt.topCompetitorName) {
+            popupLines.push(
+              `Top #1: ${escapeHtml(pt.topCompetitorName)}${
+                pt.topCompetitorRating != null ? ` (${pt.topCompetitorRating.toFixed(1)}★)` : ''
+              }`,
+            );
+          }
+
+          L.marker([pt.lat, pt.lng], { icon, zIndexOffset: isCenter ? 600 : 100 })
+            .bindPopup(popupLines.join('<br/>'))
+            .addTo(mapInstance);
+        }
+
+        if (bounds.isValid()) {
+          mapInstance.fitBounds(bounds, { padding: [38, 48], maxZoom: 14 });
+        }
+      } else {
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="display:flex;flex-direction:column;align-items:center;text-align:center;">
+            <div style="width:18px;height:18px;border-radius:9999px;background:#2563EB;border:3px solid #fff;box-shadow:0 2px 8px rgba(15,23,42,.35);"></div>
+            <div style="margin-top:3px;padding:2px 7px;border-radius:6px;background:rgba(15,23,42,.88);color:#fff;font-size:10px;font-weight:700;white-space:nowrap;">${escapeHtml(
+              businessSummary?.name || 'Your Business',
+            )}</div>
+          </div>`,
+          iconSize: [120, 44],
+          iconAnchor: [60, 9],
+        });
+        L.marker([centerLat, centerLng], { icon }).addTo(mapInstance);
+      }
+
+      setTimeout(() => {
+        if (!cancelled && mapInstance) {
+          mapInstance.invalidateSize();
+        }
+      }, 120);
+    })();
+
+    return () => {
+      cancelled = true;
+      if (mapInstance) {
+        mapInstance.remove();
+        mapInstance = null;
+      }
+    };
+  }, [activeScan, centerLat, centerLng, businessSummary?.name]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 rounded-xl border bg-card overflow-hidden shadow-sm">
       {/* Left Sidebar: Keywords with Rank + Target Business Visibility Card + Competitors */}
-      <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r p-4 space-y-4 max-h-[580px] overflow-y-auto bg-background">
+      <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r p-4 space-y-4 max-h-[590px] overflow-y-auto bg-background">
         <div>
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -301,52 +351,58 @@ export function WebPositionMap({
             </span>
             <span className="text-[10px] text-muted-foreground">Click to view or scan</span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {keywordEntries.map((entry) => {
-              const selected = entry.keyword.toLowerCase() === activeScan.keyword.toLowerCase();
-              const isScanningThis = scanningKeyword?.toLowerCase() === entry.keyword.toLowerCase();
-              const badgeText = entry.hasGridScan
-                ? formatGridRankLabel(entry.avgRank)
-                : entry.avgRank != null
+          {keywordEntries.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Enter a keyword above to run your first Geo-Grid scan.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {keywordEntries.map((entry) => {
+                const selected = Boolean(activeScan && entry.keyword.toLowerCase() === activeScan.keyword.toLowerCase());
+                const isScanningThis = scanningKeyword?.toLowerCase() === entry.keyword.toLowerCase();
+                const badgeText = entry.hasGridScan
                   ? formatGridRankLabel(entry.avgRank)
-                  : 'Scan';
+                  : entry.avgRank != null
+                    ? formatGridRankLabel(entry.avgRank)
+                    : 'Scan';
 
-              return (
-                <button
-                  key={entry.keyword}
-                  type="button"
-                  disabled={isScanningThis}
-                  onClick={() => {
-                    if (entry.hasGridScan && entry.scanId) {
-                      onSelectScanId(entry.scanId);
-                    } else if (onScanKeyword) {
-                      onScanKeyword(entry.keyword);
-                    }
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
-                    selected
-                      ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                      : 'bg-card hover:bg-muted/70 text-foreground border-border'
-                  }`}
-                >
-                  <span className="truncate max-w-[165px]">{entry.keyword}</span>
-                  {isScanningThis ? (
-                    <Loader2 className="size-3 animate-spin" />
-                  ) : (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
-                        selected
-                          ? 'bg-white/20 text-white'
-                          : rankBadgeTone(entry.avgRank, entry.hasGridScan)
-                      }`}
-                    >
-                      {badgeText}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                return (
+                  <button
+                    key={entry.keyword}
+                    type="button"
+                    disabled={isScanningThis}
+                    onClick={() => {
+                      if (entry.hasGridScan && entry.scanId) {
+                        onSelectScanId(entry.scanId);
+                      } else if (onScanKeyword) {
+                        onScanKeyword(entry.keyword);
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                      selected
+                        ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                        : 'bg-card hover:bg-muted/70 text-foreground border-border'
+                    }`}
+                  >
+                    <span className="truncate max-w-[165px]">{entry.keyword}</span>
+                    {isScanningThis ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
+                          selected
+                            ? 'bg-white/20 text-white'
+                            : rankBadgeTone(entry.avgRank, entry.hasGridScan)
+                        }`}
+                      >
+                        {badgeText}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Target Business Visibility & Rank Card (Localo-style) */}
@@ -366,20 +422,25 @@ export function WebPositionMap({
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold ${rankBadgeTone(normalizedAvg, true)}`}
+                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold ${rankBadgeTone(
+                    normalizedAvg,
+                    Boolean(activeScan),
+                  )}`}
                 >
-                  Rank {formatGridRankLabel(normalizedAvg)}
+                  {activeScan ? `Rank ${formatGridRankLabel(normalizedAvg)}` : 'Not Scanned'}
                 </span>
-                <span className="text-[11px] font-semibold text-muted-foreground">
-                  {rankedPts}/{totalPts} pins
-                </span>
+                {activeScan && (
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    {rankedPts}/{totalPts} pins
+                  </span>
+                )}
               </div>
               <p className="text-sm font-bold text-foreground truncate mt-1">
                 {businessSummary?.name || 'Your Business'}
               </p>
-              {normalizedAvg == null && totalCompCount > 0 && (
+              {activeScan && normalizedAvg == null && totalCompCount > 0 && (
                 <p className="text-[11px] text-muted-foreground">
-                  Outside top 20 (behind {totalCompCount} local listings)
+                  Outside top 60 (behind {totalCompCount} local listings)
                 </p>
               )}
             </div>
@@ -432,7 +493,7 @@ export function WebPositionMap({
               <Trophy className="size-3.5 text-amber-500" />
               Competitors ({totalCompCount})
             </span>
-            {onScanKeyword && (
+            {activeScan && onScanKeyword && (
               <button
                 type="button"
                 disabled={Boolean(scanningKeyword)}
@@ -445,7 +506,11 @@ export function WebPositionMap({
             )}
           </div>
 
-          {competitors.length === 0 ? (
+          {!activeScan ? (
+            <p className="text-xs text-muted-foreground">
+              Click any keyword pill above or tap Run Geo-Grid Scan to map local rank and competitors.
+            </p>
+          ) : competitors.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               Run a fresh Geo-Grid scan to populate top nearby competitors with addresses and ratings.
             </p>
@@ -494,44 +559,45 @@ export function WebPositionMap({
         </div>
       </div>
 
-      {/* Right Panel: Light Vector-Style Street Map + Floating Date Scrubber */}
-      <div className="lg:col-span-8 relative min-h-[540px] bg-[#eef2f4]">
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 rounded-full border bg-background/95 backdrop-blur px-3 py-1.5 shadow-sm text-xs font-semibold">
-          {historyList.length > 1 && (
-            <button
-              type="button"
-              disabled={!hasPrev}
-              onClick={() => hasPrev && onSelectScanId(historyList[activeIdx + 1].id)}
-              className="disabled:opacity-30 hover:text-primary"
-              aria-label="Older scan"
-            >
-              <ChevronLeft className="size-4" />
-            </button>
-          )}
-          <Clock className="size-3.5 text-muted-foreground" />
-          <span>{new Date(activeScan.date).toLocaleString()}</span>
-          <Badge variant="secondary" className="text-[10px] font-bold">
-            {activeScan.gridSize}×{activeScan.gridSize} · {activeScan.radiusKm}km
-          </Badge>
-          {historyList.length > 1 && (
-            <button
-              type="button"
-              disabled={!hasNext}
-              onClick={() => hasNext && onSelectScanId(historyList[activeIdx - 1].id)}
-              className="disabled:opacity-30 hover:text-primary"
-              aria-label="Newer scan"
-            >
-              <ChevronRight className="size-4" />
-            </button>
-          )}
-        </div>
+      {/* Right Panel: Local CSP-Safe Leaflet Street Map + Floating Date Scrubber */}
+      <div className="lg:col-span-8 relative min-h-[560px] bg-[#eef2f4]">
+        {activeScan ? (
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] flex items-center gap-2 rounded-full border bg-background/95 backdrop-blur px-3 py-1.5 shadow-sm text-xs font-semibold">
+            {historyList.length > 1 && (
+              <button
+                type="button"
+                disabled={!hasPrev}
+                onClick={() => hasPrev && onSelectScanId(historyList[activeIdx + 1].id)}
+                className="disabled:opacity-30 hover:text-primary"
+                aria-label="Older scan"
+              >
+                <ChevronLeft className="size-4" />
+              </button>
+            )}
+            <Clock className="size-3.5 text-muted-foreground" />
+            <span>{new Date(activeScan.date).toLocaleString()}</span>
+            <Badge variant="secondary" className="text-[10px] font-bold">
+              {activeScan.gridSize}×{activeScan.gridSize} · {activeScan.radiusKm}km
+            </Badge>
+            {historyList.length > 1 && (
+              <button
+                type="button"
+                disabled={!hasNext}
+                onClick={() => hasNext && onSelectScanId(historyList[activeIdx - 1].id)}
+                className="disabled:opacity-30 hover:text-primary"
+                aria-label="Newer scan"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] rounded-full border bg-background/95 backdrop-blur px-3.5 py-1.5 shadow-sm text-xs font-semibold text-muted-foreground">
+            Centered on your business · Click a keyword or Run Geo-Grid Scan
+          </div>
+        )}
 
-        <iframe
-          title={`Position Map - ${activeScan.keyword}`}
-          srcDoc={mapHtml}
-          className="w-full h-full min-h-[540px] border-0"
-          sandbox="allow-scripts"
-        />
+        <div ref={mapContainerRef} className="w-full h-full min-h-[560px]" />
       </div>
     </div>
   );

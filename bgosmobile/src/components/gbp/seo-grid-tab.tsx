@@ -524,7 +524,7 @@ export function SeoGridTab({
               keywordEntriesMap.set(key, {
                 keyword: item.keyword,
                 avgRank:
-                  typeof item.avgRank === 'number' && item.avgRank > 0 && item.avgRank <= 20
+                  typeof item.avgRank === 'number' && item.avgRank > 0 && item.avgRank <= 60
                     ? item.avgRank
                     : null,
                 hasGridScan: item.hasGridScan,
@@ -536,7 +536,7 @@ export function SeoGridTab({
             const key = s.keyword.trim().toLowerCase();
             if (!key) continue;
             const cleanAvg =
-              typeof s.avgRank === 'number' && s.avgRank > 0 && s.avgRank <= 20 ? s.avgRank : null;
+              typeof s.avgRank === 'number' && s.avgRank > 0 && s.avgRank <= 60 ? s.avgRank : null;
             if (!keywordEntriesMap.has(key)) {
               keywordEntriesMap.set(key, {
                 keyword: s.keyword,
@@ -564,7 +564,7 @@ export function SeoGridTab({
                   const rankLabel = entry.hasGridScan
                     ? entry.avgRank != null
                       ? `#${Number.isInteger(entry.avgRank) ? entry.avgRank : entry.avgRank.toFixed(1)}`
-                      : '20+'
+                      : '60+'
                     : entry.avgRank != null
                       ? `#${Number.isInteger(entry.avgRank) ? entry.avgRank : entry.avgRank.toFixed(1)}`
                       : 'Scan';
@@ -660,12 +660,12 @@ export function SeoGridTab({
           const comps = activeGrid.competitors || [];
           const totalCompCount = activeGrid.totalCompetitorsCount ?? comps.length;
           const cleanAvg =
-            typeof activeGrid.avgRank === 'number' && activeGrid.avgRank > 0 && activeGrid.avgRank <= 20
+            typeof activeGrid.avgRank === 'number' && activeGrid.avgRank > 0 && activeGrid.avgRank <= 60
               ? activeGrid.avgRank
               : null;
           const rankedPts =
             activeGrid.rankedPoints ??
-            activeGrid.points.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 20).length;
+            activeGrid.points.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 60).length;
           const totalPts = activeGrid.totalPoints ?? activeGrid.points.length;
           const mapsUrl =
             data?.businessSummary?.mapsUrl ||
@@ -734,7 +734,7 @@ export function SeoGridTab({
                                 : '#B45309',
                         }}
                       >
-                        Rank {cleanAvg != null ? `#${cleanAvg}` : '20+'}
+                        Rank {cleanAvg != null ? `#${cleanAvg}` : '60+'}
                       </Text>
                     </View>
                     <Text style={{ fontSize: 13, fontWeight: '800', color: colors.ink, flex: 1 }} numberOfLines={1}>
@@ -748,7 +748,7 @@ export function SeoGridTab({
 
                 {cleanAvg == null && totalCompCount > 0 && (
                   <Text style={{ fontSize: 11, color: colors.muted }}>
-                    Outside top 20 (behind {totalCompCount} local listings)
+                    Outside top 60 (behind {totalCompCount} local listings)
                   </Text>
                 )}
 

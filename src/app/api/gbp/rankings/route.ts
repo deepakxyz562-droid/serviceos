@@ -331,11 +331,11 @@ export async function GET(request: NextRequest) {
       (other: any) => other.id !== gs.id && String(other.keyword || '').trim().toLowerCase() === key && other.avgRank != null,
     );
     const curr =
-      typeof gs.avgRank === 'number' && gs.avgRank > 0 && gs.avgRank <= 20
+      typeof gs.avgRank === 'number' && gs.avgRank > 0 && gs.avgRank <= 60
         ? Number(gs.avgRank.toFixed(1))
         : null;
     const prevVal =
-      typeof earlier?.avgRank === 'number' && earlier.avgRank > 0 && earlier.avgRank <= 20
+      typeof earlier?.avgRank === 'number' && earlier.avgRank > 0 && earlier.avgRank <= 60
         ? earlier.avgRank
         : null;
     const delta =
@@ -412,7 +412,7 @@ export async function GET(request: NextRequest) {
         lastUpdated: latestGrid.date
           ? new Date(latestGrid.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
           : null,
-        avgRank: typeof latestGrid.avgRank === 'number' && latestGrid.avgRank > 0 && latestGrid.avgRank <= 20 ? latestGrid.avgRank : null,
+        avgRank: typeof latestGrid.avgRank === 'number' && latestGrid.avgRank > 0 && latestGrid.avgRank <= 60 ? latestGrid.avgRank : null,
         top3Pct: typeof latestGrid.top3Pct === 'number' ? latestGrid.top3Pct : 0,
         gridSize,
         radiusKm: latestGrid.radiusKm || 3,
@@ -471,7 +471,7 @@ export async function GET(request: NextRequest) {
     if (!key || keywordRankMap.has(key)) continue;
     keywordRankMap.set(key, {
       keyword: clean,
-      avgRank: typeof scan.avgRank === 'number' && scan.avgRank > 0 && scan.avgRank <= 20 ? scan.avgRank : null,
+      avgRank: typeof scan.avgRank === 'number' && scan.avgRank > 0 && scan.avgRank <= 60 ? scan.avgRank : null,
       hasGridScan: true,
       scanId: scan.id,
       top3Pct: typeof scan.top3Pct === 'number' ? scan.top3Pct : 0,
@@ -485,7 +485,7 @@ export async function GET(request: NextRequest) {
     if (!key) continue;
     const existing = keywordRankMap.get(key);
     const dbRank =
-      typeof (tk as any)?.mapsRank === 'number' && (tk as any).mapsRank > 0 && (tk as any).mapsRank <= 20
+      typeof (tk as any)?.mapsRank === 'number' && (tk as any).mapsRank > 0 && (tk as any).mapsRank <= 60
         ? Number((tk as any).mapsRank.toFixed(1))
         : null;
     if (existing) {
@@ -506,7 +506,7 @@ export async function GET(request: NextRequest) {
     const clean = String(rk?.keyword || '').trim();
     const key = clean.toLowerCase();
     if (!key || keywordRankMap.has(key)) continue;
-    const r = typeof rk.rank === 'number' && rk.rank > 0 && rk.rank <= 20 ? rk.rank : null;
+    const r = typeof rk.rank === 'number' && rk.rank > 0 && rk.rank <= 60 ? rk.rank : null;
     keywordRankMap.set(key, {
       keyword: clean,
       avgRank: r,
@@ -613,12 +613,13 @@ function enrichGridScan(scan: any, targetPlaceId?: string | null, targetBusiness
 
   for (const pt of pts) {
     const rawR = typeof pt.rank === 'number' ? pt.rank : null;
-    const r = rawR !== null && rawR > 0 && rawR <= 20 ? rawR : null;
+    const r = rawR !== null && rawR > 0 && rawR <= 60 ? rawR : null;
     if (r !== null) {
       rankedValues.push(r);
       if (r <= 3) scoreSum += 100;
       else if (r <= 10) scoreSum += 60;
       else if (r <= 20) scoreSum += 25;
+      else scoreSum += 10;
     }
 
     const ptComps = Array.isArray(pt.topCompetitors) ? pt.topCompetitors : [];
@@ -692,7 +693,7 @@ function enrichGridScan(scan: any, targetPlaceId?: string | null, targetBusiness
 
   const normalizedPoints = pts.map((pt: any) => ({
     ...pt,
-    rank: typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 20 ? pt.rank : null,
+    rank: typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null,
     topCompetitors: Array.isArray(pt.topCompetitors) ? pt.topCompetitors.slice(0, 5) : undefined,
   }));
 
@@ -712,7 +713,7 @@ function enrichGridScan(scan: any, targetPlaceId?: string | null, targetBusiness
       return (b.rating ?? 0) - (a.rating ?? 0);
     });
 
-  const competitors = sortedComps.slice(0, 50).map((c, idx) => ({
+  const competitors = sortedComps.slice(0, 100).map((c, idx) => ({
     rank: idx + 1,
     placeId: c.placeId,
     name: c.name,
@@ -1069,18 +1070,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const usePlacesFallback = !(process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD);
     const stored = settings(tenant.settingsJson);
     const claimKey = `${keyword.toLowerCase()}::${gridSize}`;
     const lastClaimAt = stored.rankGridClaims?.[claimKey];
-    if (lastClaimAt && Date.now() - Date.parse(lastClaimAt) < 6 * 60 * 60 * 1000) {
+    const cooldownMs = usePlacesFallback ? 2 * 60 * 1000 : 6 * 60 * 60 * 1000;
+    if (lastClaimAt && Date.now() - Date.parse(lastClaimAt) < cooldownMs) {
       return NextResponse.json(
-        { error: 'Geo-Grid scan for this keyword ran within the last 6 hours. View cached results or test another keyword.' },
+        {
+          error: usePlacesFallback
+            ? 'Please wait 2 minutes before re-scanning the same keyword.'
+            : 'Geo-Grid scan for this keyword ran within the last 6 hours. View cached results or test another keyword.',
+        },
         { status: 429 },
       );
     }
 
     try {
-      const usePlacesFallback = !(process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD);
       const gridResult: MapsGridScanResult & { providerMode?: string } = usePlacesFallback
         ? await scanPlacesGridFallback({
             keyword,

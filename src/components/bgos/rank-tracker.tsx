@@ -97,7 +97,7 @@ type RankViewTab = 'overview' | 'geo-grid' | 'organic-serp';
 
 export function RankTracker() {
   const [data, setData] = useState<Result | null>(null);
-  const [activeTab, setActiveTab] = useState<RankViewTab>('overview');
+  const [activeTab, setActiveTab] = useState<RankViewTab>('geo-grid');
   const [busy, setBusy] = useState(false);
   const [nativeBusy, setNativeBusy] = useState(false);
   const [activatingSite, setActivatingSite] = useState(false);
@@ -394,11 +394,11 @@ export function RankTracker() {
         )}
       </div>
 
-      {/* Sub-navigation switcher */}
+      {/* Sub-navigation switcher — Position Map (Geo-Grid) first by default */}
       <div className="flex items-center gap-2 flex-wrap border-b border-border pb-2">
         {[
-          { id: 'overview' as const, label: 'Maps Position & Discovery', icon: Compass },
-          { id: 'geo-grid' as const, label: 'Maps Geo-Grid (3x3 / 5x5)', icon: Grid3x3 },
+          { id: 'geo-grid' as const, label: 'Position Map (Geo-Grid)', icon: Grid3x3 },
+          { id: 'overview' as const, label: 'Google Discovery & Keywords', icon: Compass },
           { id: 'organic-serp' as const, label: 'Google Web & AI Overviews', icon: Globe },
         ].map(({ id, label, icon: Icon }) => {
           const isActive = activeTab === id;
@@ -508,54 +508,41 @@ export function RankTracker() {
             </div>
           </div>
 
-          {/* ── SCAN FORM ── */}
-          <div className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2">
-            <label className="text-sm font-medium">
-              Google Place ID
-              <input
-                className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
-                value={placeId}
-                onChange={(e) => setPlaceId(e.target.value)}
-                placeholder="ChIJ…"
-              />
-            </label>
-            <label className="text-sm font-medium">
-              Search coordinates and zoom
-              <input
-                className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-                placeholder="28.6139,77.2090,15z"
-              />
-            </label>
-            <label className="text-sm font-medium sm:col-span-2">
-              Keywords (one per line, maximum 5)
-              <textarea
-                className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
-                value={keywords}
-                onChange={(e) => setKeywords(e.target.value)}
-                rows={3}
-              />
-            </label>
-            <p className="text-xs text-muted-foreground sm:col-span-2">
-              {data?.dataForSeoConfigured
-                ? 'Each keyword uses a DataForSEO live maps scan (1 per 24 hours per workspace).'
-                : data?.placesConfigured
-                  ? 'Google Places Area Grid & Search Grounding are active without DataForSEO fees. Use the Geo-Grid & Organic SERP tabs.'
-                  : 'Native Google discovery above is active for free. Add Google Places API key or DataForSEO credentials for grid scans.'}
-            </p>
-            <Button
-              disabled={busy || !data?.dataForSeoConfigured}
-              onClick={() => void scan()}
-              className="sm:w-auto"
-            >
-              {busy
-                ? 'Scanning…'
-                : data?.dataForSeoConfigured
-                  ? 'Run DataForSEO Single-Point Scan'
-                  : 'Optional: Single-Point SERP (Use Geo-Grid Tab Free)'}
-            </Button>
-          </div>
+          {/* ── LEGACY SINGLE-POINT DATAFORSEO SCAN (only when DataForSEO creds active) ── */}
+          {data?.dataForSeoConfigured && (
+            <div className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2">
+              <label className="text-sm font-medium">
+                Google Place ID
+                <input
+                  className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
+                  value={placeId}
+                  onChange={(e) => setPlaceId(e.target.value)}
+                  placeholder="ChIJ…"
+                />
+              </label>
+              <label className="text-sm font-medium">
+                Search coordinates and zoom
+                <input
+                  className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="28.6139,77.2090,15z"
+                />
+              </label>
+              <label className="text-sm font-medium sm:col-span-2">
+                Keywords (one per line, maximum 5)
+                <textarea
+                  className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
+                  value={keywords}
+                  onChange={(e) => setKeywords(e.target.value)}
+                  rows={3}
+                />
+              </label>
+              <Button disabled={busy} onClick={() => void scan()} className="sm:w-auto">
+                {busy ? 'Scanning…' : 'Run DataForSEO Single-Point Scan'}
+              </Button>
+            </div>
+          )}
 
           {/* ── KEYWORD POSITIONS TABLE ── */}
           <div className="overflow-x-auto rounded-xl border">
@@ -572,9 +559,9 @@ export function RankTracker() {
                     <td className="p-3">{k.keyword}</td>
                     <td className="p-3">
                       {k.currentRank === null ? (
-                        <span className="text-muted-foreground text-xs">Not found in top 20</span>
-                      ) : k.currentRank > 20 ? (
-                        <span className="font-bold text-red-600">20+</span>
+                        <span className="text-muted-foreground text-xs">Not found in top 60</span>
+                      ) : k.currentRank > 60 ? (
+                        <span className="font-bold text-red-600">60+</span>
                       ) : (
                         <span className="font-bold text-emerald-600">#{k.currentRank}</span>
                       )}
@@ -638,7 +625,7 @@ export function RankTracker() {
               <div className="flex items-center gap-2 text-[11px]">
                 <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-emerald-500" /> #1–3</span>
                 <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-amber-400" /> #4–10</span>
-                <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-rose-500" /> #11–20</span>
+                <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-rose-700" /> #11–60 / 60+</span>
               </div>
             </div>
 
@@ -692,7 +679,7 @@ export function RankTracker() {
 
             {data?.configured && !data?.dataForSeoConfigured && data?.placesConfigured && (
               <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                Running with built-in Google Places Area Grid (zero DataForSEO cost).
+                Powered by live Google Places viewport Geo-Grid (scans top 60 local Maps listings per pin with zero DataForSEO fees).
               </p>
             )}
             {!data?.configured && (
@@ -776,43 +763,21 @@ export function RankTracker() {
             </div>
           </div>
 
-          {activeGridScan ? (
-            <WebPositionMap
-              scans={data?.gridScans || [activeGridScan]}
-              activeScan={activeGridScan}
-              trackedKeywordsWithRanks={data?.trackedKeywordsWithRanks}
-              businessSummary={data?.businessSummary}
-              scanningKeyword={scanningKeyword}
-              onSelectScanId={(id) => {
-                setSelectedGridId(id);
-              }}
-              onScanKeyword={(kw) => void runGeoGridScan(kw)}
-            />
-          ) : (
-            <div className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground space-y-3">
-              <p>
-                No Geo-Grid heatmap scans saved yet. Enter a keyword or click any suggested keyword below to run your first {gridSize}×{gridSize} grid scan.
-              </p>
-              {(data?.trackedKeywordsWithRanks?.length || 0) > 0 && (
-                <div className="flex flex-wrap justify-center gap-1.5">
-                  {data!.trackedKeywordsWithRanks!.slice(0, 8).map((kw) => (
-                    <button
-                      key={kw.keyword}
-                      type="button"
-                      disabled={gridBusy}
-                      onClick={() => void runGeoGridScan(kw.keyword)}
-                      className="inline-flex items-center gap-1.5 rounded-full border bg-background px-3 py-1 text-xs font-semibold hover:bg-muted"
-                    >
-                      <span>{kw.keyword}</span>
-                      <span className="text-[10px] text-muted-foreground">
-                        {kw.avgRank != null ? formatGridRankLabel(kw.avgRank) : 'Scan'}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          <WebPositionMap
+            scans={data?.gridScans || (activeGridScan ? [activeGridScan] : [])}
+            activeScan={activeGridScan}
+            trackedKeywordsWithRanks={data?.trackedKeywordsWithRanks}
+            businessSummary={data?.businessSummary}
+            scanningKeyword={scanningKeyword}
+            fallbackCenter={{
+              lat: data?.autoDefaults?.centerLat ?? null,
+              lng: data?.autoDefaults?.centerLng ?? null,
+            }}
+            onSelectScanId={(id) => {
+              setSelectedGridId(id);
+            }}
+            onScanKeyword={(kw) => void runGeoGridScan(kw)}
+          />
         </div>
       )}
 

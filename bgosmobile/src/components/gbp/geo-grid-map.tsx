@@ -27,8 +27,8 @@ export interface GeoGridPointItem {
 }
 
 export function gridTilePalette(rank: number | null): { bg: string; fg: string; border: string; label: string } {
-  if (rank == null || rank <= 0 || rank > 20) {
-    return { bg: '#991B1B', fg: '#FFFFFF', border: '#7F1D1D', label: '20+' };
+  if (rank == null || rank <= 0 || rank > 60) {
+    return { bg: '#7F1D1D', fg: '#FFFFFF', border: '#7F1D1D', label: '60+' };
   }
   if (rank <= 3) {
     return { bg: '#16A34A', fg: '#FFFFFF', border: '#15803D', label: String(rank) };
@@ -101,7 +101,7 @@ function buildLeafletHtml({
   const stepKm = radiusKm / Math.max(1, centerIdx);
   const haloRadiusMeters = Math.max(240, Math.min(2000, Math.round(stepKm * 600)));
   const markerPayload = points.map((p, idx) => {
-    const cleanRank = typeof p.rank === 'number' && p.rank > 0 && p.rank <= 20 ? p.rank : null;
+    const cleanRank = typeof p.rank === 'number' && p.rank > 0 && p.rank <= 60 ? p.rank : null;
     const pal = gridTilePalette(cleanRank);
     const isCenter = Boolean(p.isCenter || (p.row === centerIdx && p.col === centerIdx));
     return {
@@ -615,9 +615,9 @@ export function GeoGridMap({
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>
               {selectedPin.isCenter ? 'Your Location' : `Grid Pin (${selectedPin.row + 1}, ${selectedPin.col + 1})`}
-              {selectedPin.rank != null && selectedPin.rank > 0 && selectedPin.rank <= 20
+              {selectedPin.rank != null && selectedPin.rank > 0 && selectedPin.rank <= 60
                 ? ` · Rank #${selectedPin.rank}`
-                : ' · 20+ (Outside Top 20)'}
+                : ' · 60+ (Outside Top 60)'}
             </Text>
             {selectedPin.topCompetitors && selectedPin.topCompetitors.length > 0 ? (
               <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }} numberOfLines={2}>
@@ -630,7 +630,7 @@ export function GeoGridMap({
               </Text>
             ) : (
               <Text style={{ fontSize: 11, color: '#64748B', marginTop: 1 }}>
-                Grid Avg: {avgRank != null && avgRank > 0 && avgRank <= 20 ? `#${avgRank}` : '20+'} · Top 3 Coverage: {top3Pct ?? 0}%
+                Grid Avg: {avgRank != null && avgRank > 0 && avgRank <= 60 ? `#${avgRank}` : '60+'} · Top 3 Coverage: {top3Pct ?? 0}%
               </Text>
             )}
           </View>
