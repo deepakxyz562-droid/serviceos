@@ -76,6 +76,7 @@ type Result = {
   provider?: 'dataforseo' | 'google_places_grid' | 'none';
   dataForSeoConfigured?: boolean;
   placesConfigured?: boolean;
+  geminiConfigured?: boolean;
   hasGoogleConnection: boolean;
   nativeDiscovery: NativeDiscovery | null;
   currentAvgRank: number | null;
@@ -677,14 +678,14 @@ export function RankTracker() {
               </div>
             </div>
 
-            {data?.configured && !data?.dataForSeoConfigured && data?.placesConfigured && (
+            {data?.configured && data?.placesConfigured && (
               <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                Powered by live Google Places viewport Geo-Grid (scans top 60 local Maps listings per pin with zero DataForSEO fees).
+                Powered by live Google Places Geo-Grid (scans top 60 local Maps listings per pin with your Google Places API key).
               </p>
             )}
-            {!data?.configured && (
+            {data && !data.configured && (
               <p className="text-xs text-amber-600 dark:text-amber-400">
-                Google Places API key or DataForSEO credentials are required to run Maps Geo-Grid scans.
+                Google Places API key (GOOGLE_PLACES_API_KEY) is required on the server to run Maps Geo-Grid scans.
               </p>
             )}
 
@@ -831,7 +832,7 @@ export function RankTracker() {
 
               <Button
                 size="sm"
-                disabled={organicBusy || !data?.configured}
+                disabled={organicBusy || !data || (!data.geminiConfigured && !data.dataForSeoConfigured)}
                 onClick={() => void runOrganicSerpScan()}
                 className="bg-[#009F50] hover:bg-[#008A45] text-white text-xs font-bold"
               >
@@ -841,6 +842,11 @@ export function RankTracker() {
                   'Check Web Rank & AI Overview Citations'
                 )}
               </Button>
+              {data && !data.geminiConfigured && !data.dataForSeoConfigured && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  Web Organic &amp; AI Overviews use Gemini Search Grounding (add GEMINI_API_KEY on server or SuperAdmin → AI Keys). Maps Geo-Grid uses your Google Places API key directly.
+                </p>
+              )}
             </div>
           )}
 

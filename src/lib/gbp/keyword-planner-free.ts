@@ -29,12 +29,36 @@ export interface KeywordWinnabilityItem {
 }
 
 export function getGooglePlacesApiKey(): string | null {
-  return (
+  const key =
     process.env.GOOGLE_PLACES_API_KEY ||
     process.env.GOOGLE_MAPS_SERVER_API_KEY ||
     process.env.GOOGLE_MAPS_API_KEY ||
-    null
-  );
+    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ||
+    '';
+  const trimmed = key.trim();
+  return trimmed || null;
+}
+
+/**
+ * Computes an honest Geo-Grid average rank across all sampled pins.
+ * Returns null ("60+") when 0 pins rank in Top 60, and weights unranked
+ * outer pins at 61 so a single lucky pin cannot masquerade as a top citywide rank.
+ */
+export function computeGridAvgRank(ranks: Array<number | null | undefined>): number | null {
+  if (!Array.isArray(ranks) || ranks.length === 0) return null;
+  let rankedCount = 0;
+  let sum = 0;
+  for (const r of ranks) {
+    if (typeof r === 'number' && Number.isFinite(r) && r > 0 && r <= 60) {
+      rankedCount += 1;
+      sum += r;
+    } else {
+      sum += 61;
+    }
+  }
+  if (rankedCount === 0) return null;
+  const avg = Number((sum / ranks.length).toFixed(1));
+  return avg > 60 ? null : avg;
 }
 
 function normalizePlaceId(id?: string | null): string {
@@ -79,8 +103,8 @@ export function matchesGooglePlaceListing(
 ): boolean {
   const targetPid = normalizePlaceId(target.placeId);
   const candPid = normalizePlaceId(candidate.id);
-  if (targetPid && candPid && targetPid === candPid) {
-    return true;
+  if (targetPid && candPid) {
+    return targetPid === candPid;
   }
 
   const candNorm = normalizeMatchTokens(candidate.name);
@@ -89,8 +113,8 @@ export function matchesGooglePlaceListing(
   if (candNorm === targetNorm) return true;
 
   if (
-    (candNorm.length >= 4 && targetNorm.includes(candNorm)) ||
-    (targetNorm.length >= 4 && candNorm.includes(targetNorm))
+    (candNorm.length >= 6 && targetNorm.includes(candNorm)) ||
+    (targetNorm.length >= 6 && candNorm.includes(targetNorm))
   ) {
     return true;
   }
@@ -529,7 +553,7 @@ export async function scanPlacesGridFallback(params: {
   const coords = buildGeoGridCoordinates(params.centerLat, params.centerLng, gridSize, radiusKm, 15);
   const keyword = params.keyword.trim();
   const centerIdx = Math.floor(gridSize / 2);
-  const pinRadiusMeters = Math.max(1200, Math.round((radiusKm * 1000) / Math.max(1, gridSize - 1)));
+  const pinRadiusMeters = Math.max(2500, Math.round((radiusKm * 1000) / Math.max(1, gridSize - 1)));
   const points: GeoGridPointResult[] = [];
 
   const BATCH_SIZE = 5;
@@ -547,7 +571,7 @@ export async function scanPlacesGridFallback(params: {
           radiusMeters: pinRadiusMeters,
           useViewportRestriction: true,
           maxPages: 3,
-          minPages: isCenter ? 3 : 1,
+          minPages: 3,
           targetMatch: {
             placeId: normalizedTargetPlaceId,
             businessName: params.businessName,
@@ -584,12 +608,9 @@ export async function scanPlacesGridFallback(params: {
     points.push(...settled);
   }
 
-  const ranked = points.filter((p) => p.rank != null && p.rank > 0).map((p) => p.rank as number);
-  // Keep avgRank null when the business does not appear in top 20 at any pin (UI formats as "20+")
-  const avgRank =
-    ranked.length > 0
-      ? Number((ranked.reduce((sum, r) => sum + r, 0) / ranked.length).toFixed(1))
-      : null;
+  const ranked = points.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 60).map((p) => p.rank as number);
+  // Weight unranked pins at 61 so single-pin noise never masks citywide 60+ rank
+  const avgRank = computeGridAvgRank(points.map((p) => p.rank));
   const top3Count = ranked.filter((r) => r <= 3).length;
   const top3Pct = Math.round((top3Count / points.length) * 100);
 
@@ -898,10 +919,9 @@ export async function scanTargetKeywordsBatch(params: {
     throw new Error('Add at least one target keyword first.');
   }
 
-  // Sample 5 neighborhood points (4 corners + center) from 3x3 2km grid
-  const allCoords = buildGeoGridCoordinates(centerLat, centerLng, 3, 2, 15);
+  // Sample 5 neighborhood points (4 corners + center) aligned with 3km Geo-Grid radius
+  const allCoords = buildGeoGridCoordinates(centerLat, centerLng, 3, 3, 15);
   const sampleCoords = [allCoords[4], allCoords[0], allCoords[2], allCoords[6], allCoords[8]].filter(Boolean);
-  const businessLower = bizName.trim().toLowerCase();
 
   const existingScans: RankScan[] = Array.isArray(stored.measuredRankScans)
     ? stored.measuredRankScans
@@ -910,10 +930,10 @@ export async function scanTargetKeywordsBatch(params: {
   const findPreviousRank = (kwLower: string): number | null => {
     for (let i = existingScans.length - 1; i >= 0; i--) {
       const m = existingScans[i]?.keywords?.find((k) => k?.keyword?.toLowerCase() === kwLower);
-      if (typeof m?.rank === 'number' && m.rank > 0) return m.rank;
+      if (typeof m?.rank === 'number' && m.rank > 0 && m.rank <= 60) return m.rank;
     }
     const dbTr = trackedRows.find((r: any) => String(r?.keyword || '').toLowerCase() === kwLower);
-    if (typeof dbTr?.mapsRank === 'number' && dbTr.mapsRank > 0) return dbTr.mapsRank;
+    if (typeof dbTr?.mapsRank === 'number' && dbTr.mapsRank > 0 && dbTr.mapsRank <= 60) return dbTr.mapsRank;
     return null;
   };
 
@@ -927,9 +947,10 @@ export async function scanTargetKeywordsBatch(params: {
           regionCode,
           centerLat: pt.lat,
           centerLng: pt.lng,
-          radiusMeters: 1500,
-          useViewportRestriction: true,
+          radiusMeters: 2500,
+          useViewportRestriction: false,
           maxPages: 3,
+          minPages: 3,
           targetMatch: {
             placeId,
             businessName: bizName,
@@ -945,11 +966,7 @@ export async function scanTargetKeywordsBatch(params: {
       }),
     );
 
-    const ranked = pointRanks.filter((r): r is number => typeof r === 'number' && r > 0);
-    const avgRank =
-      ranked.length > 0
-        ? Number((ranked.reduce((sum, r) => sum + r, 0) / ranked.length).toFixed(1))
-        : null;
+    const avgRank = computeGridAvgRank(pointRanks);
     const prev = findPreviousRank(keyword.toLowerCase());
     const rankChange = prev != null && avgRank != null ? Number((prev - avgRank).toFixed(1)) : null;
     scanResults.push({ keyword, rank: avgRank, rankChange });

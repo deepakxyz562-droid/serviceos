@@ -26,7 +26,7 @@ interface ReadinessSummary {
 }
 
 export function AiSearchSeoHub({
-  initialTab = 'audit',
+  initialTab = 'grid',
   activeTab: controlledTab,
   onTabChange,
 }: AiSearchSeoHubProps) {
@@ -113,6 +113,10 @@ export function AiSearchSeoHub({
     setAuditRefreshSignal((n) => n + 1);
   }, []);
 
+  const hasCustomDomain = summary?.mode === 'custom_domain';
+  const effectiveTab: AiSearchSeoTab =
+    currentTab === 'audit' && !hasCustomDomain ? 'grid' : currentTab;
+
   const presenceBadge =
     summary?.mode === 'custom_domain'
       ? {
@@ -121,13 +125,70 @@ export function AiSearchSeoHub({
         }
       : summary?.mode === 'bgos_hosted'
         ? {
-            label: `BGOS Mini-Site${summary.hostedTier ? ` · Tier ${summary.hostedTier}` : ''}`,
+            label: 'BGOS Mini-Site Active',
             cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800',
           }
         : {
             label: 'No Dedicated Website Yet',
             cls: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
           };
+
+  const kpiPills = hasCustomDomain
+    ? [
+        {
+          label: 'Overall',
+          val: summary?.overallScore != null ? `${summary.overallScore}/100` : '—',
+          cls: 'text-foreground',
+        },
+        {
+          label: 'GBP Health',
+          val: summary?.gbpScore != null ? `${summary.gbpScore}/100` : '—',
+          cls: 'text-[#009F50]',
+        },
+        {
+          label: 'AI Ready',
+          val: summary?.aiReadinessScore != null ? `${summary.aiReadinessScore}/100` : '—',
+          cls: 'text-purple-600 dark:text-purple-400',
+        },
+        {
+          label: 'Open Fixes',
+          val: summary ? String(summary.openTasksCount) : '—',
+          cls:
+            summary && summary.openTasksCount > 0
+              ? 'text-amber-600 dark:text-amber-400'
+              : 'text-foreground',
+        },
+      ]
+    : [
+        {
+          label: 'GBP Health',
+          val: summary?.gbpScore != null ? `${summary.gbpScore}/100` : '—',
+          cls: 'text-[#009F50]',
+        },
+      ];
+
+  const visibleTabs = [
+    ...(hasCustomDomain
+      ? [
+          {
+            id: 'audit' as const,
+            label: 'Website & AI SEO Audit',
+            Icon: Globe,
+            badge: summary && summary.openTasksCount > 0 ? summary.openTasksCount : undefined,
+          },
+        ]
+      : []),
+    {
+      id: 'grid' as const,
+      label: 'Geo-Grid & SERP',
+      Icon: TrendingUp,
+    },
+    {
+      id: 'visibility' as const,
+      label: 'AI Visibility',
+      Icon: Bot,
+    },
+  ];
 
   return (
     <div className="space-y-4">
@@ -143,39 +204,17 @@ export function AiSearchSeoHub({
               {summary && <Badge className={`border text-[10px] ${presenceBadge.cls}`}>{presenceBadge.label}</Badge>}
             </div>
             <p className="text-xs text-muted-foreground">
-              Audit technical website &amp; AI bots, inspect Maps Geo-Grid rankings, and compare ChatGPT/Gemini brand mentions.
+              {hasCustomDomain
+                ? 'Inspect Maps Geo-Grid rankings, audit your custom website SEO, and compare ChatGPT/Gemini brand mentions.'
+                : 'Inspect local Google Maps Geo-Grid rankings by keyword and compare ChatGPT/Gemini brand mentions.'}
             </p>
           </div>
 
-          <div className="grid grid-cols-4 gap-2 shrink-0">
-            {[
-              {
-                label: 'Overall',
-                val: summary?.overallScore != null ? `${summary.overallScore}/100` : '—',
-                cls: 'text-foreground',
-              },
-              {
-                label: 'GBP Health',
-                val: summary?.gbpScore != null ? `${summary.gbpScore}/100` : '—',
-                cls: 'text-[#009F50]',
-              },
-              {
-                label: 'AI Ready',
-                val: summary?.aiReadinessScore != null ? `${summary.aiReadinessScore}/100` : '—',
-                cls: 'text-purple-600 dark:text-purple-400',
-              },
-              {
-                label: 'Open Fixes',
-                val: summary ? String(summary.openTasksCount) : '—',
-                cls:
-                  summary && summary.openTasksCount > 0
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-foreground',
-              },
-            ].map((pill) => (
+          <div className={`grid ${hasCustomDomain ? 'grid-cols-4' : 'grid-cols-1'} gap-2 shrink-0`}>
+            {kpiPills.map((pill) => (
               <div
                 key={pill.label}
-                className="rounded-lg border border-border/80 bg-muted/25 px-2.5 py-1.5 text-center"
+                className="rounded-lg border border-border/80 bg-muted/25 px-3 py-1.5 text-center"
               >
                 <p className={`text-sm font-black ${pill.cls}`}>{pill.val}</p>
                 <p className="text-[10px] font-medium text-muted-foreground">{pill.label}</p>
@@ -185,25 +224,8 @@ export function AiSearchSeoHub({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/60">
-          {[
-            {
-              id: 'audit' as const,
-              label: 'Website & AI SEO Audit',
-              Icon: Globe,
-              badge: summary && summary.openTasksCount > 0 ? summary.openTasksCount : undefined,
-            },
-            {
-              id: 'grid' as const,
-              label: 'Geo-Grid & SERP',
-              Icon: TrendingUp,
-            },
-            {
-              id: 'visibility' as const,
-              label: 'AI Visibility',
-              Icon: Bot,
-            },
-          ].map(({ id, label, Icon, badge }) => {
-            const active = currentTab === id;
+          {visibleTabs.map(({ id, label, Icon, badge }) => {
+            const active = effectiveTab === id;
             return (
               <button
                 key={id}
@@ -232,16 +254,16 @@ export function AiSearchSeoHub({
         </div>
       </div>
 
-      {currentTab === 'audit' && (
+      {effectiveTab === 'audit' && hasCustomDomain && (
         <WebsiteAiAuditCard
           refreshSignal={auditRefreshSignal}
           onStatusUpdated={handleAuditStatus}
         />
       )}
 
-      {currentTab === 'grid' && <RankTracker />}
+      {effectiveTab === 'grid' && <RankTracker />}
 
-      {currentTab === 'visibility' && (
+      {effectiveTab === 'visibility' && (
         <AiCompetitorGapCard onTasksUpdated={handleTasksUpdated} />
       )}
     </div>

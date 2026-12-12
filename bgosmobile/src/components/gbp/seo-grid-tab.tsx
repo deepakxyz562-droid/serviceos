@@ -9,6 +9,7 @@ export interface RankingsResponse {
   provider?: 'dataforseo' | 'google_places_grid' | 'none';
   dataForSeoConfigured?: boolean;
   placesConfigured?: boolean;
+  geminiConfigured?: boolean;
   hasGoogleConnection?: boolean;
   nativeDiscovery?: {
     updatedAt: string;
@@ -127,6 +128,8 @@ export function SeoGridTab({
 }) {
   const scans = useMemo(() => data?.gridScans || [], [data?.gridScans]);
   const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
+  const [selectedCompKey, setSelectedCompKey] = useState<string | null>(null);
+  const [showAllComps, setShowAllComps] = useState(false);
   const [showLocationForm, setShowLocationForm] = useState(false);
   const [placeInput, setPlaceInput] = useState(data?.autoDefaults?.placeId || '');
   const [latInput, setLatInput] = useState(
@@ -152,6 +155,39 @@ export function SeoGridTab({
     () => scans.find((s) => s.id === selectedScanId) || scans[0] || null,
     [scans, selectedScanId],
   );
+
+  useEffect(() => {
+    setSelectedCompKey(null);
+    setShowAllComps(false);
+  }, [activeGrid?.id]);
+
+  const compKeyOf = (c: { placeId?: string | null; name: string }) =>
+    c.placeId ? c.placeId.replace(/^places\//, '').trim() : c.name.trim().toLowerCase();
+
+  const selectedCompetitor = useMemo(() => {
+    if (!selectedCompKey || !activeGrid?.competitors) return null;
+    return activeGrid.competitors.find((c) => compKeyOf(c) === selectedCompKey) || null;
+  }, [activeGrid?.competitors, selectedCompKey]);
+
+  const displayPoints = useMemo(() => {
+    const base = activeGrid?.points || [];
+    if (!selectedCompetitor) return base;
+    const selPid = selectedCompetitor.placeId
+      ? selectedCompetitor.placeId.replace(/^places\//, '').trim()
+      : '';
+    const selName = selectedCompetitor.name.trim().toLowerCase();
+    return base.map((pt) => {
+      const match = (pt.topCompetitors || []).find((c) => {
+        const cPid = c.placeId ? c.placeId.replace(/^places\//, '').trim() : '';
+        if (selPid && cPid) return selPid === cPid;
+        return c.name.trim().toLowerCase() === selName;
+      });
+      return {
+        ...pt,
+        rank: match && match.rank > 0 && match.rank <= 60 ? match.rank : null,
+      };
+    });
+  }, [activeGrid?.points, selectedCompetitor]);
 
   const missingGeoLocation =
     !data?.autoDefaults?.placeId ||
@@ -290,16 +326,18 @@ export function SeoGridTab({
           <Text style={ui.heading}>Maps Area Grid &amp; Web SERP</Text>
           <View style={{ backgroundColor: colors.brandSoft, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 }}>
             <Text style={{ fontSize: 10, fontWeight: '800', color: colors.brandDark }}>
-              {data?.dataForSeoConfigured
-                ? 'DataForSEO SERP'
-                : data?.placesConfigured
-                  ? 'Places Grid (Free)'
-                  : 'Provider Key Missing'}
+              {!data
+                ? 'Checking...'
+                : data.placesConfigured
+                  ? 'Google Places Grid'
+                  : data.dataForSeoConfigured
+                    ? 'DataForSEO SERP'
+                    : 'Places Key Missing'}
             </Text>
           </View>
         </View>
 
-        {!data?.configured ? (
+        {data && !data.configured ? (
           <View
             style={{
               backgroundColor: '#FEF2F2',
@@ -310,10 +348,10 @@ export function SeoGridTab({
             }}
           >
             <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#B91C1C' }}>
-              Server configuration required: Add a Google Places API key or DataForSEO credentials in server environment settings.
+              Server configuration required: Add GOOGLE_PLACES_API_KEY in server environment settings.
             </Text>
           </View>
-        ) : missingGeoLocation ? (
+        ) : !data ? null : missingGeoLocation ? (
           <View
             style={{
               backgroundColor: '#FFFBEB',
@@ -472,11 +510,14 @@ export function SeoGridTab({
           </Pressable>
 
           <Pressable
-            disabled={scanningOrganic || !data?.configured || isNoWebsite}
+            disabled={scanningOrganic || !data || isNoWebsite || (!data.geminiConfigured && !data.dataForSeoConfigured)}
             onPress={onRunOrganicCheck}
             style={{
               flex: 1,
-              backgroundColor: data?.configured && !isNoWebsite ? colors.ink : '#94A3B8',
+              backgroundColor:
+                data && !isNoWebsite && (data.geminiConfigured || data.dataForSeoConfigured)
+                  ? colors.ink
+                  : '#94A3B8',
               paddingVertical: 11,
               borderRadius: 10,
               alignItems: 'center',
@@ -491,6 +532,12 @@ export function SeoGridTab({
             </Text>
           </Pressable>
         </View>
+
+        {data && !isNoWebsite && !data.geminiConfigured && !data.dataForSeoConfigured ? (
+          <Text style={{ fontSize: 10.5, color: colors.muted }}>
+            Note: Web + AIO checks need GEMINI_API_KEY on server; Maps Geo-Grid works directly with Google Places.
+          </Text>
+        ) : null}
 
         {isNoWebsite ? (
           <Pressable
@@ -645,13 +692,14 @@ export function SeoGridTab({
         <GeoGridMap
           keyword={activeGrid?.keyword}
           lastUpdated={activeGrid?.date ? new Date(activeGrid.date).toLocaleDateString() : null}
-          avgRank={activeGrid?.avgRank ?? null}
+          avgRank={selectedCompetitor ? (selectedCompetitor.avgPinRank ?? null) : (activeGrid?.avgRank ?? null)}
           top3Pct={activeGrid?.top3Pct ?? null}
           gridSize={activeGrid?.gridSize || 3}
           radiusKm={activeGrid?.radiusKm}
           centerLat={activeGrid?.centerLat ?? data?.autoDefaults?.centerLat}
           centerLng={activeGrid?.centerLng ?? data?.autoDefaults?.centerLng}
-          points={activeGrid?.points || []}
+          points={displayPoints}
+          focusedBusinessName={selectedCompetitor?.name || null}
         />
 
         {activeGrid && (() => {
@@ -660,20 +708,34 @@ export function SeoGridTab({
           const comps = activeGrid.competitors || [];
           const totalCompCount = activeGrid.totalCompetitorsCount ?? comps.length;
           const cleanAvg =
-            typeof activeGrid.avgRank === 'number' && activeGrid.avgRank > 0 && activeGrid.avgRank <= 60
-              ? activeGrid.avgRank
-              : null;
+            selectedCompetitor
+              ? typeof selectedCompetitor.avgPinRank === 'number' &&
+                selectedCompetitor.avgPinRank > 0 &&
+                selectedCompetitor.avgPinRank <= 60
+                ? selectedCompetitor.avgPinRank
+                : null
+              : typeof activeGrid.avgRank === 'number' && activeGrid.avgRank > 0 && activeGrid.avgRank <= 60
+                ? activeGrid.avgRank
+                : null;
           const rankedPts =
-            activeGrid.rankedPoints ??
-            activeGrid.points.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 60).length;
+            selectedCompetitor
+              ? displayPoints.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 60).length
+              : activeGrid.rankedPoints ??
+                activeGrid.points.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 60).length;
           const totalPts = activeGrid.totalPoints ?? activeGrid.points.length;
-          const mapsUrl =
-            data?.businessSummary?.mapsUrl ||
-            (activeGrid.placeId || data?.autoDefaults?.placeId
-              ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(
-                  activeGrid.placeId || data?.autoDefaults?.placeId || '',
+          const activeTargetPid = selectedCompetitor
+            ? selectedCompetitor.placeId
+            : data?.businessSummary?.placeId || activeGrid.placeId || data?.autoDefaults?.placeId;
+          const mapsUrl = selectedCompetitor
+            ? activeTargetPid
+              ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(activeTargetPid)}`
+              : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                  `${selectedCompetitor.name} ${selectedCompetitor.address || ''}`.trim(),
                 )}`
-              : null);
+            : data?.businessSummary?.mapsUrl ||
+              (activeTargetPid
+                ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(activeTargetPid)}`
+                : null);
           const keywordHistory = scans.filter(
             (s) => s.keyword.trim().toLowerCase() === activeGrid.keyword.trim().toLowerCase(),
           );
@@ -706,7 +768,17 @@ export function SeoGridTab({
                 </View>
               )}
 
-              <View style={{ padding: 12, borderRadius: 12, backgroundColor: colors.background, gap: 8, borderWidth: 1, borderColor: colors.line }}>
+              <View style={{ padding: 12, borderRadius: 12, backgroundColor: selectedCompetitor ? '#EFF6FF' : colors.background, gap: 8, borderWidth: 1, borderColor: selectedCompetitor ? '#93C5FD' : colors.line }}>
+                {selectedCompetitor && (
+                  <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>
+                      Inspecting Competitor #{selectedCompetitor.rank}
+                    </Text>
+                    <Pressable onPress={() => setSelectedCompKey(null)}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: colors.ink }}>Show Your Business</Text>
+                    </Pressable>
+                  </View>
+                )}
                 <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
                     <View
@@ -734,11 +806,15 @@ export function SeoGridTab({
                                 : '#B45309',
                         }}
                       >
-                        Rank {cleanAvg != null ? `#${cleanAvg}` : '60+'}
+                        {selectedCompetitor
+                          ? cleanAvg != null
+                            ? `Avg #${cleanAvg}`
+                            : 'Not in top 20'
+                          : `Rank ${cleanAvg != null ? `#${cleanAvg}` : '60+'}`}
                       </Text>
                     </View>
                     <Text style={{ fontSize: 13, fontWeight: '800', color: colors.ink, flex: 1 }} numberOfLines={1}>
-                      {data?.businessSummary?.name || 'Your Business'}
+                      {selectedCompetitor?.name || data?.businessSummary?.name || 'Your Business'}
                     </Text>
                   </View>
                   <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted }}>
@@ -790,64 +866,87 @@ export function SeoGridTab({
 
               {comps.length > 0 && (
                 <View style={{ gap: 6 }}>
-                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.ink }}>
-                    Competitors ({totalCompCount})
-                  </Text>
-                  {comps.slice(0, 15).map((c) => (
-                    <View
-                      key={`${c.rank}-${c.placeId || c.name}`}
-                      style={{
-                        paddingVertical: 8,
-                        borderBottomWidth: 1,
-                        borderBottomColor: colors.line,
-                        gap: 2,
-                      }}
-                    >
-                      <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
-                        <View style={[ui.row, { gap: 8, flex: 1, alignItems: 'center' }]}>
-                          <View
-                            style={{
-                              backgroundColor: c.rank <= 3 ? '#DCFCE7' : '#F1F5F9',
-                              paddingHorizontal: 6,
-                              paddingVertical: 2,
-                              borderRadius: 6,
-                            }}
-                          >
-                            <Text
+                  <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.ink }}>
+                      Competitors ({totalCompCount})
+                    </Text>
+                    <Text style={{ fontSize: 10.5, color: colors.muted }}>Tap to view on map</Text>
+                  </View>
+                  {(showAllComps ? comps : comps.slice(0, 20)).map((c) => {
+                    const cKey = compKeyOf(c);
+                    const isSelComp = selectedCompKey === cKey;
+                    return (
+                      <Pressable
+                        key={`${c.rank}-${c.placeId || c.name}`}
+                        onPress={() => setSelectedCompKey((prev) => (prev === cKey ? null : cKey))}
+                        style={{
+                          paddingVertical: 9,
+                          paddingHorizontal: 8,
+                          borderRadius: 10,
+                          borderWidth: isSelComp ? 1.5 : 0,
+                          borderColor: isSelComp ? '#2563EB' : 'transparent',
+                          backgroundColor: isSelComp ? '#EFF6FF' : 'transparent',
+                          borderBottomWidth: isSelComp ? 1.5 : 1,
+                          borderBottomColor: isSelComp ? '#2563EB' : colors.line,
+                          gap: 2,
+                        }}
+                      >
+                        <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+                          <View style={[ui.row, { gap: 8, flex: 1, alignItems: 'center' }]}>
+                            <View
                               style={{
-                                fontSize: 10.5,
-                                fontWeight: '800',
-                                color: c.rank <= 3 ? '#166534' : '#475569',
+                                backgroundColor: c.rank <= 3 ? '#DCFCE7' : '#F1F5F9',
+                                paddingHorizontal: 6,
+                                paddingVertical: 2,
+                                borderRadius: 6,
                               }}
                             >
-                              Rank {c.rank}
+                              <Text
+                                style={{
+                                  fontSize: 10.5,
+                                  fontWeight: '800',
+                                  color: c.rank <= 3 ? '#166534' : '#475569',
+                                }}
+                              >
+                                Rank {c.rank}
+                              </Text>
+                            </View>
+                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.ink, flex: 1 }} numberOfLines={1}>
+                              {c.name}
                             </Text>
                           </View>
-                          <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.ink, flex: 1 }} numberOfLines={1}>
-                            {c.name}
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#D97706' }}>
+                            {c.rating != null ? `${c.rating.toFixed(1)}★` : ''}
+                            {c.reviewCount != null ? ` (${c.reviewCount})` : ''}
                           </Text>
                         </View>
-                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#D97706' }}>
-                          {c.rating != null ? `${c.rating.toFixed(1)}★` : ''}
-                          {c.reviewCount != null ? ` (${c.reviewCount})` : ''}
-                        </Text>
-                      </View>
-                      {c.address ? (
-                        <Text style={{ fontSize: 11, color: colors.muted }} numberOfLines={1}>
-                          {c.address}
-                        </Text>
-                      ) : null}
-                      <View style={[ui.row, { justifyContent: 'space-between' }]}>
-                        <Text style={{ fontSize: 10.5, color: colors.muted }}>
-                          {c.category || 'Local business'}
-                        </Text>
-                        <Text style={{ fontSize: 10.5, color: colors.muted }}>
-                          {c.appearances} pin{c.appearances === 1 ? '' : 's'}
-                          {c.avgPinRank != null ? ` · avg #${c.avgPinRank}` : ''}
-                        </Text>
-                      </View>
-                    </View>
-                  ))}
+                        {c.address ? (
+                          <Text style={{ fontSize: 11, color: colors.muted }} numberOfLines={1}>
+                            {c.address}
+                          </Text>
+                        ) : null}
+                        <View style={[ui.row, { justifyContent: 'space-between' }]}>
+                          <Text style={{ fontSize: 10.5, color: colors.muted }}>
+                            {c.category || 'Local business'}
+                          </Text>
+                          <Text style={{ fontSize: 10.5, color: colors.muted }}>
+                            {c.appearances} pin{c.appearances === 1 ? '' : 's'}
+                            {c.avgPinRank != null ? ` · avg #${c.avgPinRank}` : ''}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                  {comps.length > 20 && (
+                    <Pressable
+                      onPress={() => setShowAllComps((prev) => !prev)}
+                      style={{ paddingVertical: 8, alignItems: 'center' }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#2563EB' }}>
+                        {showAllComps ? 'Show fewer competitors' : `Show all ${comps.length} competitors`}
+                      </Text>
+                    </Pressable>
+                  )}
                 </View>
               )}
             </View>

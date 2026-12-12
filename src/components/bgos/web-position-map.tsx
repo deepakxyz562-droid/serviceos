@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import 'leaflet/dist/leaflet.css';
-import { ChevronLeft, ChevronRight, Clock, ExternalLink, Loader2, Sparkles, Star, Trophy } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, ExternalLink, Loader2, RotateCcw, Sparkles, Star, Trophy } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
 export interface WebGridPointCompetitor {
@@ -135,6 +135,10 @@ export function WebPositionMap({
   fallbackCenter?: { lat?: number | null; lng?: number | null } | null;
 }) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const [selectedCompKey, setSelectedCompKey] = useState<string | null>(null);
+
+  const compIdentity = (comp: { placeId?: string | null; name: string }) =>
+    comp.placeId ? comp.placeId.replace(/^places\//, '').trim() : comp.name.trim().toLowerCase();
 
   const keywordEntries = useMemo<WebTrackedKeywordRank[]>(() => {
     const map = new Map<string, WebTrackedKeywordRank>();
@@ -182,23 +186,56 @@ export function WebPositionMap({
   const difficulty = activeScan?.areaDifficulty || 'LOW';
   const competitors = activeScan?.competitors || [];
   const totalCompCount = activeScan?.totalCompetitorsCount ?? competitors.length;
+  const selectedCompetitor = useMemo(
+    () => (selectedCompKey ? competitors.find((c) => compIdentity(c) === selectedCompKey) || null : null),
+    [competitors, selectedCompKey],
+  );
+
+  useEffect(() => {
+    setSelectedCompKey(null);
+  }, [activeScan?.id]);
+
+  const resolvePinRankForView = (pt: WebGridPoint): number | null => {
+    if (!selectedCompetitor) {
+      return typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null;
+    }
+    const selPid = selectedCompetitor.placeId
+      ? selectedCompetitor.placeId.replace(/^places\//, '').trim()
+      : '';
+    const selName = selectedCompetitor.name.trim().toLowerCase();
+    const match = (pt.topCompetitors || []).find((c) => {
+      const cPid = c.placeId ? c.placeId.replace(/^places\//, '').trim() : '';
+      if (selPid && cPid) return selPid === cPid;
+      return c.name.trim().toLowerCase() === selName;
+    });
+    return match && match.rank > 0 && match.rank <= 60 ? match.rank : null;
+  };
+
   const normalizedAvg =
-    activeScan && typeof activeScan.avgRank === 'number' && activeScan.avgRank > 0 && activeScan.avgRank <= 60
-      ? activeScan.avgRank
-      : null;
+    selectedCompetitor
+      ? selectedCompetitor.avgPinRank ?? null
+      : activeScan && typeof activeScan.avgRank === 'number' && activeScan.avgRank > 0 && activeScan.avgRank <= 60
+        ? activeScan.avgRank
+        : null;
   const rankedPts = activeScan
-    ? activeScan.rankedPoints ??
-      activeScan.points.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 60).length
+    ? selectedCompetitor
+      ? activeScan.points.filter((p) => resolvePinRankForView(p) != null).length
+      : activeScan.rankedPoints ??
+        activeScan.points.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 60).length
     : 0;
   const totalPts = activeScan ? activeScan.totalPoints ?? activeScan.points.length : 0;
 
-  const mapsUrl =
-    businessSummary?.mapsUrl ||
-    (activeScan?.placeId || businessSummary?.placeId
-      ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(
-          activeScan?.placeId || businessSummary?.placeId || '',
+  const activePlaceId = selectedCompetitor ? selectedCompetitor.placeId : activeScan?.placeId || businessSummary?.placeId;
+  const mapsUrl = selectedCompetitor
+    ? activePlaceId
+      ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(activePlaceId)}`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          `${selectedCompetitor.name} ${selectedCompetitor.address || ''}`.trim(),
         )}`
-      : null);
+    : businessSummary?.mapsUrl ||
+      (activePlaceId
+        ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(activePlaceId)}`
+        : null);
 
   const centerLat = activeScan?.centerLat ?? fallbackCenter?.lat ?? 25.5941;
   const centerLng = activeScan?.centerLng ?? fallbackCenter?.lng ?? 85.1376;
@@ -210,6 +247,7 @@ export function WebPositionMap({
 
     let cancelled = false;
     let mapInstance: import('leaflet').Map | null = null;
+    let resizeObserver: ResizeObserver | null = null;
 
     (async () => {
       const L = (await import('leaflet')).default;
@@ -233,15 +271,34 @@ export function WebPositionMap({
         attribution: '&copy; OpenStreetMap &copy; CARTO',
       });
       let osmFallbackAdded = false;
+      let esriFallbackAdded = false;
       positron.on('tileerror', () => {
         if (osmFallbackAdded || !mapInstance) return;
         osmFallbackAdded = true;
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 18,
           attribution: '&copy; OpenStreetMap',
-        }).addTo(mapInstance);
+        });
+        osm.on('tileerror', () => {
+          if (esriFallbackAdded || !mapInstance) return;
+          esriFallbackAdded = true;
+          L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 18,
+            attribution: '&copy; Esri',
+          }).addTo(mapInstance);
+        });
+        osm.addTo(mapInstance);
       });
       positron.addTo(mapInstance);
+
+      if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(() => {
+          if (!cancelled && mapInstance) {
+            mapInstance.invalidateSize();
+          }
+        });
+        resizeObserver.observe(container);
+      }
 
       const bounds = L.latLngBounds([[centerLat, centerLng]]);
       if (activeScan && activeScan.points.length > 0) {
@@ -253,7 +310,8 @@ export function WebPositionMap({
           if (!Number.isFinite(pt.lat) || !Number.isFinite(pt.lng)) continue;
           bounds.extend([pt.lat, pt.lng]);
 
-          const cleanRank = typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null;
+          const cleanRank = resolvePinRankForView(pt);
+          const ownRank = typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null;
           const colors = pinColors(cleanRank);
           const isCenter = pt.row === centerIdx && pt.col === centerIdx;
 
@@ -270,7 +328,7 @@ export function WebPositionMap({
               isCenter
                 ? '0 0 0 3px rgba(37,99,235,0.45), 0 3px 8px rgba(15,23,42,.35)'
                 : '0 2px 6px rgba(15,23,42,.28)'
-            };">${colors.label}</div>
+            };">${selectedCompetitor ? (cleanRank ? String(cleanRank) : '—') : colors.label}</div>
             ${
               isCenter
                 ? '<div style="margin-top:2px;padding:1px 6px;border-radius:6px;background:rgba(15,23,42,.88);color:#fff;font-size:10px;font-weight:700;white-space:nowrap;">Your Business</div>'
@@ -285,10 +343,15 @@ export function WebPositionMap({
             iconAnchor: isCenter ? [47, 16] : [16, 16],
           });
 
-          const popupLines = [`<b>Your Rank: ${cleanRank ? `#${cleanRank}` : '60+'}</b>`];
+          const popupLines = selectedCompetitor
+            ? [
+                `<b>${escapeHtml(selectedCompetitor.name)}: ${cleanRank ? `#${cleanRank}` : 'Outside Top 20 at pin'}</b>`,
+                `<span style="color:#64748b;">Your Rank: ${ownRank ? `#${ownRank}` : '60+'}</span>`,
+              ]
+            : [`<b>Your Rank: ${cleanRank ? `#${cleanRank}` : '60+'}</b>`];
           if (Array.isArray(pt.topCompetitors) && pt.topCompetitors.length > 0) {
             popupLines.push('<div style="margin-top:4px;font-weight:600;color:#475569;">Top Nearby:</div>');
-            for (const c of pt.topCompetitors.slice(0, 4)) {
+            for (const c of pt.topCompetitors.slice(0, 5)) {
               popupLines.push(
                 `#${c.rank} ${escapeHtml(c.name)}${c.rating != null ? ` (${c.rating.toFixed(1)}★)` : ''}`,
               );
@@ -333,12 +396,16 @@ export function WebPositionMap({
 
     return () => {
       cancelled = true;
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+        resizeObserver = null;
+      }
       if (mapInstance) {
         mapInstance.remove();
         mapInstance = null;
       }
     };
-  }, [activeScan, centerLat, centerLng, businessSummary?.name]);
+  }, [activeScan, centerLat, centerLng, businessSummary?.name, selectedCompetitor]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 rounded-xl border bg-card overflow-hidden shadow-sm">
@@ -405,10 +472,25 @@ export function WebPositionMap({
           )}
         </div>
 
-        {/* Target Business Visibility & Rank Card (Localo-style) */}
-        <div className="rounded-xl border bg-muted/20 p-3.5 space-y-3">
+        {/* Target Business or Selected Competitor Visibility Card */}
+        <div className={`rounded-xl border p-3.5 space-y-3 ${selectedCompetitor ? 'border-[#2563EB] bg-blue-50/40 dark:bg-blue-950/20' : 'bg-muted/20'}`}>
+          {selectedCompetitor && (
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-blue-200/70 dark:border-blue-800/50">
+              <span className="text-[11px] font-bold text-[#2563EB]">
+                Inspecting Competitor #{selectedCompetitor.rank} on Map
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedCompKey(null)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground hover:text-[#2563EB]"
+              >
+                <RotateCcw className="size-3" />
+                <span>Your Business</span>
+              </button>
+            </div>
+          )}
           <div className="flex items-start gap-2.5">
-            {businessSummary?.photoUrl ? (
+            {!selectedCompetitor && businessSummary?.photoUrl ? (
               <img
                 src={businessSummary.photoUrl}
                 alt={businessSummary.name || 'Business'}
@@ -416,7 +498,7 @@ export function WebPositionMap({
               />
             ) : (
               <div className="size-10 rounded-lg bg-[#009F50]/10 text-[#009F50] font-extrabold text-sm flex items-center justify-center border shrink-0">
-                {(businessSummary?.name || 'B').charAt(0).toUpperCase()}
+                {(selectedCompetitor?.name || businessSummary?.name || 'B').charAt(0).toUpperCase()}
               </div>
             )}
             <div className="min-w-0 flex-1">
@@ -427,7 +509,11 @@ export function WebPositionMap({
                     Boolean(activeScan),
                   )}`}
                 >
-                  {activeScan ? `Rank ${formatGridRankLabel(normalizedAvg)}` : 'Not Scanned'}
+                  {selectedCompetitor
+                    ? `Avg ${formatGridRankLabel(normalizedAvg)}`
+                    : activeScan
+                      ? `Rank ${formatGridRankLabel(normalizedAvg)}`
+                      : 'Not Scanned'}
                 </span>
                 {activeScan && (
                   <span className="text-[11px] font-semibold text-muted-foreground">
@@ -436,12 +522,18 @@ export function WebPositionMap({
                 )}
               </div>
               <p className="text-sm font-bold text-foreground truncate mt-1">
-                {businessSummary?.name || 'Your Business'}
+                {selectedCompetitor?.name || businessSummary?.name || 'Your Business'}
               </p>
-              {activeScan && normalizedAvg == null && totalCompCount > 0 && (
-                <p className="text-[11px] text-muted-foreground">
-                  Outside top 60 (behind {totalCompCount} local listings)
-                </p>
+              {selectedCompetitor?.address ? (
+                <p className="text-[11px] text-muted-foreground truncate">{selectedCompetitor.address}</p>
+              ) : (
+                activeScan &&
+                normalizedAvg == null &&
+                totalCompCount > 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Outside top 60 (behind {totalCompCount} local listings)
+                  </p>
+                )
               )}
             </div>
           </div>
@@ -516,51 +608,61 @@ export function WebPositionMap({
             </p>
           ) : (
             <div className="space-y-2">
-              {competitors.map((comp) => (
-                <div
-                  key={`${comp.rank}-${comp.placeId || comp.name}`}
-                  className="rounded-lg border bg-card p-2.5 space-y-1 hover:border-border/80"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-extrabold shrink-0 ${
-                        comp.rank <= 3
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          : 'bg-muted text-muted-foreground'
-                      }`}
-                    >
-                      Rank {comp.rank}
-                    </span>
-                    {comp.rating != null && (
-                      <span className="inline-flex items-center gap-0.5 text-[11px] text-amber-600 font-semibold shrink-0">
-                        <Star className="size-3 fill-amber-400 text-amber-400" />
-                        {comp.rating.toFixed(1)}
-                        {comp.reviewCount != null ? (
-                          <span className="text-muted-foreground font-normal">({comp.reviewCount})</span>
-                        ) : null}
+              {competitors.map((comp) => {
+                const cKey = compIdentity(comp);
+                const isSelectedComp = selectedCompKey === cKey;
+                return (
+                  <button
+                    key={`${comp.rank}-${comp.placeId || comp.name}`}
+                    type="button"
+                    onClick={() => setSelectedCompKey((prev) => (prev === cKey ? null : cKey))}
+                    className={`w-full text-left rounded-lg border p-2.5 space-y-1 transition-colors ${
+                      isSelectedComp
+                        ? 'border-[#2563EB] bg-blue-50/50 dark:bg-blue-950/30 ring-1 ring-[#2563EB]'
+                        : 'bg-card hover:border-[#2563EB]/50 hover:bg-muted/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-extrabold shrink-0 ${
+                          comp.rank <= 3
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        Rank {comp.rank}
                       </span>
+                      {comp.rating != null && (
+                        <span className="inline-flex items-center gap-0.5 text-[11px] text-amber-600 font-semibold shrink-0">
+                          <Star className="size-3 fill-amber-400 text-amber-400" />
+                          {comp.rating.toFixed(1)}
+                          {comp.reviewCount != null ? (
+                            <span className="text-muted-foreground font-normal">({comp.reviewCount})</span>
+                          ) : null}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-bold text-foreground truncate">{comp.name}</p>
+                    {comp.address && (
+                      <p className="text-[11px] text-muted-foreground truncate">{comp.address}</p>
                     )}
-                  </div>
-                  <p className="text-xs font-bold text-foreground truncate">{comp.name}</p>
-                  {comp.address && (
-                    <p className="text-[11px] text-muted-foreground truncate">{comp.address}</p>
-                  )}
-                  <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                    <span className="truncate">{comp.category || 'Local business'}</span>
-                    <span className="shrink-0 ml-2">
-                      {comp.appearances} pin{comp.appearances === 1 ? '' : 's'}
-                      {comp.avgPinRank != null ? ` · avg #${comp.avgPinRank}` : ''}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                    <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                      <span className="truncate">{comp.category || 'Local business'}</span>
+                      <span className="shrink-0 ml-2">
+                        {comp.appearances} pin{comp.appearances === 1 ? '' : 's'}
+                        {comp.avgPinRank != null ? ` · avg #${comp.avgPinRank}` : ''}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
       </div>
 
       {/* Right Panel: Local CSP-Safe Leaflet Street Map + Floating Date Scrubber */}
-      <div className="lg:col-span-8 relative min-h-[560px] bg-[#eef2f4]">
+      <div className="lg:col-span-8 relative h-[560px] lg:h-[590px] bg-[#eef2f4]">
         {activeScan ? (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] flex items-center gap-2 rounded-full border bg-background/95 backdrop-blur px-3 py-1.5 shadow-sm text-xs font-semibold">
             {historyList.length > 1 && (
@@ -597,7 +699,7 @@ export function WebPositionMap({
           </div>
         )}
 
-        <div ref={mapContainerRef} className="w-full h-full min-h-[560px]" />
+        <div ref={mapContainerRef} style={{ height: '100%', width: '100%', minHeight: 560 }} className="w-full h-full" />
       </div>
     </div>
   );

@@ -835,21 +835,22 @@ Write exactly 2 concise, executive sentences for the owner. Highlight one growth
 
     const trackedSelfRanks = trackedKeywords
       .map((k: any) => k?.mapsRank)
-      .filter((v: unknown): v is number => typeof v === 'number' && v > 0);
+      .filter((v: unknown): v is number => typeof v === 'number' && v > 0 && v <= 60);
     const batchSelfRanks: number[] =
       Array.isArray(parsedReportSettings?.measuredRankScans) && parsedReportSettings.measuredRankScans.length > 0
         ? (
             parsedReportSettings.measuredRankScans[parsedReportSettings.measuredRankScans.length - 1]?.keywords || []
           )
             .map((k: any) => k?.rank)
-            .filter((v: unknown): v is number => typeof v === 'number' && v > 0)
+            .filter((v: unknown): v is number => typeof v === 'number' && v > 0 && v <= 60)
         : [];
     const selfMeasuredRank: number | null =
-      typeof parsedReportSettings?.competitorSpyCache?.selfMapsRank === 'number' &&
-      parsedReportSettings.competitorSpyCache.selfMapsRank > 0
-        ? parsedReportSettings.competitorSpyCache.selfMapsRank
-        : typeof latestDbGridScan?.avgRank === 'number' && latestDbGridScan.avgRank > 0
-          ? Number(latestDbGridScan.avgRank.toFixed(1))
+      typeof latestDbGridScan?.avgRank === 'number' && latestDbGridScan.avgRank > 0 && latestDbGridScan.avgRank <= 60
+        ? Number(latestDbGridScan.avgRank.toFixed(1))
+        : typeof parsedReportSettings?.competitorSpyCache?.selfMapsRank === 'number' &&
+            parsedReportSettings.competitorSpyCache.selfMapsRank > 0 &&
+            parsedReportSettings.competitorSpyCache.selfMapsRank <= 60
+          ? parsedReportSettings.competitorSpyCache.selfMapsRank
           : trackedSelfRanks.length > 0
             ? Number((trackedSelfRanks.reduce((a: number, b: number) => a + b, 0) / trackedSelfRanks.length).toFixed(1))
             : batchSelfRanks.length > 0
@@ -918,8 +919,34 @@ Write exactly 2 concise, executive sentences for the owner. Highlight one growth
       }));
     }
 
-    // Build real measured ranked keywords (up to 10) matching Performance "Rank for Targeted Keywords"
+    // Build unified ranked keywords (up to 10) prioritizing Geo-Grid scans first so Reports match Geo-Grid & Mobile
     const keywordMap = new Map<string, { keyword: string; rank: number | null; rankChange: number | null }>();
+
+    for (const gs of dbGridScans) {
+      const key = String(gs?.keyword || '').trim().toLowerCase();
+      if (!key || keywordMap.has(key)) continue;
+      const earlier = dbGridScans.find(
+        (other: any) =>
+          other.id !== gs.id &&
+          String(other.keyword || '').trim().toLowerCase() === key &&
+          typeof other.avgRank === 'number' &&
+          other.avgRank > 0 &&
+          other.avgRank <= 60,
+      );
+      const curr =
+        typeof gs?.avgRank === 'number' && gs.avgRank > 0 && gs.avgRank <= 60
+          ? Number(gs.avgRank.toFixed(1))
+          : null;
+      const delta =
+        curr != null && typeof earlier?.avgRank === 'number' && earlier.avgRank > 0 && earlier.avgRank <= 60
+          ? Number((earlier.avgRank - curr).toFixed(1))
+          : null;
+      keywordMap.set(key, {
+        keyword: gs.keyword,
+        rank: curr,
+        rankChange: delta,
+      });
+    }
 
     const storedRankScans: RankScan[] = Array.isArray(parsedReportSettings?.measuredRankScans)
       ? parsedReportSettings.measuredRankScans
@@ -929,11 +956,15 @@ Write exactly 2 concise, executive sentences for the owner. Highlight one growth
     for (const k of scanSummary.keywords) {
       if (!k?.keyword) continue;
       const key = k.keyword.trim().toLowerCase();
-      const curr = typeof k.currentRank === 'number' && k.currentRank > 0 ? Number(k.currentRank.toFixed(1)) : null;
+      if (keywordMap.has(key)) continue;
+      const curr =
+        typeof k.currentRank === 'number' && k.currentRank > 0 && k.currentRank <= 60
+          ? Number(k.currentRank.toFixed(1))
+          : null;
       let prevRank: number | null = null;
       for (const ps of priorScans) {
         const match = ps?.keywords?.find((pk) => pk.keyword?.toLowerCase() === key);
-        if (typeof match?.rank === 'number' && match.rank > 0) {
+        if (typeof match?.rank === 'number' && match.rank > 0 && match.rank <= 60) {
           prevRank = match.rank;
           break;
         }
@@ -949,32 +980,10 @@ Write exactly 2 concise, executive sentences for the owner. Highlight one growth
       });
     }
 
-    for (const gs of dbGridScans) {
-      const key = String(gs?.keyword || '').trim().toLowerCase();
-      if (!key || keywordMap.has(key)) continue;
-      const earlier = dbGridScans.find(
-        (other: any) =>
-          other.id !== gs.id &&
-          String(other.keyword || '').trim().toLowerCase() === key &&
-          typeof other.avgRank === 'number' &&
-          other.avgRank > 0,
-      );
-      const curr = typeof gs?.avgRank === 'number' && gs.avgRank > 0 ? Number(gs.avgRank.toFixed(1)) : null;
-      const delta =
-        curr != null && typeof earlier?.avgRank === 'number' && earlier.avgRank > 0
-          ? Number((earlier.avgRank - curr).toFixed(1))
-          : null;
-      keywordMap.set(key, {
-        keyword: gs.keyword,
-        rank: curr,
-        rankChange: delta,
-      });
-    }
-
     for (const k of trackedKeywords) {
       const key = String(k?.keyword || '').trim().toLowerCase();
       if (!key || keywordMap.has(key)) continue;
-      const rawR = typeof k.mapsRank === 'number' && k.mapsRank > 0 ? k.mapsRank : null;
+      const rawR = typeof k.mapsRank === 'number' && k.mapsRank > 0 && k.mapsRank <= 60 ? k.mapsRank : null;
       keywordMap.set(key, {
         keyword: k.keyword,
         rank: rawR != null ? Number(rawR.toFixed(1)) : null,
@@ -1477,7 +1486,12 @@ function generatePrintableReportHtml(data: {
             const changeHtml = isNeutral
               ? '<span style="background:#F1F5F9;padding:2px 8px;border-radius:4px;font-weight:700;color:#64748B;">~</span>'
               : `<span class="delta-badge ${isDown ? 'delta-down' : 'delta-up'}">${isDown ? '▼' : '▲'} ${Math.abs(deltaVal).toFixed(1)}</span>`;
-            const rankStr = typeof k.rank === 'number' && k.rank > 0 ? k.rank.toFixed(1) : '—';
+            const rankStr =
+              typeof k.rank === 'number' && k.rank > 0 && k.rank <= 60
+                ? `#${k.rank.toFixed(1)}`
+                : typeof k.rank === 'number' && k.rank > 60
+                  ? '60+'
+                  : '—';
             return `<tr>
           <td style="font-weight: 600;">${idx + 1} ${k.keyword}</td>
           <td style="text-align: center; font-weight: 800;">${rankStr}</td>

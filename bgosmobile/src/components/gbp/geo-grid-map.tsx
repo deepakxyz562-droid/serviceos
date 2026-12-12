@@ -90,6 +90,7 @@ function buildLeafletHtml({
   centerIdx,
   gridSize,
   radiusKm,
+  focusedBusinessName,
 }: {
   centerLat: number;
   centerLng: number;
@@ -97,9 +98,11 @@ function buildLeafletHtml({
   centerIdx: number;
   gridSize: number;
   radiusKm: number;
+  focusedBusinessName?: string | null;
 }): string {
   const stepKm = radiusKm / Math.max(1, centerIdx);
   const haloRadiusMeters = Math.max(240, Math.min(2000, Math.round(stepKm * 600)));
+  const isCompetitorMode = Boolean(focusedBusinessName && focusedBusinessName.trim());
   const markerPayload = points.map((p, idx) => {
     const cleanRank = typeof p.rank === 'number' && p.rank > 0 && p.rank <= 60 ? p.rank : null;
     const pal = gridTilePalette(cleanRank);
@@ -108,10 +111,17 @@ function buildLeafletHtml({
       idx,
       lat: p.lat,
       lng: p.lng,
-      bg: pal.bg,
+      bg: isCompetitorMode && cleanRank == null ? '#64748B' : pal.bg,
       fg: pal.fg,
-      halo: cleanRank == null || cleanRank > 10 ? '#991B1B' : cleanRank <= 3 ? '#16A34A' : '#F59E0B',
-      label: pal.label,
+      halo:
+        isCompetitorMode && cleanRank == null
+          ? '#94A3B8'
+          : cleanRank == null || cleanRank > 10
+            ? '#991B1B'
+            : cleanRank <= 3
+              ? '#16A34A'
+              : '#F59E0B',
+      label: isCompetitorMode && cleanRank == null ? '—' : pal.label,
       isCenter,
       topCompetitorName: p.topCompetitorName ? escapeHtmlText(p.topCompetitorName) : '',
     };
@@ -122,6 +132,7 @@ function buildLeafletHtml({
 <head>
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     html, body, #map {
       margin: 0;
@@ -173,8 +184,14 @@ function buildLeafletHtml({
   <div id="map"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    (function () {
+    function initLeafletGridMap() {
       try {
+        if (typeof L === 'undefined') {
+          if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'map_error' }));
+          }
+          return;
+        }
         var pts = ${JSON.stringify(markerPayload)};
         var map = L.map('map', {
           zoomControl: false,
@@ -191,6 +208,7 @@ function buildLeafletHtml({
           crossOrigin: true
         });
         var fallbackAdded = false;
+        var esriFallbackAdded = false;
         var fallbackErrorCount = 0;
         primaryTiles.on('tileload', function () {
           loadedTiles += 1;
@@ -207,8 +225,21 @@ function buildLeafletHtml({
             });
             osmFallback.on('tileerror', function () {
               fallbackErrorCount += 1;
-              if (loadedTiles === 0 && fallbackErrorCount >= 4 && window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'map_error' }));
+              if (!esriFallbackAdded) {
+                esriFallbackAdded = true;
+                var esriFallback = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+                  maxZoom: 18,
+                  crossOrigin: true
+                });
+                esriFallback.on('tileload', function () {
+                  loadedTiles += 1;
+                });
+                esriFallback.on('tileerror', function () {
+                  if (loadedTiles === 0 && fallbackErrorCount >= 6 && window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+                    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'map_error' }));
+                  }
+                });
+                esriFallback.addTo(map);
               }
             });
             osmFallback.addTo(map);
@@ -248,12 +279,24 @@ function buildLeafletHtml({
           paddingBottomRight: [34, 34],
           maxZoom: 14
         });
+        setTimeout(function () {
+          try { map.invalidateSize(); } catch (e) {}
+        }, 250);
       } catch (e) {
         if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
           window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'map_error' }));
         }
       }
-    })();
+    }
+    if (typeof L !== 'undefined') {
+      initLeafletGridMap();
+    } else {
+      var s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+      s.onload = initLeafletGridMap;
+      s.onerror = initLeafletGridMap;
+      document.head.appendChild(s);
+    }
   </script>
 </body>
 </html>`;
@@ -274,6 +317,7 @@ export function GeoGridMap({
   scanningEmpty = false,
   availableKeywords,
   onSelectKeyword,
+  focusedBusinessName,
 }: {
   keyword?: string | null;
   lastUpdated?: string | null;
@@ -289,6 +333,7 @@ export function GeoGridMap({
   scanningEmpty?: boolean;
   availableKeywords?: string[];
   onSelectKeyword?: (kw: string) => void;
+  focusedBusinessName?: string | null;
 }) {
   const inferredSize = useMemo(() => {
     if (gridSize === 5 || gridSize === 3) return gridSize;
@@ -332,8 +377,9 @@ export function GeoGridMap({
       centerIdx,
       gridSize: inferredSize,
       radiusKm: typeof radiusKm === 'number' && radiusKm > 0 ? radiusKm : 3,
+      focusedBusinessName,
     });
-  }, [hasCenterCoords, geoPoints, centerLat, centerLng, centerIdx, inferredSize, radiusKm]);
+  }, [hasCenterCoords, geoPoints, centerLat, centerLng, centerIdx, inferredSize, radiusKm, focusedBusinessName]);
 
   if (points.length === 0) {
     return (
@@ -614,10 +660,16 @@ export function GeoGridMap({
         >
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>
-              {selectedPin.isCenter ? 'Your Location' : `Grid Pin (${selectedPin.row + 1}, ${selectedPin.col + 1})`}
+              {focusedBusinessName
+                ? `${focusedBusinessName} (${selectedPin.isCenter ? 'Center Pin' : `Pin ${selectedPin.row + 1},${selectedPin.col + 1}`})`
+                : selectedPin.isCenter
+                  ? 'Your Location'
+                  : `Grid Pin (${selectedPin.row + 1}, ${selectedPin.col + 1})`}
               {selectedPin.rank != null && selectedPin.rank > 0 && selectedPin.rank <= 60
                 ? ` · Rank #${selectedPin.rank}`
-                : ' · 60+ (Outside Top 60)'}
+                : focusedBusinessName
+                  ? ' · Not in Top 20 at pin'
+                  : ' · 60+ (Outside Top 60)'}
             </Text>
             {selectedPin.topCompetitors && selectedPin.topCompetitors.length > 0 ? (
               <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }} numberOfLines={2}>

@@ -2185,9 +2185,7 @@ export function ReviewsView({
       <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200/90 dark:border-slate-800 bg-white/60 dark:bg-slate-900/50 px-2 pt-1 rounded-t-xl">
         {[
           { id: 'overview', label: 'Overview', Icon: BarChart3 },
-          { id: 'rankings', label: 'Rankings & History', Icon: TrendingUp },
-          { id: 'website-seo', label: 'Website & AI SEO', Icon: Globe },
-          { id: 'ai-visibility', label: 'AI Visibility', Icon: Bot },
+          { id: 'rankings', label: 'Rankings & Local SEO', Icon: TrendingUp },
           { id: 'reviews', label: 'Reviews', count: totalReviews, Icon: Star },
           { id: 'generate-replies', label: 'Generate Replies', count: unrepliedCount, Icon: Sparkles },
           { id: 'review-requests', label: 'Review Requests', Icon: Send },
@@ -2231,7 +2229,7 @@ export function ReviewsView({
           <GbpWebsiteBuilderCard
             businessSlug={businessSlug}
             isGbpConnected={isGbpConnected}
-            onOpenSeoAudit={() => setActiveSubTab('website-seo')}
+            onOpenSeoAudit={() => setActiveSubTab('rankings')}
           />
 
           {/* ─── 0. Google Business Connection Notice ─── */}
@@ -2303,11 +2301,11 @@ export function ReviewsView({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setActiveSubTab('website-seo')}
+                onClick={() => setActiveSubTab('rankings')}
                 className="border-emerald-400/40 bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-200 text-xs font-semibold rounded-xl gap-1.5"
               >
                 <Globe className="size-3.5" />
-                <span>Website &amp; AI SEO</span>
+                <span>Local SEO &amp; Geo-Grid</span>
               </Button>
               <Button
                 size="sm"

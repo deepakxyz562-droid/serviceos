@@ -630,7 +630,17 @@ export async function getLatestWebsiteAudit(tenantId: string): Promise<{
     }
   }
 
-  const tasks = dbTasks.length > 0 ? dbTasks : Array.isArray(settings.seoFixTasks) ? settings.seoFixTasks : [];
+  const rawTasks: SeoFixTaskDto[] =
+    dbTasks.length > 0 ? dbTasks : Array.isArray(settings.seoFixTasks) ? settings.seoFixTasks : [];
+  const seenTaskKeys = new Set<string>();
+  const tasks: SeoFixTaskDto[] = [];
+  for (const task of rawTasks) {
+    if (!task || typeof task.title !== 'string') continue;
+    const dedupeKey = `${String(task.source || '').toLowerCase()}:${task.title.trim().toLowerCase()}:${String(task.status || 'open').toLowerCase()}`;
+    if (seenTaskKeys.has(dedupeKey)) continue;
+    seenTaskKeys.add(dedupeKey);
+    tasks.push(task);
+  }
 
   if ((db as any).websiteAuditSnapshot?.findFirst) {
     try {
@@ -666,7 +676,7 @@ export async function computeWebsiteAndAiAudit(tenantId: string): Promise<Websit
     throw new Error('Tenant not found');
   }
 
-  const [gbpAudit, services, customDomains, googleAccount] = await Promise.all([
+  const [gbpAudit, services, customDomains, googleAccount, socialPhotoCount] = await Promise.all([
     computeGbpAudit(tenantId),
     db.service
       ?.findMany?.({
@@ -685,6 +695,13 @@ export async function computeWebsiteAndAiAudit(tenantId: string): Promise<Websit
           .catch(() => [])
       : [],
     prepareGoogleAccount(tenantId).catch(() => null),
+    (db as any).socialPost?.count
+      ? (db as any).socialPost
+          .count({
+            where: { tenantId, mediaUrls: { not: '[]' } },
+          })
+          .catch(() => 0)
+      : 0,
   ]);
 
   let gbpWebsite: string | null = null;
@@ -793,7 +810,21 @@ export async function computeWebsiteAndAiAudit(tenantId: string): Promise<Websit
 
   if (presence.mode === 'bgos_hosted') {
     const gallery = parseJsonArray(tenant.galleryJson);
-    const hasImage = Boolean(tenant.coverImage || tenant.logo || gallery.length > 0);
+    const gbpAccountMeta = (googleAccount?.metadata || {}) as Record<string, any>;
+    const gbpFreshPhotosCheck = Array.isArray(gbpAudit?.checks)
+      ? gbpAudit.checks.find((c) => c.id === 'fresh_photos')
+      : undefined;
+    const hasSyncedGbpMedia =
+      Number(socialPhotoCount || 0) > 0 ||
+      Boolean(gbpFreshPhotosCheck?.passed) ||
+      Number(gbpAudit?.monthlyPace?.photosLast30d || 0) > 0 ||
+      Boolean(
+        gbpAccountMeta.avatarUrl ||
+          gbpAccountMeta.photoUrl ||
+          gbpAccountMeta.coverPhotoUrl ||
+          (Array.isArray(gbpAccountMeta.photos) && gbpAccountMeta.photos.length > 0),
+      );
+    const hasImage = Boolean(tenant.coverImage || tenant.logo || gallery.length > 0 || hasSyncedGbpMedia);
     const confirmedBadgeCount = [
       tenant.identityVerified,
       tenant.businessVerified,

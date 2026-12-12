@@ -829,7 +829,13 @@ export default function GrowthReportScreen() {
                       </View>
                     ) : (
                       targetedRows.map((k, idx) => {
-                        const rankText = k.rank != null ? Number(k.rank).toFixed(1) : '—';
+                        const rankNum = k.rank != null && Number.isFinite(Number(k.rank)) ? Number(k.rank) : null;
+                        const rankText =
+                          rankNum != null && rankNum > 0 && rankNum <= 60
+                            ? `#${rankNum.toFixed(1)}`
+                            : rankNum != null && rankNum > 60
+                              ? '60+'
+                              : '—';
                         const hasChange = k.rankChange != null && Number.isFinite(Number(k.rankChange));
                         const changeVal = hasChange ? Number(k.rankChange) : null;
                         const isUp = changeVal != null && changeVal > 0;

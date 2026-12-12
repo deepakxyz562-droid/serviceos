@@ -698,7 +698,11 @@ export function GbpPerformanceReportDialog({ open, onOpenChange }: GbpPerformanc
                                         {kw.keyword}
                                       </td>
                                       <td className="py-2.5 text-center font-semibold tabular-nums text-foreground">
-                                        {kw.rank != null ? Number(kw.rank).toFixed(1) : '—'}
+                                        {kw.rank != null && Number(kw.rank) > 0 && Number(kw.rank) <= 60
+                                          ? `#${Number(kw.rank).toFixed(1)}`
+                                          : kw.rank != null && Number(kw.rank) > 60
+                                            ? '60+'
+                                            : '—'}
                                       </td>
                                       <td className="py-2.5 text-right tabular-nums">
                                         <span

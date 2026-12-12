@@ -789,9 +789,11 @@ export function PerformancePanel({
             <View style={{ backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 12 }}>
               <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>
                 {selfCompEntry.mapsRank != null || selfCompEntry.rank != null
-                  ? `Your Rank: ${Number(selfCompEntry.mapsRank ?? selfCompEntry.rank).toFixed(1)}`
+                  ? Number(selfCompEntry.mapsRank ?? selfCompEntry.rank) <= 60
+                    ? `Your Rank: #${Number(selfCompEntry.mapsRank ?? selfCompEntry.rank).toFixed(1)}`
+                    : 'Your Rank: 60+'
                   : selfCompEntry.selfRankOutOfTop20
-                    ? 'Your Rank: 20+'
+                    ? 'Your Rank: 60+'
                     : 'Rank: Pending Scan'}
               </Text>
             </View>
@@ -1028,7 +1030,11 @@ export function PerformancePanel({
                   {/* Rank */}
                   <View style={{ width: 60, alignItems: 'center' }}>
                     <Text style={{ fontSize: 14, fontWeight: '700', color: '#0F172A' }}>
-                      {typeof kw.rank === 'number' && kw.rank > 0 ? kw.rank.toFixed(1) : '—'}
+                      {typeof kw.rank === 'number' && kw.rank > 0 && kw.rank <= 60
+                        ? `#${kw.rank.toFixed(1)}`
+                        : typeof kw.rank === 'number' && kw.rank > 60
+                          ? '60+'
+                          : '—'}
                     </Text>
                   </View>
 

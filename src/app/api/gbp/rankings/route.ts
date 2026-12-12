@@ -23,6 +23,7 @@ import {
   fetchGoogleBusinessSearchKeywords,
 } from '@/lib/social/adapters/googlebusiness';
 import {
+  computeGridAvgRank,
   getGooglePlacesApiKey,
   scanGeminiGroundedSerpFallback,
   scanPlacesGridFallback,
@@ -298,41 +299,23 @@ export async function GET(request: NextRequest) {
 
   const nativeDiscovery = stored.googleDiscovery || null;
 
-  // Build real measured keyword list (never synthesize fake 1.4/1.6 ranks when empty)
+  // Build unified measured keyword list prioritizing live Geo-Grid scans first so Web, Mobile & Reports match
   const measuredKeywordMap = new Map<string, { keyword: string; rank: number | null; rankChange: number | null }>();
-  const rawScans: RankScan[] = Array.isArray(stored.measuredRankScans) ? stored.measuredRankScans : [];
-  const priorScans = rawScans.slice(0, -1).reverse();
-  for (const k of summary.keywords) {
-    if (!k?.keyword) continue;
-    const key = k.keyword.toLowerCase();
-    const curr = typeof k.currentRank === 'number' ? Number(k.currentRank.toFixed(1)) : null;
-    let prevRank: number | null = null;
-    for (const ps of priorScans) {
-      const match = ps?.keywords?.find((pk) => pk.keyword.toLowerCase() === key);
-      if (typeof match?.rank === 'number' && match.rank > 0) {
-        prevRank = match.rank;
-        break;
-      }
-    }
-    const delta =
-      curr != null && prevRank != null
-        ? Number((prevRank - curr).toFixed(1))
-        : null;
-    measuredKeywordMap.set(key, {
-      keyword: k.keyword,
-      rank: curr,
-      rankChange: delta,
-    });
-  }
   for (const gs of gridScans) {
     const key = String(gs?.keyword || '').trim().toLowerCase();
     if (!key || measuredKeywordMap.has(key)) continue;
+    const enrichedGs = enrichedGridScans.find((eg: any) => eg.id === gs.id) || gs;
     const earlier = gridScans.find(
-      (other: any) => other.id !== gs.id && String(other.keyword || '').trim().toLowerCase() === key && other.avgRank != null,
+      (other: any) =>
+        other.id !== gs.id &&
+        String(other.keyword || '').trim().toLowerCase() === key &&
+        typeof other.avgRank === 'number' &&
+        other.avgRank > 0 &&
+        other.avgRank <= 60,
     );
     const curr =
-      typeof gs.avgRank === 'number' && gs.avgRank > 0 && gs.avgRank <= 60
-        ? Number(gs.avgRank.toFixed(1))
+      typeof enrichedGs.avgRank === 'number' && enrichedGs.avgRank > 0 && enrichedGs.avgRank <= 60
+        ? Number(enrichedGs.avgRank.toFixed(1))
         : null;
     const prevVal =
       typeof earlier?.avgRank === 'number' && earlier.avgRank > 0 && earlier.avgRank <= 60
@@ -348,6 +331,34 @@ export async function GET(request: NextRequest) {
       rankChange: delta,
     });
   }
+  const rawScans: RankScan[] = Array.isArray(stored.measuredRankScans) ? stored.measuredRankScans : [];
+  const priorScans = rawScans.slice(0, -1).reverse();
+  for (const k of summary.keywords) {
+    if (!k?.keyword) continue;
+    const key = k.keyword.toLowerCase();
+    if (measuredKeywordMap.has(key)) continue;
+    const curr =
+      typeof k.currentRank === 'number' && k.currentRank > 0 && k.currentRank <= 60
+        ? Number(k.currentRank.toFixed(1))
+        : null;
+    let prevRank: number | null = null;
+    for (const ps of priorScans) {
+      const match = ps?.keywords?.find((pk) => pk.keyword.toLowerCase() === key);
+      if (typeof match?.rank === 'number' && match.rank > 0 && match.rank <= 60) {
+        prevRank = match.rank;
+        break;
+      }
+    }
+    const delta =
+      curr != null && prevRank != null
+        ? Number((prevRank - curr).toFixed(1))
+        : null;
+    measuredKeywordMap.set(key, {
+      keyword: k.keyword,
+      rank: curr,
+      rankChange: delta,
+    });
+  }
   if (Array.isArray(trackedRows)) {
     for (const row of trackedRows) {
       const key = String(row?.keyword || '').trim().toLowerCase();
@@ -355,7 +366,7 @@ export async function GET(request: NextRequest) {
       const r = typeof row.mapsRank === 'number' ? row.mapsRank : typeof row.organicRank === 'number' ? row.organicRank : null;
       measuredKeywordMap.set(key, {
         keyword: row.keyword,
-        rank: r != null && r > 0 ? Number(r.toFixed(1)) : null,
+        rank: r != null && r > 0 && r <= 60 ? Number(r.toFixed(1)) : null,
         rankChange: null,
       });
     }
@@ -451,6 +462,14 @@ export async function GET(request: NextRequest) {
 
   const dataForSeoConfigured = !!(process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD);
   const placesConfigured = Boolean(getGooglePlacesApiKey());
+  let geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
+  if (!geminiConfigured) {
+    try {
+      const { loadAiKeyChain } = await import('@/lib/ai-client');
+      const chain = await loadAiKeyChain();
+      geminiConfigured = Array.isArray(chain?.gemini) && chain.gemini.length > 0;
+    } catch {}
+  }
 
   // Unified Keywords-with-Rank list for Web & Mobile Geo-Grid keyword pills
   const keywordRankMap = new Map<
@@ -539,10 +558,11 @@ export async function GET(request: NextRequest) {
     success: true,
     ...summary,
     cityName: tenant.city,
-    provider: dataForSeoConfigured ? 'dataforseo' : placesConfigured ? 'google_places_grid' : 'none',
-    configured: dataForSeoConfigured || placesConfigured,
+    provider: placesConfigured ? 'google_places_grid' : dataForSeoConfigured ? 'dataforseo' : 'none',
+    configured: placesConfigured || dataForSeoConfigured,
     dataForSeoConfigured,
     placesConfigured,
+    geminiConfigured,
     hasGoogleConnection: Boolean(googleAccount),
     nativeDiscovery,
     inTop3PackPct: summary.totalKeywords
@@ -694,13 +714,10 @@ function enrichGridScan(scan: any, targetPlaceId?: string | null, targetBusiness
   const normalizedPoints = pts.map((pt: any) => ({
     ...pt,
     rank: typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null,
-    topCompetitors: Array.isArray(pt.topCompetitors) ? pt.topCompetitors.slice(0, 5) : undefined,
+    topCompetitors: Array.isArray(pt.topCompetitors) ? pt.topCompetitors.slice(0, 20) : undefined,
   }));
 
-  const normalizedAvgRank =
-    rankedValues.length > 0
-      ? Number((rankedValues.reduce((s, r) => s + r, 0) / rankedValues.length).toFixed(1))
-      : null;
+  const normalizedAvgRank = computeGridAvgRank(normalizedPoints.map((pt: any) => pt.rank));
   const top3Pct = Math.round((rankedValues.filter((r) => r <= 3).length / pts.length) * 100);
   const visibilityPct = Math.round(scoreSum / pts.length);
 
@@ -1070,7 +1087,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const usePlacesFallback = !(process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD);
+    const usePlacesFallback = hasPlaces || !hasDataForSeo;
     const stored = settings(tenant.settingsJson);
     const claimKey = `${keyword.toLowerCase()}::${gridSize}`;
     const lastClaimAt = stored.rankGridClaims?.[claimKey];
@@ -1278,7 +1295,7 @@ export async function POST(request: NextRequest) {
         : null;
 
     try {
-      const useGeminiFallback = !(process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD);
+      const useGeminiFallback = hasGemini || !hasDataForSeo;
       const uniqueKeywords = [...new Set(keywords)];
       const scannedResults = await Promise.all(
         uniqueKeywords.map(async (kw) => {
@@ -1367,10 +1384,34 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 4. DataForSEO Single-Point Live Maps Coordinates Scan (Legacy + Backward Compatible)
+  // 4. Legacy Single-Point Scan — use free Google Places API whenever available instead of paid DataForSEO
+  if (getGooglePlacesApiKey()) {
+    try {
+      const searchKeywords = Array.isArray(body?.search?.keywords)
+        ? body.search.keywords.map((k: unknown) => String(k || '').trim()).filter(Boolean).slice(0, 10)
+        : undefined;
+      const result = await scanTargetKeywordsBatch({
+        tenantId: user.tenantId,
+        maxAgeMs: 0,
+        keywords: searchKeywords,
+      });
+      return NextResponse.json({
+        success: true,
+        message: 'Measured Google Maps positions saved via Google Places API',
+        scannedAt: result.scannedAt,
+        cost: 0,
+      });
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : 'Google Places ranking scan failed' },
+        { status: 502 },
+      );
+    }
+  }
+
   if (!process.env.DATAFORSEO_LOGIN || !process.env.DATAFORSEO_PASSWORD) {
     return NextResponse.json(
-      { error: 'DataForSEO credentials must be configured on the server before scanning.' },
+      { error: 'Configure GOOGLE_PLACES_API_KEY on the server before scanning.' },
       { status: 503 },
     );
   }

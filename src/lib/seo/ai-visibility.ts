@@ -548,29 +548,39 @@ async function persistGapFixTasks(params: {
   for (const t of newTasks) {
     if ((db as any).seoFixTask?.create) {
       try {
-        await (db as any).seoFixTask.create({
-          data: {
-            id: randomUUID(),
-            tenantId,
-            source: 'ai_gap',
-            category: t.category,
-            title: t.title,
-            description: t.description,
-            severity: t.severity,
-            targetMode: t.targetMode,
-            autoFixable: t.autoFixable,
-            fixActionKey: t.fixActionKey,
-            fixPayloadJson: '{}',
-            status: 'open',
-          },
-        });
+        const existingOpen = (db as any).seoFixTask?.findFirst
+          ? await (db as any).seoFixTask.findFirst({
+              where: { tenantId, title: t.title, status: 'open' },
+              select: { id: true },
+            })
+          : null;
+        if (!existingOpen) {
+          await (db as any).seoFixTask.create({
+            data: {
+              id: randomUUID(),
+              tenantId,
+              source: 'ai_gap',
+              category: t.category,
+              title: t.title,
+              description: t.description,
+              severity: t.severity,
+              targetMode: t.targetMode,
+              autoFixable: t.autoFixable,
+              fixActionKey: t.fixActionKey,
+              fixPayloadJson: '{}',
+              status: 'open',
+            },
+          });
+          planCreatedCount++;
+        }
       } catch (err) {
         if (!isMissingTableError(err)) {
           console.warn('[ai-visibility] seoFixTask create warning:', err instanceof Error ? err.message : err);
         }
       }
+    } else {
+      planCreatedCount++;
     }
-    planCreatedCount++;
   }
 
   try {

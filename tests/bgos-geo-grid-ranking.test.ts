@@ -31,7 +31,11 @@ vi.mock('@/lib/social/google-account-helper', () => ({
   prepareGoogleAccount: mockPrepareGoogleAccount,
 }));
 
-import { scanPlacesGridFallback } from '@/lib/gbp/keyword-planner-free';
+import {
+  computeGridAvgRank,
+  matchesGooglePlaceListing,
+  scanPlacesGridFallback,
+} from '@/lib/gbp/keyword-planner-free';
 import { GET } from '@/app/api/gbp/rankings/route';
 import { formatGridRankLabel } from '@/components/bgos/web-position-map';
 
@@ -232,5 +236,105 @@ describe('BGOS Geo-Grid top-60 viewport ranking & Localo parity', () => {
     expect(formatGridRankLabel(3)).toBe('#3');
     expect(formatGridRankLabel(27)).toBe('#27');
     expect(formatGridRankLabel(36.5)).toBe('#36.5');
+  });
+
+  it('weights unranked pins cleanly so 1 lucky pin (#13) does not report misleading citywide 13.0', () => {
+    expect(computeGridAvgRank([null, null, null, null, null])).toBeNull();
+    expect(computeGridAvgRank([13, null, null, null, null])).toBe(51.4);
+    expect(computeGridAvgRank([13, null, null, null, null, null, null, null, null])).toBe(55.7);
+    expect(computeGridAvgRank([4, 6, 8])).toBe(6);
+  });
+
+  it('strictly rejects differing Place IDs in matchesGooglePlaceListing even with overlapping names', () => {
+    expect(
+      matchesGooglePlaceListing(
+        { id: 'ChIJ_other_company', name: 'Siftly Software Patna' },
+        { placeId: 'ChIJ_target_biz', businessName: 'Siftly' },
+      ),
+    ).toBe(false);
+    expect(
+      matchesGooglePlaceListing(
+        { id: 'places/ChIJ_target_biz', name: 'Different Name' },
+        { placeId: 'ChIJ_target_biz', businessName: 'Siftly' },
+      ),
+    ).toBe(true);
+  });
+
+  it('prioritizes Geo-Grid scans over stale batch scans and preserves top 20 pin competitors', async () => {
+    mockGetAuthUser.mockResolvedValue({ id: 'u1', tenantId: 't1' });
+    mockDb.tenant.findUnique.mockResolvedValue({
+      id: 't1',
+      name: 'Siftly',
+      slug: 'siftly',
+      publicSlug: 'siftly',
+      logo: null,
+      address: 'Jagdeo Path, Patna',
+      industry: 'Software company',
+      city: 'Patna',
+      country: 'IN',
+      website: 'https://siftly.in',
+      publicProfileEnabled: true,
+      claimed: true,
+      latitude: 25.6074468,
+      longitude: 85.0737097,
+      googlePlaceId: 'ChIJ_target_biz',
+      settingsJson: JSON.stringify({
+        measuredRankScans: [
+          {
+            id: 'stale-batch-1',
+            date: '2026-12-10T00:00:00Z',
+            provider: 'dataforseo',
+            placeId: 'ChIJ_target_biz',
+            location: '25.6074468,85.0737097,15z',
+            cost: 0,
+            keywords: [{ keyword: 'Software company in Patna', rank: 13.0 }],
+          },
+        ],
+      }),
+      brandProfile: { businessName: 'Siftly', industry: 'Software company', location: 'Patna' },
+    });
+    mockDb.rankGridScan.findMany.mockResolvedValue([
+      {
+        id: 'scan_grid_latest',
+        scanType: 'maps_grid',
+        keyword: 'Software company in Patna',
+        placeId: 'ChIJ_target_biz',
+        gridSize: 3,
+        radiusKm: 3,
+        centerLat: 25.6074468,
+        centerLng: 85.0737097,
+        avgRank: null,
+        top3Pct: 0,
+        cost: 0,
+        createdAt: new Date('2026-12-12T14:00:00Z'),
+        pointsJson: JSON.stringify([
+          {
+            row: 1,
+            col: 1,
+            lat: 25.6074,
+            lng: 85.0737,
+            rank: null,
+            topCompetitors: Array.from({ length: 18 }, (_, i) => ({
+              rank: i + 1,
+              placeId: `ChIJ_c_${i + 1}`,
+              name: `Comp ${i + 1}`,
+              rating: 4.9,
+            })),
+          },
+        ]),
+      },
+    ]);
+    mockDb.trackedKeyword.findMany.mockResolvedValue([
+      { keyword: 'Software company in Patna', mapsRank: 13, organicRank: null },
+    ]);
+
+    const req = new NextRequest('http://localhost/api/gbp/rankings');
+    const resp = await GET(req);
+    const json = await resp.json();
+
+    expect(resp.status).toBe(200);
+    expect(json.provider).toBe('google_places_grid');
+    expect(json.rankedKeywords.find((k: any) => k.keyword === 'Software company in Patna')?.rank).toBeNull();
+    expect(json.gridScans[0].points[0].topCompetitors).toHaveLength(18);
   });
 });
