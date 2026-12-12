@@ -50,6 +50,8 @@ export interface WebGridScan {
   centerLng: number;
   avgRank: number | null;
   local1kmRank?: number | null;
+  deepCenterRank?: number | null;
+  deepTotalScanned?: number | null;
   top3Pct: number;
   rankedPoints?: number;
   totalPoints?: number;
@@ -513,7 +515,11 @@ export function WebPositionMap({
                   {selectedCompetitor
                     ? `Avg ${formatGridRankLabel(normalizedAvg)}`
                     : activeScan
-                      ? `Rank ${formatGridRankLabel(normalizedAvg)}`
+                      ? normalizedAvg != null
+                        ? `Rank ${formatGridRankLabel(normalizedAvg)}`
+                        : activeScan.deepCenterRank != null
+                          ? `Rank #${activeScan.deepCenterRank}`
+                          : 'Rank 60+'
                       : 'Not Scanned'}
                 </span>
                 {activeScan && (
@@ -531,11 +537,13 @@ export function WebPositionMap({
                 activeScan &&
                 normalizedAvg == null && (
                   <p className="text-[11px] text-muted-foreground">
-                    {activeScan.local1kmRank != null
-                      ? `Outside top 60 citywide · #${activeScan.local1kmRank} within 1 km`
-                      : totalCompCount > 0
-                        ? `Outside top 60${activeScan.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
-                        : 'Outside top 60'}
+                    {activeScan.deepCenterRank != null
+                      ? `Center Maps rank #${activeScan.deepCenterRank}${activeScan.deepTotalScanned ? ` (of ${activeScan.deepTotalScanned} scanned)` : ''}`
+                      : activeScan.local1kmRank != null
+                        ? `Outside top 60 citywide · #${activeScan.local1kmRank} within 1 km`
+                        : totalCompCount > 0
+                          ? `Outside top 60${activeScan.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
+                          : 'Outside top 60'}
                   </p>
                 )
               )}

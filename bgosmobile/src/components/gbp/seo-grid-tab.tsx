@@ -8,6 +8,7 @@ export interface RankingsResponse {
   configured?: boolean;
   provider?: 'google_places_grid' | 'none';
   placesConfigured?: boolean;
+  placesKeySource?: string;
   geminiConfigured?: boolean;
   hasGoogleConnection?: boolean;
   nativeDiscovery?: {
@@ -60,6 +61,8 @@ export interface RankingsResponse {
     centerLng?: number | null;
     avgRank: number | null;
     local1kmRank?: number | null;
+    deepCenterRank?: number | null;
+    deepTotalScanned?: number | null;
     top3Pct: number;
     rankedPoints?: number;
     totalPoints?: number;
@@ -330,7 +333,7 @@ export function SeoGridTab({
                 ? 'Checking...'
                 : data.placesConfigured
                   ? 'Google Places Grid'
-                  : 'Places Key Missing'}
+                  : 'Scanner Offline'}
             </Text>
           </View>
         </View>
@@ -346,7 +349,7 @@ export function SeoGridTab({
             }}
           >
             <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#B91C1C' }}>
-              Server configuration required: Add GOOGLE_MAPS_SERVER_API_KEY or GOOGLE_PLACES_API_KEY in server environment settings.
+              Geo-Grid scanner unavailable: server Maps/Places env key is missing ({data.placesKeySource || 'none'}).
             </Text>
           </View>
         ) : !data ? null : missingGeoLocation ? (
@@ -808,7 +811,11 @@ export function SeoGridTab({
                           ? cleanAvg != null
                             ? `Avg #${cleanAvg}`
                             : 'Not in top 20'
-                          : `Rank ${cleanAvg != null ? `#${cleanAvg}` : '60+'}`}
+                          : cleanAvg != null
+                            ? `Rank #${cleanAvg}`
+                            : activeGrid.deepCenterRank != null
+                              ? `Rank #${activeGrid.deepCenterRank}`
+                              : 'Rank 60+'}
                       </Text>
                     </View>
                     <Text style={{ fontSize: 13, fontWeight: '800', color: colors.ink, flex: 1 }} numberOfLines={1}>
@@ -822,11 +829,13 @@ export function SeoGridTab({
 
                 {!selectedCompetitor && cleanAvg == null && (
                   <Text style={{ fontSize: 11, color: colors.muted }}>
-                    {activeGrid.local1kmRank != null
-                      ? `Outside top 60 citywide · #${activeGrid.local1kmRank} within 1 km`
-                      : totalCompCount > 0
-                        ? `Outside top 60${activeGrid.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
-                        : 'Outside top 60'}
+                    {activeGrid.deepCenterRank != null
+                      ? `Center Maps rank #${activeGrid.deepCenterRank}${activeGrid.deepTotalScanned ? ` (of ${activeGrid.deepTotalScanned} scanned)` : ''}`
+                      : activeGrid.local1kmRank != null
+                        ? `Outside top 60 citywide · #${activeGrid.local1kmRank} within 1 km`
+                        : totalCompCount > 0
+                          ? `Outside top 60${activeGrid.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
+                          : 'Outside top 60'}
                   </Text>
                 )}
 

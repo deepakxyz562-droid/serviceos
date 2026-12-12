@@ -33,6 +33,9 @@ export type TrackedKeyword = {
   score: number | null;
   position: number | null;
   mapsRank?: number | null;
+  mapsScanned?: boolean;
+  local1kmRank?: number | null;
+  deepCenterRank?: number | null;
   organicRank?: number | null;
   aiOverviewCited?: boolean | null;
   winnability?: WinnabilityItem;
@@ -411,7 +414,7 @@ export function SeoKeywordsTab({
                               </Text>
                             </View>
                           ) : null}
-                          {kw.mapsRank != null ? (
+                          {kw.mapsRank != null && kw.mapsRank > 0 && kw.mapsRank <= 60 ? (
                             <View
                               style={{
                                 backgroundColor: colors.brandSoft,
@@ -422,6 +425,32 @@ export function SeoKeywordsTab({
                             >
                               <Text style={{ fontSize: 10, fontWeight: '800', color: colors.brandDark }}>
                                 Maps #{kw.mapsRank}
+                              </Text>
+                            </View>
+                          ) : kw.deepCenterRank != null && kw.deepCenterRank > 0 ? (
+                            <View
+                              style={{
+                                backgroundColor: '#FEF3C7',
+                                paddingHorizontal: 6,
+                                paddingVertical: 2,
+                                borderRadius: 6,
+                              }}
+                            >
+                              <Text style={{ fontSize: 10, fontWeight: '800', color: '#B45309' }}>
+                                Maps #{kw.deepCenterRank}
+                              </Text>
+                            </View>
+                          ) : kw.mapsScanned ? (
+                            <View
+                              style={{
+                                backgroundColor: '#FEE2E2',
+                                paddingHorizontal: 6,
+                                paddingVertical: 2,
+                                borderRadius: 6,
+                              }}
+                            >
+                              <Text style={{ fontSize: 10, fontWeight: '800', color: '#B91C1C' }}>
+                                Maps 60+{kw.local1kmRank != null ? ` · 1km #${kw.local1kmRank}` : ''}
                               </Text>
                             </View>
                           ) : null}

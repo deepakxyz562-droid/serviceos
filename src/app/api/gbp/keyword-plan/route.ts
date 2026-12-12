@@ -174,9 +174,79 @@ export async function GET(request: NextRequest) {
         ? settings.keywordWinnabilityCache
         : {};
 
+    const gridRows = (db as any).rankGridScan?.findMany
+      ? await (db as any).rankGridScan
+          .findMany({
+            where: { tenantId: user.tenantId, scanType: 'maps_grid' },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true, keyword: true, avgRank: true },
+            take: 25,
+          })
+          .catch(() => [])
+      : [];
+    const storedGridScans: any[] = Array.isArray(settings.measuredGridScans)
+      ? [...settings.measuredGridScans].reverse()
+      : [];
+    const storedRankScans: any[] = Array.isArray(settings.measuredRankScans)
+      ? [...settings.measuredRankScans].reverse()
+      : [];
+
+    const gridInfoByKw = new Map<
+      string,
+      { avgRank: number | null; local1kmRank: number | null; deepCenterRank: number | null }
+    >();
+    for (const s of storedGridScans) {
+      const k = String(s?.keyword || '').trim().toLowerCase();
+      if (!k || gridInfoByKw.has(k)) continue;
+      gridInfoByKw.set(k, {
+        avgRank: typeof s.avgRank === 'number' && s.avgRank > 0 && s.avgRank <= 60 ? s.avgRank : null,
+        local1kmRank: typeof s.local1kmRank === 'number' ? s.local1kmRank : null,
+        deepCenterRank: typeof s.deepCenterRank === 'number' ? s.deepCenterRank : null,
+      });
+    }
+    for (const r of gridRows) {
+      const k = String(r?.keyword || '').trim().toLowerCase();
+      if (!k) continue;
+      const existing = gridInfoByKw.get(k);
+      const dbAvg = typeof r?.avgRank === 'number' && r.avgRank > 0 && r.avgRank <= 60 ? r.avgRank : null;
+      if (!existing) {
+        gridInfoByKw.set(k, { avgRank: dbAvg, local1kmRank: null, deepCenterRank: null });
+      } else if (existing.avgRank == null && dbAvg != null) {
+        existing.avgRank = dbAvg;
+      }
+    }
+    const batchRankByKw = new Map<string, number | null>();
+    for (const rs of storedRankScans) {
+      for (const item of rs?.keywords || []) {
+        const k = String(item?.keyword || '').trim().toLowerCase();
+        if (!k || batchRankByKw.has(k)) continue;
+        batchRankByKw.set(
+          k,
+          typeof item?.rank === 'number' && item.rank > 0 && item.rank <= 60 ? item.rank : null,
+        );
+      }
+    }
+
     const enrichedKeywords = keywords.map((kw) => {
-      const cached = winnabilityCache[kw.keyword.trim().toLowerCase()];
-      return cached ? { ...kw, winnability: cached } : kw;
+      const kLower = kw.keyword.trim().toLowerCase();
+      const cached = winnabilityCache[kLower];
+      const gridInfo = gridInfoByKw.get(kLower);
+      const batchHas = batchRankByKw.has(kLower);
+      const resolvedMapsRank =
+        gridInfo?.avgRank ??
+        gridInfo?.deepCenterRank ??
+        (typeof kw.mapsRank === 'number' && kw.mapsRank > 0 && kw.mapsRank <= 60 ? kw.mapsRank : null) ??
+        batchRankByKw.get(kLower) ??
+        null;
+      const mapsScanned = Boolean(gridInfo || batchHas || kw.lastCheckedAt || resolvedMapsRank != null);
+      return {
+        ...kw,
+        mapsRank: resolvedMapsRank,
+        mapsScanned,
+        local1kmRank: gridInfo?.local1kmRank ?? null,
+        deepCenterRank: gridInfo?.deepCenterRank ?? null,
+        ...(cached ? { winnability: cached } : {}),
+      };
     });
 
     return NextResponse.json({

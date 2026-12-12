@@ -20,6 +20,7 @@ import {
 import {
   computeGridAvgRank,
   getGooglePlacesApiKey,
+  getGooglePlacesKeyInfo,
   scanGeminiGroundedSerpFallback,
   scanPlacesGridFallback,
   scanTargetKeywordsBatch,
@@ -194,7 +195,7 @@ export async function GET(request: NextRequest) {
       ? (db as any).trackedKeyword
           .findMany({
             where: { tenantId: user.tenantId },
-            select: { keyword: true, mapsRank: true, organicRank: true },
+            select: { keyword: true, mapsRank: true, organicRank: true, lastCheckedAt: true },
             orderBy: { position: 'asc' },
             take: 15,
           })
@@ -220,9 +221,16 @@ export async function GET(request: NextRequest) {
     : [];
   const storedGridModeMap = new Map<string, string>();
   const storedGridLocal1kmMap = new Map<string, number | null>();
+  const storedGridDeepRankMap = new Map<string, { deepCenterRank: number | null; deepTotalScanned: number | null }>();
   for (const s of storedGridScans) {
     if (s?.id && s?.providerMode) storedGridModeMap.set(s.id, s.providerMode);
     if (s?.id && s?.local1kmRank !== undefined) storedGridLocal1kmMap.set(s.id, s.local1kmRank ?? null);
+    if (s?.id && (s?.deepCenterRank !== undefined || s?.deepTotalScanned !== undefined)) {
+      storedGridDeepRankMap.set(s.id, {
+        deepCenterRank: s.deepCenterRank ?? null,
+        deepTotalScanned: s.deepTotalScanned ?? null,
+      });
+    }
   }
 
   const storedOrganicScans = Array.isArray(stored.measuredOrganicScans)
@@ -255,6 +263,8 @@ export async function GET(request: NextRequest) {
             points: pts,
             cost: r.cost || 0,
             local1kmRank: storedGridLocal1kmMap.get(r.id) ?? null,
+            deepCenterRank: storedGridDeepRankMap.get(r.id)?.deepCenterRank ?? null,
+            deepTotalScanned: storedGridDeepRankMap.get(r.id)?.deepTotalScanned ?? null,
             providerMode: storedGridModeMap.get(r.id) || 'places_area_grid',
           };
         })
@@ -458,8 +468,9 @@ export async function GET(request: NextRequest) {
         points: [],
       };
 
+  const placesKeyInfo = getGooglePlacesKeyInfo();
   const dataForSeoConfigured = false;
-  const placesConfigured = Boolean(getGooglePlacesApiKey());
+  const placesConfigured = Boolean(placesKeyInfo.key);
   let geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
   if (!geminiConfigured) {
     try {
@@ -552,12 +563,51 @@ export async function GET(request: NextRequest) {
       : null,
   };
 
+  // Track scanned/1km/deep status per keyword without altering rankedKeywords item shape
+  const scannedKeywordStatus: Record<
+    string,
+    { scanned: boolean; local1kmRank?: number | null; deepCenterRank?: number | null }
+  > = {};
+  for (const gs of gridScans) {
+    const key = String(gs?.keyword || '').trim().toLowerCase();
+    if (!key) continue;
+    const prev = scannedKeywordStatus[key];
+    scannedKeywordStatus[key] = {
+      scanned: true,
+      local1kmRank: prev?.local1kmRank ?? gs.local1kmRank ?? null,
+      deepCenterRank: prev?.deepCenterRank ?? gs.deepCenterRank ?? null,
+    };
+  }
+  for (const rs of rawScans) {
+    for (const k of rs?.keywords || []) {
+      const key = String(k?.keyword || '').trim().toLowerCase();
+      if (!key) continue;
+      if (!scannedKeywordStatus[key]) {
+        scannedKeywordStatus[key] = { scanned: true };
+      } else {
+        scannedKeywordStatus[key].scanned = true;
+      }
+    }
+  }
+  for (const tr of trackedRows || []) {
+    const key = String((tr as any)?.keyword || '').trim().toLowerCase();
+    if (!key) continue;
+    if ((tr as any)?.lastCheckedAt != null || (tr as any)?.mapsRank != null) {
+      if (!scannedKeywordStatus[key]) {
+        scannedKeywordStatus[key] = { scanned: true };
+      } else {
+        scannedKeywordStatus[key].scanned = true;
+      }
+    }
+  }
+
   return NextResponse.json({
     success: true,
     ...summary,
     cityName: tenant.city,
     provider: placesConfigured ? 'google_places_grid' : 'none',
     configured: placesConfigured,
+    placesKeySource: placesKeyInfo.keySource,
     dataForSeoConfigured: false,
     placesConfigured,
     geminiConfigured,
@@ -578,6 +628,7 @@ export async function GET(request: NextRequest) {
       suggestedKeywords: trackedKeywordStrings.slice(0, 5),
     },
     rankedKeywords: rawKeywords,
+    scannedKeywordStatus,
     trackedKeywordsWithRanks,
     geoGrid,
     gridScans: enrichedGridScans,

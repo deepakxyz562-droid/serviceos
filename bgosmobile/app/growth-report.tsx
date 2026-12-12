@@ -118,6 +118,7 @@ interface ReportData {
     rank: number | null;
     rankChange: number | null;
   }>;
+  scannedKeywordStatus?: Record<string, { scanned: boolean; local1kmRank?: number | null; deepCenterRank?: number | null }>;
   aiExecutiveSummary: string;
 }
 
@@ -224,7 +225,10 @@ export default function GrowthReportScreen() {
       report.rankedKeywords && report.rankedKeywords.length > 0
         ? report.rankedKeywords
         : report.actionReport?.keywordsUsed || [];
-    if (rows.length > 0 && rows.some((r) => r.rank == null)) {
+    if (
+      rows.length > 0 &&
+      rows.some((r) => r.rank == null && !report.scannedKeywordStatus?.[r.keyword.trim().toLowerCase()]?.scanned)
+    ) {
       autoBatchTriggeredRef.current = true;
       void (async () => {
         setRefreshingRanks(true);
@@ -829,13 +833,17 @@ export default function GrowthReportScreen() {
                       </View>
                     ) : (
                       targetedRows.map((k, idx) => {
+                        const statusMeta = report?.scannedKeywordStatus?.[k.keyword.trim().toLowerCase()];
+                        const deepRank = statusMeta?.deepCenterRank ?? null;
                         const rankNum = k.rank != null && Number.isFinite(Number(k.rank)) ? Number(k.rank) : null;
                         const rankText =
                           rankNum != null && rankNum > 0 && rankNum <= 60
                             ? `#${rankNum.toFixed(1)}`
-                            : rankNum != null && rankNum > 60
-                              ? '60+'
-                              : '—';
+                            : deepRank != null && deepRank > 0
+                              ? `#${deepRank}`
+                              : statusMeta?.scanned || (rankNum != null && rankNum > 60)
+                                ? '60+'
+                                : '—';
                         const hasChange = k.rankChange != null && Number.isFinite(Number(k.rankChange));
                         const changeVal = hasChange ? Number(k.rankChange) : null;
                         const isUp = changeVal != null && changeVal > 0;

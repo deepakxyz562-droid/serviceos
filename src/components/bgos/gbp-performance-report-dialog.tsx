@@ -120,6 +120,7 @@ interface FourTierReportResponse {
     rank: number | null;
     rankChange: number | null;
   }>;
+  scannedKeywordStatus?: Record<string, { scanned: boolean; local1kmRank?: number | null; deepCenterRank?: number | null }>;
   geoGrid: {
     keyword: string;
     lastUpdated: string | null;
@@ -688,6 +689,8 @@ export function GbpPerformanceReportDialog({ open, onOpenChange }: GbpPerformanc
                               </thead>
                               <tbody>
                                 {rows.map((kw, idx) => {
+                                  const statusMeta = report.scannedKeywordStatus?.[kw.keyword.trim().toLowerCase()];
+                                  const deepRank = statusMeta?.deepCenterRank ?? null;
                                   const hasChange = kw.rankChange != null && Number.isFinite(kw.rankChange);
                                   const isUp = hasChange && (kw.rankChange as number) > 0;
                                   const isDown = hasChange && (kw.rankChange as number) < 0;
@@ -700,9 +703,11 @@ export function GbpPerformanceReportDialog({ open, onOpenChange }: GbpPerformanc
                                       <td className="py-2.5 text-center font-semibold tabular-nums text-foreground">
                                         {kw.rank != null && Number(kw.rank) > 0 && Number(kw.rank) <= 60
                                           ? `#${Number(kw.rank).toFixed(1)}`
-                                          : kw.rank != null && Number(kw.rank) > 60
-                                            ? '60+'
-                                            : '—'}
+                                          : deepRank != null && deepRank > 0
+                                            ? `#${deepRank}`
+                                            : statusMeta?.scanned || (kw.rank != null && Number(kw.rank) > 60)
+                                              ? '60+'
+                                              : '—'}
                                       </td>
                                       <td className="py-2.5 text-right tabular-nums">
                                         <span

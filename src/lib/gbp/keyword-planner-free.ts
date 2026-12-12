@@ -11,6 +11,7 @@ import {
 } from '@/lib/social/ranking-data';
 import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { safeParseJsonObject } from '@/lib/gbp/seo-context';
+import { findDeepGoogleMapsCenterRank } from '@/lib/gbp/maps-deep-rank';
 
 export interface KeywordWinnabilityItem {
   keyword: string;
@@ -28,15 +29,37 @@ export interface KeywordWinnabilityItem {
   checkedAt: string;
 }
 
+export function getGooglePlacesKeyInfo(): {
+  key: string | null;
+  keySource:
+    | 'GOOGLE_PLACES_API_KEY'
+    | 'GOOGLE_MAPS_SERVER_API_KEY'
+    | 'GOOGLE_MAPS_API_KEY'
+    | 'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY'
+    | 'none';
+} {
+  const candidates: Array<{
+    name:
+      | 'GOOGLE_PLACES_API_KEY'
+      | 'GOOGLE_MAPS_SERVER_API_KEY'
+      | 'GOOGLE_MAPS_API_KEY'
+      | 'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY';
+    val: string | undefined;
+  }> = [
+    { name: 'GOOGLE_PLACES_API_KEY', val: process.env.GOOGLE_PLACES_API_KEY },
+    { name: 'GOOGLE_MAPS_SERVER_API_KEY', val: process.env.GOOGLE_MAPS_SERVER_API_KEY },
+    { name: 'GOOGLE_MAPS_API_KEY', val: process.env.GOOGLE_MAPS_API_KEY },
+    { name: 'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY', val: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY },
+  ];
+  for (const c of candidates) {
+    const trimmed = (c.val || '').trim();
+    if (trimmed) return { key: trimmed, keySource: c.name };
+  }
+  return { key: null, keySource: 'none' };
+}
+
 export function getGooglePlacesApiKey(): string | null {
-  const key =
-    process.env.GOOGLE_PLACES_API_KEY ||
-    process.env.GOOGLE_MAPS_SERVER_API_KEY ||
-    process.env.GOOGLE_MAPS_API_KEY ||
-    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ||
-    '';
-  const trimmed = key.trim();
-  return trimmed || null;
+  return getGooglePlacesKeyInfo().key;
 }
 
 /**
@@ -614,8 +637,10 @@ export async function scanPlacesGridFallback(params: {
   const top3Count = ranked.filter((r) => r <= 3).length;
   const top3Pct = Math.round((top3Count / points.length) * 100);
 
-  // When citywide Geo-Grid is 60+, run 1 tight 1 km neighborhood check on the business pin via Google Places
+  // When citywide Geo-Grid is 60+, run 1 tight 1 km neighborhood check + optional Playwright deep center scan
   let local1kmRank: number | null | undefined = undefined;
+  let deepCenterRank: number | null | undefined = undefined;
+  let deepTotalScanned: number | null | undefined = undefined;
   if (avgRank === null) {
     try {
       const localList = await searchPlacesForKeyword({
@@ -643,6 +668,27 @@ export async function scanPlacesGridFallback(params: {
     } catch {
       local1kmRank = null;
     }
+
+    if (params.businessName?.trim()) {
+      const deep = await findDeepGoogleMapsCenterRank({
+        keyword,
+        businessName: params.businessName,
+        placeId: normalizedTargetPlaceId,
+        centerLat: params.centerLat,
+        centerLng: params.centerLng,
+        maxResults: 250,
+        timeoutMs: 18000,
+        isMatch: (cand) =>
+          matchesGooglePlaceListing(cand, {
+            placeId: normalizedTargetPlaceId,
+            businessName: params.businessName,
+          }),
+      }).catch(() => ({ rank: null, totalScanned: 0, source: 'error' as const }));
+      if (deep.source === 'playwright_maps') {
+        deepCenterRank = deep.rank;
+        deepTotalScanned = deep.totalScanned;
+      }
+    }
   }
 
   return {
@@ -659,6 +705,8 @@ export async function scanPlacesGridFallback(params: {
     points,
     cost: 0,
     local1kmRank,
+    deepCenterRank,
+    deepTotalScanned,
     providerMode: 'places_area_grid',
   };
 }

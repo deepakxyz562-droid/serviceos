@@ -1007,6 +1007,46 @@ Write exactly 2 concise, executive sentences for the owner. Highlight one growth
 
     const rankedKeywords = Array.from(keywordMap.values()).slice(0, 10);
 
+    const scannedKeywordStatus: Record<
+      string,
+      { scanned: boolean; local1kmRank?: number | null; deepCenterRank?: number | null }
+    > = {};
+    const storedGridScansList: any[] = Array.isArray(parsedReportSettings?.measuredGridScans)
+      ? [...parsedReportSettings.measuredGridScans].reverse()
+      : [];
+    for (const s of storedGridScansList) {
+      const key = String(s?.keyword || '').trim().toLowerCase();
+      if (!key) continue;
+      const prev = scannedKeywordStatus[key];
+      scannedKeywordStatus[key] = {
+        scanned: true,
+        local1kmRank: prev?.local1kmRank ?? s?.local1kmRank ?? null,
+        deepCenterRank: prev?.deepCenterRank ?? s?.deepCenterRank ?? null,
+      };
+    }
+    for (const gs of dbGridScans) {
+      const key = String(gs?.keyword || '').trim().toLowerCase();
+      if (!key) continue;
+      if (!scannedKeywordStatus[key]) scannedKeywordStatus[key] = { scanned: true };
+      else scannedKeywordStatus[key].scanned = true;
+    }
+    for (const rs of storedRankScans) {
+      for (const item of rs?.keywords || []) {
+        const key = String(item?.keyword || '').trim().toLowerCase();
+        if (!key) continue;
+        if (!scannedKeywordStatus[key]) scannedKeywordStatus[key] = { scanned: true };
+        else scannedKeywordStatus[key].scanned = true;
+      }
+    }
+    for (const k of trackedKeywords) {
+      const key = String(k?.keyword || '').trim().toLowerCase();
+      if (!key) continue;
+      if ((k as any)?.lastCheckedAt != null || (typeof k?.mapsRank === 'number' && k.mapsRank > 0)) {
+        if (!scannedKeywordStatus[key]) scannedKeywordStatus[key] = { scanned: true };
+        else scannedKeywordStatus[key].scanned = true;
+      }
+    }
+
     // Enrich actionReport.keywordsUsed with rank & rankChange so Keywords Used and Rank for Targeted Keywords stay unified
     actionReport.keywordsUsed = actionReport.keywordsUsed.map((ku) => {
       const ranked = keywordMap.get(ku.keyword.trim().toLowerCase());
@@ -1101,6 +1141,7 @@ Write exactly 2 concise, executive sentences for the owner. Highlight one growth
         sixMonthTrends,
         competitors: competitorsList,
         rankedKeywords,
+        scannedKeywordStatus,
         geoGrid,
       });
       return new NextResponse(html, {
@@ -1142,6 +1183,7 @@ Write exactly 2 concise, executive sentences for the owner. Highlight one growth
       sixMonthTrends,
       competitors: competitorsList,
       rankedKeywords,
+      scannedKeywordStatus,
       geoGrid,
       aiExecutiveSummary,
       // Legacy backwards-compatibility
@@ -1220,6 +1262,7 @@ function generatePrintableReportHtml(data: {
     rank: number | null;
     rankChange: number | null;
   }>;
+  scannedKeywordStatus?: Record<string, { scanned: boolean; local1kmRank?: number | null; deepCenterRank?: number | null }>;
   geoGrid?: {
     keyword: string;
     lastUpdated: string;
@@ -1486,12 +1529,16 @@ function generatePrintableReportHtml(data: {
             const changeHtml = isNeutral
               ? '<span style="background:#F1F5F9;padding:2px 8px;border-radius:4px;font-weight:700;color:#64748B;">~</span>'
               : `<span class="delta-badge ${isDown ? 'delta-down' : 'delta-up'}">${isDown ? '▼' : '▲'} ${Math.abs(deltaVal).toFixed(1)}</span>`;
+            const statusMeta = data.scannedKeywordStatus?.[k.keyword.trim().toLowerCase()];
+            const deepRank = statusMeta?.deepCenterRank ?? null;
             const rankStr =
               typeof k.rank === 'number' && k.rank > 0 && k.rank <= 60
                 ? `#${k.rank.toFixed(1)}`
-                : typeof k.rank === 'number' && k.rank > 60
-                  ? '60+'
-                  : '—';
+                : typeof deepRank === 'number' && deepRank > 0
+                  ? `#${deepRank}`
+                  : statusMeta?.scanned
+                    ? '60+'
+                    : '—';
             return `<tr>
           <td style="font-weight: 600;">${idx + 1} ${k.keyword}</td>
           <td style="text-align: center; font-weight: 800;">${rankStr}</td>

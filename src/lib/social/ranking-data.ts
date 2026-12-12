@@ -47,6 +47,8 @@ export interface MapsGridScanResult {
   points: GeoGridPointResult[];
   cost: number;
   local1kmRank?: number | null;
+  deepCenterRank?: number | null;
+  deepTotalScanned?: number | null;
 }
 
 export interface OrganicSerpScanResult {

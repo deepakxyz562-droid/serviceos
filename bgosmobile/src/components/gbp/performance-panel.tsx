@@ -466,14 +466,22 @@ export function PerformancePanel({
     }
   }, [scanningRanks, rankingsRes]);
 
-  // Auto-trigger initial batch rank scan when tracked keywords are missing measured ranks
+  // Auto-trigger initial batch rank scan only for un-scanned keywords (prevents re-scanning 60+ keywords repeatedly)
+  const scannedStatusMap: Record<
+    string,
+    { scanned: boolean; local1kmRank?: number | null; deepCenterRank?: number | null }
+  > = rankingsRes.data?.scannedKeywordStatus || {};
   useEffect(() => {
     if (autoBatchScanTriggeredRef.current || scanningRanks || rankingsRes.loading) return;
-    if (keywordsList.length > 0 && keywordsList.some((k) => k.rank == null) && Boolean(rankingsRes.data?.placesConfigured)) {
+    if (
+      keywordsList.length > 0 &&
+      keywordsList.some((k) => k.rank == null && !scannedStatusMap[k.keyword.trim().toLowerCase()]?.scanned) &&
+      Boolean(rankingsRes.data?.placesConfigured)
+    ) {
       autoBatchScanTriggeredRef.current = true;
       void runBatchKeywordScan(false);
     }
-  }, [keywordsList, rankingsRes.loading, rankingsRes.data?.placesConfigured, scanningRanks, runBatchKeywordScan]);
+  }, [keywordsList, scannedStatusMap, rankingsRes.loading, rankingsRes.data?.placesConfigured, scanningRanks, runBatchKeywordScan]);
 
   async function runQuickGridScan() {
     const kw = (
@@ -1012,6 +1020,8 @@ export function PerformancePanel({
             </View>
           ) : (
             displayedKeywords.map((kw, idx) => {
+              const statusMeta = scannedStatusMap[kw.keyword.trim().toLowerCase()];
+              const deepRank = statusMeta?.deepCenterRank ?? null;
               const hasDelta = typeof kw.rankChange === 'number' && Number.isFinite(kw.rankChange);
               const rankChange = hasDelta ? Number(kw.rankChange) : null;
               const isUnbaselined = rankChange === null;
@@ -1029,18 +1039,40 @@ export function PerformancePanel({
                   }}
                 >
                   {/* Numbered Keyword */}
-                  <Text style={{ flex: 1, fontSize: 13.5, fontWeight: '600', color: '#0F172A' }} numberOfLines={1}>
-                    {idx + 1} {kw.keyword}
-                  </Text>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={{ fontSize: 13.5, fontWeight: '600', color: '#0F172A' }} numberOfLines={1}>
+                      {idx + 1} {kw.keyword}
+                    </Text>
+                    {kw.rank == null && deepRank == null && statusMeta?.local1kmRank != null ? (
+                      <Text style={{ fontSize: 10.5, fontWeight: '600', color: '#D97706', marginTop: 2 }}>
+                        #{statusMeta.local1kmRank} within 1 km
+                      </Text>
+                    ) : null}
+                  </View>
 
                   {/* Rank */}
                   <View style={{ width: 60, alignItems: 'center' }}>
-                    <Text style={{ fontSize: 14, fontWeight: '700', color: '#0F172A' }}>
+                    <Text
+                      style={{
+                        fontSize: 14,
+                        fontWeight: '700',
+                        color:
+                          kw.rank != null && kw.rank > 0 && kw.rank <= 60
+                            ? '#0F172A'
+                            : deepRank != null
+                              ? '#D97706'
+                              : statusMeta?.scanned
+                                ? '#DC2626'
+                                : '#64748B',
+                      }}
+                    >
                       {typeof kw.rank === 'number' && kw.rank > 0 && kw.rank <= 60
                         ? `#${kw.rank.toFixed(1)}`
-                        : typeof kw.rank === 'number' && kw.rank > 60
-                          ? '60+'
-                          : '—'}
+                        : typeof deepRank === 'number' && deepRank > 0
+                          ? `#${deepRank}`
+                          : statusMeta?.scanned || (typeof kw.rank === 'number' && kw.rank > 60)
+                            ? '60+'
+                            : '—'}
                     </Text>
                   </View>
 

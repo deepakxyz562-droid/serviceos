@@ -75,6 +75,7 @@ type Result = {
   configured: boolean;
   provider?: 'google_places_grid' | 'none';
   placesConfigured?: boolean;
+  placesKeySource?: string;
   geminiConfigured?: boolean;
   hasGoogleConnection: boolean;
   nativeDiscovery: NativeDiscovery | null;
@@ -84,6 +85,7 @@ type Result = {
   lastScannedAt: string | null;
   search: Search | null;
   keywords: { keyword: string; currentRank: number | null }[];
+  scannedKeywordStatus?: Record<string, { scanned: boolean; local1kmRank?: number | null; deepCenterRank?: number | null }>;
   history: { date: string; avgRank: number | null; location: string; cost: number }[];
   presence?: PresenceInfo;
   businessSummary?: WebBusinessSummary | null;
@@ -483,20 +485,28 @@ export function RankTracker() {
                 </tr>
               </thead>
               <tbody>
-                {data?.keywords.map((k) => (
-                  <tr key={k.keyword} className="border-t">
-                    <td className="p-3">{k.keyword}</td>
-                    <td className="p-3">
-                      {k.currentRank === null ? (
-                        <span className="text-muted-foreground text-xs">Not found in top 60</span>
-                      ) : k.currentRank > 60 ? (
-                        <span className="font-bold text-red-600">60+</span>
-                      ) : (
-                        <span className="font-bold text-emerald-600">#{k.currentRank}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {data?.keywords.map((k) => {
+                  const statusMeta = data?.scannedKeywordStatus?.[k.keyword.trim().toLowerCase()];
+                  const deepRank = statusMeta?.deepCenterRank ?? null;
+                  return (
+                    <tr key={k.keyword} className="border-t">
+                      <td className="p-3">{k.keyword}</td>
+                      <td className="p-3">
+                        {k.currentRank != null && k.currentRank > 0 && k.currentRank <= 60 ? (
+                          <span className="font-bold text-emerald-600">#{k.currentRank}</span>
+                        ) : deepRank != null && deepRank > 0 ? (
+                          <span className="font-bold text-amber-600">#{deepRank}</span>
+                        ) : statusMeta?.scanned || (k.currentRank != null && k.currentRank > 60) ? (
+                          <span className="font-bold text-red-600">
+                            60+{statusMeta?.local1kmRank != null ? ` (#${statusMeta.local1kmRank} within 1 km)` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">Not scanned yet</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             {!data?.keywords.length && (
@@ -608,12 +618,12 @@ export function RankTracker() {
 
             {data?.configured && data?.placesConfigured && (
               <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                Powered by live Google Places Geo-Grid (scans top 60 local Maps listings per pin with your Google Places API key).
+                Powered by Google Places Geo-Grid (top 60 Maps listings per pin + center-pin deep scan).
               </p>
             )}
             {data && !data.configured && (
               <p className="text-xs text-amber-600 dark:text-amber-400">
-                Google Maps / Places API key (GOOGLE_MAPS_SERVER_API_KEY or GOOGLE_PLACES_API_KEY) is required on the server to run Maps Geo-Grid scans.
+                Geo-Grid scanner unavailable: server Maps/Places env key is missing ({data.placesKeySource || 'none'}).
               </p>
             )}
 
@@ -772,7 +782,7 @@ export function RankTracker() {
               </Button>
               {data && !data.geminiConfigured && (
                 <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                  Web Organic &amp; AI Overviews use Gemini Search Grounding (add GEMINI_API_KEY on server or SuperAdmin → AI Keys). Maps Geo-Grid uses your Google Places API key directly.
+                  Web Organic &amp; AI Overviews use Gemini Search Grounding (enable a Gemini key in SuperAdmin → AI Keys). Maps Geo-Grid scans work directly with Google Places.
                 </p>
               )}
             </div>

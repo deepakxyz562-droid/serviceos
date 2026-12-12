@@ -43,9 +43,11 @@ describe('BGOS Geo-Grid top-60 viewport ranking & Localo parity', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.GOOGLE_PLACES_API_KEY = 'test-places-key';
+    process.env.DISABLE_DEEP_MAPS_SCRAPER = '1';
   });
 
   afterEach(() => {
+    delete process.env.DISABLE_DEEP_MAPS_SCRAPER;
     vi.unstubAllGlobals();
   });
 
@@ -381,5 +383,98 @@ describe('BGOS Geo-Grid top-60 viewport ranking & Localo parity', () => {
     expect(res.avgRank).toBeNull();
     expect(res.local1kmRank).toBe(2);
     expect(res.cost).toBe(0);
+  });
+
+  it('exposes placesKeySource and scannedKeywordStatus (deepCenterRank, local1kmRank) in GET /api/gbp/rankings and /api/gbp/keyword-plan', async () => {
+    delete process.env.GOOGLE_PLACES_API_KEY;
+    process.env.GOOGLE_MAPS_SERVER_API_KEY = 'server-maps-key';
+    mockGetAuthUser.mockResolvedValue({ id: 'u1', tenantId: 't1' });
+    mockDb.tenant.findUnique.mockResolvedValue({
+      id: 't1',
+      name: 'Siftly',
+      slug: 'siftly',
+      publicSlug: 'siftly',
+      logo: null,
+      address: 'Patna',
+      industry: 'Software company',
+      city: 'Patna',
+      country: 'IN',
+      website: 'https://siftly.in',
+      publicProfileEnabled: true,
+      claimed: true,
+      latitude: 25.6074468,
+      longitude: 85.0737097,
+      googlePlaceId: 'ChIJ_target_biz',
+      settingsJson: JSON.stringify({
+        measuredGridScans: [
+          {
+            id: 'scan_deep_1',
+            date: '2026-12-12T15:00:00Z',
+            keyword: 'Web Development',
+            avgRank: null,
+            local1kmRank: null,
+            deepCenterRank: 230,
+            deepTotalScanned: 245,
+            top3Pct: 0,
+            gridSize: 3,
+            radiusKm: 3,
+            points: [],
+          },
+        ],
+      }),
+      brandProfile: { businessName: 'Siftly', industry: 'Software company', location: 'Patna' },
+    });
+    mockDb.rankGridScan.findMany.mockResolvedValue([
+      {
+        id: 'scan_deep_1',
+        scanType: 'maps_grid',
+        keyword: 'Web Development',
+        placeId: 'ChIJ_target_biz',
+        gridSize: 3,
+        radiusKm: 3,
+        centerLat: 25.6074468,
+        centerLng: 85.0737097,
+        avgRank: null,
+        top3Pct: 0,
+        cost: 0,
+        createdAt: new Date('2026-12-12T15:00:00Z'),
+        pointsJson: JSON.stringify([{ row: 1, col: 1, lat: 25.6, lng: 85.07, rank: null }]),
+      },
+    ]);
+    mockDb.trackedKeyword.findMany.mockResolvedValue([
+      {
+        id: 'tk-1',
+        keyword: 'Web Development',
+        city: 'Patna',
+        country: 'India',
+        score: 70,
+        position: 1,
+        source: 'manual',
+        mapsRank: null,
+        organicRank: null,
+        aiOverviewCited: null,
+        lastCheckedAt: new Date('2026-12-12T15:00:00Z'),
+      },
+    ]);
+
+    const rankResp = await GET(new NextRequest('http://localhost/api/gbp/rankings'));
+    const rankJson = await rankResp.json();
+    expect(rankResp.status).toBe(200);
+    expect(rankJson.configured).toBe(true);
+    expect(rankJson.placesKeySource).toBe('GOOGLE_MAPS_SERVER_API_KEY');
+    expect(rankJson.scannedKeywordStatus['web development']).toMatchObject({
+      scanned: true,
+      deepCenterRank: 230,
+    });
+
+    const { GET: getKeywordPlan } = await import('@/app/api/gbp/keyword-plan/route');
+    const kpResp = await getKeywordPlan(new NextRequest('http://localhost/api/gbp/keyword-plan'));
+    const kpJson = await kpResp.json();
+    expect(kpResp.status).toBe(200);
+    expect(kpJson.keywords[0]).toMatchObject({
+      keyword: 'Web Development',
+      mapsScanned: true,
+      deepCenterRank: 230,
+    });
   });
 });
