@@ -1,7 +1,7 @@
 export interface RankScan {
   id: string;
   date: string;
-  provider: 'dataforseo';
+  provider: 'dataforseo' | 'google_places';
   placeId: string;
   location: string;
   cost: number;
@@ -46,6 +46,7 @@ export interface MapsGridScanResult {
   totalPoints: number;
   points: GeoGridPointResult[];
   cost: number;
+  local1kmRank?: number | null;
 }
 
 export interface OrganicSerpScanResult {

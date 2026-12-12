@@ -896,7 +896,13 @@ export function PerformancePanel({
                               : '#0F172A',
                         }}
                       >
-                        {rankNum != null ? Number(rankNum).toFixed(1) : isSelf && comp.selfRankOutOfTop20 ? '20+' : '—'}
+                        {rankNum != null && rankNum > 0 && rankNum <= 60
+                          ? `#${Number(rankNum).toFixed(1)}`
+                          : rankNum != null && rankNum > 60
+                            ? '60+'
+                            : isSelf && comp.selfRankOutOfTop20
+                              ? '60+'
+                              : '—'}
                       </Text>
                     </View>
                   </View>

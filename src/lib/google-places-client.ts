@@ -102,9 +102,15 @@ export async function searchText(
   languageCode: string = 'en',
   pageToken?: string,
 ): Promise<GoogleTextSearchResponse> {
-  const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+  const apiKey = (
+    process.env.GOOGLE_PLACES_API_KEY ||
+    process.env.GOOGLE_MAPS_SERVER_API_KEY ||
+    process.env.GOOGLE_MAPS_API_KEY ||
+    process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ||
+    ''
+  ).trim();
   if (!apiKey) {
-    throw new Error('GOOGLE_PLACES_API_KEY is not set in environment.');
+    throw new Error('GOOGLE_MAPS_SERVER_API_KEY or GOOGLE_PLACES_API_KEY is not set in environment.');
   }
 
   const body: Record<string, unknown> = {

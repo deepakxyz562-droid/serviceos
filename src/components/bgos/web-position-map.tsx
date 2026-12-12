@@ -49,6 +49,7 @@ export interface WebGridScan {
   centerLat: number;
   centerLng: number;
   avgRank: number | null;
+  local1kmRank?: number | null;
   top3Pct: number;
   rankedPoints?: number;
   totalPoints?: number;
@@ -528,10 +529,13 @@ export function WebPositionMap({
                 <p className="text-[11px] text-muted-foreground truncate">{selectedCompetitor.address}</p>
               ) : (
                 activeScan &&
-                normalizedAvg == null &&
-                totalCompCount > 0 && (
+                normalizedAvg == null && (
                   <p className="text-[11px] text-muted-foreground">
-                    Outside top 60 (behind {totalCompCount} local listings)
+                    {activeScan.local1kmRank != null
+                      ? `Outside top 60 citywide · #${activeScan.local1kmRank} within 1 km`
+                      : totalCompCount > 0
+                        ? `Outside top 60${activeScan.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
+                        : 'Outside top 60'}
                   </p>
                 )
               )}

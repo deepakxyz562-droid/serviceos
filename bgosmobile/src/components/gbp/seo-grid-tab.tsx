@@ -6,8 +6,7 @@ import { GeoGridMap, type GeoGridPointItem } from './geo-grid-map';
 
 export interface RankingsResponse {
   configured?: boolean;
-  provider?: 'dataforseo' | 'google_places_grid' | 'none';
-  dataForSeoConfigured?: boolean;
+  provider?: 'google_places_grid' | 'none';
   placesConfigured?: boolean;
   geminiConfigured?: boolean;
   hasGoogleConnection?: boolean;
@@ -60,6 +59,7 @@ export interface RankingsResponse {
     centerLat?: number | null;
     centerLng?: number | null;
     avgRank: number | null;
+    local1kmRank?: number | null;
     top3Pct: number;
     rankedPoints?: number;
     totalPoints?: number;
@@ -330,9 +330,7 @@ export function SeoGridTab({
                 ? 'Checking...'
                 : data.placesConfigured
                   ? 'Google Places Grid'
-                  : data.dataForSeoConfigured
-                    ? 'DataForSEO SERP'
-                    : 'Places Key Missing'}
+                  : 'Places Key Missing'}
             </Text>
           </View>
         </View>
@@ -348,7 +346,7 @@ export function SeoGridTab({
             }}
           >
             <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#B91C1C' }}>
-              Server configuration required: Add GOOGLE_PLACES_API_KEY in server environment settings.
+              Server configuration required: Add GOOGLE_MAPS_SERVER_API_KEY or GOOGLE_PLACES_API_KEY in server environment settings.
             </Text>
           </View>
         ) : !data ? null : missingGeoLocation ? (
@@ -510,12 +508,12 @@ export function SeoGridTab({
           </Pressable>
 
           <Pressable
-            disabled={scanningOrganic || !data || isNoWebsite || (!data.geminiConfigured && !data.dataForSeoConfigured)}
+            disabled={scanningOrganic || !data || isNoWebsite || !data.geminiConfigured}
             onPress={onRunOrganicCheck}
             style={{
               flex: 1,
               backgroundColor:
-                data && !isNoWebsite && (data.geminiConfigured || data.dataForSeoConfigured)
+                data && !isNoWebsite && data.geminiConfigured
                   ? colors.ink
                   : '#94A3B8',
               paddingVertical: 11,
@@ -533,7 +531,7 @@ export function SeoGridTab({
           </Pressable>
         </View>
 
-        {data && !isNoWebsite && !data.geminiConfigured && !data.dataForSeoConfigured ? (
+        {data && !isNoWebsite && !data.geminiConfigured ? (
           <Text style={{ fontSize: 10.5, color: colors.muted }}>
             Note: Web + AIO checks need GEMINI_API_KEY on server; Maps Geo-Grid works directly with Google Places.
           </Text>
@@ -822,9 +820,13 @@ export function SeoGridTab({
                   </Text>
                 </View>
 
-                {cleanAvg == null && totalCompCount > 0 && (
+                {!selectedCompetitor && cleanAvg == null && (
                   <Text style={{ fontSize: 11, color: colors.muted }}>
-                    Outside top 60 (behind {totalCompCount} local listings)
+                    {activeGrid.local1kmRank != null
+                      ? `Outside top 60 citywide · #${activeGrid.local1kmRank} within 1 km`
+                      : totalCompCount > 0
+                        ? `Outside top 60${activeGrid.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
+                        : 'Outside top 60'}
                   </Text>
                 )}
 
@@ -960,11 +962,11 @@ export function SeoGridTab({
           <View style={[ui.row, { justifyContent: 'space-between' }]}>
             <Text style={ui.heading}>Google Web &amp; AI Citations</Text>
             <Text style={{ fontSize: 10.5, fontWeight: '700', color: colors.muted }}>
-              {data?.dataForSeoConfigured ? 'SERP + AIO' : 'Gemini Grounded'}
+              Gemini Grounded
             </Text>
           </View>
           {data!.organicScans!.map((o) => {
-            const isGemini = o.providerMode === 'gemini_grounded_search' || (!data?.dataForSeoConfigured && o.organicRank != null);
+            const isGemini = o.providerMode === 'gemini_grounded_search' || o.organicRank != null;
             return (
               <View
                 key={o.id}

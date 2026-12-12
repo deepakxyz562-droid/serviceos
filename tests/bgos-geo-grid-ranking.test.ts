@@ -334,7 +334,52 @@ describe('BGOS Geo-Grid top-60 viewport ranking & Localo parity', () => {
 
     expect(resp.status).toBe(200);
     expect(json.provider).toBe('google_places_grid');
+    expect(json.dataForSeoConfigured).toBe(false);
     expect(json.rankedKeywords.find((k: any) => k.keyword === 'Software company in Patna')?.rank).toBeNull();
     expect(json.gridScans[0].points[0].topCompetitors).toHaveLength(18);
+  });
+
+  it('resolves hyper-local 1km rank via GOOGLE_MAPS_SERVER_API_KEY when citywide grid is 60+', async () => {
+    delete process.env.GOOGLE_PLACES_API_KEY;
+    process.env.GOOGLE_MAPS_SERVER_API_KEY = 'server-maps-key';
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body || '{}')) as {
+          locationBias?: { circle?: { radius?: number } };
+        };
+        const is1kmProbe = body.locationBias?.circle?.radius === 1000;
+        return new Response(
+          JSON.stringify({
+            places: is1kmProbe
+              ? [
+                  { id: 'ChIJ_c1', displayName: { text: 'Top 1km Rivals' } },
+                  { id: 'ChIJ_target_biz', displayName: { text: 'Siftly' } },
+                ]
+              : Array.from({ length: 10 }, (_, i) => ({
+                  id: `ChIJ_city_${i}`,
+                  displayName: { text: `City Other ${i}` },
+                })),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+
+    const res = await scanPlacesGridFallback({
+      keyword: 'Software Company',
+      placeId: 'ChIJ_target_biz',
+      businessName: 'Siftly',
+      centerLat: 25.6074468,
+      centerLng: 85.0737097,
+      gridSize: 3,
+      radiusKm: 3,
+      regionCode: 'IN',
+    });
+
+    expect(res.avgRank).toBeNull();
+    expect(res.local1kmRank).toBe(2);
+    expect(res.cost).toBe(0);
   });
 });

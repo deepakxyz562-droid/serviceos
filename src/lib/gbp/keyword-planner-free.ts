@@ -614,6 +614,37 @@ export async function scanPlacesGridFallback(params: {
   const top3Count = ranked.filter((r) => r <= 3).length;
   const top3Pct = Math.round((top3Count / points.length) * 100);
 
+  // When citywide Geo-Grid is 60+, run 1 tight 1 km neighborhood check on the business pin via Google Places
+  let local1kmRank: number | null | undefined = undefined;
+  if (avgRank === null) {
+    try {
+      const localList = await searchPlacesForKeyword({
+        apiKey,
+        keyword,
+        regionCode: params.regionCode || 'IN',
+        centerLat: params.centerLat,
+        centerLng: params.centerLng,
+        radiusMeters: 1000,
+        useViewportRestriction: false,
+        maxPages: 3,
+        minPages: 3,
+        targetMatch: {
+          placeId: normalizedTargetPlaceId,
+          businessName: params.businessName,
+        },
+      });
+      const localIdx = localList.findIndex((item) =>
+        matchesGooglePlaceListing(item, {
+          placeId: normalizedTargetPlaceId,
+          businessName: params.businessName,
+        }),
+      );
+      local1kmRank = localIdx >= 0 && localIdx + 1 <= 60 ? localIdx + 1 : null;
+    } catch {
+      local1kmRank = null;
+    }
+  }
+
   return {
     keyword,
     placeId: params.placeId,
@@ -627,6 +658,7 @@ export async function scanPlacesGridFallback(params: {
     totalPoints: points.length,
     points,
     cost: 0,
+    local1kmRank,
     providerMode: 'places_area_grid',
   };
 }
@@ -977,7 +1009,7 @@ export async function scanTargetKeywordsBatch(params: {
   const newScan: RankScan = {
     id: randomUUID(),
     date: scannedAt,
-    provider: 'dataforseo',
+    provider: 'google_places',
     placeId,
     location: coordStr,
     cost: 0,

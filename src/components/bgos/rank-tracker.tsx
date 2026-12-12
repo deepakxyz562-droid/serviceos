@@ -73,8 +73,7 @@ type AutoDefaults = {
 
 type Result = {
   configured: boolean;
-  provider?: 'dataforseo' | 'google_places_grid' | 'none';
-  dataForSeoConfigured?: boolean;
+  provider?: 'google_places_grid' | 'none';
   placesConfigured?: boolean;
   geminiConfigured?: boolean;
   hasGoogleConnection: boolean;
@@ -99,15 +98,13 @@ type RankViewTab = 'overview' | 'geo-grid' | 'organic-serp';
 export function RankTracker() {
   const [data, setData] = useState<Result | null>(null);
   const [activeTab, setActiveTab] = useState<RankViewTab>('geo-grid');
-  const [busy, setBusy] = useState(false);
   const [nativeBusy, setNativeBusy] = useState(false);
   const [activatingSite, setActivatingSite] = useState(false);
   const [error, setError] = useState('');
 
-  // Single-point scan form
+  // Geo-Grid coordinates & form state
   const [placeId, setPlaceId] = useState('');
   const [location, setLocation] = useState('');
-  const [keywords, setKeywords] = useState('');
 
   // Geo-Grid form state
   const [gridKeyword, setGridKeyword] = useState('');
@@ -139,13 +136,9 @@ export function RankTracker() {
       if (j.search) {
         setPlaceId((prev) => prev || j.search!.placeId);
         setLocation((prev) => prev || j.search!.location);
-        setKeywords((prev) => prev || j.search!.keywords.join('\n'));
       } else if (defaults) {
         if (defaults.placeId) setPlaceId((prev) => prev || defaults.placeId!);
         if (defaults.locationCoord) setLocation((prev) => prev || defaults.locationCoord!);
-        if (Array.isArray(defaults.suggestedKeywords) && defaults.suggestedKeywords.length > 0) {
-          setKeywords((prev) => prev || defaults.suggestedKeywords.join('\n'));
-        }
       }
 
       if (defaults?.suggestedKeywords?.length) {
@@ -204,35 +197,6 @@ export function RankTracker() {
       toast.error(e instanceof Error ? e.message : 'Failed to activate mini-site');
     } finally {
       setActivatingSite(false);
-    }
-  }
-
-  async function scan() {
-    setBusy(true);
-    setError('');
-    try {
-      const r = await authFetch('/api/gbp/rankings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          search: {
-            placeId,
-            location,
-            keywords: keywords
-              .split('\n')
-              .map((k) => k.trim())
-              .filter(Boolean),
-          },
-        }),
-      });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error);
-      toast.success(j.message);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Scan failed');
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -492,7 +456,7 @@ export function RankTracker() {
             )}
           </div>
 
-          {/* ── MEASURED POSITION RANKINGS (DataForSEO Single-Point Scan) ── */}
+          {/* ── MEASURED POSITION RANKINGS (Google Places) ── */}
           <div className="space-y-4">
             <h3 className="font-semibold text-base">Google Maps Position Tracker</h3>
             <div className="grid gap-4 sm:grid-cols-3">
@@ -508,42 +472,6 @@ export function RankTracker() {
               ))}
             </div>
           </div>
-
-          {/* ── LEGACY SINGLE-POINT DATAFORSEO SCAN (only when DataForSEO creds active) ── */}
-          {data?.dataForSeoConfigured && (
-            <div className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2">
-              <label className="text-sm font-medium">
-                Google Place ID
-                <input
-                  className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
-                  value={placeId}
-                  onChange={(e) => setPlaceId(e.target.value)}
-                  placeholder="ChIJ…"
-                />
-              </label>
-              <label className="text-sm font-medium">
-                Search coordinates and zoom
-                <input
-                  className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  placeholder="28.6139,77.2090,15z"
-                />
-              </label>
-              <label className="text-sm font-medium sm:col-span-2">
-                Keywords (one per line, maximum 5)
-                <textarea
-                  className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
-                  value={keywords}
-                  onChange={(e) => setKeywords(e.target.value)}
-                  rows={3}
-                />
-              </label>
-              <Button disabled={busy} onClick={() => void scan()} className="sm:w-auto">
-                {busy ? 'Scanning…' : 'Run DataForSEO Single-Point Scan'}
-              </Button>
-            </div>
-          )}
 
           {/* ── KEYWORD POSITIONS TABLE ── */}
           <div className="overflow-x-auto rounded-xl border">
@@ -685,7 +613,7 @@ export function RankTracker() {
             )}
             {data && !data.configured && (
               <p className="text-xs text-amber-600 dark:text-amber-400">
-                Google Places API key (GOOGLE_PLACES_API_KEY) is required on the server to run Maps Geo-Grid scans.
+                Google Maps / Places API key (GOOGLE_MAPS_SERVER_API_KEY or GOOGLE_PLACES_API_KEY) is required on the server to run Maps Geo-Grid scans.
               </p>
             )}
 
@@ -832,7 +760,7 @@ export function RankTracker() {
 
               <Button
                 size="sm"
-                disabled={organicBusy || !data || (!data.geminiConfigured && !data.dataForSeoConfigured)}
+                disabled={organicBusy || !data || !data.geminiConfigured}
                 onClick={() => void runOrganicSerpScan()}
                 className="bg-[#009F50] hover:bg-[#008A45] text-white text-xs font-bold"
               >
@@ -842,7 +770,7 @@ export function RankTracker() {
                   'Check Web Rank & AI Overview Citations'
                 )}
               </Button>
-              {data && !data.geminiConfigured && !data.dataForSeoConfigured && (
+              {data && !data.geminiConfigured && (
                 <p className="text-[11px] text-amber-700 dark:text-amber-400">
                   Web Organic &amp; AI Overviews use Gemini Search Grounding (add GEMINI_API_KEY on server or SuperAdmin → AI Keys). Maps Geo-Grid uses your Google Places API key directly.
                 </p>

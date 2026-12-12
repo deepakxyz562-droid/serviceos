@@ -5,14 +5,9 @@ import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { applyTenantRateLimit, rateLimitResponse, tenantScanLimiter } from '@/lib/rate-limit';
 import { requireBgosEntitled } from '@/lib/bgos-entitlement';
-import { normalizeBgosPlanCode } from '@/lib/bgos-billing';
-import { resolveTenantLocale } from '@/lib/locale-timezone';
 import { resolveBusinessPresenceMode } from '@/lib/seo/presence-mode';
 import {
   rankingSummary,
-  scanMaps,
-  scanMapsGrid,
-  scanOrganicSerp,
   type RankScan,
   type MapsGridScanResult,
   type OrganicSerpScanResult,
@@ -224,8 +219,10 @@ export async function GET(request: NextRequest) {
     ? [...stored.measuredGridScans].reverse()
     : [];
   const storedGridModeMap = new Map<string, string>();
+  const storedGridLocal1kmMap = new Map<string, number | null>();
   for (const s of storedGridScans) {
     if (s?.id && s?.providerMode) storedGridModeMap.set(s.id, s.providerMode);
+    if (s?.id && s?.local1kmRank !== undefined) storedGridLocal1kmMap.set(s.id, s.local1kmRank ?? null);
   }
 
   const storedOrganicScans = Array.isArray(stored.measuredOrganicScans)
@@ -257,7 +254,8 @@ export async function GET(request: NextRequest) {
             totalPoints: gs === 5 ? 25 : 9,
             points: pts,
             cost: r.cost || 0,
-            providerMode: storedGridModeMap.get(r.id) || (r.cost === 0 ? 'places_area_grid' : 'dataforseo'),
+            local1kmRank: storedGridLocal1kmMap.get(r.id) ?? null,
+            providerMode: storedGridModeMap.get(r.id) || 'places_area_grid',
           };
         })
     : [];
@@ -460,7 +458,7 @@ export async function GET(request: NextRequest) {
         points: [],
       };
 
-  const dataForSeoConfigured = !!(process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD);
+  const dataForSeoConfigured = false;
   const placesConfigured = Boolean(getGooglePlacesApiKey());
   let geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
   if (!geminiConfigured) {
@@ -558,9 +556,9 @@ export async function GET(request: NextRequest) {
     success: true,
     ...summary,
     cityName: tenant.city,
-    provider: placesConfigured ? 'google_places_grid' : dataForSeoConfigured ? 'dataforseo' : 'none',
-    configured: placesConfigured || dataForSeoConfigured,
-    dataForSeoConfigured,
+    provider: placesConfigured ? 'google_places_grid' : 'none',
+    configured: placesConfigured,
+    dataForSeoConfigured: false,
     placesConfigured,
     geminiConfigured,
     hasGoogleConnection: Boolean(googleAccount),
@@ -986,32 +984,17 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 2. Maps Geo-Grid Scan (3x3 / 5x5)
+  // 2. Maps Geo-Grid Scan (3x3 / 5x5) — 100% Google Places API ($0 DataForSEO fees)
   if (body?.mode === 'maps_grid') {
     const gate = await requireBgosEntitled(user);
     if (!gate.ok) return gate.response;
 
-    const hasDataForSeo = !!(process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD);
     const hasPlaces = Boolean(getGooglePlacesApiKey());
     const gridSize: 3 | 5 = Number(body.gridSize) === 5 ? 5 : 3;
-    const ent = (gate as any).entitlement;
-    // Paid DataForSEO 5x5 scans remain gated on Business/Enterprise; $0 Google Places fallback is allowed on all active/trial plans.
-    if (gridSize === 5 && hasDataForSeo && ent && !ent.isTrial) {
-      const planCode = normalizeBgosPlanCode(ent.plan);
-      if (!['business', 'enterprise'].includes(planCode)) {
-        return NextResponse.json(
-          {
-            error: '5x5 Geo-Grid scans require a Business or Enterprise plan. Use the 3x3 grid on Starter/Growth.',
-            code: 'PLAN_UPGRADE_REQUIRED',
-          },
-          { status: 403 },
-        );
-      }
-    }
 
-    if (!hasDataForSeo && !hasPlaces) {
+    if (!hasPlaces) {
       return NextResponse.json(
-        { error: 'Configure Google Places API key or DataForSEO credentials on the server before running Geo-Grid scans.' },
+        { error: 'Configure GOOGLE_MAPS_SERVER_API_KEY or GOOGLE_PLACES_API_KEY on the server before running Geo-Grid scans.' },
         { status: 503 },
       );
     }
@@ -1087,49 +1070,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const usePlacesFallback = hasPlaces || !hasDataForSeo;
     const stored = settings(tenant.settingsJson);
     const claimKey = `${keyword.toLowerCase()}::${gridSize}`;
     const lastClaimAt = stored.rankGridClaims?.[claimKey];
-    const cooldownMs = usePlacesFallback ? 2 * 60 * 1000 : 6 * 60 * 60 * 1000;
+    const cooldownMs = 2 * 60 * 1000;
     if (lastClaimAt && Date.now() - Date.parse(lastClaimAt) < cooldownMs) {
       return NextResponse.json(
-        {
-          error: usePlacesFallback
-            ? 'Please wait 2 minutes before re-scanning the same keyword.'
-            : 'Geo-Grid scan for this keyword ran within the last 6 hours. View cached results or test another keyword.',
-        },
+        { error: 'Please wait 2 minutes before re-scanning the same keyword.' },
         { status: 429 },
       );
     }
 
     try {
-      const gridResult: MapsGridScanResult & { providerMode?: string } = usePlacesFallback
-        ? await scanPlacesGridFallback({
-            keyword,
-            placeId,
-            businessName: tenant.brandProfile?.businessName || tenant.name || undefined,
-            centerLat,
-            centerLng,
-            gridSize,
-            radiusKm,
-            regionCode: ((tenant as any).country || 'IN').toUpperCase(),
-          })
-        : await scanMapsGrid({
-            keyword,
-            placeId,
-            centerLat,
-            centerLng,
-            gridSize,
-            radiusKm,
-          });
+      const gridResult: MapsGridScanResult & { providerMode?: string } = await scanPlacesGridFallback({
+        keyword,
+        placeId,
+        businessName: tenant.brandProfile?.businessName || tenant.name || undefined,
+        centerLat,
+        centerLng,
+        gridSize,
+        radiusKm,
+        regionCode: ((tenant as any).country || 'IN').toUpperCase(),
+      });
 
       const id = randomUUID();
       const scannedAt = new Date().toISOString();
       const savedGridRecord = {
         id,
         date: scannedAt,
-        providerMode: gridResult.providerMode || (usePlacesFallback ? 'places_area_grid' : 'dataforseo'),
+        providerMode: gridResult.providerMode || 'places_area_grid',
         ...gridResult,
       };
 
@@ -1244,9 +1213,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const hasDataForSeo = !!(process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD);
     let hasGemini = Boolean(process.env.GEMINI_API_KEY);
-    if (!hasDataForSeo && !hasGemini) {
+    if (!hasGemini) {
       try {
         const { loadAiKeyChain } = await import('@/lib/ai-client');
         const chain = await loadAiKeyChain();
@@ -1254,9 +1222,9 @@ export async function POST(request: NextRequest) {
       } catch {}
     }
 
-    if (!hasDataForSeo && !hasGemini) {
+    if (!hasGemini) {
       return NextResponse.json(
-        { error: 'Configure GEMINI_API_KEY or DataForSEO credentials on the server before scanning organic SERPs.' },
+        { error: 'Configure GEMINI_API_KEY on the server before scanning Google Web & AI Overviews.' },
         { status: 503 },
       );
     }
@@ -1282,42 +1250,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const locale = resolveTenantLocale({ tenantCountry: tenant.country, settingsJson: stored });
-    const canonicalPath =
-      presence.mode === 'bgos_hosted' && presence.hostedCanonicalUrl
-        ? (() => {
-            try {
-              return new URL(presence.hostedCanonicalUrl).pathname;
-            } catch {
-              return null;
-            }
-          })()
-        : null;
-
     try {
-      const useGeminiFallback = hasGemini || !hasDataForSeo;
       const uniqueKeywords = [...new Set(keywords)];
       const scannedResults = await Promise.all(
         uniqueKeywords.map(async (kw) => {
-          const res = useGeminiFallback
-            ? await scanGeminiGroundedSerpFallback({
-                keyword: kw,
-                businessName: tenant.name || 'Business',
-                targetDomain,
-                city: tenant.city,
-              })
-            : await scanOrganicSerp({
-                keyword: kw,
-                targetDomain,
-                canonicalPath,
-                locationName: locale.countryName,
-              });
+          const res = await scanGeminiGroundedSerpFallback({
+            keyword: kw,
+            businessName: tenant.name || 'Business',
+            targetDomain,
+            city: tenant.city,
+          });
           const rowId = randomUUID();
           const date = new Date().toISOString();
           return {
             id: rowId,
             date,
-            providerMode: (res as any).providerMode || (useGeminiFallback ? 'gemini_grounded_search' : 'dataforseo'),
             ...res,
           };
         }),
@@ -1384,160 +1331,32 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // 4. Legacy Single-Point Scan — use free Google Places API whenever available instead of paid DataForSEO
-  if (getGooglePlacesApiKey()) {
-    try {
-      const searchKeywords = Array.isArray(body?.search?.keywords)
-        ? body.search.keywords.map((k: unknown) => String(k || '').trim()).filter(Boolean).slice(0, 10)
-        : undefined;
-      const result = await scanTargetKeywordsBatch({
-        tenantId: user.tenantId,
-        maxAgeMs: 0,
-        keywords: searchKeywords,
-      });
-      return NextResponse.json({
-        success: true,
-        message: 'Measured Google Maps positions saved via Google Places API',
-        scannedAt: result.scannedAt,
-        cost: 0,
-      });
-    } catch (error) {
-      return NextResponse.json(
-        { error: error instanceof Error ? error.message : 'Google Places ranking scan failed' },
-        { status: 502 },
-      );
-    }
-  }
-
-  if (!process.env.DATAFORSEO_LOGIN || !process.env.DATAFORSEO_PASSWORD) {
+  // 4. Legacy Single-Point Scan — powered 100% by Google Places API ($0 DataForSEO fees)
+  if (!getGooglePlacesApiKey()) {
     return NextResponse.json(
-      { error: 'Configure GOOGLE_PLACES_API_KEY on the server before scanning.' },
+      { error: 'Configure GOOGLE_MAPS_SERVER_API_KEY or GOOGLE_PLACES_API_KEY on the server before scanning.' },
       { status: 503 },
     );
   }
 
-  const tenant = await db.tenant.findUnique({
-    where: { id: user.tenantId },
-    select: { settingsJson: true },
-  });
-  if (!tenant) return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
-
-  const stored = settings(tenant.settingsJson);
-  const search = body?.search || stored.rankSearch;
-  const coordinates = String(search?.location || '').split(',');
-  const latitude = Number(coordinates[0]);
-  const longitude = Number(coordinates[1]);
-
-  if (
-    !search ||
-    typeof search.placeId !== 'string' ||
-    !/^ChI[A-Za-z0-9_-]+$/.test(search.placeId) ||
-    coordinates.length !== 3 ||
-    !coordinates[0] ||
-    !coordinates[1] ||
-    !Number.isFinite(latitude) ||
-    Math.abs(latitude) > 90 ||
-    !Number.isFinite(longitude) ||
-    Math.abs(longitude) > 180 ||
-    !/^([3-9]|1[0-9]|2[01])z$/.test(coordinates[2]) ||
-    !Array.isArray(search.keywords) ||
-    !search.keywords.length ||
-    search.keywords.length > 5 ||
-    search.keywords.some((k: unknown) => typeof k !== 'string' || !k.trim() || k.length > 150)
-  ) {
-    return NextResponse.json(
-      {
-        error:
-          'Provide a Google Place ID, latitude,longitude,zoom (e.g. 28.6139,77.2090,15z), and 1–5 keywords.',
-      },
-      { status: 400 },
-    );
-  }
-
-  if (stored.rankScanClaim && Date.now() - Date.parse(stored.rankScanClaim.at) < 86400000) {
-    return NextResponse.json(
-      {
-        error:
-          'One paid scan per workspace per 24 hours is allowed. Failed attempts also count to prevent repeated charges.',
-      },
-      { status: 429 },
-    );
-  }
-
-  const id = randomUUID();
-  const claim = {
-    ...stored,
-    rankSearch: search,
-    rankScanClaim: { id, at: new Date().toISOString() },
-  };
-
-  // Optimistic compare-and-swap prevents concurrent paid scans and settings loss.
-  const locked = await db.tenant.updateMany({
-    where: { id: user.tenantId, settingsJson: tenant.settingsJson },
-    data: { settingsJson: JSON.stringify(claim) },
-  });
-  if (!locked.count) {
-    return NextResponse.json({ error: 'Settings changed. Reload and retry.' }, { status: 409 });
-  }
-
   try {
-    const keywords: RankScan['keywords'] = [];
-    let cost = 0;
-    for (const keyword of [...new Set<string>(search.keywords)]) {
-      const result = await scanMaps(keyword.trim(), search.location, search.placeId);
-      cost += result.cost;
-      keywords.push({ keyword: result.keyword, rank: result.rank });
-      await updateTrackedKeywordRanks({
-        tenantId: user.tenantId,
-        keyword: result.keyword,
-        mapsRank: result.rank,
-      });
-    }
-    const scan: RankScan = {
-      id,
-      date: new Date().toISOString(),
-      provider: 'dataforseo',
-      placeId: search.placeId,
-      location: search.location,
-      cost,
-      keywords,
-    };
-
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const current = await db.tenant.findUniqueOrThrow({
-        where: { id: user.tenantId },
-        select: { settingsJson: true },
-      });
-      const fresh = settings(current.settingsJson);
-      const saved = await db.tenant.updateMany({
-        where: { id: user.tenantId, settingsJson: current.settingsJson },
-        data: {
-          settingsJson: JSON.stringify({
-            ...fresh,
-            measuredRankScans: [...(fresh.measuredRankScans || []), scan].slice(-366),
-          }),
-        },
-      });
-      if (saved.count) {
-        cache.invalidateByPrefix(`report_4tier:${user.tenantId}:`);
-        return NextResponse.json({
-          success: true,
-          message: 'Measured Google Maps positions saved',
-          scannedAt: scan.date,
-          cost,
-        });
-      }
-    }
-    return NextResponse.json(
-      {
-        error: 'Scan completed but settings changed repeatedly; history could not be saved.',
-        scan,
-      },
-      { status: 409 },
-    );
+    const searchKeywords = Array.isArray(body?.search?.keywords)
+      ? body.search.keywords.map((k: unknown) => String(k || '').trim()).filter(Boolean).slice(0, 10)
+      : undefined;
+    const result = await scanTargetKeywordsBatch({
+      tenantId: user.tenantId,
+      maxAgeMs: 0,
+      keywords: searchKeywords,
+    });
+    return NextResponse.json({
+      success: true,
+      message: 'Measured Google Maps positions saved via Google Places API',
+      scannedAt: result.scannedAt,
+      cost: 0,
+    });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Ranking scan failed' },
+      { error: error instanceof Error ? error.message : 'Google Places ranking scan failed' },
       { status: 502 },
     );
   }

@@ -201,9 +201,13 @@ describe('In-Process Autopilot Worker Daemon & Free Native GBP Rankings', () => 
       ]);
     });
 
-    it('POST /api/gbp/rankings rejects paid DataForSEO scan with 503 when DataForSEO credentials are missing', async () => {
+    it('POST /api/gbp/rankings uses Google Places API without DataForSEO and returns 503 only if all Google Maps/Places keys are unset', async () => {
       delete process.env.DATAFORSEO_LOGIN;
       delete process.env.DATAFORSEO_PASSWORD;
+      delete process.env.GOOGLE_PLACES_API_KEY;
+      delete process.env.GOOGLE_MAPS_SERVER_API_KEY;
+      delete process.env.GOOGLE_MAPS_API_KEY;
+      delete process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
 
       const { POST } = await import('@/app/api/gbp/rankings/route');
       const req = new NextRequest('http://localhost/api/gbp/rankings', {
@@ -221,7 +225,7 @@ describe('In-Process Autopilot Worker Daemon & Free Native GBP Rankings', () => 
       const res = await POST(req);
       expect(res.status).toBe(503);
       const json = await res.json();
-      expect(json.error).toContain('DataForSEO credentials must be configured');
+      expect(json.error).toContain('GOOGLE_MAPS_SERVER_API_KEY');
     });
   });
 });
