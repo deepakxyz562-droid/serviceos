@@ -8,6 +8,8 @@ import {
   analyzeGbpSuspensionRisks,
   type GbpSuspensionShieldResult,
 } from '@/lib/gbp/suspension-shield';
+import { isFoodBusinessCategory } from '@/lib/gbp/business-type';
+import { countFoodMenuItems, normalizeFoodMenuDocument } from '@/lib/gbp/food-menu';
 
 export type AuditCheckGroup = 'basics' | 'competitors' | 'activity';
 
@@ -366,6 +368,37 @@ export async function computeGbpAudit(tenantId: string): Promise<GbpAuditResult>
       recommendation: 'Profiles with 10+ photos get 35% more clicks to their website. Keep fresh with weekly photo uploads.',
       actionRequired: 'Bulk upload photos using the AI Photo Scheduler.',
     },
+    ...(isFoodBusinessCategory({
+      category: (typeof settings.activeGbpCategory === 'string' && settings.activeGbpCategory) || brand?.industry,
+      additionalCategories: additionalCats,
+      industry: (tenant as any).industry || (tenant as any).businessType,
+    })
+      ? (() => {
+          const menuDoc = normalizeFoodMenuDocument(
+            settings.gbpFoodMenu,
+            tenant.country === 'IN' ? 'INR' : 'USD',
+          );
+          const itemCount = countFoodMenuItems(menuDoc);
+          return [
+            {
+              id: 'food_menu_catalog',
+              category: 'Restaurant Menu',
+              label: 'Google Business Profile Food Menu (Min 5 Dishes)',
+              passed: itemCount >= 5 && (!googleAccount || Boolean(menuDoc.syncedToGoogle)),
+              scoreWeight: 10,
+              currentValue:
+                itemCount === 0
+                  ? 'No menu dishes added yet'
+                  : googleAccount && !menuDoc.syncedToGoogle
+                    ? `${itemCount} dish(es) saved locally — pending Google sync`
+                    : `${itemCount} dish(es) synced across ${menuDoc.sections.length} section(s)`,
+              recommendation:
+                'Diners search specific dishes on Google Maps. Sync structured menu sections, prices, and Veg/Non-Veg tags to Google.',
+              actionRequired: 'Add menu dishes or scan your menu card in Food Menu Manager.',
+            } satisfies AuditCheckItem,
+          ];
+        })()
+      : []),
   ];
 
   const passedWeight = checks.filter((c) => c.passed).reduce((sum, c) => sum + c.scoreWeight, 0);

@@ -71,7 +71,10 @@ import {
   User,
   Users,
   Flag,
+  UtensilsCrossed,
 } from 'lucide-react';
+import { isFoodBusinessCategory } from '@/lib/gbp/business-type';
+import { GbpFoodMenuPanel } from '@/components/bgos/gbp-food-menu-panel';
 import {
   mergeReplyIntoResponseJson,
   mergeReviewFlagReport,
@@ -110,6 +113,8 @@ import { GbpStandeeModal } from '@/components/bgos/gbp-standee-modal';
 import { GbpPageCreateModal } from '@/components/bgos/gbp-page-create-modal';
 import { GbpWebsiteBuilderCard } from '@/components/bgos/gbp-website-builder-card';
 import { AiSearchSeoHub } from '@/components/bgos/ai-search-seo-hub';
+import { GbpProtectionCard } from '@/components/bgos/gbp-protection-card';
+import { VirtualCmoPanel, type VirtualCmoActionKey } from '@/components/bgos/virtual-cmo-panel';
 import {
   WebMediaMetadataDialog,
   type WebMediaItem,
@@ -298,6 +303,8 @@ export function ReviewsView({
     googlePicture?: string | null;
     completionScore?: number;
     missingFields?: string[];
+    additionalCategories?: string[];
+    isFoodBusiness?: boolean;
   } | null>(null);
   const [gbpMetrics, setGbpMetrics] = useState<{
     totalViews: number;
@@ -2186,10 +2193,18 @@ export function ReviewsView({
         {[
           { id: 'overview', label: 'Overview', Icon: BarChart3 },
           { id: 'rankings', label: 'Rankings & Local SEO', Icon: TrendingUp },
+          { id: 'virtual-cmo', label: 'Virtual CMO', Icon: Bot },
           { id: 'reviews', label: 'Reviews', count: totalReviews, Icon: Star },
           { id: 'generate-replies', label: 'Generate Replies', count: unrepliedCount, Icon: Sparkles },
           { id: 'review-requests', label: 'Review Requests', Icon: Send },
           { id: 'posts', label: 'Posts', Icon: FileText },
+          ...(isFoodBusinessCategory({
+            category: connectedPlace?.category || profileCategory,
+            additionalCategories: connectedPlace?.additionalCategories,
+            industry: auth?.tenant?.industry,
+          })
+            ? [{ id: 'food-menu', label: 'Food Menu', Icon: UtensilsCrossed }]
+            : []),
           { id: 'insights', label: 'Insights', Icon: Eye },
           { id: 'settings', label: 'Settings', Icon: Settings },
           { id: 'qna', label: 'Q&A', Icon: HelpCircle },
@@ -2225,6 +2240,14 @@ export function ReviewsView({
          ═══════════════════════════════════════════════════════════════════════ */}
       {activeSubTab === 'overview' && (
         <div className="space-y-5">
+          {/* Google Profile Protection Alert / Compact Monitor */}
+          {!isDemo && isGbpConnected && (
+            <GbpProtectionCard
+              compact
+              onOpenSettings={() => setActiveSubTab('settings')}
+            />
+          )}
+
           {/* Google Business Website Builder Card */}
           <GbpWebsiteBuilderCard
             businessSlug={businessSlug}
@@ -4446,6 +4469,8 @@ export function ReviewsView({
          ═══════════════════════════════════════════════════════════════════════ */}
       {activeSubTab === 'settings' && (
         <div className="space-y-5">
+          <GbpProtectionCard />
+
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 space-y-4">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
               Google Business Profile Connection
@@ -4946,6 +4971,27 @@ export function ReviewsView({
                 )))}
             </div>
           </div>
+        </div>
+      )}
+
+      {activeSubTab === 'food-menu' && (
+        <div className="space-y-4">
+          <GbpFoodMenuPanel />
+        </div>
+      )}
+
+      {activeSubTab === 'virtual-cmo' && (
+        <div className="space-y-4">
+          <VirtualCmoPanel
+            onNavigateAction={(actionKey: VirtualCmoActionKey) => {
+              if (actionKey === 'open_geo_grid') setActiveSubTab('rankings');
+              else if (actionKey === 'open_reviews') setActiveSubTab('reviews');
+              else if (actionKey === 'open_protection') setActiveSubTab('settings');
+              else if (actionKey === 'open_food_menu') setActiveSubTab('food-menu');
+              else if (actionKey === 'open_posts') setActiveSubTab('posts');
+              else if (actionKey === 'open_settings') setActiveSubTab('settings');
+            }}
+          />
         </div>
       )}
 

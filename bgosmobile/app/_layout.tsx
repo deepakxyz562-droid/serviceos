@@ -397,11 +397,13 @@ export default function RootLayout() {
           <Stack.Screen name="submissions" />
           <Stack.Screen name="automations" />
           <Stack.Screen name="agents" />
+          <Stack.Screen name="virtual-cmo" />
           <Stack.Screen name="integrations" />
           <Stack.Screen name="growth" />
           <Stack.Screen name="qr-standee" />
           <Stack.Screen name="booking-page" />
           <Stack.Screen name="services-management" />
+          <Stack.Screen name="food-menu-management" />
           <Stack.Screen name="products-management" />
           <Stack.Screen name="manage-profile" />
           <Stack.Screen name="my-plan" />

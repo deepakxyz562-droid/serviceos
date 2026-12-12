@@ -1955,6 +1955,7 @@ export function buildGoogleRegularHoursPeriods(regularHours: RegularHoursInput):
 }
 
 export interface GbpProfileUpdateInput {
+  title?: string;
   description?: string; // max 750 chars per Google policy
   websiteUri?: string;
   primaryPhone?: string;
@@ -2126,9 +2127,13 @@ export async function updateGoogleBusinessProfile(
     return true;
   };
 
-  // 1. Core safe profile fields (description & websiteUri)
+  // 1. Core safe profile fields (title, description & websiteUri)
   const coreBody: Record<string, unknown> = {};
   const coreMasks: string[] = [];
+  if (updates.title !== undefined && updates.title.trim()) {
+    coreBody.title = updates.title.trim().slice(0, 120);
+    coreMasks.push('title');
+  }
   if (updates.description !== undefined) {
     coreBody.profile = { description: updates.description.trim().slice(0, 750) };
     coreMasks.push('profile.description');
@@ -2158,7 +2163,28 @@ export async function updateGoogleBusinessProfile(
     }
   }
 
-  // 2. Additional (secondary) categories — resolved against Google's live category taxonomy
+  // 2. Primary & additional categories — resolved against Google's live category taxonomy
+  if (updates.primaryCategory !== undefined && updates.primaryCategory.trim()) {
+    const { resolved, unmatched } = await resolveGoogleCategoryRefs(
+      account.accessToken,
+      [updates.primaryCategory.trim()],
+      updates.regionCode || 'IN',
+    );
+    if (resolved[0]?.name) {
+      await patchGroup(
+        'categories.primaryCategory',
+        {
+          categories: {
+            primaryCategory: { name: resolved[0].name },
+          },
+        },
+        'Primary category',
+      );
+    } else if (unmatched.length > 0) {
+      warnings.push(`Primary category could not be matched cleanly: ${unmatched.join(', ')}`);
+    }
+  }
+
   if (Array.isArray(updates.additionalCategories)) {
     const { resolved, unmatched } = await resolveGoogleCategoryRefs(
       account.accessToken,
@@ -2489,6 +2515,104 @@ export async function upsertGooglePlaceActionLink(
     return {
       ok: false,
       warning: `${input.placeActionType}: ${(err as Error).message || 'Sync failed'}`,
+    };
+  }
+}
+
+/**
+ * Fetch Google Business Profile Food Menus (`locations/{locationId}/foodMenus`)
+ * for restaurant, cafe, bakery, and food-and-beverage locations.
+ */
+export async function getGoogleBusinessFoodMenus(
+  account: SocialAccountData,
+): Promise<{
+  ok: boolean;
+  data?: Record<string, any>;
+  unsupportedCategory?: boolean;
+  error?: string;
+}> {
+  try {
+    const { locationId } = await extractLocationRef(account);
+    const res = await fetch(
+      `${GBP_API_BASE}/locations/${encodeURIComponent(locationId)}/foodMenus`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${account.accessToken}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(12000),
+      },
+    );
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => ({}))) as {
+        error?: { message?: string; status?: string };
+      };
+      const msg = errJson.error?.message || `HTTP ${res.status}`;
+      const unsupported =
+        res.status === 400 ||
+        res.status === 404 ||
+        /food\s*menu|not\s*supported|precondition|eligible/i.test(msg);
+      return { ok: false, unsupportedCategory: unsupported, error: msg };
+    }
+    const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+    return { ok: true, data };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to fetch Google Food Menus',
+    };
+  }
+}
+
+/**
+ * Push structured Food Menus (`locations/{locationId}/foodMenus?updateMask=menus`)
+ * to Google Business Profile.
+ */
+export async function updateGoogleBusinessFoodMenus(
+  account: SocialAccountData,
+  menusPayload: Record<string, unknown>,
+): Promise<{
+  ok: boolean;
+  locationId?: string;
+  data?: Record<string, any>;
+  unsupportedCategory?: boolean;
+  error?: string;
+}> {
+  try {
+    const { locationId } = await extractLocationRef(account);
+    const res = await fetch(
+      `${GBP_API_BASE}/locations/${encodeURIComponent(locationId)}/foodMenus?updateMask=menus`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${account.accessToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          ...menusPayload,
+          name: `locations/${locationId}/foodMenus`,
+        }),
+        signal: AbortSignal.timeout(15000),
+      },
+    );
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => ({}))) as {
+        error?: { message?: string; status?: string };
+      };
+      const msg = errJson.error?.message || `HTTP ${res.status}`;
+      const unsupported =
+        res.status === 400 ||
+        /food\s*menu|not\s*supported|precondition|category/i.test(msg);
+      return { ok: false, locationId, unsupportedCategory: unsupported, error: msg };
+    }
+    const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+    return { ok: true, locationId, data };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to update Google Food Menus',
     };
   }
 }

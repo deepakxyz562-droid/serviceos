@@ -32,6 +32,12 @@ export function buildBgosPagesSitemapEntries(): MetadataRoute.Sitemap {
   const routes = [
     '',
     '/features',
+    '/tools',
+    '/tools/review-link-generator',
+    '/tools/gbp-audit',
+    '/tools/schema-generator',
+    '/tools/local-rank-checker',
+    '/blog',
     '/link-in-bio',
     '/linktree-alternative',
     '/industries',

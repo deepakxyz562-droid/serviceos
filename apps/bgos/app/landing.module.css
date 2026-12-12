@@ -2545,3 +2545,454 @@
     box-shadow: 0 12px 26px rgba(15, 26, 36, 0.3);
   }
 }
+
+/* ── Global Navy Proof Band (Below Hero) ─────────────────────────────────── */
+.navyProofBand {
+  background: linear-gradient(135deg, #0f1a24 0%, #1a2b3c 65%, #123429 100%);
+  color: #ffffff;
+  padding: 28px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.navyProofInner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.navyProofLead {
+  max-width: 390px;
+}
+
+.navyProofEyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #4ade80;
+  margin-bottom: 4px;
+}
+
+.navyProofHeading {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #ffffff;
+}
+
+.navyStatsRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 20px;
+  flex: 1;
+}
+
+.navyStatItem {
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  padding-left: 16px;
+}
+
+.navyStatVal {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  line-height: 1.1;
+}
+
+.navyStatLabel {
+  font-size: 12px;
+  color: #cbd5e1;
+  margin-top: 4px;
+}
+
+/* ── Hero Google Search Bar Preview ──────────────────────────────────────── */
+.heroSearchMockBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 8px 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 6px 20px rgba(15, 26, 36, 0.07);
+}
+
+.heroSearchMockQuery {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1a2b3c;
+  min-width: 0;
+}
+
+.heroSearchMockPill {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #007339;
+  background: #e6f7ee;
+  border: 1px solid #bbf0d0;
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+/* ── Owner Personas (2 Top + 1 Full-Width Card) ──────────────────────────── */
+.personaTopGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.personaCard {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 22px;
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  box-shadow: 0 10px 28px rgba(15, 26, 36, 0.04);
+}
+
+.personaTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #007339;
+  background: #e6f7ee;
+  border-radius: 999px;
+  padding: 4px 10px;
+  width: fit-content;
+}
+
+.personaCardTitle {
+  font-size: 20px;
+  font-weight: 800;
+  color: #1a2b3c;
+  margin-top: 10px;
+}
+
+.personaCardDesc {
+  font-size: 14px;
+  color: #475569;
+  line-height: 1.55;
+  margin-top: 6px;
+}
+
+.personaMiniPreview {
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  padding: 14px;
+  font-size: 12.5px;
+}
+
+.personaWideCard {
+  margin-top: 20px;
+  background: linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%);
+  border: 1px solid #bbf0d0;
+  border-radius: 22px;
+  padding: 24px 26px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.trustLogosStrip {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.trustBadgePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1a2b3c;
+}
+
+/* ── Interactive Accordion + Map Heatmap Showcase ────────────────────────── */
+.accordionShowcaseGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.accordionList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.accordionItem,
+.accordionItemActive {
+  width: 100%;
+  text-align: left;
+  border-radius: 16px;
+  padding: 16px 18px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  font: inherit;
+}
+
+.accordionItem {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.accordionItem:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.accordionItemActive {
+  background: #f0fdf4;
+  border: 1.5px solid #00a854;
+  box-shadow: 0 10px 24px rgba(0, 168, 84, 0.1);
+}
+
+.accordionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #1a2b3c;
+}
+
+.accordionBody {
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #475569;
+}
+
+.mapCanvasMock {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid #cbd5e1;
+  padding: 18px;
+  overflow: hidden;
+  background-color: #eef2e6;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.22) 1px, transparent 1px),
+    linear-gradient(125deg, rgba(187, 247, 208, 0.35) 0%, rgba(191, 219, 254, 0.32) 55%, rgba(254, 240, 138, 0.28) 100%);
+  background-size: 28px 28px, 28px 28px, 100% 100%;
+}
+
+.mapPinGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  max-width: 240px;
+  margin: 8px auto;
+}
+
+.mapPinGreen,
+.mapPinAmber,
+.mapPinRose {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
+}
+
+.mapPinGreen {
+  background: #16a34a;
+}
+
+.mapPinAmber {
+  background: #f59e0b;
+}
+
+.mapPinRose {
+  background: #e11d48;
+}
+
+/* ── Free Browser SEO Tools 2x2 Section ──────────────────────────────────── */
+.freeToolsWrap {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.35fr);
+  gap: 28px;
+  align-items: center;
+}
+
+.freeToolsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.freeToolCard {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.freeToolCard:hover {
+  transform: translateY(-2px);
+  border-color: #00a854;
+  box-shadow: 0 12px 24px rgba(15, 26, 36, 0.06);
+}
+
+/* ── Research Carousel & Blog Cards ──────────────────────────────────────── */
+.researchCard {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 24px;
+  padding: 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 26px;
+  align-items: center;
+  box-shadow: 0 12px 32px rgba(15, 26, 36, 0.05);
+}
+
+.researchVisualBox {
+  border-radius: 18px;
+  background: linear-gradient(135deg, #0f1a24 0%, #1e3a8a 65%, #065f46 100%);
+  color: #ffffff;
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.researchBigNum {
+  font-size: 56px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: #4ade80;
+}
+
+.blogGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.blogCard {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.blogCard:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 30px rgba(15, 26, 36, 0.07);
+}
+
+.blogCardBanner {
+  background: linear-gradient(135deg, #1a2b3c 0%, #0f1a24 65%, #064e3b 100%);
+  color: #ffffff;
+  padding: 20px;
+}
+
+/* ── Newsletter & Community Split Row ────────────────────────────────────── */
+.newsletterSplitGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.newsletterCard {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 22px;
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.newsletterFormRow {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.newsletterInput {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-size: 14px;
+  color: #1a2b3c;
+  background: #f8fafc;
+}
+
+@media (max-width: 960px) {
+  .navyStatsRow,
+  .personaTopGrid,
+  .accordionShowcaseGrid,
+  .freeToolsWrap,
+  .researchCard,
+  .blogGrid,
+  .newsletterSplitGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .navyStatItem {
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    padding-left: 0;
+    padding-top: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .freeToolsGrid,
+  .newsletterFormRow {
+    grid-template-columns: 1fr;
+    flex-direction: column;
+  }
+}
+

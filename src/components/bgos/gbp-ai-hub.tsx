@@ -102,6 +102,9 @@ import { useAppStore } from '@/store/app-store';
 import { cn } from '@/lib/utils';
 import { GbpManageProfileDialog } from '@/components/bgos/gbp-manage-profile-dialog';
 import { GbpAutoOptimizerPanel } from '@/components/bgos/gbp-auto-optimizer-panel';
+import { GbpFoodMenuPanel } from '@/components/bgos/gbp-food-menu-panel';
+import { GbpProtectionCard } from '@/components/bgos/gbp-protection-card';
+import { VirtualCmoPanel, type VirtualCmoActionKey } from '@/components/bgos/virtual-cmo-panel';
 import { GbpPerformanceReportDialog } from '@/components/bgos/gbp-performance-report-dialog';
 import {
   WebMediaMetadataDialog,
@@ -2602,6 +2605,10 @@ export function GbpAiHub() {
             <Sparkles className="size-4" aria-hidden="true" />
             Overview
           </TabsTrigger>
+          <TabsTrigger value="cmo" className="rounded-lg">
+            <Bot className="size-4" aria-hidden="true" />
+            Virtual CMO
+          </TabsTrigger>
           <TabsTrigger value="reviews" className="rounded-lg">
             <Star className="size-4" aria-hidden="true" />
             Reviews
@@ -2649,6 +2656,17 @@ export function GbpAiHub() {
             </div>
           </div>
           <GbpAutoOptimizerPanel onOptimized={loadAll} />
+          <GbpFoodMenuPanel onMenuSynced={loadAll} />
+          <GbpProtectionCard onChanged={loadAll} />
+        </TabsContent>
+
+        {/* ── Virtual CMO ── */}
+        <TabsContent value="cmo">
+          <VirtualCmoPanel
+            onNavigateAction={(actionKey: VirtualCmoActionKey) => {
+              if (actionKey === 'open_settings') handleOpenManageProfile('basics');
+            }}
+          />
         </TabsContent>
 
         {/* ── Reviews ── */}

@@ -5,23 +5,33 @@ import dynamic from 'next/dynamic';
 import {
   ArrowRight,
   BarChart3,
+  BookOpen,
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Clock,
+  Code2,
   CreditCard,
+  ExternalLink,
   Link2,
+  Mail,
   MapPin,
   Menu,
   MessageSquare,
   Play,
   QrCode,
   Search,
+  Send,
   Share2,
   ShieldCheck,
   Sparkles,
   Star,
   TrendingUp,
+  UtensilsCrossed,
   X,
   Zap,
 } from 'lucide-react';
@@ -36,6 +46,8 @@ import {
   type BgosAuditPreset,
   type BgosLandingRegion,
 } from '@/lib/bgos-landing-locale';
+import { BGOS_BLOG_ARTICLES } from '@/lib/bgos-blog';
+import type { PublicAuditResponse } from '@/app/api/bgos/public-audit/route';
 
 const PLAY_STORE_URL = BGOS_PLAY_STORE_URL;
 const RING_CIRCUMFERENCE = 251.2;
@@ -86,10 +98,18 @@ function Logo({ height = 54 }: { height?: number }) {
   );
 }
 
-function buildDiagnostics(biz: string, city: string, rankText: string, ratingText: string, completeText: string, missedText: string, score: number) {
+function buildPresetDiagnostics(
+  biz: string,
+  city: string,
+  rankText: string,
+  ratingText: string,
+  completeText: string,
+  missedText: string,
+  score: number,
+) {
   return [
     {
-      title: 'Review Velocity & Replies',
+      title: 'Review Velocity & 12s Replies',
       badge: 'Critical Lag',
       status: 'critical' as const,
       text: `Current: ${ratingText} — slow manual owner replies limit Map Pack prominence.`,
@@ -117,11 +137,78 @@ function buildDiagnostics(biz: string, city: string, rankText: string, ratingTex
       badge: 'Action Needed',
       status: 'warning' as const,
       text: `Current: ${missedText} & no instant bgos.site/${biz.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'business'} funnel.`,
-      fixLabel: 'Activate WhatsApp Rescue',
-      fixNote: 'Deploys instant booking short link & WhatsApp responder.',
+      fixLabel: 'Activate Bio & Rescue',
+      fixNote: 'Deploys instant booking short link & missed-call responder.',
     },
   ];
 }
+
+const BROWSER_FREE_TOOLS = [
+  {
+    href: '/tools/review-link-generator',
+    title: 'Google Review Link & QR Generator',
+    desc: 'Search any business, get its direct 5★ review link & downloadable QR.',
+    tag: 'Instant QR',
+    icon: QrCode,
+  },
+  {
+    href: '/tools/gbp-audit',
+    title: 'Free Google Profile Score Audit',
+    desc: 'Inspect live Google rating, opening hours, photos & ranking gaps.',
+    tag: 'Live Places',
+    icon: Search,
+  },
+  {
+    href: '/tools/local-rank-checker',
+    title: 'Google Map Pack Quick Rank Check',
+    desc: 'Check where you rank for any keyword + city against local competitors.',
+    tag: 'Top 20 Scan',
+    icon: MapPin,
+  },
+  {
+    href: '/tools/schema-generator',
+    title: 'LocalBusiness Schema Generator',
+    desc: 'Copy valid JSON-LD structured data for Google & AI Search.',
+    tag: 'JSON-LD',
+    icon: Code2,
+  },
+] as const;
+
+const RESEARCH_SLIDES = [
+  {
+    eyebrow: 'LOCAL DISCOVERY STUDY',
+    stat: '9/10',
+    statSub: 'local buyers choose from Google Maps',
+    title: '9 out of 10 High-Intent Local Searchers Click Listings Visible in Top-3 & Active Profiles',
+    desc: 'Visibility changes every 500 meters across neighborhoods. Tracking a multi-point Geo-Grid reveals blind spots single-point rank checks hide.',
+    cta: 'Check Your Grid Rank →',
+    href: '/tools/local-rank-checker',
+  },
+  {
+    eyebrow: 'REPUTATION & RESPONSE SPEED',
+    stat: '12s',
+    statSub: 'BGOS AI review reply benchmark',
+    title: 'Consistent, Natural Review Replies Lift Customer Trust & Call Clicks',
+    desc: 'Storefronts that reply quickly to reviews in their customer’s actual language build higher conversion confidence than dormant listings.',
+    cta: 'Generate Free Review QR →',
+    href: '/tools/review-link-generator',
+  },
+  {
+    eyebrow: 'RESTAURANT & LOCAL COMMERCE',
+    stat: '2.7×',
+    statSub: 'more customer actions on complete profiles',
+    title: 'Dish-Level Food Menus & Direct bgos.site Links Turn Map Searches Into Orders',
+    desc: 'Restaurants that sync structured Food Menus to Google Maps—and pair them with a direct bgos.site QR page—win searchers before aggregator apps take a commission.',
+    cta: 'Audit Your Profile Now →',
+    href: '#audit',
+  },
+] as const;
+
+const AGENT_GROUP_DEFAULT: Record<'seo' | 'reputation' | 'conversion', BgosAgentKey> = {
+  seo: 'geogrid',
+  reputation: 'reviews',
+  conversion: 'whatsapp',
+};
 
 export default function Landing({
   initialRegion = 'india',
@@ -141,12 +228,13 @@ export default function Landing({
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
 
-  // Growth Audit State
+  // Growth Audit State (live Google Places API with safe preset fallback)
   const initialPreset = copy.auditPresets[0];
   const [auditDirty, setAuditDirty] = useState(false);
   const [auditBiz, setAuditBiz] = useState<string>(initialPreset.biz);
   const [auditCity, setAuditCity] = useState<string>(initialPreset.city);
   const [auditRunning, setAuditRunning] = useState(false);
+  const [liveAudit, setLiveAudit] = useState<PublicAuditResponse | null>(null);
   const [auditState, setAuditState] = useState<{
     biz: string;
     city: string;
@@ -165,8 +253,16 @@ export default function Landing({
     missedText: initialPreset.missedText,
   });
 
-  // Agents, Pricing, FAQ State
-  const [activeAgent, setActiveAgent] = useState<BgosAgentKey>('reviews');
+  // Showcase, Research Carousel, Newsletter, Pricing, FAQ State
+  const [agentFocus, setAgentFocus] = useState<'seo' | 'reputation' | 'conversion'>('seo');
+  const [activeAgent, setActiveAgent] = useState<BgosAgentKey>('geogrid');
+  const [researchIdx, setResearchIdx] = useState(0);
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterStatus, setNewsletterStatus] = useState<{
+    loading: boolean;
+    message?: string;
+    error?: string;
+  }>({ loading: false });
   const [annualBilling, setAnnualBilling] = useState(false);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
@@ -176,6 +272,7 @@ export default function Landing({
       const nextPreset = getBgosLandingCopy(nextRegion).auditPresets[0];
       setAuditBiz(nextPreset.biz);
       setAuditCity(nextPreset.city);
+      setLiveAudit(null);
       setAuditState({
         biz: nextPreset.biz,
         city: nextPreset.city,
@@ -188,7 +285,6 @@ export default function Landing({
     }
   };
 
-  // Automatically refine region on client via browser timezone or GeoIP API when server headers were unavailable
   useEffect(() => {
     if (resolvedFromGeo) return;
     let active = true;
@@ -226,7 +322,6 @@ export default function Landing({
     };
   }, [resolvedFromGeo]);
 
-  // Defer sticky scroll listener + idle chat embed initialization
   useEffect(() => {
     const onScroll = () => setShowStickyBar(window.scrollY > 440);
     const onKeyDown = (e: KeyboardEvent) => {
@@ -248,7 +343,6 @@ export default function Landing({
     };
   }, []);
 
-  // Keep landing modals clear of the third-party fixed chat widget
   const anyModalOpen = demoModalOpen || qrModalOpen;
   useEffect(() => {
     const widget = document.querySelector<HTMLElement>('.fieseros-widget-container');
@@ -257,7 +351,6 @@ export default function Landing({
     if (frameModal) frameModal.style.visibility = anyModalOpen ? 'hidden' : '';
   }, [anyModalOpen]);
 
-  // Lazy-load qrcode library ONLY when user opens the QR modal
   useEffect(() => {
     if (!qrModalOpen || qrDataUrl) return;
     let active = true;
@@ -278,16 +371,17 @@ export default function Landing({
     };
   }, [qrModalOpen, qrDataUrl]);
 
-  const runAuditSimulation = (rawBiz: string, rawCity: string, preset?: BgosAuditPreset) => {
+  const runLiveOrPresetAudit = async (rawBiz: string, rawCity: string, preset?: BgosAuditPreset) => {
     setAuditDirty(true);
     const biz = rawBiz.trim() || 'My Local Business';
     const city = rawCity.trim() || copy.auditDefaultCity;
     setAuditBiz(biz);
     setAuditCity(city);
-    setAuditRunning(true);
 
-    window.setTimeout(() => {
-      if (preset) {
+    if (preset) {
+      setLiveAudit(null);
+      setAuditRunning(true);
+      window.setTimeout(() => {
         setAuditState({
           biz: preset.biz,
           city: preset.city,
@@ -297,29 +391,72 @@ export default function Landing({
           completeText: preset.completeText,
           missedText: preset.missedText,
         });
-      } else {
-        const key = `${biz}${city}`.toLowerCase();
-        let hash = 0;
-        for (let i = 0; i < key.length; i++) {
-          hash = key.charCodeAt(i) + ((hash << 5) - hash);
-        }
-        const score = 61 + (Math.abs(hash) % 24);
-        const rank = 3 + (Math.abs(hash) % 5);
-        const reviews = 48 + (Math.abs(hash) % 130);
-        const complete = 68 + (Math.abs(hash) % 22);
-        const missed = 18 + (Math.abs(hash) % 19);
+        setAuditRunning(false);
+      }, 260);
+      return;
+    }
+
+    setAuditRunning(true);
+    try {
+      const res = await fetch('/api/bgos/public-audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ businessName: biz, city, mode: 'audit' }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as PublicAuditResponse;
+        setLiveAudit(data);
         setAuditState({
-          biz,
-          city,
-          score,
-          rankText: `#${rank} in Local Pack`,
-          ratingText: `4.3★ (${reviews} reviews)`,
-          completeText: `${complete}% Complete`,
-          missedText: `${missed}% Calls Missed`,
+          biz: data.biz,
+          city: data.city,
+          score: data.score,
+          rankText: data.rankText,
+          ratingText: data.ratingText,
+          completeText: data.completeText,
+          missedText: data.missedText,
         });
+        return;
       }
+    } catch {
+      // Fallback safely below
+    } finally {
       setAuditRunning(false);
-    }, 380);
+    }
+
+    const fallbackPreset = copy.auditPresets[0];
+    setLiveAudit(null);
+    setAuditState({
+      biz,
+      city,
+      score: fallbackPreset.score,
+      rankText: fallbackPreset.rankText,
+      ratingText: fallbackPreset.ratingText,
+      completeText: fallbackPreset.completeText,
+      missedText: fallbackPreset.missedText,
+    });
+  };
+
+  const handleNewsletterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = newsletterEmail.trim();
+    if (!email) return;
+    setNewsletterStatus({ loading: true });
+    try {
+      const res = await fetch('/api/bgos/newsletter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, region, source: 'bgos_landing_newsletter' }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      if (!res.ok) {
+        setNewsletterStatus({ loading: false, error: json.error || 'Could not subscribe.' });
+        return;
+      }
+      setNewsletterStatus({ loading: false, message: json.message || 'Subscribed!' });
+      setNewsletterEmail('');
+    } catch {
+      setNewsletterStatus({ loading: false, error: 'Network error. Please try again.' });
+    }
   };
 
   const trialHref = (plan = 'growth', source = 'landing_cta') =>
@@ -327,17 +464,20 @@ export default function Landing({
 
   const gaugeOffset = RING_CIRCUMFERENCE - (RING_CIRCUMFERENCE * auditState.score) / 100;
   const gaugeColor = auditState.score >= 75 ? '#00a854' : auditState.score >= 65 ? '#f59e0b' : '#ef4444';
-  const diagnostics = buildDiagnostics(
-    auditState.biz,
-    auditState.city,
-    auditState.rankText,
-    auditState.ratingText,
-    auditState.completeText,
-    auditState.missedText,
-    auditState.score
-  );
+  const diagnostics =
+    liveAudit?.diagnostics ??
+    buildPresetDiagnostics(
+      auditState.biz,
+      auditState.city,
+      auditState.rankText,
+      auditState.ratingText,
+      auditState.completeText,
+      auditState.missedText,
+      auditState.score,
+    );
   const currentAgent = copy.agents.find((a) => a.key === activeAgent) ?? copy.agents[0];
   const plans = getBgosLandingPlans(region, annualBilling);
+  const currentSlide = RESEARCH_SLIDES[researchIdx] ?? RESEARCH_SLIDES[0];
 
   return (
     <div className={s.site}>
@@ -350,15 +490,13 @@ export default function Landing({
           </a>
 
           <nav className={s.headerNav} aria-label="Main Navigation">
-            <a href="#how-it-works">How It Works</a>
             <a href="#audit">
               Live Audit <span className={s.navBadgeFree}>Free</span>
             </a>
-            <a href="/link-in-bio">Link in Bio</a>
-            <a href="/features">AI Agents</a>
-            <a href="/industries">Industries</a>
-            <a href="/pricing">Pricing</a>
-            <a href="/contact-us">Contact Us</a>
+            <a href="#features">AI Features</a>
+            <a href="/tools">Free Tools</a>
+            <a href="/blog">Resources</a>
+            <a href="#pricing">Pricing</a>
           </nav>
 
           <div className={s.headerActions}>
@@ -392,36 +530,32 @@ export default function Landing({
         <>
           <div className={s.mobileBackdrop} aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
           <nav className={s.mobileDrawer} aria-label="Mobile Navigation">
-            <a className={s.mobileNavLink} href="#how-it-works" onClick={() => setMobileNavOpen(false)}>
-              <span>How It Works</span>
-              <ArrowRight size={15} />
-            </a>
             <a className={s.mobileNavLink} href="#audit" onClick={() => setMobileNavOpen(false)}>
               <span>Free Google Score Audit</span>
+              <ArrowRight size={15} />
+            </a>
+            <a className={s.mobileNavLink} href="/tools" onClick={() => setMobileNavOpen(false)}>
+              <span>Free Browser SEO Tools</span>
+              <ArrowRight size={15} />
+            </a>
+            <a className={s.mobileNavLink} href="#features" onClick={() => setMobileNavOpen(false)}>
+              <span>AI Growth Tools &amp; Food Menu</span>
               <ArrowRight size={15} />
             </a>
             <a className={s.mobileNavLink} href="/link-in-bio" onClick={() => setMobileNavOpen(false)}>
               <span>Free Link in Bio Card</span>
               <ArrowRight size={15} />
             </a>
-            <a className={s.mobileNavLink} href="/linktree-alternative" onClick={() => setMobileNavOpen(false)}>
-              <span>BGOS vs. Linktree</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="/features" onClick={() => setMobileNavOpen(false)}>
-              <span>5 AI Growth Agents</span>
+            <a className={s.mobileNavLink} href="/blog" onClick={() => setMobileNavOpen(false)}>
+              <span>Local SEO Blog &amp; Research</span>
               <ArrowRight size={15} />
             </a>
             <a className={s.mobileNavLink} href="/industries" onClick={() => setMobileNavOpen(false)}>
               <span>Industries</span>
               <ArrowRight size={15} />
             </a>
-            <a className={s.mobileNavLink} href="/pricing" onClick={() => setMobileNavOpen(false)}>
+            <a className={s.mobileNavLink} href="#pricing" onClick={() => setMobileNavOpen(false)}>
               <span>Pricing Plans</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="/about" onClick={() => setMobileNavOpen(false)}>
-              <span>About Us</span>
               <ArrowRight size={15} />
             </a>
             <a className={s.mobileNavLink} href="/contact-us" onClick={() => setMobileNavOpen(false)}>
@@ -462,7 +596,7 @@ export default function Landing({
       )}
 
       <main>
-        {/* ── 1. HERO + STOREFRONT PREVIEW + METRICS STRIP ─────────────────── */}
+        {/* ── 1. HERO + SEARCH PACK SIMULATION ─────────────────────────────── */}
         <section className={s.hero}>
           <div className={s.container}>
             <div className={s.heroInner}>
@@ -471,11 +605,11 @@ export default function Landing({
                   <CheckCircle2 size={14} /> Official Google Business Profile AI Growth OS
                 </div>
                 <h1 className={s.heroTitle}>
-                  Get Found. Win Customers.
+                  Rank Higher on Maps.
                   <span className={s.heroHighlight}>Grow Automatically.</span>
                 </h1>
                 <p className={s.heroSub}>
-                  <strong>Grow Your Local Business.</strong> {copy.heroSub}
+                  <strong>Built for local business owners.</strong> {copy.heroSub}
                 </p>
 
                 <div className={s.heroCtaRow}>
@@ -495,19 +629,31 @@ export default function Landing({
                     onClick={() => setDemoModalOpen(true)}
                   >
                     <Play size={16} fill="#00a854" color="#00a854" />
-                    <span>Watch 60s Demo</span>
+                    <span>See How It Works</span>
                   </button>
                 </div>
 
                 <div className={s.heroTrust}>
                   <Check size={14} color="#00a854" />
-                  <span>No credit card required • 7-day free Pro access on Google Play</span>
+                  <span>No credit card required • Free browser SEO tools + 7-day Pro trial on Google Play</span>
                 </div>
               </div>
 
-              {/* Storefront Live Growth Card (Zero overlap with +48 KPI box) */}
+              {/* Search Query + Map Pack Storefront Card + Rescue Flow */}
               <div className={s.heroVisual}>
                 <div className={s.storefrontWrap}>
+                  <div className={s.heroSearchMockBar}>
+                    <div className={s.heroSearchMockQuery}>
+                      <Search size={14} color="#00a854" />
+                      <span>
+                        {region === 'international'
+                          ? 'best dental clinic near me'
+                          : 'best dental clinic in noida'}
+                      </span>
+                    </div>
+                    <span className={s.heroSearchMockPill}>#1 Map Pack</span>
+                  </div>
+
                   <div className={s.floatPillCalls}>
                     <span className={s.floatPillIcon}>
                       <TrendingUp size={13} />
@@ -516,11 +662,6 @@ export default function Landing({
                       <div className={s.floatPillMain}>+42% Direct Calls</div>
                       <div className={s.floatPillSub}>Last 30 days on Maps</div>
                     </div>
-                  </div>
-
-                  <div className={s.floatPillRank}>
-                    <span className={s.rankTag}>Top 3</span>
-                    <span>Map Pack Rank #1</span>
                   </div>
 
                   <div className={s.storefrontCard}>
@@ -571,7 +712,6 @@ export default function Landing({
                     </div>
                   </div>
 
-                  {/* Anchored cleanly BELOW the KPI boxes so +48 New stays 100% readable */}
                   <div className={s.whatsappFloatCard}>
                     <div className={s.whatsappHeader}>
                       <div className={s.whatsappBrand}>
@@ -593,99 +733,151 @@ export default function Landing({
                 </div>
               </div>
             </div>
+          </div>
+        </section>
 
-            {/* 4-Card Social Proof Metrics Bar */}
-            <div className={s.metricsBar}>
-              <div className={s.metricsGrid}>
-                <div className={s.metricCard}>
-                  <div className={s.metricIconWrap} style={{ background: '#e6f7ee', color: '#007339' }}>
-                    <Building2 size={20} />
-                  </div>
-                  <div>
-                    <div className={s.metricValue}>10,000+</div>
-                    <div className={s.metricLabel}>Local Businesses</div>
-                  </div>
+        {/* ── 2. DARK NAVY GLOBAL TRUST BAR ────────────────────────────────── */}
+        <section className={s.navyProofBand} aria-label="BGOS Performance Highlights">
+          <div className={s.container}>
+            <div className={s.navyProofInner}>
+              <div className={s.navyProofLead}>
+                <div className={s.navyProofEyebrow}>AUTONOMOUS LOCAL GROWTH OS</div>
+                <div className={s.navyProofHeading}>
+                  Everything a busy local owner needs to rank Top-3 and convert calls without agency retainers.
                 </div>
+              </div>
 
-                <div className={s.metricCard}>
-                  <div className={s.metricIconWrap} style={{ background: '#fef3c7', color: '#d97706' }}>
-                    <Star size={20} fill="#f59e0b" color="#f59e0b" />
-                  </div>
-                  <div>
-                    <div className={s.metricValue}>4.9/5 Rating</div>
-                    <div className={s.metricLabel}>2,400+ Reviews</div>
-                  </div>
+              <div className={s.navyStatsRow}>
+                <div className={s.navyStatItem}>
+                  <div className={s.navyStatVal}>10,000+</div>
+                  <div className={s.navyStatLabel}>Local Profiles Optimized</div>
                 </div>
-
-                <div className={s.metricCard}>
-                  <div className={s.metricIconWrap} style={{ background: '#e6f7ee', color: '#00a854' }}>
-                    <Zap size={20} />
-                  </div>
-                  <div>
-                    <div className={s.metricValue} style={{ color: '#008f47' }}>12 sec</div>
-                    <div className={s.metricLabel}>Avg. AI Reply Time</div>
-                  </div>
+                <div className={s.navyStatItem}>
+                  <div className={s.navyStatVal} style={{ color: '#4ade80' }}>12 sec</div>
+                  <div className={s.navyStatLabel}>Avg. AI Review Reply</div>
                 </div>
-
-                <div className={s.metricCard}>
-                  <div className={s.metricIconWrap} style={{ background: '#e0f2fe', color: '#0284c7' }}>
-                    <MapPin size={20} />
-                  </div>
-                  <div>
-                    <div className={s.metricValue}>3.4x More</div>
-                    <div className={s.metricLabel}>Google Map Actions</div>
-                  </div>
+                <div className={s.navyStatItem}>
+                  <div className={s.navyStatVal}>3.4×</div>
+                  <div className={s.navyStatLabel}>Google Maps Call Actions</div>
+                </div>
+                <div className={s.navyStatItem}>
+                  <div className={s.navyStatVal}>60+</div>
+                  <div className={s.navyStatLabel}>Live Geo-Grid Scan Depth</div>
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* ── 2. HOW IT WORKS (3-STEP AUTOPILOT FLOW) ───────────────────────── */}
-        <section id="how-it-works" className={s.section}>
+        {/* ── 3. OWNER PERSONA SPLIT (STOREFRONTS, RESTAURANTS, CREATORS) ───── */}
+        <section className={s.section}>
           <div className={s.container}>
             <div className={s.sectionHeader}>
-              <div className={s.badge}>HOW BGOS WORKS</div>
-              <h2>Connect Once. Grow on Autopilot.</h2>
-              <p>Replace disconnected tools and slow agency spreadsheets with a 3-step autonomous local growth engine.</p>
+              <div className={s.badge}>BUILT FOR LOCAL BUSINESS OWNERS</div>
+              <h2>Tailored Workflows for How Your Business Actually Operates</h2>
+              <p>
+                BGOS detects your Google business category automatically—giving clinics, salons, restaurants, and local brands the exact tools they need with zero agency clutter.
+              </p>
             </div>
 
-            <div className={s.stepsGrid}>
-              <div className={s.stepCard}>
-                <div className={s.stepNum}>01</div>
-                <h3 className={s.stepTitle}>Connect Google Profile in 30s</h3>
-                <p className={s.stepDesc}>
-                  1-click official Google OAuth sync pulls your storefront profile, reviews, and neighborhood competition automatically.
+            <div className={s.personaTopGrid}>
+              <div className={s.personaCard}>
+                <div>
+                  <span className={s.personaTag}>
+                    <Building2 size={13} /> Clinics, Salons, Trades &amp; Local Services
+                  </span>
+                  <h3 className={s.personaCardTitle}>Google Maps Geo-Grid, AI Reviews &amp; Missed-Call Rescue</h3>
+                  <p className={s.personaCardDesc}>
+                    Track exact neighborhood rankings with 3×3 &amp; 5×5 Geo-Grids, optimize Google services in the 140–300 char sweet spot, auto-reply to reviews in 12s, and text back missed callers 24/7.
+                  </p>
+                </div>
+                <div className={s.personaMiniPreview}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: '#1a2b3c', marginBottom: 6 }}>
+                    <span>Map Pack Visibility Audit</span>
+                    <span style={{ color: '#00a854' }}>88% Top-3</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#64748b' }}>
+                    ✓ Categories tuned · ✓ Services SEO · ✓ 100% Reviews Replied
+                  </div>
+                </div>
+              </div>
+
+              <div className={s.personaCard}>
+                <div>
+                  <span className={s.personaTag}>
+                    <UtensilsCrossed size={13} /> Restaurants, Cafes, Bakeries &amp; Cloud Kitchens
+                  </span>
+                  <h3 className={s.personaCardTitle}>Category-Detected GBP Food Menu Manager + QR Menu</h3>
+                  <p className={s.personaCardDesc}>
+                    When BGOS detects a restaurant or cafe, it unlocks Google Food Menu sync (sections, dishes, prices, Veg/Vegan tags), Snap-a-Menu AI photo import, and a live table QR ordering menu on bgos.site.
+                  </p>
+                </div>
+                <div className={s.personaMiniPreview}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: '#1a2b3c', marginBottom: 6 }}>
+                    <span>Google Food Menu Sync</span>
+                    <span style={{ color: '#00a854' }}>Dish Search Ready</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#64748b' }}>
+                    ✓ Photo-to-Menu AI Scan · ✓ Veg/Non-Veg Tags · ✓ Table QR Menu
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className={s.personaWideCard}>
+              <div style={{ maxWidth: 680 }}>
+                <span className={s.personaTag}>
+                  <Link2 size={13} /> Free Bio Card • 0% Commission Payments
+                </span>
+                <h3 className={s.personaCardTitle}>Instant Storefront &amp; Link in Bio at bgos.site/yourname</h3>
+                <p className={s.personaCardDesc}>
+                  {copy.linkInBioSectionDesc}
                 </p>
               </div>
-              <div className={s.stepCard}>
-                <div className={s.stepNum}>02</div>
-                <h3 className={s.stepTitle}>Activate 5 AI Growth Agents</h3>
-                <p className={s.stepDesc}>
-                  {copy.howItWorksStep2Desc}
-                </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                <a href="/link-in-bio" className={s.demoBtn}>
+                  <span>Explore Link in Bio</span>
+                </a>
+                <a
+                  href={trialHref('free', 'persona_bio')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={s.primaryBtn}
+                  style={{ textDecoration: 'none' }}
+                >
+                  <span>Claim Free Link</span>
+                  <ArrowRight size={15} />
+                </a>
               </div>
-              <div className={s.stepCard}>
-                <div className={s.stepNum}>03</div>
-                <h3 className={s.stepTitle}>Dominate Top-3 Map Pack</h3>
-                <p className={s.stepDesc}>
-                  Turn local searches into phone calls, WhatsApp conversations, and direct bookings on your bgos.site storefront.
-                </p>
-              </div>
+            </div>
+
+            <div className={s.trustLogosStrip}>
+              <span className={s.trustBadgePill}>
+                <ShieldCheck size={15} color="#00a854" /> Official Google Business OAuth API
+              </span>
+              <span className={s.trustBadgePill}>
+                <GooglePlayIcon size={15} /> Android App Live on Google Play
+              </span>
+              <span className={s.trustBadgePill}>
+                <Zap size={15} color="#00a854" /> 0% DataForSEO Fees (Live Google Places)
+              </span>
+              <span className={s.trustBadgePill}>
+                <Star size={15} fill="#f59e0b" color="#f59e0b" /> Bilingual English &amp; Hindi AI
+              </span>
             </div>
           </div>
         </section>
 
-        {/* ── 3. LIVE GOOGLE MAPS GROWTH SCORE AUDIT ───────────────────────── */}
+        {/* ── 4. LIVE GOOGLE PLACES GROWTH SCORE AUDIT ─────────────────────── */}
         <section id="audit" className={s.sectionAlt}>
           <div className={s.container}>
             <div className={s.sectionHeader}>
               <div className={s.badge}>
-                <Search size={13} /> FREE 15-SECOND INSTANT AUDIT
+                <Search size={13} /> FREE LIVE GOOGLE PLACES AUDIT
               </div>
-              <h2>Check Your Google Maps Growth Score</h2>
+              <h2>Check Your Real Google Maps Growth Score</h2>
               <p>
-                Businesses scoring <b>78%+</b> capture 3.4x more calls and direction clicks. Preview what our AI audit finds in seconds.
+                Enter your business name and city to inspect live Google Maps ratings, photo &amp; hours signals, local competitors, and ranking gaps in seconds.
               </p>
             </div>
 
@@ -694,7 +886,7 @@ export default function Landing({
                 className={s.auditForm}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  runAuditSimulation(auditBiz, auditCity);
+                  void runLiveOrPresetAudit(auditBiz, auditCity);
                 }}
               >
                 <div className={s.auditInputGroup}>
@@ -731,7 +923,7 @@ export default function Landing({
                 </div>
                 <button type="submit" className={s.auditBtn} disabled={auditRunning}>
                   <Sparkles size={15} />
-                  <span>{auditRunning ? 'Scanning...' : 'Run Free Audit →'}</span>
+                  <span>{auditRunning ? 'Scanning Google...' : 'Run Free Audit →'}</span>
                 </button>
               </form>
 
@@ -742,7 +934,7 @@ export default function Landing({
                     key={preset.biz}
                     type="button"
                     className={s.presetBtn}
-                    onClick={() => runAuditSimulation(preset.biz, preset.city, preset)}
+                    onClick={() => void runLiveOrPresetAudit(preset.biz, preset.city, preset)}
                   >
                     {preset.label}
                   </button>
@@ -752,7 +944,7 @@ export default function Landing({
               {auditRunning ? (
                 <div className={s.auditScanningBox}>
                   <div className={s.auditSpinner} />
-                  <div className={s.auditScanningText}>Scanning local Map Pack &amp; review velocity...</div>
+                  <div className={s.auditScanningText}>Scanning Google Places &amp; nearby competitors...</div>
                   <div className={s.auditScanningSub}>
                     Evaluating {auditBiz} in {auditCity}
                   </div>
@@ -780,29 +972,54 @@ export default function Landing({
                         </div>
                       </div>
                       <div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+                          <span className={s.heroSearchMockPill}>
+                            {liveAudit?.isLivePlacesData ? 'Live Google Places Data' : 'Sample Preview'}
+                          </span>
+                          {liveAudit?.isFoodBusiness && (
+                            <span className={s.heroSearchMockPill}>Food Menu Manager Eligible</span>
+                          )}
+                        </div>
                         <div className={s.gaugeTitle}>
                           {auditState.biz} • {auditState.city}
                         </div>
-                        <div className={s.gaugeRankSub}>Current Estimate: {auditState.rankText}</div>
+                        <div className={s.gaugeRankSub}>Current Status: {auditState.rankText}</div>
                         <p className={s.gaugeSub}>
-                          Top 3 neighborhood competitors average <b>86/100</b>. Connect your official Google Profile inside BGOS for a live API scan and 1-click fixes.
+                          {liveAudit?.address
+                            ? `${liveAudit.address}. Connect your official Google Profile inside BGOS for full 3×3 Geo-Grid scans and 1-click fixes.`
+                            : 'Top 3 neighborhood competitors average 86/100. Connect your official Google Profile inside BGOS for live API scans and 1-click fixes.'}
                         </p>
+                        {liveAudit?.reviewLink && (
+                          <div style={{ marginTop: 8 }}>
+                            <a
+                              href={liveAudit.reviewLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{ fontSize: 12, fontWeight: 700, color: '#007339', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                            >
+                              Open Direct Google Review Link <ExternalLink size={12} />
+                            </a>
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div className={s.localPackCard}>
                       <div className={s.localPackHeader}>
-                        <span>Local Map Pack Preview</span>
+                        <span>{liveAudit?.isLivePlacesData ? 'Live Nearby Rivals' : 'Local Map Pack Preview'}</span>
                         <span>3-Pack Benchmark</span>
                       </div>
-                      <div className={s.localPackRowTop}>
-                        <span>#1 Top Local Competitor</span>
-                        <span>4.9★ (310+)</span>
-                      </div>
-                      <div className={s.localPackRowTop}>
-                        <span>#2 Neighborhood Runner-Up</span>
-                        <span>4.7★ (195+)</span>
-                      </div>
+                      {(liveAudit?.competitors?.length ? liveAudit.competitors : [
+                        { rank: 1, name: '#1 Top Local Competitor', rating: 4.9, reviewCount: 310 },
+                        { rank: 2, name: '#2 Neighborhood Runner-Up', rating: 4.7, reviewCount: 195 },
+                      ]).slice(0, 2).map((comp) => (
+                        <div key={`${comp.rank}-${comp.name}`} className={s.localPackRowTop}>
+                          <span>#{comp.rank} {comp.name}</span>
+                          <span>
+                            {comp.rating != null ? `${comp.rating.toFixed(1)}★` : '4.5★'} ({comp.reviewCount})
+                          </span>
+                        </div>
+                      ))}
                       <div className={s.localPackRowUser}>
                         <span>{auditState.biz}</span>
                         <span className={s.localPackRankBadge}>
@@ -855,9 +1072,9 @@ export default function Landing({
 
                   <div className={s.auditSolutionBar}>
                     <div>
-                      <div className={s.auditSolutionTitle}>Run a Real Live Scan with Google OAuth in 30 Seconds</div>
+                      <div className={s.auditSolutionTitle}>Unlock Live 3×3 &amp; 5×5 Geo-Grid + 12s AI Replies</div>
                       <div className={s.auditSolutionSub}>
-                        Connect {auditState.biz} to inspect live search impressions, category gaps, and automated review replies.
+                        Connect {auditState.biz} with official Google OAuth in 30 seconds to automate growth across Google Maps.
                       </div>
                     </div>
                     <a
@@ -876,64 +1093,101 @@ export default function Landing({
           </div>
         </section>
 
-        {/* ── 4. 5 AUTONOMOUS AI AGENTS (SINGLE-ROW TABS) ───────────────────── */}
+        {/* ── 5. WORK SMARTER: INTERACTIVE ACCORDION + MAP HEATMAP SHOWCASE ─── */}
         <section id="features" className={s.section}>
           <div className={s.container}>
             <div className={s.sectionHeader}>
-              <div className={s.badge}>FIVE AUTONOMOUS AI AGENTS</div>
-              <h2>Five AI Growth Agents. Working 24/7.</h2>
-              <p>Everything needed to rank higher on Google Maps, reply to reviews faster, and capture leads automatically.</p>
+              <div className={s.badge}>WORK SMARTER WITH AI-DRIVEN LOCAL SEO</div>
+              <h2>One Workspace for Rankings, Reviews, Food Menus &amp; Leads</h2>
+              <p>Click any workflow below to inspect how BGOS executes it across Google Maps, Web, and Mobile.</p>
             </div>
 
             <div className={s.agentTabsWrap}>
-              <div className={s.agentTabs} role="tablist" aria-label="BGOS AI Agents">
+              <div className={s.agentTabs} role="tablist" aria-label="Workflow Focus">
+                {[
+                  { id: 'seo' as const, label: 'Rank & Map Pack' },
+                  { id: 'reputation' as const, label: 'Reviews & Food Menu' },
+                  { id: 'conversion' as const, label: 'Calls & Bio Card' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={agentFocus === tab.id}
+                    className={`${s.agentTabBtn} ${agentFocus === tab.id ? s.agentTabActive : ''}`}
+                    onClick={() => {
+                      setAgentFocus(tab.id);
+                      setActiveAgent(AGENT_GROUP_DEFAULT[tab.id]);
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className={s.accordionShowcaseGrid}>
+              {/* Left Accordion List */}
+              <div className={s.accordionList}>
                 {copy.agents.map((agent) => {
-                  const isActive = agent.key === activeAgent;
+                  const isOpen = agent.key === activeAgent;
                   return (
                     <button
                       key={agent.key}
                       type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      className={`${s.agentTabBtn} ${isActive ? s.agentTabActive : ''}`}
+                      className={isOpen ? s.accordionItemActive : s.accordionItem}
                       onClick={() => setActiveAgent(agent.key)}
                     >
-                      {agent.tabLabel}
+                      <div className={s.accordionHead}>
+                        <span>{agent.tabLabel}</span>
+                        {isOpen ? <ChevronUp size={17} color="#00a854" /> : <ChevronDown size={17} color="#64748b" />}
+                      </div>
+                      {isOpen && (
+                        <div className={s.accordionBody}>
+                          <p>{agent.subcopy}</p>
+                          <div style={{ marginTop: 10, fontWeight: 800, color: '#007339', fontSize: 13 }}>
+                            {agent.checklist[0]?.bold} {agent.checklist[0]?.text}
+                          </div>
+                        </div>
+                      )}
                     </button>
                   );
                 })}
               </div>
-            </div>
 
-            <div className={s.agentShowcase}>
-              <div>
-                <div className={s.agentTag}>{currentAgent.tag}</div>
-                <h3 className={s.agentTitle}>{currentAgent.headline}</h3>
-                <p className={s.agentDesc}>{currentAgent.subcopy}</p>
-                <ul className={s.agentChecklist}>
-                  {currentAgent.checklist.map((item) => (
-                    <li key={item.bold}>
-                      <CheckCircle2 size={16} />
-                      <span>
-                        <b>{item.bold}</b> {item.text}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <a
-                  href={trialHref('growth', `agent_${currentAgent.key}`)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={s.primaryBtn}
-                  style={{ textDecoration: 'none' }}
-                >
-                  <span>Activate {currentAgent.tabLabel}</span>
-                  <ArrowRight size={16} />
-                </a>
-              </div>
-
-              {/* Dynamic Right Preview Panel */}
+              {/* Right Map / Interactive Product Preview */}
               <div className={s.agentRightCard}>
+                {activeAgent === 'geogrid' && (
+                  <>
+                    <div className={s.agentMockHeader}>
+                      <span>OpenStreetMap 3×3 Local Geo-Grid</span>
+                      <span className={s.agentStatusPill}>88% Top-3 Share</span>
+                    </div>
+                    <div className={s.mapCanvasMock}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, fontWeight: 700, color: '#1e293b', marginBottom: 8 }}>
+                        <span>Keyword: &ldquo;dental clinic near me&rdquo;</span>
+                        <span>3 km radius · Top 60</span>
+                      </div>
+                      <div className={s.mapPinGrid}>
+                        <div className={s.mapPinGreen}>#1</div>
+                        <div className={s.mapPinGreen}>#2</div>
+                        <div className={s.mapPinAmber}>#5</div>
+                        <div className={s.mapPinGreen}>#1</div>
+                        <div className={s.mapPinGreen} style={{ boxShadow: '0 0 0 4px rgba(37, 99, 235, 0.4)' }}>★#1</div>
+                        <div className={s.mapPinGreen}>#3</div>
+                        <div className={s.mapPinAmber}>#6</div>
+                        <div className={s.mapPinGreen}>#2</div>
+                        <div className={s.mapPinRose}>#14</div>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontSize: 11, color: '#334155', fontWeight: 700 }}>
+                        <span>● #1–3 Top Pack</span>
+                        <span>● #4–10 Mid</span>
+                        <span>● #11+ Opportunity</span>
+                      </div>
+                    </div>
+                  </>
+                )}
+
                 {activeAgent === 'reviews' && (
                   <>
                     <div className={s.agentMockHeader}>
@@ -963,53 +1217,27 @@ export default function Landing({
                   </>
                 )}
 
-                {activeAgent === 'geogrid' && (
-                  <>
-                    <div className={s.agentMockHeader}>
-                      <span>Live 3×3 Local Map Geo-Grid</span>
-                      <span className={s.agentStatusPill}>88% Top-3 Share</span>
-                    </div>
-                    <div className={s.geoGridBox}>
-                      <div className={s.geoCell}>#1</div>
-                      <div className={s.geoCell}>#1</div>
-                      <div className={s.geoCellMid}>#2</div>
-                      <div className={s.geoCell}>#1</div>
-                      <div className={s.geoCellCenter}>★ #1</div>
-                      <div className={s.geoCellMid}>#2</div>
-                      <div className={s.geoCellMid}>#3</div>
-                      <div className={s.geoCell}>#1</div>
-                      <div className={s.geoCellMid}>#2</div>
-                    </div>
-                    <div style={{ padding: 12, borderRadius: 12, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-                      <span>
-                        <b>Keyword:</b> &ldquo;dental clinic near me&rdquo;
-                      </span>
-                      <span style={{ color: '#008f47', fontWeight: 800 }}>↑ +5 Spots</span>
-                    </div>
-                  </>
-                )}
-
                 {activeAgent === 'offers' && (
                   <>
                     <div className={s.agentMockHeader}>
-                      <span>Scheduled Google Maps Offer</span>
-                      <span className={s.agentStatusPill}>Auto-Posted</span>
+                      <span>GBP Food Menu &amp; Offer Autopilot</span>
+                      <span className={s.agentStatusPill}>Synced to Google</span>
                     </div>
                     <div className={s.offerBanner}>
                       <div className={s.gbpAwning} style={{ height: 14 }} />
                       <div style={{ padding: 16, background: '#f0fdf4' }}>
                         <span style={{ display: 'inline-block', fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', background: '#00a854', color: '#fff', padding: '3px 8px', borderRadius: 6 }}>
-                          Limited Weekend Offer
+                          Restaurant Food Menu + Promo
                         </span>
                         <h4 style={{ fontSize: 15.5, fontWeight: 800, color: '#1a2b3c', marginTop: 8 }}>
-                          Complimentary Checkup + 20% Off Cleaning
+                          Snap Printed Menu Card → Sync Dishes &amp; Weekend Offers
                         </h4>
                         <p style={{ fontSize: 12.5, color: '#475569', marginTop: 6 }}>
-                          Auto-published to Google Business Profile &amp; your bgos.site link.
+                          Automatically updates Google Food Menus, weekly Maps posts, and your bgos.site QR digital menu.
                         </p>
                         <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 10, marginTop: 12, borderTop: '1px solid #dcfce7', fontSize: 12 }}>
-                          <span style={{ color: '#64748b', fontWeight: 600 }}>1,640 Views • 34 Calls</span>
-                          <span style={{ color: '#008f47', fontWeight: 800 }}>Book Online →</span>
+                          <span style={{ color: '#64748b', fontWeight: 600 }}>Veg / Non-Veg Tags Included</span>
+                          <span style={{ color: '#008f47', fontWeight: 800 }}>Synced ✓</span>
                         </div>
                       </div>
                     </div>
@@ -1041,14 +1269,14 @@ export default function Landing({
                 {activeAgent === 'competitors' && (
                   <>
                     <div className={s.agentMockHeader}>
-                      <span>Local Competitor Leaderboard</span>
+                      <span>Competitor Spy &amp; Profile Protection</span>
                       <span className={s.agentStatusPill}>You: #1</span>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div className={s.compRowYou}>
                         <div>
                           <div style={{ fontWeight: 800 }}>#1 {copy.heroStorefront.name.split(' & ')[0]} (You)</div>
-                          <div style={{ fontSize: 11.5, color: '#007339', fontWeight: 600 }}>4.9★ • 318 reviews • 100% replied</div>
+                          <div style={{ fontSize: 11.5, color: '#007339', fontWeight: 600 }}>4.9★ • 318 reviews • Lock Guard On</div>
                         </div>
                         <span style={{ fontWeight: 800, color: '#007339' }}>94 Score</span>
                       </div>
@@ -1061,7 +1289,7 @@ export default function Landing({
                       </div>
                       <div className={s.compRow}>
                         <div>
-                          <div style={{ fontWeight: 700 }}>#3 Apex Dental Studio</div>
+                          <div style={{ fontWeight: 700 }}>#3 Apex Studio</div>
                           <div style={{ fontSize: 11.5, color: '#64748b' }}>4.2★ • 112 reviews • 10% replied</div>
                         </div>
                         <span style={{ fontWeight: 700, color: '#64748b' }}>66 Score</span>
@@ -1073,7 +1301,7 @@ export default function Landing({
                 {activeAgent === 'linkinbio' && (
                   <>
                     <div className={s.agentMockHeader}>
-                      <span>bgos.site/fest-club (Bio Card)</span>
+                      <span>bgos.site/yourname (Bio Card)</span>
                       <span className={s.agentStatusPill}>Free Forever</span>
                     </div>
                     <div
@@ -1085,27 +1313,8 @@ export default function Landing({
                         textAlign: 'center',
                       }}
                     >
-                      <div
-                        style={{
-                          width: 42,
-                          height: 42,
-                          borderRadius: 999,
-                          background: '#5b21b6',
-                          color: '#fff',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontWeight: 800,
-                          fontSize: 15,
-                        }}
-                      >
-                        FC
-                      </div>
-                      <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c', marginTop: 6 }}>
-                        Fest Club
-                      </div>
-                      <div style={{ fontSize: 11.5, color: '#64748b', marginBottom: 10 }}>
-                        Be first. Be special. • Instagram / Threads
+                      <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c', marginBottom: 8 }}>
+                        Bio Card + 0% Commission Payments
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 7, textAlign: 'left' }}>
                         {copy.agentMock.bioLinks.map((row) => (
@@ -1135,97 +1344,155 @@ export default function Landing({
                     </div>
                   </>
                 )}
-              </div>
-            </div>
 
-            {/* ── Link-in-Bio & Linktree Alternative SEO Spotlight ─────────── */}
-            <div
-              id="link-in-bio"
-              style={{
-                marginTop: 44,
-                borderRadius: 24,
-                border: '1px solid #cbd5e1',
-                background: 'linear-gradient(135deg, #f8fafc 0%, #f0fdf4 100%)',
-                padding: '28px 24px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'flex-end',
-                  justifyContent: 'space-between',
-                  gap: 16,
-                  marginBottom: 20,
-                }}
-              >
-                <div style={{ maxWidth: 660 }}>
-                  <div className={s.badge}>FREE LINK IN BIO • LINKTREE ALTERNATIVE</div>
-                  <h3 className={s.agentTitle} style={{ marginBottom: 6 }}>
-                    One Free Bio Link at bgos.site/yourname — Built for Conversion
-                  </h3>
-                  <p style={{ fontSize: 14, color: '#475569', lineHeight: 1.55 }}>
-                    {copy.linkInBioSectionDesc}
-                  </p>
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-                  <a href="/link-in-bio" className={s.demoBtn}>
-                    <Link2 size={15} color="#00a854" />
-                    <span>Explore Link in Bio</span>
+                <div style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>
+                    Included in Web &amp; Mobile App
+                  </span>
+                  <a
+                    href={trialHref('growth', `showcase_${currentAgent.key}`)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={s.diagFixBtn}
+                    style={{ textDecoration: 'none' }}
+                  >
+                    Try {currentAgent.tabLabel} →
                   </a>
-                  <a href="/linktree-alternative" className={s.primaryBtn}>
-                    <span>BGOS vs. Linktree</span>
-                    <ArrowRight size={15} />
-                  </a>
-                </div>
-              </div>
-
-              <div className={s.metricsGrid}>
-                <div className={s.metricCard}>
-                  <div className={s.metricIconWrap} style={{ background: '#f3e8ff', color: '#6b21a8' }}>
-                    <Link2 size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>Bio Card &amp; Wallpapers</div>
-                    <div className={s.metricLabel}>Drag-drop links &amp; per-link ⋮ share</div>
-                  </div>
-                </div>
-
-                <div className={s.metricCard}>
-                  <div className={s.metricIconWrap} style={{ background: '#e6f7ee', color: '#007339' }}>
-                    <CreditCard size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>{copy.linkInBioPaymentTitle}</div>
-                    <div className={s.metricLabel}>{copy.linkInBioPaymentSub}</div>
-                  </div>
-                </div>
-
-                <div className={s.metricCard}>
-                  <div className={s.metricIconWrap} style={{ background: '#e0f2fe', color: '#0369a1' }}>
-                    <Share2 size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>1-Tap VIP Alerts</div>
-                    <div className={s.metricLabel}>{copy.linkInBioVipSub}</div>
-                  </div>
-                </div>
-
-                <div className={s.metricCard}>
-                  <div className={s.metricIconWrap} style={{ background: '#fef3c7', color: '#b45309' }}>
-                    <BarChart3 size={18} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 800, color: '#1a2b3c' }}>Views, CTR &amp; ?src=</div>
-                    <div className={s.metricLabel}>Track IG, WhatsApp &amp; Maps clicks</div>
-                  </div>
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* ── 5. LOCAL PROOF INDUSTRIES & CHAOS VS AUTOPILOT ────────────────── */}
+        {/* ── 6. FREE LOCAL SEO TOOLS READY FROM A BROWSER ─────────────────── */}
+        <section id="free-tools" className={s.sectionAlt}>
+          <div className={s.container}>
+            <div className={s.freeToolsWrap}>
+              <div>
+                <div className={s.badge}>ZERO SIGNUP REQUIRED</div>
+                <h2 style={{ fontSize: 'clamp(24px, 2.8vw, 34px)', fontWeight: 800, color: '#1a2b3c', lineHeight: 1.2 }}>
+                  Free Local SEO Tools Ready From Your Browser
+                </h2>
+                <p style={{ fontSize: 15, color: '#475569', marginTop: 12, lineHeight: 1.6 }}>
+                  Run instant checks on your Google Business Profile, generate customer review QR codes, or build valid schema markup without creating an account.
+                </p>
+                <div style={{ marginTop: 20 }}>
+                  <a href="/tools" className={s.primaryBtn} style={{ textDecoration: 'none' }}>
+                    <span>Explore All Free Tools</span>
+                    <ArrowRight size={16} />
+                  </a>
+                </div>
+              </div>
+
+              <div className={s.freeToolsGrid}>
+                {BROWSER_FREE_TOOLS.map((tool) => {
+                  const Icon = tool.icon;
+                  return (
+                    <a key={tool.href} href={tool.href} className={s.freeToolCard}>
+                      <div>
+                        <span className={s.heroSearchMockPill}>{tool.tag}</span>
+                        <h3 style={{ fontSize: 15, fontWeight: 800, color: '#1a2b3c', marginTop: 10 }}>
+                          {tool.title}
+                        </h3>
+                        <p style={{ fontSize: 12.5, color: '#64748b', marginTop: 4, lineHeight: 1.45 }}>
+                          {tool.desc}
+                        </p>
+                      </div>
+                      <div
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          background: '#e6f7ee',
+                          color: '#007339',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Icon size={17} />
+                      </div>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── 7. EXCLUSIVE LOCAL SEO RESEARCH CAROUSEL ─────────────────────── */}
+        <section className={s.section}>
+          <div className={s.container}>
+            <div className={s.sectionHeader}>
+              <div className={s.badge}>LOCAL SEO RESEARCH</div>
+              <h2>Insights From Real Storefront Growth Data</h2>
+              <p>What actually moves local Map Pack rankings, customer calls, and dining reservations.</p>
+            </div>
+
+            <div className={s.researchCard}>
+              <div>
+                <div className={s.personaTag}>{currentSlide.eyebrow}</div>
+                <h3 style={{ fontSize: 22, fontWeight: 800, color: '#1a2b3c', marginTop: 12, lineHeight: 1.3 }}>
+                  {currentSlide.title}
+                </h3>
+                <p style={{ fontSize: 14.5, color: '#475569', marginTop: 10, lineHeight: 1.6 }}>
+                  {currentSlide.desc}
+                </p>
+                <div style={{ marginTop: 18, display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <a href={currentSlide.href} className={s.primaryBtn} style={{ textDecoration: 'none' }}>
+                    <span>{currentSlide.cta}</span>
+                  </a>
+                </div>
+              </div>
+
+              <div className={s.researchVisualBox}>
+                <div className={s.researchBigNum}>{currentSlide.stat}</div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: '#e2e8f0', marginTop: 8 }}>
+                  {currentSlide.statSub}
+                </div>
+                <div style={{ marginTop: 18, display: 'flex', justifyContent: 'center', gap: 10 }}>
+                  <button
+                    type="button"
+                    aria-label="Previous research slide"
+                    onClick={() => setResearchIdx((prev) => (prev - 1 + RESEARCH_SLIDES.length) % RESEARCH_SLIDES.length)}
+                    style={{ width: 34, height: 34, borderRadius: 999, border: '1px solid rgba(255,255,255,0.25)', background: 'rgba(255,255,255,0.1)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  {RESEARCH_SLIDES.map((sl, idx) => (
+                    <button
+                      key={sl.title}
+                      type="button"
+                      aria-label={`Slide ${idx + 1}`}
+                      onClick={() => setResearchIdx(idx)}
+                      style={{
+                        width: idx === researchIdx ? 22 : 8,
+                        height: 8,
+                        alignSelf: 'center',
+                        borderRadius: 999,
+                        border: 'none',
+                        background: idx === researchIdx ? '#4ade80' : 'rgba(255,255,255,0.35)',
+                        cursor: 'pointer',
+                        transition: 'all 0.2s ease',
+                      }}
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    aria-label="Next research slide"
+                    onClick={() => setResearchIdx((prev) => (prev + 1) % RESEARCH_SLIDES.length)}
+                    style={{ width: 34, height: 34, borderRadius: 999, border: '1px solid rgba(255,255,255,0.25)', background: 'rgba(255,255,255,0.1)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── 8. INDUSTRIES & CHAOS VS AUTOPILOT ───────────────────────────── */}
         <section id="industries" className={s.sectionAlt}>
           <div className={s.container}>
             <div className={s.sectionHeader}>
@@ -1241,7 +1508,7 @@ export default function Landing({
                   type="button"
                   className={s.industryCard}
                   onClick={() => {
-                    runAuditSimulation(ind.sampleBusiness, ind.sampleCity);
+                    void runLiveOrPresetAudit(ind.sampleBusiness, ind.sampleCity);
                     document.getElementById('audit')?.scrollIntoView({ behavior: 'smooth' });
                   }}
                 >
@@ -1259,7 +1526,7 @@ export default function Landing({
                     <span className={s.industryBadge}>{ind.badge}</span>
                     <h3 className={s.industryTitle}>{ind.name}</h3>
                     <p className={s.industryDesc}>{ind.desc}</p>
-                    <span className={s.industryActionHint}>Preview Google Audit →</span>
+                    <span className={s.industryActionHint}>Run Google Audit →</span>
                   </div>
                 </button>
               ))}
@@ -1295,7 +1562,7 @@ export default function Landing({
                   </li>
                   <li>
                     <X size={16} color="#e11d48" style={{ flexShrink: 0, marginTop: 2 }} />
-                    <span>Juggling disconnected apps for rank checks, WhatsApp blasts, and forms.</span>
+                    <span>Juggling separate apps for rank checks, menus, WhatsApp &amp; Link in Bio.</span>
                   </li>
                 </ul>
               </div>
@@ -1330,7 +1597,7 @@ export default function Landing({
                   <li>
                     <Check size={16} color="#00a854" style={{ flexShrink: 0, marginTop: 2 }} />
                     <span>
-                      <b>5 AI Agents + bgos.site</b> unified in one web &amp; mobile workspace.
+                      <b>Geo-Grid, Restaurant Menus &amp; bgos.site</b> unified on Web &amp; Mobile.
                     </span>
                   </li>
                 </ul>
@@ -1339,7 +1606,7 @@ export default function Landing({
           </div>
         </section>
 
-        {/* ── 6. PRICING SECTION (MONTHLY / ANNUAL TOGGLE) ──────────────────── */}
+        {/* ── 9. PRICING SECTION ────────────────────────────────────────────── */}
         <section id="pricing" className={s.section}>
           <div className={s.container}>
             <div className={s.sectionHeader}>
@@ -1408,9 +1675,141 @@ export default function Landing({
           </div>
         </section>
 
-        {/* ── 7. FAQ ACCORDION ──────────────────────────────────────────────── */}
-        <section id="faq" className={s.sectionAlt}>
+        {/* ── 10. MOST READ LOCAL SEO TIPS (BLOG CARDS) ────────────────────── */}
+        <section className={s.sectionAlt}>
           <div className={s.container}>
+            <div className={s.sectionHeader}>
+              <div className={s.badge}>
+                <BookOpen size={13} /> BGOS LOCAL SEO PLAYBOOK
+              </div>
+              <h2>Most Read Local Growth Guides</h2>
+              <p>Step-by-step tactics for ranking higher on Google Maps, managing reviews, and filling more tables or chairs.</p>
+            </div>
+
+            <div className={s.blogGrid}>
+              {BGOS_BLOG_ARTICLES.map((post) => (
+                <article key={post.slug} className={s.blogCard}>
+                  <div>
+                    <div className={s.blogCardBanner}>
+                      <span style={{ fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em', color: '#4ade80' }}>
+                        {post.category} · {post.readTime}
+                      </span>
+                      <div style={{ fontSize: 18, fontWeight: 800, marginTop: 8 }}>
+                        {post.accentLabel}
+                      </div>
+                    </div>
+                    <div style={{ padding: '20px 20px 10px' }}>
+                      <h3 style={{ fontSize: 16.5, fontWeight: 800, color: '#1a2b3c', lineHeight: 1.35 }}>
+                        {post.title}
+                      </h3>
+                      <p style={{ fontSize: 13.5, color: '#475569', marginTop: 8, lineHeight: 1.55 }}>
+                        {post.excerpt}
+                      </p>
+                    </div>
+                  </div>
+                  <div style={{ padding: '12px 20px 20px' }}>
+                    <a
+                      href={`/blog/${post.slug}`}
+                      style={{ fontSize: 13.5, fontWeight: 800, color: '#007339', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                    >
+                      <span>Read Guide</span>
+                      <ArrowRight size={14} />
+                    </a>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+            <div style={{ textAlign: 'center', marginTop: 28 }}>
+              <a href="/blog" className={s.demoBtn}>
+                <span>See All Articles</span>
+                <ArrowRight size={15} />
+              </a>
+            </div>
+          </div>
+        </section>
+
+        {/* ── 11. WEEKLY NEWSLETTER + COMMUNITY SPLIT + FAQ ────────────────── */}
+        <section id="faq" className={s.section}>
+          <div className={s.container}>
+            <div className={s.newsletterSplitGrid} style={{ marginBottom: 56 }}>
+              <div className={s.newsletterCard}>
+                <div>
+                  <span className={s.personaTag}>
+                    <Mail size={13} /> Weekly Local SEO Tips
+                  </span>
+                  <h3 style={{ fontSize: 20, fontWeight: 800, color: '#1a2b3c', marginTop: 10 }}>
+                    Level Up Your Google Maps Traffic Weekly
+                  </h3>
+                  <p style={{ fontSize: 13.5, color: '#475569', marginTop: 6, lineHeight: 1.55 }}>
+                    Join local business owners receiving one 2-minute actionable checklist every week—no spam, unsubscribe anytime.
+                  </p>
+                </div>
+
+                <form onSubmit={handleNewsletterSubmit}>
+                  <div className={s.newsletterFormRow}>
+                    <input
+                      type="email"
+                      required
+                      aria-label="Email address for weekly Local SEO tips"
+                      placeholder="you@yourbusiness.com"
+                      value={newsletterEmail}
+                      onChange={(e) => setNewsletterEmail(e.target.value)}
+                      className={s.newsletterInput}
+                    />
+                    <button
+                      type="submit"
+                      disabled={newsletterStatus.loading}
+                      className={s.primaryBtn}
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      <Send size={14} />
+                      <span>{newsletterStatus.loading ? 'Joining...' : 'Subscribe'}</span>
+                    </button>
+                  </div>
+                  {newsletterStatus.message && (
+                    <p style={{ fontSize: 12.5, fontWeight: 700, color: '#007339', marginTop: 8 }}>
+                      ✓ {newsletterStatus.message}
+                    </p>
+                  )}
+                  {newsletterStatus.error && (
+                    <p style={{ fontSize: 12.5, fontWeight: 700, color: '#be123c', marginTop: 8 }}>
+                      {newsletterStatus.error}
+                    </p>
+                  )}
+                </form>
+              </div>
+
+              <div className={s.newsletterCard} style={{ background: 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%)' }}>
+                <div>
+                  <span className={s.personaTag}>
+                    <Sparkles size={13} /> Direct Onboarding &amp; Support
+                  </span>
+                  <h3 style={{ fontSize: 20, fontWeight: 800, color: '#1a2b3c', marginTop: 10 }}>
+                    Want Help Connecting Your Google Listing?
+                  </h3>
+                  <p style={{ fontSize: 13.5, color: '#475569', marginTop: 6, lineHeight: 1.55 }}>
+                    Our onboarding specialists help clinics, salons, restaurants, and local brands sync GBP locations, menus, and review automation cleanly.
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  <a href="/contact-us" className={s.primaryBtn} style={{ textDecoration: 'none' }}>
+                    <span>Contact BGOS Team</span>
+                    <ArrowRight size={15} />
+                  </a>
+                  <button
+                    type="button"
+                    className={s.demoBtn}
+                    onClick={() => setQrModalOpen(true)}
+                  >
+                    <QrCode size={15} color="#00a854" />
+                    <span>Scan App QR</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <div className={s.sectionHeader}>
               <div className={s.badge}>COMMON QUESTIONS</div>
               <h2>Frequently Asked Questions</h2>
@@ -1439,7 +1838,7 @@ export default function Landing({
           </div>
         </section>
 
-        {/* ── 8. UNIFIED NAVY BOTTOM CONVERSION BANNER ──────────────────────── */}
+        {/* ── 12. UNIFIED NAVY BOTTOM CONVERSION BANNER ─────────────────────── */}
         <section className={s.ctaBannerSection}>
           <div className={s.ctaBanner}>
             <div className={s.ctaBannerAwning} aria-hidden="true" />
@@ -1502,33 +1901,32 @@ export default function Landing({
               <a href="/" aria-label="BGOS — Grow Your Local Business">
                 <Logo height={60} />
               </a>
-              <p>
-                {copy.footerTagline}
-              </p>
+              <p>{copy.footerTagline}</p>
             </div>
 
             <div>
-              <div className={s.footerColTitle}>Product</div>
+              <div className={s.footerColTitle}>Product &amp; Tools</div>
               <div className={s.footerLinks}>
-                <a href="#how-it-works">How It Works</a>
                 <a href="#audit">Live Growth Audit</a>
+                <a href="/tools">Free SEO Tools</a>
+                <a href="/tools/review-link-generator">Review Link &amp; QR Maker</a>
                 <a href="/link-in-bio">Free Link in Bio</a>
                 <a href="/linktree-alternative">BGOS vs. Linktree</a>
-                <a href="/features">5 AI Agents</a>
+                <a href="/features">AI Agents &amp; Food Menu</a>
                 <a href="/pricing">Pricing</a>
-                <button type="button" className={s.footerLinkBtn} onClick={() => setQrModalOpen(true)}>
-                  Scan Android App QR
-                </button>
               </div>
             </div>
 
             <div>
-              <div className={s.footerColTitle}>Solutions</div>
+              <div className={s.footerColTitle}>Solutions &amp; Guides</div>
               <div className={s.footerLinks}>
                 <a href="/industries">Dental &amp; Clinics</a>
-                <a href="/industries">Salons &amp; Spas</a>
-                <a href="/industries">Restaurants &amp; Cafes</a>
-                <a href="/industries">Auto, Home &amp; Gyms</a>
+                <a href="/industries#salons">Salons &amp; Spas</a>
+                <a href="/industries#restaurants">Restaurants (Food Menu)</a>
+                <a href="/blog">Local SEO Blog</a>
+                <button type="button" className={s.footerLinkBtn} onClick={() => setQrModalOpen(true)}>
+                  Scan Android App QR
+                </button>
               </div>
             </div>
 
@@ -1539,7 +1937,7 @@ export default function Landing({
                 <a href="/contact-us">Contact Us</a>
                 <a href="#faq">FAQ</a>
                 <button type="button" className={s.footerLinkBtn} onClick={() => setDemoModalOpen(true)}>
-                  Watch 60s Demo
+                  See How It Works
                 </button>
                 <a href="/privacy-policy">Privacy Policy</a>
                 <a href="/terms-of-service">Terms of Service</a>
@@ -1624,8 +2022,8 @@ export default function Landing({
               </div>
               <div className={s.demoStepCard}>
                 <div className={s.demoStepNum}>02. AUTOMATE (24/7)</div>
-                <div className={s.demoStepTitle}>5 AI Agents Activate</div>
-                <p className={s.demoStepDesc}>Replies to reviews in 12s, publishes weekly offers, and runs WhatsApp rescue.</p>
+                <div className={s.demoStepTitle}>AI Agents + Food Menu</div>
+                <p className={s.demoStepDesc}>Replies to reviews in 12s, syncs restaurant menus, and runs missed-call rescue.</p>
               </div>
               <div className={s.demoStepHighlight}>
                 <div className={s.demoStepNum}>03. GROW (+68%)</div>

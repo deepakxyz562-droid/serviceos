@@ -32,6 +32,7 @@ import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
 import { invalidateBusinessIntelligence } from '@/lib/business-intelligence/service';
 import { stripPlaceholderServiceAreas } from '@/lib/bgos-business-sanitizers';
 import { syncWorkspaceBusinessIdentity } from '@/lib/bgos-workspace-identity-sync';
+import { detectFoodBusinessLabel, isFoodBusinessCategory } from '@/lib/gbp/business-type';
 
 export const dynamic = 'force-dynamic';
 
@@ -426,6 +427,16 @@ export async function GET(request: NextRequest) {
           openingDate: tenantSettings.openingDate || null,
           services: effectiveServicesList,
           seoServices: mergedSeoServices,
+          isFoodBusiness: isFoodBusinessCategory({
+            category: resolvedFallbackCategory,
+            additionalCategories: tenantSettings.additionalCategories || [],
+            industry: tenant?.brandProfile?.industry || (tenant as any)?.industry,
+          }),
+          foodBusinessLabel: detectFoodBusinessLabel({
+            category: resolvedFallbackCategory,
+            additionalCategories: tenantSettings.additionalCategories || [],
+            industry: tenant?.brandProfile?.industry || (tenant as any)?.industry,
+          }),
           attributes: tenantSettings.attributes || {},
           specialHours: tenantSettings.specialHours || [],
           moreHours: tenantSettings.moreHours || {},
@@ -748,6 +759,16 @@ export async function GET(request: NextRequest) {
         openingDate: tenantSettings.openingDate || null,
         services: connectedServicesList,
         seoServices: connectedSeoServices,
+        isFoodBusiness: isFoodBusinessCategory({
+          category: resolvedCategory,
+          additionalCategories: tenantSettings.additionalCategories || [],
+          industry: tenant?.brandProfile?.industry || (tenant as any)?.industry,
+        }),
+        foodBusinessLabel: detectFoodBusinessLabel({
+          category: resolvedCategory,
+          additionalCategories: tenantSettings.additionalCategories || [],
+          industry: tenant?.brandProfile?.industry || (tenant as any)?.industry,
+        }),
         attributes: tenantSettings.attributes || {},
         specialHours: tenantSettings.specialHours || [],
         moreHours: tenantSettings.moreHours || {},
@@ -1137,6 +1158,22 @@ export async function PATCH(request: NextRequest) {
             }
           } catch (actionErr: unknown) {
             console.warn('[PATCH /api/gbp/place] Place Action sync notice:', actionErr);
+          }
+
+          if (syncedToGoogle) {
+            try {
+              const { syncGbpProtectionBaselineFields } = await import('@/lib/gbp/profile-protection');
+              await syncGbpProtectionBaselineFields(user.tenantId, {
+                ...(typeof updateData.phone === 'string' && updateData.phone ? { phone: updateData.phone } : {}),
+                ...(typeof updateData.website === 'string' ? { website: updateData.website } : {}),
+                ...(typeof updateData.address === 'string' && updateData.address ? { address: updateData.address } : {}),
+                ...(body.regularHours && typeof body.regularHours === 'object'
+                  ? { regularHours: body.regularHours }
+                  : {}),
+              });
+            } catch (protSyncErr) {
+              console.warn('[PATCH /api/gbp/place] protection baseline sync warning:', protSyncErr);
+            }
           }
         }
       } catch (gErr: unknown) {

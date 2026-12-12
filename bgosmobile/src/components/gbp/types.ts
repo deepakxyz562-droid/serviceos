@@ -176,6 +176,8 @@ export type GbpPlaceResult = {
     secondaryPhone?: string | null;
     services?: string[];
     seoServices?: StructuredSeoService[];
+    isFoodBusiness?: boolean;
+    foodBusinessLabel?: string | null;
     attributes?: Record<string, string[]>;
     specialHours?: Array<{ date: string; open: boolean; openTime?: string; closeTime?: string }>;
     moreHours?: Record<string, string>;
@@ -210,6 +212,8 @@ export type GbpPlaceResult = {
     regularHours?: any;
     services?: string[];
     seoServices?: StructuredSeoService[];
+    isFoodBusiness?: boolean;
+    foodBusinessLabel?: string | null;
     attributes?: Record<string, string[]>;
     specialHours?: Array<{ date: string; open: boolean; openTime?: string; closeTime?: string }>;
     moreHours?: Record<string, string>;

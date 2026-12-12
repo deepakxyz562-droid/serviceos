@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { computeMarketingScore, snapshotMarketingScore, isMissingTableError } from '@/lib/gbp/marketing-score';
+import { runGbpProtectionCheckForTenant } from '@/lib/gbp/profile-protection';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -28,6 +29,7 @@ export async function GET(request: NextRequest) {
 
     let processed = 0;
     let failed = 0;
+    let protectionDriftsDetected = 0;
     let migrationBlocked = false;
 
     for (const { tenantId } of accounts) {
@@ -42,9 +44,27 @@ export async function GET(request: NextRequest) {
         failed++;
         console.error('[cron/gbp-score-snapshot] tenant failed:', tenantId, err?.message?.slice(0, 150));
       }
+
+      try {
+        const protectionState = await runGbpProtectionCheckForTenant(tenantId, {
+          forceRefresh: true,
+          notifyOnDrift: true,
+        });
+        if (protectionState.enabled && protectionState.drifts.length > 0) {
+          protectionDriftsDetected++;
+        }
+      } catch (protErr: any) {
+        console.warn('[cron/gbp-score-snapshot] protection check failed:', tenantId, protErr?.message?.slice(0, 150));
+      }
     }
 
-    return NextResponse.json({ processed, failed, migrationBlocked, total: accounts.length });
+    return NextResponse.json({
+      processed,
+      failed,
+      protectionDriftsDetected,
+      migrationBlocked,
+      total: accounts.length,
+    });
   } catch (error: unknown) {
     console.error('[cron/gbp-score-snapshot] failed:', error instanceof Error ? error.message : error);
     return NextResponse.json(

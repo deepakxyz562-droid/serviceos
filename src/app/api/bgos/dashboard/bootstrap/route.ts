@@ -10,6 +10,7 @@ import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { fetchGoogleBusinessPerformanceMetrics } from '@/lib/social/adapters/googlebusiness';
 import { shouldUseSupabaseDB } from '@/lib/supabase-db';
 import { getBgosDashboardSummary } from '@/lib/supabase-rpc';
+import { detectFoodBusinessLabel, isFoodBusinessCategory } from '@/lib/gbp/business-type';
 
 export const dynamic = 'force-dynamic';
 
@@ -333,7 +334,24 @@ export async function GET(request: NextRequest) {
       tenantDetails?.brandProfile?.businessName ||
       tenantDetails?.name ||
       '';
-    const resolvedCategory = tenantDetails?.brandProfile?.industry || 'Local Business';
+    const resolvedCategory =
+      (typeof tenantSettings.activeGbpCategory === 'string' && tenantSettings.activeGbpCategory) ||
+      tenantDetails?.brandProfile?.industry ||
+      'Local Business';
+    const isFoodBusiness = isFoodBusinessCategory({
+      category: resolvedCategory,
+      additionalCategories: Array.isArray(tenantSettings.additionalCategories)
+        ? tenantSettings.additionalCategories
+        : [],
+      industry: tenantDetails?.brandProfile?.industry,
+    });
+    const foodBusinessLabel = detectFoodBusinessLabel({
+      category: resolvedCategory,
+      additionalCategories: Array.isArray(tenantSettings.additionalCategories)
+        ? tenantSettings.additionalCategories
+        : [],
+      industry: tenantDetails?.brandProfile?.industry,
+    });
     const resolvedAddress = tenantDetails?.address || '';
     const resolvedPhone = tenantDetails?.phone || tenantDetails?.whatsappPhone || '';
     const resolvedMapsUri = tenantDetails?.googlePlaceId
@@ -349,12 +367,16 @@ export async function GET(request: NextRequest) {
       phone: resolvedPhone,
       address: resolvedAddress,
       category: resolvedCategory,
+      isFoodBusiness,
+      foodBusinessLabel,
       rating: avgRating,
       reviewCount: totalReviewsCount,
       googleMapsUri: resolvedMapsUri,
       place: {
         title: resolvedTitle,
         category: resolvedCategory,
+        isFoodBusiness,
+        foodBusinessLabel,
         address: resolvedAddress,
         phone: resolvedPhone,
         placeId: tenantDetails?.googlePlaceId || null,
@@ -427,8 +449,10 @@ export async function GET(request: NextRequest) {
         phaseDays: 'Days 1–7',
         cta: m.actionRequired || 'Fix Now',
         actionType:
-          m.id === 'services_catalog'
-            ? 'add_services'
+          m.id === 'food_menu_catalog'
+            ? 'manage_food_menu'
+            : m.id === 'services_catalog'
+              ? 'add_services'
             : m.id === 'business_address'
               ? 'add_address'
               : m.id === 'phone_number'

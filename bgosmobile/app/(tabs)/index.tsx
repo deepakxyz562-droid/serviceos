@@ -25,6 +25,7 @@ import { QuickAddCustomerModal } from '../../src/components/gbp/quick-add-custom
 import { TutorialVideoModal, type TutorialVideoId } from '../../src/components/gbp/tutorial-video-modal';
 import { GrowthActionSheet, type AutopilotGrowthActionItem, type RoadmapPhase } from '../../src/components/gbp/growth-action-sheet';
 import { PendingUpdateBanner } from '../../src/components/gbp/pending-update-banner';
+import { isFoodBusinessCategory } from '../../src/lib/business-type';
 import type { AnalyticsResult, GbpPlaceResult } from '../../src/components/gbp/types';
 import type { BgosConversation, BgosWorkspace } from '../../src/types/bgos-contracts';
 
@@ -776,6 +777,12 @@ export default function HomeScreen() {
   const address = formatDisplayAddress(rawAddress);
   const city = extractCityOrLocality(address, (place as any)?.city || (workspace.data as any)?.tenant?.city);
   const category = place?.category || 'Local Business';
+  const isFoodBusiness = isFoodBusinessCategory({
+    isFoodBusiness: (place as any)?.isFoodBusiness,
+    category,
+    additionalCategories: (place as any)?.additionalCategories,
+    industry: (workspace.data as any)?.tenant?.industry,
+  });
   const completionScore = place?.completionScore ?? growthActions.data?.readinessScore ?? 0;
 
   const businessLogoUrl = workspace.data?.bookingPageConfig?.logoUrl || null;
@@ -798,9 +805,26 @@ export default function HomeScreen() {
       { id: 'add_photo', label: 'Add photo', icon: 'add-a-photo' as const, onPress: () => router.push('/(tabs)/marketing?mode=media') },
       { id: 'page_settings', label: 'My Website', icon: 'language' as const, onPress: () => router.push('/booking-page') },
       { id: 'edit_profile', label: 'Edit profile', icon: 'edit' as const, onPress: () => router.push('/manage-profile') },
-      { id: 'edit_services', label: 'Services', icon: 'miscellaneous-services' as const, onPress: () => router.push('/services-management') },
+      ...(isFoodBusiness
+        ? [
+            {
+              id: 'food_menu',
+              label: 'Food Menu',
+              icon: 'restaurant-menu' as const,
+              onPress: () => router.push('/food-menu-management'),
+            },
+          ]
+        : [
+            {
+              id: 'edit_services',
+              label: 'Services',
+              icon: 'miscellaneous-services' as const,
+              onPress: () => router.push('/services-management'),
+            },
+          ]),
       { id: 'products', label: 'Products', icon: 'shopping-bag' as const, onPress: () => router.push('/products-management') },
       { id: 'ai_chatbot', label: 'AI Chatbot', icon: 'smart-toy' as const, onPress: () => router.push('/agents') },
+      { id: 'virtual_cmo', label: 'Virtual CMO', icon: 'psychology' as const, onPress: () => router.push('/virtual-cmo') },
       { id: 'ai_marketing', label: '30D Plan', icon: 'auto-awesome' as const, onPress: () => router.push('/campaign-planner') },
       { id: 'wa_campaigns', label: 'WA Offers', icon: 'campaign' as const, onPress: () => router.push('/whatsapp-campaigns') },
       { id: 'automations', label: 'Automations', icon: 'bolt' as const, onPress: () => router.push('/automations') },
@@ -809,7 +833,7 @@ export default function HomeScreen() {
       { id: 'pickup_delivery', label: 'Ordering', icon: 'local-shipping' as const, onPress: () => router.push('/products-management?tab=fulfillment') },
       { id: 'advertise', label: 'Advertise', icon: 'trending-up' as const, onPress: () => router.push('/products-management?tab=social') },
     ],
-    [router],
+    [router, isFoodBusiness],
   );
   const visibleActionIcons = actionsExpanded ? actionIcons : actionIcons.slice(0, 7);
 

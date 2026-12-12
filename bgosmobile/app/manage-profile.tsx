@@ -26,9 +26,11 @@ import { extractCityOrLocality } from '../src/lib/address';
 import { MediaMetadataSheet } from '../src/components/gbp/media-metadata-sheet';
 import { MediaPreviewModal, isVideoMediaAsset } from '../src/components/gbp/media-preview-modal';
 import { PendingUpdateBanner } from '../src/components/gbp/pending-update-banner';
+import { ProfileProtectionCard } from '../src/components/gbp/profile-protection-card';
 import { BookingLinkModal } from '../src/components/gbp/booking-link-modal';
 import { WhatsAppNumberField } from '../src/components/whatsapp-number-field';
 import { resolvePhotoUrl } from '../src/lib/constants';
+import { isFoodBusinessCategory } from '../src/lib/business-type';
 import type { GbpPhoto, GbpPlaceResult, PhotosResponse, SocialPost } from '../src/components/gbp/types';
 import type { BgosWorkspace } from '../src/types/bgos-contracts';
 
@@ -870,6 +872,8 @@ export default function ManageGoogleProfileScreen() {
           </View>
         </Card>
 
+        <ProfileProtectionCard onChanged={() => void placeRes.refresh()} />
+
         {/* ── 2. Business Information 6-Tab Segmented Hub ── */}
         <View style={{ gap: 10 }}>
           {/* Segmented Tab Headers */}
@@ -1027,6 +1031,40 @@ export default function ManageGoogleProfileScreen() {
           {/* Tab: Services (Unified Catalog + Google Business Sync) */}
           {infoTab === 'services' && (
             <Card style={{ padding: 14, gap: 12 }}>
+              {isFoodBusinessCategory({
+                isFoodBusiness: place?.isFoodBusiness ?? placeRes.data?.tenantFallback?.isFoodBusiness,
+                category: place?.category ?? placeRes.data?.tenantFallback?.category,
+                additionalCategories: place?.additionalCategories ?? placeRes.data?.tenantFallback?.additionalCategories,
+              }) && (
+                <Pressable
+                  onPress={() => router.push('/food-menu-management')}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: 12,
+                    borderRadius: 12,
+                    backgroundColor: '#ECFDF5',
+                    borderWidth: 1,
+                    borderColor: '#A7F3D0',
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                    <MaterialIcons name="restaurant-menu" size={22} color="#047857" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#065F46' }}>
+                        Google Food Menu Manager
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: '#047857', marginTop: 1 }}>
+                        Snap menu photo with AI, edit dishes &amp; push to Google Maps
+                      </Text>
+                    </View>
+                  </View>
+                  <MaterialIcons name="chevron-right" size={20} color="#047857" />
+                </Pressable>
+              )}
+
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>

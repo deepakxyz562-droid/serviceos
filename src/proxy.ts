@@ -322,7 +322,7 @@ export async function proxy(request: NextRequest) {
     }
 
     // Menu-wise BGOS marketing routes (keep Fieseros /pricing, /features, etc. isolated)
-    const cleanRootPath = pathname.replace(/\/+$/, '').toLowerCase();
+    const cleanRootPath = pathname.replace(/\/+$/, '').toLowerCase() || '/';
     const bgosMarketingRoutes = new Set([
       '/pricing',
       '/features',
@@ -331,8 +331,12 @@ export async function proxy(request: NextRequest) {
       '/contact-us',
       '/link-in-bio',
       '/linktree-alternative',
+      '/tools',
+      '/blog',
     ]);
-    if (bgosMarketingRoutes.has(cleanRootPath)) {
+    const isBgosMarketingNestedRoute =
+      cleanRootPath.startsWith('/tools/') || cleanRootPath.startsWith('/blog/');
+    if (bgosMarketingRoutes.has(cleanRootPath) || isBgosMarketingNestedRoute) {
       const url = request.nextUrl.clone();
       url.pathname = `/bgos-site${cleanRootPath}`;
       const response = NextResponse.rewrite(url);

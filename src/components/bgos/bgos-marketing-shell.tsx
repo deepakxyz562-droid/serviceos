@@ -15,12 +15,11 @@ interface BgosMarketingShellProps {
 
 const NAV_ITEMS = [
   { href: '/', label: 'Home' },
-  { href: '/link-in-bio', label: 'Link in Bio' },
   { href: '/features', label: 'AI Agents' },
-  { href: '/industries', label: 'Industries' },
+  { href: '/tools', label: 'Free Tools' },
+  { href: '/link-in-bio', label: 'Link in Bio' },
+  { href: '/blog', label: 'Resources' },
   { href: '/pricing', label: 'Pricing' },
-  { href: '/about', label: 'About Us' },
-  { href: '/contact-us', label: 'Contact Us' },
 ];
 
 export function BgosMarketingShell({
@@ -124,22 +123,23 @@ export function BgosMarketingShell({
               </div>
               <ul className="mt-3 space-y-2 text-sm">
                 <li><a href="/" className="hover:text-white">Home &amp; Live Growth Audit</a></li>
+                <li><a href="/tools" className="hover:text-white">Free Local SEO Tools</a></li>
                 <li><a href="/link-in-bio" className="hover:text-white">Free Link in Bio</a></li>
                 <li><a href="/linktree-alternative" className="hover:text-white">BGOS vs. Linktree</a></li>
-                <li><a href="/features" className="hover:text-white">5 AI Growth Agents</a></li>
+                <li><a href="/features" className="hover:text-white">AI Growth Agents</a></li>
                 <li><a href="/pricing" className="hover:text-white">Pricing Plans</a></li>
               </ul>
             </div>
 
             <div>
               <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Solutions
+                Solutions &amp; Guides
               </div>
               <ul className="mt-3 space-y-2 text-sm">
                 <li><a href="/industries" className="hover:text-white">All Local Industries</a></li>
                 <li><a href="/industries#healthcare" className="hover:text-white">Dental &amp; Clinics</a></li>
-                <li><a href="/industries#salons" className="hover:text-white">Salons &amp; Spas</a></li>
-                <li><a href="/industries#home-auto" className="hover:text-white">Home, Auto &amp; Restaurants</a></li>
+                <li><a href="/industries#restaurants" className="hover:text-white">Restaurants &amp; Cafes (Food Menu)</a></li>
+                <li><a href="/blog" className="hover:text-white">Local SEO Blog &amp; Research</a></li>
               </ul>
             </div>
 
