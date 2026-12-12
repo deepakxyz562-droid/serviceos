@@ -714,6 +714,8 @@ export function RankTracker() {
             }}
             onSelectScanId={(id) => {
               setSelectedGridId(id);
+              const matched = (data?.gridScans || []).find((s) => s.id === id);
+              if (matched?.keyword) setGridKeyword(matched.keyword);
             }}
             onScanKeyword={(kw) => void runGeoGridScan(kw)}
           />

@@ -198,51 +198,37 @@ function buildLeafletHtml({
           attributionControl: false,
           dragging: true,
           scrollWheelZoom: false,
+          zoomSnap: 0.25,
           tap: true
         }).setView([${centerLat}, ${centerLng}], 13);
 
         var loadedTiles = 0;
-        var primaryTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+        var primaryTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19,
-          subdomains: 'abcd',
           crossOrigin: true
         });
-        var fallbackAdded = false;
         var esriFallbackAdded = false;
         var fallbackErrorCount = 0;
         primaryTiles.on('tileload', function () {
           loadedTiles += 1;
         });
         primaryTiles.on('tileerror', function () {
-          if (!fallbackAdded) {
-            fallbackAdded = true;
-            var osmFallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          fallbackErrorCount += 1;
+          if (!esriFallbackAdded) {
+            esriFallbackAdded = true;
+            var esriFallback = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
               maxZoom: 18,
               crossOrigin: true
             });
-            osmFallback.on('tileload', function () {
+            esriFallback.on('tileload', function () {
               loadedTiles += 1;
             });
-            osmFallback.on('tileerror', function () {
-              fallbackErrorCount += 1;
-              if (!esriFallbackAdded) {
-                esriFallbackAdded = true;
-                var esriFallback = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-                  maxZoom: 18,
-                  crossOrigin: true
-                });
-                esriFallback.on('tileload', function () {
-                  loadedTiles += 1;
-                });
-                esriFallback.on('tileerror', function () {
-                  if (loadedTiles === 0 && fallbackErrorCount >= 6 && window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'map_error' }));
-                  }
-                });
-                esriFallback.addTo(map);
+            esriFallback.on('tileerror', function () {
+              if (loadedTiles === 0 && fallbackErrorCount >= 6 && window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+                window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'map_error' }));
               }
             });
-            osmFallback.addTo(map);
+            esriFallback.addTo(map);
           }
         });
         primaryTiles.addTo(map);
@@ -275,12 +261,15 @@ function buildLeafletHtml({
         });
 
         map.fitBounds(bounds, {
-          paddingTopLeft: [34, 52],
-          paddingBottomRight: [34, 34],
-          maxZoom: 14
+          paddingTopLeft: [42, 56],
+          paddingBottomRight: [42, 42],
+          maxZoom: 15
         });
         setTimeout(function () {
-          try { map.invalidateSize(); } catch (e) {}
+          try {
+            map.invalidateSize();
+            map.fitBounds(bounds, { paddingTopLeft: [42, 56], paddingBottomRight: [42, 42], maxZoom: 15 });
+          } catch (e) {}
         }, 250);
       } catch (e) {
         if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {

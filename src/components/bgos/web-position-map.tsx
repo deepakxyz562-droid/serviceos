@@ -266,33 +266,24 @@ export function WebPositionMap({
         zoomControl: true,
         attributionControl: true,
         scrollWheelZoom: true,
+        zoomSnap: 0.25,
+        zoomDelta: 0.5,
       }).setView([centerLat, centerLng], 13);
 
-      const positron = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+      const osmTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        subdomains: 'abcd',
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        attribution: '&copy; OpenStreetMap contributors',
       });
-      let osmFallbackAdded = false;
       let esriFallbackAdded = false;
-      positron.on('tileerror', () => {
-        if (osmFallbackAdded || !mapInstance) return;
-        osmFallbackAdded = true;
-        const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      osmTiles.on('tileerror', () => {
+        if (esriFallbackAdded || !mapInstance) return;
+        esriFallbackAdded = true;
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
           maxZoom: 18,
-          attribution: '&copy; OpenStreetMap',
-        });
-        osm.on('tileerror', () => {
-          if (esriFallbackAdded || !mapInstance) return;
-          esriFallbackAdded = true;
-          L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-            maxZoom: 18,
-            attribution: '&copy; Esri',
-          }).addTo(mapInstance);
-        });
-        osm.addTo(mapInstance);
+          attribution: '&copy; Esri',
+        }).addTo(mapInstance);
       });
-      positron.addTo(mapInstance);
+      osmTiles.addTo(mapInstance);
 
       if (typeof ResizeObserver !== 'undefined') {
         resizeObserver = new ResizeObserver(() => {
@@ -373,7 +364,7 @@ export function WebPositionMap({
         }
 
         if (bounds.isValid()) {
-          mapInstance.fitBounds(bounds, { padding: [38, 48], maxZoom: 14 });
+          mapInstance.fitBounds(bounds, { padding: [48, 48], maxZoom: 15 });
         }
       } else {
         const icon = L.divIcon({
@@ -393,8 +384,11 @@ export function WebPositionMap({
       setTimeout(() => {
         if (!cancelled && mapInstance) {
           mapInstance.invalidateSize();
+          if (activeScan && activeScan.points.length > 0 && bounds.isValid()) {
+            mapInstance.fitBounds(bounds, { padding: [48, 48], maxZoom: 15 });
+          }
         }
-      }, 120);
+      }, 150);
     })();
 
     return () => {
