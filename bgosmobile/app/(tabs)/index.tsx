@@ -56,9 +56,12 @@ type Competitor = {
   photoCount?: number;
   recentReviews?: Array<{ author?: string; rating: number | null; text: string; relativeTime?: string }>;
   mapsRank?: number | null;
-  rank?: number;
+  rank?: number | null;
   ordinalRank?: number;
   selfRankOutOfTop20?: boolean;
+  rankSource?: 'places_live' | 'geo_grid_avg' | 'outside_top_20' | 'pending';
+  liveMapsRank?: number | null;
+  geoGridAvgRank?: number | null;
   isSelf?: boolean;
   mapsUrl: string | null;
   websiteUrl?: string | null;
@@ -69,6 +72,14 @@ type Competitor = {
 type CompetitorsResponse = {
   competitors: Competitor[];
   selfBusiness?: Competitor;
+  rankMeta?: {
+    searchQuery?: string;
+    locationUsed?: string;
+    radiusKm?: number;
+    selfRankSource?: 'places_live' | 'geo_grid_avg' | 'outside_top_20' | 'pending';
+    selfLiveMapsRank?: number | null;
+    selfGeoGridAvgRank?: number | null;
+  };
   migrationRequired?: boolean;
   placesUnavailable?: boolean;
 };
@@ -458,6 +469,7 @@ export default function HomeScreen() {
   const [dismissingId, setDismissingId] = useState<string | null>(null);
   const [expandedCompetitor, setExpandedCompetitor] = useState<string | null>(null);
   const [showAllCompetitors, setShowAllCompetitors] = useState(false);
+  const [showRankInfo, setShowRankInfo] = useState(false);
   const [actionsExpanded, setActionsExpanded] = useState(false);
   const [logoLoadError, setLogoLoadError] = useState(false);
   const [launchOfferPopupOpen, setLaunchOfferPopupOpen] = useState(false);
@@ -1927,28 +1939,80 @@ export default function HomeScreen() {
             </Pressable>
           </View>
         </View>
-        <View style={[ui.row, { justifyContent: 'space-between', marginTop: -4 }]}>
-          <Text style={[ui.caption, { fontWeight: '700', letterSpacing: 0.4 }]}>
-            COMPETITORS AHEAD OF YOU • WITHIN 5 KM
-          </Text>
+        <View style={[ui.row, { justifyContent: 'space-between', marginTop: -4, alignItems: 'center', gap: 8 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[ui.caption, { fontWeight: '700', letterSpacing: 0.4 }]}>
+              COMPETITORS AHEAD OF YOU • WITHIN 5 KM
+            </Text>
+            {competitors.data?.rankMeta?.searchQuery ? (
+              <Text style={{ fontSize: 11, color: colors.muted, marginTop: 1 }} numberOfLines={1}>
+                For: “{competitors.data.rankMeta.searchQuery}”
+              </Text>
+            ) : null}
+          </View>
           {(() => {
-            const rawSelfRank = selfCompetitor?.mapsRank ?? selfCompetitor?.rank;
+            const rankSource =
+              selfCompetitor?.rankSource || competitors.data?.rankMeta?.selfRankSource;
+            const liveRank =
+              selfCompetitor?.liveMapsRank ?? competitors.data?.rankMeta?.selfLiveMapsRank ?? null;
+            const gridAvg =
+              selfCompetitor?.geoGridAvgRank ??
+              competitors.data?.rankMeta?.selfGeoGridAvgRank ??
+              (rankSource === 'geo_grid_avg' ? selfCompetitor?.mapsRank ?? selfCompetitor?.rank ?? null : null);
+            const rawSelfRank = liveRank ?? selfCompetitor?.mapsRank ?? selfCompetitor?.rank;
             const hasSelfRank = typeof rawSelfRank === 'number' && rawSelfRank > 0;
-            const isOutOfTop20 = !hasSelfRank && Boolean(selfCompetitor?.selfRankOutOfTop20);
-            const badgeText = hasSelfRank
-              ? `Your Rank: ${Number(rawSelfRank).toFixed(1)}`
-              : isOutOfTop20
-                ? 'Your Rank: 20+'
-                : 'Rank: Pending Scan';
+            const isOutOfTop20 =
+              Boolean(selfCompetitor?.selfRankOutOfTop20) ||
+              (hasSelfRank && Number(rawSelfRank) > 20);
+            let badgeText = 'Rank: Pending Scan';
+            if (rankSource === 'places_live' && liveRank != null && liveRank <= 20) {
+              badgeText = `Your Rank: #${Math.round(liveRank)}`;
+            } else if (rankSource === 'geo_grid_avg' && gridAvg != null) {
+              badgeText =
+                gridAvg > 20
+                  ? `Your Rank: 20+ (Grid #${Math.round(gridAvg)})`
+                  : `Your Rank: ~#${Math.round(gridAvg)} avg`;
+            } else if (hasSelfRank && !isOutOfTop20) {
+              badgeText = `Your Rank: #${Math.round(Number(rawSelfRank))}`;
+            } else if (isOutOfTop20) {
+              badgeText = 'Your Rank: 20+';
+            }
             return (
-              <View style={{ backgroundColor: hasSelfRank || isOutOfTop20 ? '#FFF7ED' : '#F1F5F9', borderWidth: 1, borderColor: hasSelfRank || isOutOfTop20 ? '#FDBA74' : '#E2E8F0', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="How competitor rank is calculated"
+                onPress={() => setShowRankInfo((prev) => !prev)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: hasSelfRank || isOutOfTop20 ? '#FFF7ED' : '#F1F5F9',
+                  borderWidth: 1,
+                  borderColor: hasSelfRank || isOutOfTop20 ? '#FDBA74' : '#E2E8F0',
+                  paddingHorizontal: 8,
+                  paddingVertical: 3,
+                  borderRadius: 10,
+                }}
+              >
                 <Text style={{ fontSize: 10, fontWeight: '800', color: hasSelfRank || isOutOfTop20 ? '#C2410C' : '#64748B' }}>
                   {badgeText}
                 </Text>
-              </View>
+                <MaterialIcons name="help-outline" size={12} color={hasSelfRank || isOutOfTop20 ? '#C2410C' : '#64748B'} />
+              </Pressable>
             );
           })()}
         </View>
+
+        {showRankInfo ? (
+          <View style={{ backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 10, padding: 10, gap: 3 }}>
+            <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.ink }}>
+              How Rank is measured
+            </Text>
+            <Text style={{ fontSize: 11, color: colors.muted, lineHeight: 16 }}>
+              Competitor numbers (#1–#20) show live Google Maps order within 5 km for your category search. When your profile sits outside Top 20, BGOS displays 20+ alongside your multi-pin Geo-Grid average (e.g. Grid #58).
+            </Text>
+          </View>
+        ) : null}
 
         {competitors.loading && !competitors.data ? (
           <Loading />
@@ -2030,10 +2094,23 @@ export default function HomeScreen() {
                         {comp.reviewCount != null ? comp.reviewCount : 'N/A'}
                       </Text>
                     </View>
-                    <View style={{ width: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2 }}>
-                      <Text style={{ fontSize: 14, fontWeight: '800', color: isSelf ? '#C2410C' : colors.ink }}>
-                        {rankVal != null ? rankVal.toFixed(1) : isSelf && comp.selfRankOutOfTop20 ? '20+' : '—'}
-                      </Text>
+                    <View style={{ width: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2 }}>
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <Text style={{ fontSize: 14, fontWeight: '800', color: isSelf ? '#C2410C' : colors.ink }}>
+                          {isSelf && comp.rankSource === 'geo_grid_avg' && rankVal != null && rankVal > 20
+                            ? '20+'
+                            : rankVal != null
+                              ? `#${Math.round(rankVal)}`
+                              : isSelf && comp.selfRankOutOfTop20
+                                ? '20+'
+                                : '—'}
+                        </Text>
+                        {isSelf && comp.rankSource === 'geo_grid_avg' && rankVal != null ? (
+                          <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#9A3412' }}>
+                            ~#{Math.round(rankVal)} grid
+                          </Text>
+                        ) : null}
+                      </View>
                       <MaterialIcons
                         name={expanded ? 'expand-less' : 'expand-more'}
                         size={16}
@@ -2042,16 +2119,47 @@ export default function HomeScreen() {
                     </View>
                   </Pressable>
                   {expanded ? (
-                    <View style={{ backgroundColor: colors.background, borderRadius: 10, padding: 10, marginBottom: 8, gap: 4 }}>
+                    <View style={{ backgroundColor: colors.background, borderRadius: 10, padding: 10, marginBottom: 8, gap: 5 }}>
+                      {isSelf ? (
+                        <Text style={{ fontSize: 11.5, color: colors.ink, lineHeight: 16 }}>
+                          {comp.rankSource === 'geo_grid_avg' && rankVal != null
+                            ? `Outside live Top 20 for this search — multi-pin Geo-Grid average is ~#${Math.round(rankVal)}.`
+                            : 'Live Google Maps position for your primary category search within 5 km.'}{' '}
+                          {(() => {
+                            const others = competitorList.filter((c) => !c.isSelf).slice(0, 4);
+                            if (others.length === 0) return '';
+                            const avgRev = Math.round(
+                              others.reduce((sum, c) => sum + (c.reviewCount || 0), 0) / others.length,
+                            );
+                            return `Top ${others.length} competitors average ${avgRev} reviews vs your ${comp.reviewCount ?? 0}.`;
+                          })()}
+                        </Text>
+                      ) : null}
                       {comp.category ? <Text style={ui.caption}>Category: {comp.category}</Text> : null}
                       {comp.address ? <Text style={ui.caption}>{comp.address}</Text> : null}
-                      {comp.mapsUrl ? (
-                        <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(comp.mapsUrl!)}>
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.brand }}>
-                            View on Google Maps ↗
-                          </Text>
-                        </Pressable>
-                      ) : null}
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 2 }}>
+                        {isSelf ? (
+                          <Pressable accessibilityRole="button" onPress={() => router.push('/growth-report')}>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#2563EB' }}>
+                              Open Geo-Grid Map →
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                        {isSelf ? (
+                          <Pressable accessibilityRole="button" onPress={() => setReviewModalOpen(true)}>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>
+                              Request Reviews →
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                        {comp.mapsUrl ? (
+                          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(comp.mapsUrl!)}>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: colors.brand }}>
+                              View on Google Maps ↗
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
                     </View>
                   ) : null}
                 </View>
@@ -2081,63 +2189,29 @@ export default function HomeScreen() {
             ) : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Launch AI Growth Autopilot"
-              onPress={() => router.push('/seo-growth')}
+              accessibilityLabel="View full rank and Geo-Grid report"
+              onPress={() => router.push('/growth-report')}
               style={({ pressed }) => ({
-                marginTop: 12,
-                paddingVertical: 14,
-                paddingHorizontal: 16,
+                marginTop: 10,
+                paddingVertical: 11,
+                paddingHorizontal: 14,
                 borderRadius: 12,
-                backgroundColor: '#4338CA',
+                backgroundColor: '#EEF2FF',
+                borderWidth: 1,
+                borderColor: '#C7D2FE',
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                shadowColor: '#4338CA',
-                shadowOffset: { width: 0, height: 4 },
-                shadowOpacity: 0.25,
-                shadowRadius: 8,
-                elevation: 4,
-                opacity: pressed ? 0.92 : 1,
-                transform: [{ scale: pressed ? 0.98 : 1 }],
+                opacity: pressed ? 0.85 : 1,
               })}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                <View
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 18,
-                    backgroundColor: 'rgba(255,255,255,0.2)',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <MaterialIcons name="auto-awesome" size={20} color="#FFFFFF" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={{ fontSize: 14, fontWeight: '900', color: '#FFFFFF', letterSpacing: -0.2 }}>
-                      Launch AI Growth Autopilot
-                    </Text>
-                    <View
-                      style={{
-                        backgroundColor: '#10B981',
-                        paddingHorizontal: 6,
-                        paddingVertical: 1.5,
-                        borderRadius: 6,
-                      }}
-                    >
-                      <Text style={{ fontSize: 9.5, fontWeight: '900', color: '#FFFFFF', textTransform: 'uppercase' }}>
-                        Active
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={{ fontSize: 11.5, fontWeight: '600', color: 'rgba(255,255,255,0.85)', marginTop: 2 }}>
-                    Auto-apply keywords, ranking fixes &amp; GBP optimization
-                  </Text>
-                </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                <MaterialIcons name="map" size={18} color="#4338CA" />
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#312E81' }}>
+                  Inspect Geo-Grid Map &amp; Keyword Ranks
+                </Text>
               </View>
-              <MaterialIcons name="chevron-right" size={22} color="#FFFFFF" />
+              <MaterialIcons name="chevron-right" size={18} color="#4338CA" />
             </Pressable>
           </>
         )}

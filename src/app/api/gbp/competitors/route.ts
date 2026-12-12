@@ -8,6 +8,10 @@ import {
 } from '@/lib/gbp/competitor-spy';
 import { fetchPlacesCompetitors } from '@/lib/gbp/competitor-intelligence';
 import { safeParseJsonObject } from '@/lib/gbp/seo-context';
+import {
+  resolveSelfCompetitorRank,
+  type CompetitorRankSource,
+} from '@/lib/gbp/competitor-rank';
 
 export const dynamic = 'force-dynamic';
 
@@ -194,21 +198,28 @@ export async function GET(request: NextRequest) {
           .map((k: any) => k?.rank)
           .filter((v: unknown): v is number => typeof v === 'number' && v > 0)
       : [];
-    const fallbackMeasuredSelfRank: number | null =
-      typeof parsedSettings.competitorSpyCache?.selfMapsRank === 'number' && parsedSettings.competitorSpyCache.selfMapsRank > 0
-        ? parsedSettings.competitorSpyCache.selfMapsRank
-        : typeof latestGridScan?.avgRank === 'number' && latestGridScan.avgRank > 0
-          ? Number(latestGridScan.avgRank.toFixed(1))
-          : trackedMapsRanks.length > 0
-            ? Number((trackedMapsRanks.reduce((a: number, b: number) => a + b, 0) / trackedMapsRanks.length).toFixed(1))
-            : latestMeasuredBatchRanks.length > 0
-              ? Number(
-                  (
-                    latestMeasuredBatchRanks.reduce((a: number, b: number) => a + b, 0) /
-                    latestMeasuredBatchRanks.length
-                  ).toFixed(1),
-                )
-              : null;
+    const trackedAvgRank: number | null =
+      trackedMapsRanks.length > 0
+        ? Number((trackedMapsRanks.reduce((a: number, b: number) => a + b, 0) / trackedMapsRanks.length).toFixed(1))
+        : latestMeasuredBatchRanks.length > 0
+          ? Number(
+              (
+                latestMeasuredBatchRanks.reduce((a: number, b: number) => a + b, 0) /
+                latestMeasuredBatchRanks.length
+              ).toFixed(1),
+            )
+          : null;
+    const gridScanAvgRank: number | null =
+      typeof latestGridScan?.avgRank === 'number' && latestGridScan.avgRank > 0
+        ? Number(latestGridScan.avgRank.toFixed(1))
+        : null;
+    const initialRankResolution = resolveSelfCompetitorRank({
+      cachedLiveRank: parsedSettings.competitorSpyCache?.selfMapsRank ?? null,
+      geoGridAvgRank: gridScanAvgRank,
+      keywordAvgRank: trackedAvgRank,
+      placesChecked: Boolean(parsedSettings.competitorSpyCache?.updatedAt),
+    });
+    const fallbackMeasuredSelfRank: number | null = initialRankResolution.effectiveRank;
 
     const selfRow: CompetitorRow & { rank?: number; isSelf: boolean } = {
       id: 'self',
@@ -253,10 +264,17 @@ export async function GET(request: NextRequest) {
       measuredSelfRank?: number | null,
       placesChecked = false,
     ) {
-      const effectiveSelfRank =
-        typeof measuredSelfRank === 'number' && measuredSelfRank > 0
-          ? measuredSelfRank
-          : fallbackMeasuredSelfRank;
+      const rankResolution = resolveSelfCompetitorRank({
+        livePlacesRank: measuredSelfRank,
+        cachedLiveRank:
+          measuredSelfRank === undefined
+            ? parsedSettings.competitorSpyCache?.selfMapsRank ?? null
+            : null,
+        geoGridAvgRank: gridScanAvgRank,
+        keywordAvgRank: trackedAvgRank,
+        placesChecked: placesChecked || Boolean(parsedSettings.competitorSpyCache?.updatedAt),
+      });
+      const effectiveSelfRank = rankResolution.effectiveRank;
       const selfWithRank = {
         ...selfRow,
         mapsRank: effectiveSelfRank,
@@ -279,27 +297,46 @@ export async function GET(request: NextRequest) {
         return (a.distanceKm ?? 99) - (b.distanceKm ?? 99);
       });
 
-      const selfRankOutOfTop20 =
-        effectiveSelfRank == null && (placesChecked || Boolean(parsedSettings.competitorSpyCache?.updatedAt));
+      const selfRankOutOfTop20 = rankResolution.selfRankOutOfTop20;
 
-      const ranked = combined.map((item, idx) => ({
-        ...item,
-        rank:
+      const ranked = combined.map((item, idx) => {
+        const isSelf = item.id === 'self';
+        const formattedRank =
           typeof item.mapsRank === 'number' && item.mapsRank > 0
-            ? Number(item.mapsRank.toFixed(1))
-            : null,
-        ordinalRank: idx + 1,
-        isSelf: item.id === 'self',
-        ...(item.id === 'self' ? { selfRankOutOfTop20 } : {}),
-      }));
+            ? isSelf && rankResolution.rankSource === 'geo_grid_avg'
+              ? Number(item.mapsRank.toFixed(1))
+              : Math.round(item.mapsRank)
+            : null;
+        return {
+          ...item,
+          rank: formattedRank,
+          ordinalRank: idx + 1,
+          isSelf,
+          ...(isSelf
+            ? {
+                selfRankOutOfTop20,
+                rankSource: rankResolution.rankSource as CompetitorRankSource,
+                liveMapsRank: rankResolution.liveMapsRank,
+                geoGridAvgRank: rankResolution.geoGridAvgRank,
+              }
+            : {
+                rankSource: (typeof item.mapsRank === 'number' && item.mapsRank > 0
+                  ? 'places_live'
+                  : 'pending') as CompetitorRankSource,
+              }),
+        };
+      });
       const rankedSelf = ranked.find((r) => r.isSelf) || {
         ...selfWithRank,
         rank: null,
         ordinalRank: ranked.length + 1,
         isSelf: true,
         selfRankOutOfTop20,
+        rankSource: rankResolution.rankSource,
+        liveMapsRank: rankResolution.liveMapsRank,
+        geoGridAvgRank: rankResolution.geoGridAvgRank,
       };
-      return { ranked, rankedSelf };
+      return { ranked, rankedSelf, rankResolution };
     }
 
     const buildSpyResponse = (rows: CompetitorRow[], queryUsed: string, locationUsed: string, selfMapsRank: number | null) =>
@@ -344,15 +381,25 @@ export async function GET(request: NextRequest) {
       }
       const enriched = mergeCachedSpy(storedRows);
       const cachedMeta = parsedSettings.competitorSpyCache || {};
-      const { ranked, rankedSelf } = buildRankedList(enriched, cachedMeta.selfMapsRank ?? null);
+      const cachedQueryUsed = cachedMeta.queryUsed || `${selfCategory} in ${tenant?.city || 'Local Area'}`;
+      const cachedLocationUsed = cachedMeta.locationUsed || tenant?.city || 'Local Area';
+      const { ranked, rankedSelf, rankResolution } = buildRankedList(enriched, cachedMeta.selfMapsRank ?? null);
       return NextResponse.json(
         {
           competitors: ranked,
           selfBusiness: rankedSelf,
+          rankMeta: {
+            searchQuery: cachedQueryUsed,
+            locationUsed: cachedLocationUsed,
+            radiusKm: 5,
+            selfRankSource: rankResolution.rankSource,
+            selfLiveMapsRank: rankResolution.liveMapsRank,
+            selfGeoGridAvgRank: rankResolution.geoGridAvgRank,
+          },
           spyInsights: buildSpyResponse(
             enriched,
-            cachedMeta.queryUsed || `${selfCategory} in ${tenant?.city || 'Local Area'}`,
-            cachedMeta.locationUsed || tenant?.city || 'Local Area',
+            cachedQueryUsed,
+            cachedLocationUsed,
             cachedMeta.selfMapsRank ?? fallbackMeasuredSelfRank ?? null,
           ),
           source: storedRows.some((r) => r.source === 'places') ? 'places' : 'manual',
@@ -458,6 +505,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         competitors: liveRanked.ranked,
         selfBusiness: liveRanked.rankedSelf,
+        rankMeta: {
+          searchQuery: liveFetch.queryUsed,
+          locationUsed: liveFetch.locationUsed,
+          radiusKm: 5,
+          selfRankSource: liveRanked.rankResolution.rankSource,
+          selfLiveMapsRank: liveRanked.rankResolution.liveMapsRank,
+          selfGeoGridAvgRank: liveRanked.rankResolution.geoGridAvgRank,
+        },
         spyInsights: computedSpy,
         source: 'places',
         migrationRequired: false,
@@ -473,6 +528,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         competitors: storedRanked.ranked,
         selfBusiness: storedRanked.rankedSelf,
+        rankMeta: {
+          searchQuery: liveFetch.queryUsed,
+          locationUsed: liveFetch.locationUsed,
+          radiusKm: 5,
+          selfRankSource: storedRanked.rankResolution.rankSource,
+          selfLiveMapsRank: storedRanked.rankResolution.liveMapsRank,
+          selfGeoGridAvgRank: storedRanked.rankResolution.geoGridAvgRank,
+        },
         spyInsights: buildSpyResponse(enriched, liveFetch.queryUsed, liveFetch.locationUsed, cachedSelfRank),
         source: storedRows.some((r) => r.source === 'places') ? 'places' : 'manual',
         migrationRequired,
@@ -546,6 +609,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       competitors: fallbackRanked.ranked,
       selfBusiness: fallbackRanked.rankedSelf,
+      rankMeta: {
+        searchQuery: liveFetch.queryUsed,
+        locationUsed: liveFetch.locationUsed,
+        radiusKm: 5,
+        selfRankSource: fallbackRanked.rankResolution.rankSource,
+        selfLiveMapsRank: fallbackRanked.rankResolution.liveMapsRank,
+        selfGeoGridAvgRank: fallbackRanked.rankResolution.geoGridAvgRank,
+      },
       spyInsights: buildSpyResponse(dynamicCompetitors, liveFetch.queryUsed, liveFetch.locationUsed, fallbackMeasuredSelfRank),
       source: 'local_cluster',
       migrationRequired,

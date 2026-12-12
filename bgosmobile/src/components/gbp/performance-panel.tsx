@@ -15,9 +15,12 @@ interface CompetitorItem {
   rating: number | null;
   reviewCount: number | null;
   distanceKm: number | null;
-  rank?: number;
+  rank?: number | null;
   mapsRank?: number | null;
   selfRankOutOfTop20?: boolean;
+  rankSource?: 'places_live' | 'geo_grid_avg' | 'outside_top_20' | 'pending';
+  liveMapsRank?: number | null;
+  geoGridAvgRank?: number | null;
   primaryCategoryLabel?: string | null;
   secondaryCategories?: string[];
   attributesList?: string[];
@@ -297,6 +300,12 @@ export function PerformancePanel({
   const competitorsRes = useResource<{
     competitors: CompetitorItem[];
     selfBusiness?: CompetitorItem;
+    rankMeta?: {
+      searchQuery?: string;
+      selfRankSource?: 'places_live' | 'geo_grid_avg' | 'outside_top_20' | 'pending';
+      selfLiveMapsRank?: number | null;
+      selfGeoGridAvgRank?: number | null;
+    };
   }>('/api/gbp/competitors');
   const rankingsRes = useResource<any>('/api/gbp/rankings');
 
@@ -790,19 +799,43 @@ export function PerformancePanel({
       ════════════════════════════════════════════════════════════════════════ */}
       <View style={{ gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>
-            Competitors Ahead of You
-          </Text>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>
+              Competitors Ahead of You
+            </Text>
+            {competitorsRes.data?.rankMeta?.searchQuery ? (
+              <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }} numberOfLines={1}>
+                Google Maps: “{competitorsRes.data.rankMeta.searchQuery}”
+              </Text>
+            ) : null}
+          </View>
           {selfCompEntry ? (
             <View style={{ backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 12 }}>
               <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>
-                {selfCompEntry.mapsRank != null || selfCompEntry.rank != null
-                  ? Number(selfCompEntry.mapsRank ?? selfCompEntry.rank) <= 60
-                    ? `Your Rank: #${Number(selfCompEntry.mapsRank ?? selfCompEntry.rank).toFixed(1)}`
-                    : 'Your Rank: 60+'
-                  : selfCompEntry.selfRankOutOfTop20
-                    ? 'Your Rank: 60+'
-                    : 'Rank: Pending Scan'}
+                {(() => {
+                  const src = selfCompEntry.rankSource || competitorsRes.data?.rankMeta?.selfRankSource;
+                  const live = selfCompEntry.liveMapsRank ?? competitorsRes.data?.rankMeta?.selfLiveMapsRank ?? null;
+                  const grid =
+                    selfCompEntry.geoGridAvgRank ??
+                    competitorsRes.data?.rankMeta?.selfGeoGridAvgRank ??
+                    (src === 'geo_grid_avg' ? selfCompEntry.mapsRank ?? selfCompEntry.rank ?? null : null);
+                  if (src === 'places_live' && live != null && live <= 20) {
+                    return `Your Rank: #${Math.round(live)}`;
+                  }
+                  if (src === 'geo_grid_avg' && grid != null) {
+                    return grid > 20
+                      ? `Your Rank: 20+ (Grid #${Math.round(grid)})`
+                      : `Your Rank: ~#${Math.round(grid)} avg`;
+                  }
+                  const val = selfCompEntry.mapsRank ?? selfCompEntry.rank;
+                  if (val != null && Number(val) > 0 && Number(val) <= 20) {
+                    return `Your Rank: #${Math.round(Number(val))}`;
+                  }
+                  if (selfCompEntry.selfRankOutOfTop20 || (val != null && Number(val) > 20)) {
+                    return 'Your Rank: 20+';
+                  }
+                  return 'Rank: Pending Scan';
+                })()}
               </Text>
             </View>
           ) : null}
@@ -904,13 +937,15 @@ export function PerformancePanel({
                               : '#0F172A',
                         }}
                       >
-                        {rankNum != null && rankNum > 0 && rankNum <= 60
-                          ? `#${Number(rankNum).toFixed(1)}`
-                          : rankNum != null && rankNum > 60
-                            ? '60+'
-                            : isSelf && comp.selfRankOutOfTop20
+                        {isSelf && comp.rankSource === 'geo_grid_avg' && rankNum != null && rankNum > 20
+                          ? `20+`
+                          : rankNum != null && rankNum > 0 && rankNum <= 60
+                            ? `#${Math.round(rankNum)}`
+                            : rankNum != null && rankNum > 60
                               ? '60+'
-                              : '—'}
+                              : isSelf && comp.selfRankOutOfTop20
+                                ? '20+'
+                                : '—'}
                       </Text>
                     </View>
                   </View>
