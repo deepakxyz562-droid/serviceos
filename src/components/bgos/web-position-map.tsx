@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import 'leaflet/dist/leaflet.css';
 import { ChevronLeft, ChevronRight, Clock, ExternalLink, Loader2, RotateCcw, Sparkles, Star, Trophy } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -185,9 +185,8 @@ export function WebPositionMap({
   const hasPrev = activeIdx >= 0 && activeIdx < historyList.length - 1;
   const hasNext = activeIdx > 0;
 
-  const visibilityPct = activeScan?.visibilityPct ?? activeScan?.top3Pct ?? 0;
   const difficulty = activeScan?.areaDifficulty || 'LOW';
-  const competitors = activeScan?.competitors || [];
+  const competitors = useMemo(() => activeScan?.competitors || [], [activeScan?.competitors]);
   const totalCompCount = activeScan?.totalCompetitorsCount ?? competitors.length;
   const selectedCompetitor = useMemo(
     () => (selectedCompKey ? competitors.find((c) => compIdentity(c) === selectedCompKey) || null : null),
@@ -198,21 +197,55 @@ export function WebPositionMap({
     setSelectedCompKey(null);
   }, [activeScan?.id]);
 
-  const resolvePinRankForView = (pt: WebGridPoint): number | null => {
+  const resolvePinRankForView = useCallback(
+    (pt: WebGridPoint): number | null => {
+      if (!selectedCompetitor) {
+        return typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null;
+      }
+      const selPid = selectedCompetitor.placeId
+        ? selectedCompetitor.placeId.replace(/^places\//, '').trim()
+        : '';
+      const selName = selectedCompetitor.name.trim().toLowerCase();
+      const match = (pt.topCompetitors || []).find((c) => {
+        const cPid = c.placeId ? c.placeId.replace(/^places\//, '').trim() : '';
+        if (selPid && cPid) return selPid === cPid;
+        return c.name.trim().toLowerCase() === selName;
+      });
+      return match && match.rank > 0 && match.rank <= 60 ? match.rank : null;
+    },
+    [selectedCompetitor],
+  );
+
+  const visibilityPct = useMemo(() => {
+    if (!activeScan) return 0;
     if (!selectedCompetitor) {
-      return typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null;
+      return activeScan.visibilityPct ?? activeScan.top3Pct ?? 0;
     }
-    const selPid = selectedCompetitor.placeId
-      ? selectedCompetitor.placeId.replace(/^places\//, '').trim()
-      : '';
-    const selName = selectedCompetitor.name.trim().toLowerCase();
-    const match = (pt.topCompetitors || []).find((c) => {
-      const cPid = c.placeId ? c.placeId.replace(/^places\//, '').trim() : '';
-      if (selPid && cPid) return selPid === cPid;
-      return c.name.trim().toLowerCase() === selName;
-    });
-    return match && match.rank > 0 && match.rank <= 60 ? match.rank : null;
-  };
+    const pts = activeScan.points || [];
+    if (pts.length === 0) return 0;
+    let sum = 0;
+    for (const pt of pts) {
+      const r = resolvePinRankForView(pt);
+      if (r == null) continue;
+      if (r <= 3) sum += 100;
+      else if (r <= 10) sum += 60;
+      else if (r <= 20) sum += 25;
+      else sum += 10;
+    }
+    return Math.round(sum / pts.length);
+  }, [activeScan, selectedCompetitor, resolvePinRankForView]);
+
+  const bestPinRank = useMemo(() => {
+    if (!activeScan) return null;
+    let best: number | null = null;
+    for (const pt of activeScan.points || []) {
+      const r = resolvePinRankForView(pt);
+      if (r != null && (best == null || r < best)) {
+        best = r;
+      }
+    }
+    return best;
+  }, [activeScan, resolvePinRankForView]);
 
   const normalizedAvg =
     selectedCompetitor
@@ -306,15 +339,21 @@ export function WebPositionMap({
 
           const cleanRank = resolvePinRankForView(pt);
           const ownRank = typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null;
-          const colors = pinColors(cleanRank);
+          const colors =
+            selectedCompetitor && cleanRank == null
+              ? { bg: '#64748B', fg: '#ffffff', halo: '#94A3B8', label: '—' }
+              : pinColors(cleanRank);
           const isCenter = pt.row === centerIdx && pt.col === centerIdx;
+          const centerPinCaption = selectedCompetitor
+            ? 'Your Area Center'
+            : 'Your Business';
 
           L.circle([pt.lat, pt.lng], {
             radius: haloRadiusMeters,
             color: colors.halo,
             weight: 0,
             fillColor: colors.halo,
-            fillOpacity: 0.14,
+            fillOpacity: selectedCompetitor && cleanRank == null ? 0.06 : 0.14,
           }).addTo(mapInstance);
 
           const pinHtml = `<div style="display:flex;flex-direction:column;align-items:center;text-align:center;">
@@ -325,7 +364,7 @@ export function WebPositionMap({
             };">${selectedCompetitor ? (cleanRank ? String(cleanRank) : '—') : colors.label}</div>
             ${
               isCenter
-                ? '<div style="margin-top:2px;padding:1px 6px;border-radius:6px;background:rgba(15,23,42,.88);color:#fff;font-size:10px;font-weight:700;white-space:nowrap;">Your Business</div>'
+                ? `<div style="margin-top:2px;padding:1px 6px;border-radius:6px;background:rgba(15,23,42,.88);color:#fff;font-size:10px;font-weight:700;white-space:nowrap;">${escapeHtml(centerPinCaption)}</div>`
                 : ''
             }
           </div>`;
@@ -333,13 +372,13 @@ export function WebPositionMap({
           const icon = L.divIcon({
             className: '',
             html: pinHtml,
-            iconSize: isCenter ? [94, 52] : [32, 32],
-            iconAnchor: isCenter ? [47, 16] : [16, 16],
+            iconSize: isCenter ? [116, 52] : [32, 32],
+            iconAnchor: isCenter ? [58, 16] : [16, 16],
           });
 
           const popupLines = selectedCompetitor
             ? [
-                `<b>${escapeHtml(selectedCompetitor.name)}: ${cleanRank ? `#${cleanRank}` : 'Outside Top 20 at pin'}</b>`,
+                `<b>${escapeHtml(selectedCompetitor.name)}: ${cleanRank ? `#${cleanRank}` : 'Outside Top 60 at pin'}</b>`,
                 `<span style="color:#64748b;">Your Rank: ${ownRank ? `#${ownRank}` : '60+'}</span>`,
               ]
             : [`<b>Your Rank: ${cleanRank ? `#${cleanRank}` : '60+'}</b>`];
@@ -528,16 +567,21 @@ export function WebPositionMap({
               {selectedCompetitor?.address ? (
                 <p className="text-[11px] text-muted-foreground truncate">{selectedCompetitor.address}</p>
               ) : (
-                activeScan &&
-                normalizedAvg == null && (
-                  <p className="text-[11px] text-muted-foreground">
-                    {activeScan.deepCenterRank != null
-                      ? `Center Maps rank #${activeScan.deepCenterRank}${activeScan.deepTotalScanned ? ` (of ${activeScan.deepTotalScanned} scanned)` : ''}`
-                      : activeScan.local1kmRank != null
-                        ? `Outside top 60 citywide · #${activeScan.local1kmRank} within 1 km`
-                        : totalCompCount > 0
-                          ? `Outside top 60${activeScan.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
-                          : 'Outside top 60'}
+                activeScan && (
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    {normalizedAvg == null ? (
+                      activeScan.deepCenterRank != null
+                        ? `Center Maps rank #${activeScan.deepCenterRank}${activeScan.deepTotalScanned ? ` (of ${activeScan.deepTotalScanned} scanned)` : ''}`
+                        : activeScan.local1kmRank != null
+                          ? `Outside top 60 citywide · #${activeScan.local1kmRank} within 1 km`
+                          : totalCompCount > 0
+                            ? `Outside top 60${activeScan.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
+                            : 'Outside top 60'
+                    ) : rankedPts > 0 && rankedPts < totalPts && bestPinRank != null ? (
+                      `Best pin #${bestPinRank} (${rankedPts}/${totalPts} pins in Top 60; unranked pins weighted at 61)`
+                    ) : (
+                      `Ranked #${Math.round(normalizedAvg)} avg across ${rankedPts}/${totalPts} grid pins`
+                    )}
                   </p>
                 )
               )}

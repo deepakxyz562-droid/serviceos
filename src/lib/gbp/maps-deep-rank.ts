@@ -106,12 +106,14 @@ export async function findDeepGoogleMapsCenterRank(params: {
     const checkMatch = (item: { name: string; href: string }) => {
       const chijMatch = item.href.match(/(ChI[A-Za-z0-9_-]+)/);
       const candId = chijMatch?.[1] || null;
-      if (params.isMatch) {
-        return params.isMatch({ id: candId, name: item.name });
+      if (params.isMatch && params.isMatch({ id: candId, name: item.name })) {
+        return true;
       }
       const cleanPid = (params.placeId || '').replace(/^places\//, '').trim();
-      if (cleanPid && candId) return cleanPid === candId;
-      return item.name.toLowerCase().includes(cleanName.toLowerCase());
+      if (cleanPid && candId && cleanPid === candId) return true;
+      const normCand = item.name.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      const normClean = cleanName.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      return Boolean(normClean && (normCand === normClean || normCand.includes(normClean)));
     };
 
     let items = await extractItems();

@@ -306,6 +306,16 @@ async function searchPlacesForKeyword(params: {
   let useRestriction = Boolean(params.useViewportRestriction);
 
   const collected: PlacesSearchItem[] = [];
+  const seenKeys = new Set<string>();
+  const pushUniquePlaces = (items: PlacesSearchItem[]) => {
+    for (const item of items) {
+      const pid = normalizePlaceId(item.id);
+      const key = pid || normalizeMatchTokens(item.name);
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      collected.push(item);
+    }
+  };
   let pageToken: string | undefined;
 
   for (let page = 0; page < maxPages; page++) {
@@ -320,9 +330,11 @@ async function searchPlacesForKeyword(params: {
       pageSize,
       pageToken,
     });
+    pushUniquePlaces(res.places);
 
-    // Sparse suburban/rural fallback: if strict viewport box has <5 listings on page 1, widen via locationBias
-    if (page === 0 && useRestriction && res.places.length < 5 && !res.nextPageToken) {
+    // If strict viewport box returned fewer than 1 full page without pagination (common on edge pins),
+    // also fetch a locationBias pass so nearby citywide competitors (#1-#60) are not artificially dropped.
+    if (page === 0 && useRestriction && res.places.length < pageSize && !res.nextPageToken) {
       useRestriction = false;
       const widened = await runPlacesSearchRequest({
         apiKey: params.apiKey,
@@ -334,10 +346,9 @@ async function searchPlacesForKeyword(params: {
         useRestriction: false,
         pageSize,
       });
-      collected.push(...widened.places);
+      pushUniquePlaces(widened.places);
       pageToken = widened.nextPageToken;
     } else {
-      collected.push(...res.places);
       pageToken = res.nextPageToken;
     }
 
@@ -575,8 +586,7 @@ export async function scanPlacesGridFallback(params: {
   const radiusKm = Math.min(25, Math.max(0.5, Number(params.radiusKm) || 3));
   const coords = buildGeoGridCoordinates(params.centerLat, params.centerLng, gridSize, radiusKm, 15);
   const keyword = params.keyword.trim();
-  const centerIdx = Math.floor(gridSize / 2);
-  const pinRadiusMeters = Math.max(2500, Math.round((radiusKm * 1000) / Math.max(1, gridSize - 1)));
+  const pinRadiusMeters = Math.max(4500, Math.round(radiusKm * 1500));
   const points: GeoGridPointResult[] = [];
 
   const BATCH_SIZE = 5;
@@ -584,7 +594,6 @@ export async function scanPlacesGridFallback(params: {
     const batch = coords.slice(i, i + BATCH_SIZE);
     const settled = await Promise.all(
       batch.map(async (pt) => {
-        const isCenter = pt.row === centerIdx && pt.col === centerIdx;
         const list = await searchPlacesForKeyword({
           apiKey,
           keyword,
@@ -609,7 +618,7 @@ export async function scanPlacesGridFallback(params: {
         const top = list[0];
         const topCompetitors = list
           .filter((item) => typeof item?.name === 'string' && item.name.trim())
-          .slice(0, isCenter ? 60 : 20)
+          .slice(0, 60)
           .map((item, idx) => ({
             rank: idx + 1,
             placeId: item.id || null,

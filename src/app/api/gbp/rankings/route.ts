@@ -261,7 +261,7 @@ export async function GET(request: NextRequest) {
             rankedPoints: pts.filter((p) => typeof p?.rank === 'number' && p.rank > 0).length,
             totalPoints: gs === 5 ? 25 : 9,
             points: pts,
-            cost: r.cost || 0,
+            cost: r.providerCost ?? r.cost ?? 0,
             local1kmRank: storedGridLocal1kmMap.get(r.id) ?? null,
             deepCenterRank: storedGridDeepRankMap.get(r.id)?.deepCenterRank ?? null,
             deepTotalScanned: storedGridDeepRankMap.get(r.id)?.deepTotalScanned ?? null,
@@ -274,7 +274,7 @@ export async function GET(request: NextRequest) {
     ? gridRows
         .filter((r: any) => r.scanType === 'organic_serp')
         .map((r: any) => {
-          const citedDomains = safeJsonParse<string[]>(r.aiCitedUrlsJson, []);
+          const citedDomains = safeJsonParse<string[]>(r.citedDomainsJson ?? r.aiCitedUrlsJson, []);
           return {
             id: r.id,
             date: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
@@ -284,8 +284,10 @@ export async function GET(request: NextRequest) {
             aiOverviewPresent: Boolean(r.aiOverviewPresent),
             aiOverviewCited: Boolean(r.aiOverviewCited),
             citedDomains,
-            cost: r.cost || 0,
-            providerMode: storedOrganicModeMap.get(r.id) || (r.cost === 0 ? 'gemini_grounded_search' : 'dataforseo'),
+            cost: r.providerCost ?? r.cost ?? 0,
+            providerMode:
+              storedOrganicModeMap.get(r.id) ||
+              ((r.providerCost ?? r.cost ?? 0) === 0 ? 'gemini_grounded_search' : 'dataforseo'),
           };
         })
     : [];
@@ -763,7 +765,7 @@ function enrichGridScan(scan: any, targetPlaceId?: string | null, targetBusiness
   const normalizedPoints = pts.map((pt: any) => ({
     ...pt,
     rank: typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null,
-    topCompetitors: Array.isArray(pt.topCompetitors) ? pt.topCompetitors.slice(0, 20) : undefined,
+    topCompetitors: Array.isArray(pt.topCompetitors) ? pt.topCompetitors.slice(0, 60) : undefined,
   }));
 
   const normalizedAvgRank = computeGridAvgRank(normalizedPoints.map((pt: any) => pt.rank));
@@ -1169,7 +1171,7 @@ export async function POST(request: NextRequest) {
               pointsJson: JSON.stringify(gridResult.points),
               avgRank: gridResult.avgRank,
               top3Pct: gridResult.top3Pct,
-              cost: gridResult.cost,
+              providerCost: gridResult.cost,
             },
           })
           .catch(() => {});
@@ -1340,8 +1342,8 @@ export async function POST(request: NextRequest) {
                 organicRank: item.organicRank,
                 aiOverviewPresent: item.aiOverviewPresent,
                 aiOverviewCited: item.aiOverviewCited,
-                aiCitedUrlsJson: JSON.stringify(item.citedDomains),
-                cost: item.cost,
+                citedDomainsJson: JSON.stringify(item.citedDomains),
+                providerCost: item.cost,
               },
             })
             .catch(() => {});

@@ -243,8 +243,9 @@ function buildLeafletHtml({
             fillColor: p.halo,
             fillOpacity: 0.14
           }).addTo(map);
+          var centerPinText = ${JSON.stringify(isCompetitorMode ? 'Your Area Center' : 'Your Location')};
           var html = p.isCenter
-            ? '<div class="pin-wrap"><div class="pin-circle" style="background:' + p.bg + ';color:' + p.fg + ';box-shadow:0 0 0 3px rgba(37,99,235,0.4),0 2px 5px rgba(15,23,42,0.28);">' + p.label + '</div><div class="your-loc-arrow">▲</div><div class="your-loc-label">Your Location</div></div>'
+            ? '<div class="pin-wrap"><div class="pin-circle" style="background:' + p.bg + ';color:' + p.fg + ';box-shadow:0 0 0 3px rgba(37,99,235,0.4),0 2px 5px rgba(15,23,42,0.28);">' + p.label + '</div><div class="your-loc-arrow">▲</div><div class="your-loc-label">' + centerPinText + '</div></div>'
             : '<div class="pin-wrap"><div class="pin-circle" style="background:' + p.bg + ';color:' + p.fg + ';">' + p.label + '</div></div>';
           var icon = L.divIcon({
             className: '',
