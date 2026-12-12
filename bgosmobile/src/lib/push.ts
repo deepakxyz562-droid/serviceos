@@ -192,8 +192,15 @@ export async function autoSyncPushToken(retries = 2): Promise<boolean> {
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const granted = await isPushPermissionGranted();
-      if (!granted) return false;
+      const perm = await getPushPermissionDetails();
+      if (!perm.granted) {
+        if (Platform.OS === 'ios' && perm.canAskAgain) {
+          const req = await requestPushPermissions();
+          if (!req.granted) return false;
+        } else {
+          return false;
+        }
+      }
 
       const projectId =
         Constants.easConfig?.projectId ||

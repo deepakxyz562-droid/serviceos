@@ -31,9 +31,13 @@ export default ({ config, projectRoot }: ConfigContext): any => {
     buildNumber: '1',
     usesAppleSignIn: true,
     associatedDomains: ['applinks:bgos.site'],
+    entitlements: {
+      'aps-environment': 'production',
+    },
     ...(hasIosGoogleServicesPlist ? { googleServicesFile: './GoogleService-Info.plist' } : {}),
     infoPlist: {
       CFBundleDisplayName: 'BGOS',
+      UIBackgroundModes: ['remote-notification'],
       ITSAppUsesNonExemptEncryption: false,
       NSCameraUsageDescription:
         'BGOS uses your camera so you can capture storefront and service photos to publish to Google Business Profile and social channels.',
