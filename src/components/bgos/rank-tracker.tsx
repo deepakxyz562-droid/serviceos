@@ -2,7 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { authFetch } from '@/lib/client-auth';
-import { WebPositionMap } from '@/components/bgos/web-position-map';
+import {
+  formatGridRankLabel,
+  WebPositionMap,
+  type WebBusinessSummary,
+  type WebGridScan,
+  type WebTrackedKeywordRank,
+} from '@/components/bgos/web-position-map';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
@@ -29,35 +35,6 @@ type NativeDiscovery = {
   directionRequests: number;
   websiteClicks: number;
   keywords: Array<{ keyword: string; count: number }>;
-};
-
-type GridPoint = {
-  row: number;
-  col: number;
-  lat: number;
-  lng: number;
-  coord: string;
-  rank: number | null;
-  topCompetitorName?: string | null;
-  topCompetitorRating?: number | null;
-};
-
-type GridScanRow = {
-  id: string;
-  date: string;
-  keyword: string;
-  placeId: string;
-  gridSize: 3 | 5;
-  radiusKm: number;
-  centerLat: number;
-  centerLng: number;
-  avgRank: number | null;
-  top3Pct: number;
-  rankedPoints: number;
-  totalPoints: number;
-  providerMode?: string;
-  points: GridPoint[];
-  cost: number;
 };
 
 type OrganicScanRow = {
@@ -109,19 +86,14 @@ type Result = {
   keywords: { keyword: string; currentRank: number | null }[];
   history: { date: string; avgRank: number | null; location: string; cost: number }[];
   presence?: PresenceInfo;
+  businessSummary?: WebBusinessSummary | null;
   autoDefaults?: AutoDefaults;
-  gridScans?: GridScanRow[];
+  trackedKeywordsWithRanks?: WebTrackedKeywordRank[];
+  gridScans?: WebGridScan[];
   organicScans?: OrganicScanRow[];
 };
 
 type RankViewTab = 'overview' | 'geo-grid' | 'organic-serp';
-
-function tileClass(rank: number | null): string {
-  if (rank === null) return 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700';
-  if (rank <= 3) return 'bg-emerald-500 text-white border-emerald-600 shadow-xs';
-  if (rank <= 10) return 'bg-amber-400 text-slate-950 border-amber-500 shadow-xs';
-  return 'bg-rose-500 text-white border-rose-600 shadow-xs';
-}
 
 export function RankTracker() {
   const [data, setData] = useState<Result | null>(null);
@@ -141,8 +113,8 @@ export function RankTracker() {
   const [gridSize, setGridSize] = useState<3 | 5>(3);
   const [radiusKm, setRadiusKm] = useState<number>(3);
   const [gridBusy, setGridBusy] = useState(false);
+  const [scanningKeyword, setScanningKeyword] = useState<string | null>(null);
   const [selectedGridId, setSelectedGridId] = useState<string | null>(null);
-  const [selectedPointKey, setSelectedPointKey] = useState<string | null>(null);
 
   // Pin / Coordinate editor state
   const [showLocationEditor, setShowLocationEditor] = useState(false);
@@ -297,17 +269,19 @@ export function RankTracker() {
     }
   }
 
-  async function runGeoGridScan() {
-    const cleanKw = gridKeyword.trim();
+  async function runGeoGridScan(keywordOverride?: string) {
+    const cleanKw = (keywordOverride ?? gridKeyword).trim();
     if (!cleanKw) {
       toast.info('Enter a keyword to scan on the Geo-Grid.');
       return;
     }
+    if (keywordOverride) setGridKeyword(cleanKw);
     const coordParts = location.split(',');
     const centerLat = Number(coordParts[0]) || data?.autoDefaults?.centerLat;
     const centerLng = Number(coordParts[1]) || data?.autoDefaults?.centerLng;
 
     setGridBusy(true);
+    setScanningKeyword(cleanKw);
     setError('');
     try {
       const r = await authFetch('/api/gbp/rankings', {
@@ -334,6 +308,7 @@ export function RankTracker() {
       toast.error(msg);
     } finally {
       setGridBusy(false);
+      setScanningKeyword(null);
     }
   }
 
@@ -521,8 +496,8 @@ export function RankTracker() {
             <h3 className="font-semibold text-base">Google Maps Position Tracker</h3>
             <div className="grid gap-4 sm:grid-cols-3">
               {[
-                ['First measured average', data?.initialAvgRank],
-                ['Latest measured average', data?.currentAvgRank],
+                ['First measured average', data?.initialAvgRank != null ? formatGridRankLabel(data.initialAvgRank) : null],
+                ['Latest measured average', data?.currentAvgRank != null ? formatGridRankLabel(data.currentAvgRank) : null],
                 ['Position change', data?.totalImprovement],
               ].map(([label, value]) => (
                 <div key={String(label)} className="rounded-xl border bg-card p-4">
@@ -597,7 +572,9 @@ export function RankTracker() {
                     <td className="p-3">{k.keyword}</td>
                     <td className="p-3">
                       {k.currentRank === null ? (
-                        <span className="text-muted-foreground text-xs">Not found in returned results</span>
+                        <span className="text-muted-foreground text-xs">Not found in top 20</span>
+                      ) : k.currentRank > 20 ? (
+                        <span className="font-bold text-red-600">20+</span>
                       ) : (
                         <span className="font-bold text-emerald-600">#{k.currentRank}</span>
                       )}
@@ -630,7 +607,9 @@ export function RankTracker() {
                   {data?.history.map((h) => (
                     <tr key={h.date} className="border-t">
                       <td className="p-3 text-xs">{new Date(h.date).toLocaleString()}</td>
-                      <td className="p-3 font-medium">{h.avgRank ?? 'Not found'}</td>
+                      <td className="p-3 font-medium">
+                        {h.avgRank != null ? formatGridRankLabel(h.avgRank) : 'Not found'}
+                      </td>
                       <td className="p-3 text-xs text-muted-foreground">{h.location}</td>
                       <td className="p-3 text-xs font-mono">{h.cost.toFixed(4)}</td>
                     </tr>
@@ -798,125 +777,40 @@ export function RankTracker() {
           </div>
 
           {activeGridScan ? (
-            <div className="space-y-4">
-              <WebPositionMap
-                scans={data?.gridScans || [activeGridScan]}
-                activeScan={activeGridScan}
-                onSelectScanId={(id) => {
-                  setSelectedGridId(id);
-                  setSelectedPointKey(null);
-                }}
-              />
-              <div className="rounded-xl border bg-card p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="text-sm font-bold">
-                      &ldquo;{activeGridScan.keyword}&rdquo; ({activeGridScan.gridSize}x{activeGridScan.gridSize} · {activeGridScan.radiusKm} km radius)
-                    </h4>
-                    <Badge variant="outline" className="text-[10px]">
-                      {activeGridScan.providerMode === 'dataforseo'
-                        ? 'DataForSEO Live Maps'
-                        : 'Google Places Area Grid'}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Scanned {new Date(activeGridScan.date).toLocaleString()} · Avg Rank: {activeGridScan.avgRank ?? 'Unranked'} · Top-3 Coverage: {activeGridScan.top3Pct}%
-                  </p>
-                </div>
-                {(data?.gridScans?.length || 0) > 1 && (
-                  <select
-                    className="rounded-lg border bg-background px-2.5 py-1.5 text-xs"
-                    value={activeGridScan.id}
-                    onChange={(e) => {
-                      setSelectedGridId(e.target.value);
-                      setSelectedPointKey(null);
-                    }}
-                  >
-                    {data!.gridScans!.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.keyword} ({s.gridSize}x{s.gridSize}) — {new Date(s.date).toLocaleDateString()}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <div
-                className="grid gap-2 max-w-md mx-auto py-2"
-                style={{
-                  gridTemplateColumns: `repeat(${activeGridScan.gridSize}, minmax(0, 1fr))`,
-                }}
-              >
-                {activeGridScan.points.map((pt, idx) => {
-                  const ptKey = `${pt.row}-${pt.col}`;
-                  const isCenter =
-                    pt.row === Math.floor(activeGridScan.gridSize / 2) &&
-                    pt.col === Math.floor(activeGridScan.gridSize / 2);
-                  const isSelected = selectedPointKey === ptKey;
-                  return (
-                    <button
-                      type="button"
-                      key={`${ptKey}-${idx}`}
-                      onClick={() => setSelectedPointKey(isSelected ? null : ptKey)}
-                      title={`Coord: ${pt.lat}, ${pt.lng}${pt.topCompetitorName ? ` · #1: ${pt.topCompetitorName}` : ''}`}
-                      className={`aspect-square rounded-xl border flex flex-col items-center justify-center p-1 text-center transition cursor-pointer hover:scale-[1.03] ${tileClass(pt.rank)} ${isSelected ? 'ring-2 ring-offset-2 ring-slate-900 dark:ring-white scale-[1.04]' : ''}`}
-                    >
-                      <span className="text-sm font-black">{pt.rank != null ? `#${pt.rank}` : '—'}</span>
-                      {isCenter && <span className="text-[9px] uppercase font-bold opacity-90">Center</span>}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {(() => {
-                const chosen = activeGridScan.points.find(
-                  (pt) => `${pt.row}-${pt.col}` === selectedPointKey,
-                );
-                if (!chosen) {
-                  return (
-                    <p className="text-center text-[11px] text-muted-foreground">
-                      Click any pin tile above to inspect GPS coordinates and the #1 competitor at that corner.
-                    </p>
-                  );
-                }
-                const isCenter =
-                  chosen.row === Math.floor(activeGridScan.gridSize / 2) &&
-                  chosen.col === Math.floor(activeGridScan.gridSize / 2);
-                return (
-                  <div className="rounded-lg border bg-muted/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-foreground">
-                          {isCenter ? 'Center Pin (Your Business)' : `Grid Pin (Row ${chosen.row + 1}, Col ${chosen.col + 1})`}
-                        </span>
-                        <Badge className={tileClass(chosen.rank)}>
-                          {chosen.rank != null ? `Rank #${chosen.rank}` : 'Not in Top 20'}
-                        </Badge>
-                      </div>
-                      <p className="font-mono text-[11px] text-muted-foreground">
-                        Coords: {chosen.lat}, {chosen.lng}
-                      </p>
-                    </div>
-                    {chosen.topCompetitorName ? (
-                      <div className="text-left sm:text-right">
-                        <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                          #1 Competitor at Pin
-                        </span>
-                        <p className="font-semibold text-foreground">
-                          {chosen.topCompetitorName}
-                          {chosen.topCompetitorRating != null ? ` (${chosen.topCompetitorRating}★)` : ''}
-                        </p>
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })()}
-              </div>
-            </div>
+            <WebPositionMap
+              scans={data?.gridScans || [activeGridScan]}
+              activeScan={activeGridScan}
+              trackedKeywordsWithRanks={data?.trackedKeywordsWithRanks}
+              businessSummary={data?.businessSummary}
+              scanningKeyword={scanningKeyword}
+              onSelectScanId={(id) => {
+                setSelectedGridId(id);
+              }}
+              onScanKeyword={(kw) => void runGeoGridScan(kw)}
+            />
           ) : (
-            <div className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground">
-              No Geo-Grid heatmap scans saved yet. Enter a keyword above and run your first 3x3 or 5x5 grid scan.
+            <div className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground space-y-3">
+              <p>
+                No Geo-Grid heatmap scans saved yet. Enter a keyword or click any suggested keyword below to run your first {gridSize}×{gridSize} grid scan.
+              </p>
+              {(data?.trackedKeywordsWithRanks?.length || 0) > 0 && (
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  {data!.trackedKeywordsWithRanks!.slice(0, 8).map((kw) => (
+                    <button
+                      key={kw.keyword}
+                      type="button"
+                      disabled={gridBusy}
+                      onClick={() => void runGeoGridScan(kw.keyword)}
+                      className="inline-flex items-center gap-1.5 rounded-full border bg-background px-3 py-1 text-xs font-semibold hover:bg-muted"
+                    >
+                      <span>{kw.keyword}</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        {kw.avgRank != null ? formatGridRankLabel(kw.avgRank) : 'Scan'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

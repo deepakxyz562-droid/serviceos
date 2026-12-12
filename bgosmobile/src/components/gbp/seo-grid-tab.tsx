@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Card, colors, ui } from '../ui';
 import { GeoGridMap, type GeoGridPointItem } from './geo-grid-map';
@@ -32,19 +32,50 @@ export interface RankingsResponse {
     centerLng: number | null;
     suggestedKeywords: string[];
   };
+  businessSummary?: {
+    name: string;
+    category?: string | null;
+    address?: string | null;
+    photoUrl?: string | null;
+    placeId?: string | null;
+    mapsUrl?: string | null;
+  } | null;
+  trackedKeywordsWithRanks?: Array<{
+    keyword: string;
+    avgRank: number | null;
+    hasGridScan: boolean;
+    scanId: string | null;
+    top3Pct?: number | null;
+    visibilityPct?: number | null;
+    lastScannedAt?: string | null;
+  }>;
   gridScans?: Array<{
     id: string;
     date: string;
     keyword: string;
+    placeId?: string;
     gridSize: 3 | 5;
     radiusKm: number;
     centerLat?: number | null;
     centerLng?: number | null;
     avgRank: number | null;
     top3Pct: number;
+    rankedPoints?: number;
+    totalPoints?: number;
     visibilityPct?: number;
     areaDifficulty?: 'LOW' | 'MEDIUM' | 'HIGH';
-    competitors?: Array<{ rank: number; name: string; rating: number | null; appearances: number }>;
+    totalCompetitorsCount?: number;
+    competitors?: Array<{
+      rank: number;
+      placeId?: string | null;
+      name: string;
+      rating: number | null;
+      reviewCount?: number | null;
+      category?: string | null;
+      address?: string | null;
+      appearances: number;
+      avgPinRank?: number | null;
+    }>;
     providerMode?: string;
     points: GeoGridPointItem[];
   }>;
@@ -88,7 +119,7 @@ export function SeoGridTab({
   scanningOrganic: boolean;
   nativeBusy: boolean;
   savingLocation: boolean;
-  onRunGridScan: () => void;
+  onRunGridScan: (keywordOverride?: string) => void;
   onRunOrganicCheck: () => void;
   onRefreshNative: () => void;
   onSaveGeoConfig: (placeId: string, lat: number, lng: number) => Promise<void>;
@@ -422,7 +453,7 @@ export function SeoGridTab({
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Pressable
             disabled={scanningGrid || !data?.configured}
-            onPress={onRunGridScan}
+            onPress={() => onRunGridScan()}
             style={{
               flex: 1,
               backgroundColor: data?.configured ? colors.brand : '#94A3B8',
@@ -480,33 +511,136 @@ export function SeoGridTab({
         ) : null}
       </Card>
 
-      {/* Geo-Grid Visualization Card + History Switcher */}
+      {/* Geo-Grid Visualization Card + Keywords-with-Rank + Visibility + Competitors */}
       <Card style={{ gap: 10 }}>
-        {scans.length > 1 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-            {scans.map((s) => {
-              const active = activeGrid?.id === s.id;
-              return (
-                <Pressable
-                  key={s.id}
-                  onPress={() => setSelectedScanId(s.id)}
-                  style={{
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                    borderRadius: 9,
-                    borderWidth: 1,
-                    borderColor: active ? colors.brand : colors.line,
-                    backgroundColor: active ? colors.brandSoft : colors.background,
-                  }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: active ? colors.brandDark : colors.ink }}>
-                    {s.keyword} · {s.gridSize}×{s.gridSize}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        ) : null}
+        {(() => {
+          const keywordEntriesMap = new Map<
+            string,
+            { keyword: string; avgRank: number | null; hasGridScan: boolean; scanId: string | null }
+          >();
+          for (const item of data?.trackedKeywordsWithRanks || []) {
+            const key = item.keyword.trim().toLowerCase();
+            if (key && !keywordEntriesMap.has(key)) {
+              keywordEntriesMap.set(key, {
+                keyword: item.keyword,
+                avgRank:
+                  typeof item.avgRank === 'number' && item.avgRank > 0 && item.avgRank <= 20
+                    ? item.avgRank
+                    : null,
+                hasGridScan: item.hasGridScan,
+                scanId: item.scanId,
+              });
+            }
+          }
+          for (const s of scans) {
+            const key = s.keyword.trim().toLowerCase();
+            if (!key) continue;
+            const cleanAvg =
+              typeof s.avgRank === 'number' && s.avgRank > 0 && s.avgRank <= 20 ? s.avgRank : null;
+            if (!keywordEntriesMap.has(key)) {
+              keywordEntriesMap.set(key, {
+                keyword: s.keyword,
+                avgRank: cleanAvg,
+                hasGridScan: true,
+                scanId: s.id,
+              });
+            }
+          }
+          const keywordEntries = Array.from(keywordEntriesMap.values());
+          if (keywordEntries.length === 0) return null;
+
+          return (
+            <View style={{ gap: 6 }}>
+              <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: colors.muted, textTransform: 'uppercase' }}>
+                  Keywords ({keywordEntries.length})
+                </Text>
+                <Text style={{ fontSize: 10, color: colors.muted }}>Tap to switch or scan</Text>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                {keywordEntries.map((entry) => {
+                  const isSel =
+                    activeGrid?.keyword?.trim().toLowerCase() === entry.keyword.trim().toLowerCase();
+                  const rankLabel = entry.hasGridScan
+                    ? entry.avgRank != null
+                      ? `#${Number.isInteger(entry.avgRank) ? entry.avgRank : entry.avgRank.toFixed(1)}`
+                      : '20+'
+                    : entry.avgRank != null
+                      ? `#${Number.isInteger(entry.avgRank) ? entry.avgRank : entry.avgRank.toFixed(1)}`
+                      : 'Scan';
+                  const badgeBg = !entry.hasGridScan && entry.avgRank == null
+                    ? '#E2E8F0'
+                    : entry.avgRank == null || entry.avgRank > 10
+                      ? '#FEE2E2'
+                      : entry.avgRank <= 3
+                        ? '#DCFCE7'
+                        : '#FEF3C7';
+                  const badgeFg = !entry.hasGridScan && entry.avgRank == null
+                    ? '#475569'
+                    : entry.avgRank == null || entry.avgRank > 10
+                      ? '#B91C1C'
+                      : entry.avgRank <= 3
+                        ? '#15803D'
+                        : '#B45309';
+
+                  return (
+                    <Pressable
+                      key={entry.keyword}
+                      disabled={scanningGrid}
+                      onPress={() => {
+                        if (entry.hasGridScan && entry.scanId) {
+                          setSelectedScanId(entry.scanId);
+                        } else {
+                          onRunGridScan(entry.keyword);
+                        }
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        paddingLeft: 10,
+                        paddingRight: 6,
+                        paddingVertical: 6,
+                        borderRadius: 20,
+                        borderWidth: 1,
+                        borderColor: isSel ? '#2563EB' : colors.line,
+                        backgroundColor: isSel ? '#2563EB' : colors.background,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: '700',
+                          color: isSel ? '#FFFFFF' : colors.ink,
+                        }}
+                      >
+                        {entry.keyword}
+                      </Text>
+                      <View
+                        style={{
+                          paddingHorizontal: 6,
+                          paddingVertical: 2,
+                          borderRadius: 10,
+                          backgroundColor: isSel ? 'rgba(255,255,255,0.22)' : badgeBg,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            fontWeight: '800',
+                            color: isSel ? '#FFFFFF' : badgeFg,
+                          }}
+                        >
+                          {rankLabel}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          );
+        })()}
 
         <GeoGridMap
           keyword={activeGrid?.keyword}
@@ -524,17 +658,37 @@ export function SeoGridTab({
           const vis = activeGrid.visibilityPct ?? activeGrid.top3Pct ?? 0;
           const diff = activeGrid.areaDifficulty || 'LOW';
           const comps = activeGrid.competitors || [];
-          const activeIdx = scans.findIndex((s) => s.id === activeGrid.id);
-          const hasOlder = activeIdx >= 0 && activeIdx < scans.length - 1;
+          const totalCompCount = activeGrid.totalCompetitorsCount ?? comps.length;
+          const cleanAvg =
+            typeof activeGrid.avgRank === 'number' && activeGrid.avgRank > 0 && activeGrid.avgRank <= 20
+              ? activeGrid.avgRank
+              : null;
+          const rankedPts =
+            activeGrid.rankedPoints ??
+            activeGrid.points.filter((p) => p.rank != null && p.rank > 0 && p.rank <= 20).length;
+          const totalPts = activeGrid.totalPoints ?? activeGrid.points.length;
+          const mapsUrl =
+            data?.businessSummary?.mapsUrl ||
+            (activeGrid.placeId || data?.autoDefaults?.placeId
+              ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(
+                  activeGrid.placeId || data?.autoDefaults?.placeId || '',
+                )}`
+              : null);
+          const keywordHistory = scans.filter(
+            (s) => s.keyword.trim().toLowerCase() === activeGrid.keyword.trim().toLowerCase(),
+          );
+          const histList = keywordHistory.length > 0 ? keywordHistory : scans;
+          const activeIdx = histList.findIndex((s) => s.id === activeGrid.id);
+          const hasOlder = activeIdx >= 0 && activeIdx < histList.length - 1;
           const hasNewer = activeIdx > 0;
 
           return (
             <View style={{ gap: 10, paddingTop: 4 }}>
-              {scans.length > 1 && (
+              {histList.length > 1 && (
                 <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10, backgroundColor: colors.background }]}>
                   <Pressable
                     disabled={!hasOlder}
-                    onPress={() => hasOlder && setSelectedScanId(scans[activeIdx + 1].id)}
+                    onPress={() => hasOlder && setSelectedScanId(histList[activeIdx + 1].id)}
                     style={{ opacity: hasOlder ? 1 : 0.3, padding: 4 }}
                   >
                     <MaterialIcons name="chevron-left" size={20} color={colors.ink} />
@@ -544,7 +698,7 @@ export function SeoGridTab({
                   </Text>
                   <Pressable
                     disabled={!hasNewer}
-                    onPress={() => hasNewer && setSelectedScanId(scans[activeIdx - 1].id)}
+                    onPress={() => hasNewer && setSelectedScanId(histList[activeIdx - 1].id)}
                     style={{ opacity: hasNewer ? 1 : 0.3, padding: 4 }}
                   >
                     <MaterialIcons name="chevron-right" size={20} color={colors.ink} />
@@ -552,7 +706,52 @@ export function SeoGridTab({
                 </View>
               )}
 
-              <View style={{ padding: 12, borderRadius: 12, backgroundColor: colors.background, gap: 8 }}>
+              <View style={{ padding: 12, borderRadius: 12, backgroundColor: colors.background, gap: 8, borderWidth: 1, borderColor: colors.line }}>
+                <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <View
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 3,
+                        borderRadius: 6,
+                        backgroundColor:
+                          cleanAvg == null || cleanAvg > 10
+                            ? '#FEE2E2'
+                            : cleanAvg <= 3
+                              ? '#DCFCE7'
+                              : '#FEF3C7',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '900',
+                          color:
+                            cleanAvg == null || cleanAvg > 10
+                              ? '#B91C1C'
+                              : cleanAvg <= 3
+                                ? '#15803D'
+                                : '#B45309',
+                        }}
+                      >
+                        Rank {cleanAvg != null ? `#${cleanAvg}` : '20+'}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: colors.ink, flex: 1 }} numberOfLines={1}>
+                      {data?.businessSummary?.name || 'Your Business'}
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted }}>
+                    {rankedPts}/{totalPts} pins
+                  </Text>
+                </View>
+
+                {cleanAvg == null && totalCompCount > 0 && (
+                  <Text style={{ fontSize: 11, color: colors.muted }}>
+                    Outside top 20 (behind {totalCompCount} local listings)
+                  </Text>
+                )}
+
                 <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
                   <Text style={{ fontSize: 12, fontWeight: '700', color: colors.ink }}>Business Visibility</Text>
                   <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.ink }}>{vis}%</Text>
@@ -568,40 +767,85 @@ export function SeoGridTab({
                   />
                 </View>
                 <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.ink }}>Area Difficulty</Text>
-                  <Text
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: '800',
-                      color: diff === 'HIGH' ? '#DC2626' : diff === 'MEDIUM' ? '#D97706' : '#16A34A',
-                    }}
-                  >
-                    {diff}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.ink }}>Area Difficulty</Text>
+                    <Text
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: '800',
+                        color: diff === 'HIGH' ? '#DC2626' : diff === 'MEDIUM' ? '#D97706' : '#16A34A',
+                      }}
+                    >
+                      {diff}
+                    </Text>
+                  </View>
+                  {mapsUrl ? (
+                    <Pressable onPress={() => void Linking.openURL(mapsUrl)} style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#2563EB' }}>Open in Google</Text>
+                      <MaterialIcons name="open-in-new" size={13} color="#2563EB" />
+                    </Pressable>
+                  ) : null}
                 </View>
               </View>
 
               {comps.length > 0 && (
                 <View style={{ gap: 6 }}>
                   <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.ink }}>
-                    Top Map Competitors ({comps.length})
+                    Competitors ({totalCompCount})
                   </Text>
-                  {comps.slice(0, 6).map((c) => (
+                  {comps.slice(0, 15).map((c) => (
                     <View
-                      key={`${c.rank}-${c.name}`}
-                      style={[ui.row, { justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.line }]}
+                      key={`${c.rank}-${c.placeId || c.name}`}
+                      style={{
+                        paddingVertical: 8,
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.line,
+                        gap: 2,
+                      }}
                     >
-                      <View style={[ui.row, { gap: 8, flex: 1, alignItems: 'center' }]}>
-                        <View style={{ backgroundColor: '#DCFCE7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#166534' }}>#{c.rank}</Text>
+                      <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+                        <View style={[ui.row, { gap: 8, flex: 1, alignItems: 'center' }]}>
+                          <View
+                            style={{
+                              backgroundColor: c.rank <= 3 ? '#DCFCE7' : '#F1F5F9',
+                              paddingHorizontal: 6,
+                              paddingVertical: 2,
+                              borderRadius: 6,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: '800',
+                                color: c.rank <= 3 ? '#166534' : '#475569',
+                              }}
+                            >
+                              Rank {c.rank}
+                            </Text>
+                          </View>
+                          <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.ink, flex: 1 }} numberOfLines={1}>
+                            {c.name}
+                          </Text>
                         </View>
-                        <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.ink, flex: 1 }} numberOfLines={1}>
-                          {c.name}
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#D97706' }}>
+                          {c.rating != null ? `${c.rating.toFixed(1)}★` : ''}
+                          {c.reviewCount != null ? ` (${c.reviewCount})` : ''}
                         </Text>
                       </View>
-                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#D97706' }}>
-                        {c.rating != null ? `${c.rating.toFixed(1)}★ · ` : ''}{c.appearances} pin{c.appearances === 1 ? '' : 's'}
-                      </Text>
+                      {c.address ? (
+                        <Text style={{ fontSize: 11, color: colors.muted }} numberOfLines={1}>
+                          {c.address}
+                        </Text>
+                      ) : null}
+                      <View style={[ui.row, { justifyContent: 'space-between' }]}>
+                        <Text style={{ fontSize: 10.5, color: colors.muted }}>
+                          {c.category || 'Local business'}
+                        </Text>
+                        <Text style={{ fontSize: 10.5, color: colors.muted }}>
+                          {c.appearances} pin{c.appearances === 1 ? '' : 's'}
+                          {c.avgPinRank != null ? ` · avg #${c.avgPinRank}` : ''}
+                        </Text>
+                      </View>
                     </View>
                   ))}
                 </View>

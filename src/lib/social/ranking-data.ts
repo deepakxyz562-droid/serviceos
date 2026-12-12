@@ -16,10 +16,21 @@ export interface GeoGridCoord {
   coord: string;
 }
 
+export interface GeoGridPointCompetitor {
+  rank: number;
+  placeId?: string | null;
+  name: string;
+  rating: number | null;
+  reviewCount?: number | null;
+  category?: string | null;
+  address?: string | null;
+}
+
 export interface GeoGridPointResult extends GeoGridCoord {
   rank: number | null;
   topCompetitorName?: string | null;
   topCompetitorRating?: number | null;
+  topCompetitors?: GeoGridPointCompetitor[];
 }
 
 export interface MapsGridScanResult {
@@ -166,6 +177,7 @@ async function scanMapsPoint(
   cost: number;
   topCompetitorName: string | null;
   topCompetitorRating: number | null;
+  topCompetitors: GeoGridPointCompetitor[];
 }> {
   const login = process.env.DATAFORSEO_LOGIN;
   const password = process.env.DATAFORSEO_PASSWORD;
@@ -192,11 +204,24 @@ async function scanMapsPoint(
   const match = items.find((item: any) => item?.place_id === placeId);
   const top = items[0];
   const rankRaw = match?.rank_absolute ?? match?.rank_group;
+  const topCompetitors: GeoGridPointCompetitor[] = items
+    .filter((item: any) => typeof item?.title === 'string' && item.title.trim())
+    .slice(0, 15)
+    .map((item: any, idx: number) => ({
+      rank: Number.isInteger(item?.rank_absolute) && item.rank_absolute > 0 ? item.rank_absolute : idx + 1,
+      placeId: typeof item?.place_id === 'string' ? item.place_id : null,
+      name: String(item.title).trim(),
+      rating: typeof item?.rating?.value === 'number' ? item.rating.value : null,
+      reviewCount: typeof item?.rating?.votes_count === 'number' ? item.rating.votes_count : null,
+      category: typeof item?.category === 'string' ? item.category : null,
+      address: typeof item?.address === 'string' ? item.address : null,
+    }));
   return {
     rank: Number.isInteger(rankRaw) && rankRaw > 0 && rankRaw <= 20 ? rankRaw : null,
     cost: Number(task.cost) || 0,
     topCompetitorName: typeof top?.title === 'string' ? top.title : null,
     topCompetitorRating: typeof top?.rating?.value === 'number' ? top.rating.value : null,
+    topCompetitors,
   };
 }
 
@@ -233,6 +258,7 @@ export async function scanMapsGrid(params: {
         rank: res.rank,
         topCompetitorName: res.topCompetitorName,
         topCompetitorRating: res.topCompetitorRating,
+        topCompetitors: res.topCompetitors,
       });
     }
   }

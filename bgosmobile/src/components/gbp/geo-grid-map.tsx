@@ -4,6 +4,16 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
 import { colors } from '../ui';
 
+export interface GeoGridPointCompetitor {
+  rank: number;
+  placeId?: string | null;
+  name: string;
+  rating: number | null;
+  reviewCount?: number | null;
+  category?: string | null;
+  address?: string | null;
+}
+
 export interface GeoGridPointItem {
   row: number;
   col: number;
@@ -13,19 +23,20 @@ export interface GeoGridPointItem {
   isCenter?: boolean;
   topCompetitorName?: string | null;
   topCompetitorRating?: number | null;
+  topCompetitors?: GeoGridPointCompetitor[];
 }
 
 export function gridTilePalette(rank: number | null): { bg: string; fg: string; border: string; label: string } {
-  if (rank == null || rank <= 0) {
-    return { bg: '#EF4444', fg: '#FFFFFF', border: '#DC2626', label: '20+' };
+  if (rank == null || rank <= 0 || rank > 20) {
+    return { bg: '#991B1B', fg: '#FFFFFF', border: '#7F1D1D', label: '20+' };
   }
   if (rank <= 3) {
-    return { bg: '#84CC16', fg: '#0F172A', border: '#65A30D', label: String(rank) };
+    return { bg: '#16A34A', fg: '#FFFFFF', border: '#15803D', label: String(rank) };
   }
   if (rank <= 10) {
-    return { bg: '#EAB308', fg: '#0F172A', border: '#CA8A04', label: String(rank) };
+    return { bg: '#F59E0B', fg: '#0F172A', border: '#D97706', label: String(rank) };
   }
-  return { bg: '#EF4444', fg: '#FFFFFF', border: '#DC2626', label: rank > 20 ? '20+' : String(rank) };
+  return { bg: '#991B1B', fg: '#FFFFFF', border: '#7F1D1D', label: String(rank) };
 }
 
 function escapeHtmlText(str: string): string {
@@ -77,14 +88,21 @@ function buildLeafletHtml({
   centerLng,
   points,
   centerIdx,
+  gridSize,
+  radiusKm,
 }: {
   centerLat: number;
   centerLng: number;
   points: Array<GeoGridPointItem & { lat: number; lng: number }>;
   centerIdx: number;
+  gridSize: number;
+  radiusKm: number;
 }): string {
+  const stepKm = radiusKm / Math.max(1, centerIdx);
+  const haloRadiusMeters = Math.max(240, Math.min(2000, Math.round(stepKm * 600)));
   const markerPayload = points.map((p, idx) => {
-    const pal = gridTilePalette(p.rank);
+    const cleanRank = typeof p.rank === 'number' && p.rank > 0 && p.rank <= 20 ? p.rank : null;
+    const pal = gridTilePalette(cleanRank);
     const isCenter = Boolean(p.isCenter || (p.row === centerIdx && p.col === centerIdx));
     return {
       idx,
@@ -92,6 +110,7 @@ function buildLeafletHtml({
       lng: p.lng,
       bg: pal.bg,
       fg: pal.fg,
+      halo: cleanRank == null || cleanRank > 10 ? '#991B1B' : cleanRank <= 3 ? '#16A34A' : '#F59E0B',
       label: pal.label,
       isCenter,
       topCompetitorName: p.topCompetitorName ? escapeHtmlText(p.topCompetitorName) : '',
@@ -166,9 +185,9 @@ function buildLeafletHtml({
         }).setView([${centerLat}, ${centerLng}], 13);
 
         var loadedTiles = 0;
-        var primaryTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        var primaryTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
           maxZoom: 19,
-          maxNativeZoom: 18,
+          subdomains: 'abcd',
           crossOrigin: true
         });
         var fallbackAdded = false;
@@ -200,8 +219,15 @@ function buildLeafletHtml({
         var bounds = L.latLngBounds([[${centerLat}, ${centerLng}]]);
         pts.forEach(function (p) {
           bounds.extend([p.lat, p.lng]);
+          L.circle([p.lat, p.lng], {
+            radius: ${haloRadiusMeters},
+            color: p.halo,
+            weight: 0,
+            fillColor: p.halo,
+            fillOpacity: 0.14
+          }).addTo(map);
           var html = p.isCenter
-            ? '<div class="pin-wrap"><div class="pin-circle" style="background:' + p.bg + ';color:' + p.fg + ';">' + p.label + '</div><div class="your-loc-arrow">▲</div><div class="your-loc-label">Your Location</div></div>'
+            ? '<div class="pin-wrap"><div class="pin-circle" style="background:' + p.bg + ';color:' + p.fg + ';box-shadow:0 0 0 3px rgba(37,99,235,0.4),0 2px 5px rgba(15,23,42,0.28);">' + p.label + '</div><div class="your-loc-arrow">▲</div><div class="your-loc-label">Your Location</div></div>'
             : '<div class="pin-wrap"><div class="pin-circle" style="background:' + p.bg + ';color:' + p.fg + ';">' + p.label + '</div></div>';
           var icon = L.divIcon({
             className: '',
@@ -304,8 +330,10 @@ export function GeoGridMap({
       centerLng,
       points: geoPoints,
       centerIdx,
+      gridSize: inferredSize,
+      radiusKm: typeof radiusKm === 'number' && radiusKm > 0 ? radiusKm : 3,
     });
-  }, [hasCenterCoords, geoPoints, centerLat, centerLng, centerIdx]);
+  }, [hasCenterCoords, geoPoints, centerLat, centerLng, centerIdx, inferredSize, radiusKm]);
 
   if (points.length === 0) {
     return (
@@ -587,18 +615,24 @@ export function GeoGridMap({
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>
               {selectedPin.isCenter ? 'Your Location' : `Grid Pin (${selectedPin.row + 1}, ${selectedPin.col + 1})`}
-              {selectedPin.rank != null && selectedPin.rank > 0 ? ` · Rank #${selectedPin.rank}` : ' · Outside Top 20'}
+              {selectedPin.rank != null && selectedPin.rank > 0 && selectedPin.rank <= 20
+                ? ` · Rank #${selectedPin.rank}`
+                : ' · 20+ (Outside Top 20)'}
             </Text>
-            {selectedPin.topCompetitorName ? (
+            {selectedPin.topCompetitors && selectedPin.topCompetitors.length > 0 ? (
+              <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }} numberOfLines={2}>
+                Top nearby: {selectedPin.topCompetitors.slice(0, 3).map((c) => `#${c.rank} ${c.name}`).join(' · ')}
+              </Text>
+            ) : selectedPin.topCompetitorName ? (
               <Text style={{ fontSize: 11, color: '#64748B', marginTop: 1 }} numberOfLines={1}>
                 Top nearby: {selectedPin.topCompetitorName}
                 {selectedPin.topCompetitorRating ? ` (${selectedPin.topCompetitorRating.toFixed(1)}★)` : ''}
               </Text>
-            ) : avgRank != null ? (
+            ) : (
               <Text style={{ fontSize: 11, color: '#64748B', marginTop: 1 }}>
-                Grid Avg: #{avgRank} · Top 3 Coverage: {top3Pct ?? 0}%
+                Grid Avg: {avgRank != null && avgRank > 0 && avgRank <= 20 ? `#${avgRank}` : '20+'} · Top 3 Coverage: {top3Pct ?? 0}%
               </Text>
-            ) : null}
+            )}
           </View>
           <Pressable onPress={() => setSelectedPinIdx(null)} hitSlop={8}>
             <MaterialIcons name="close" size={16} color="#64748B" />

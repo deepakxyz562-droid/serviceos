@@ -9,9 +9,12 @@ import {
   type GbpSuspensionShieldResult,
 } from '@/lib/gbp/suspension-shield';
 
+export type AuditCheckGroup = 'basics' | 'competitors' | 'activity';
+
 export interface AuditCheckItem {
   id: string;
   category: string;
+  group?: AuditCheckGroup;
   label: string;
   passed: boolean;
   scoreWeight: number;
@@ -20,11 +23,26 @@ export interface AuditCheckItem {
   actionRequired: string;
 }
 
+export interface GbpAuditGroupSummary {
+  basics: { passed: number; total: number };
+  competitors: { passed: number; total: number };
+  activity: { passed: number; total: number };
+}
+
 export interface GbpAuditResult {
   score: number;
   grade: string;
   isFullyOptimized: boolean;
   checks: AuditCheckItem[];
+  groupSummary?: GbpAuditGroupSummary;
+  monthlyPace?: {
+    postsLast30d: number;
+    postsTarget: number;
+    reviewsLast30d: number;
+    reviewsTarget: number;
+    photosLast30d: number;
+    photosTarget: number;
+  };
   missingCount: number;
   recommendations: string[];
   connectedToGoogle: boolean;
@@ -71,7 +89,8 @@ export async function computeGbpAudit(tenantId: string): Promise<GbpAuditResult>
     googleReviewScope(tenantId),
   ]);
 
-  const [reviewsCount, photosCount, servicesCount, dbServices] = await Promise.all([
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const [reviewsCount, photosCount, servicesCount, dbServices, postsLast30d, reviewsLast30d, photosLast30d] = await Promise.all([
     db.review?.count?.({ where: { tenantId, ...reviewScope } }).catch(() => 0) ?? 0,
     db.socialPost
       ?.count?.({
@@ -94,6 +113,21 @@ export async function computeGbpAudit(tenantId: string): Promise<GbpAuditResult>
         },
       })
       .catch(() => []) ?? [],
+    db.socialPost
+      ?.count?.({
+        where: { tenantId, status: 'published', publishedAt: { gte: thirtyDaysAgo } },
+      })
+      .catch(() => 0) ?? 0,
+    db.review
+      ?.count?.({
+        where: { tenantId, ...reviewScope, createdAt: { gte: thirtyDaysAgo } },
+      })
+      .catch(() => 0) ?? 0,
+    db.socialPost
+      ?.count?.({
+        where: { tenantId, mediaUrls: { not: '[]' }, createdAt: { gte: thirtyDaysAgo } },
+      })
+      .catch(() => 0) ?? 0,
   ]);
 
   const brand = tenant.brandProfile;
@@ -358,11 +392,60 @@ export async function computeGbpAudit(tenantId: string): Promise<GbpAuditResult>
     openingDate: settings.openingDate,
   });
 
+  const COMPETITOR_CHECK_IDS = new Set([
+    'business_description',
+    'seo_description',
+    'secondary_categories',
+    'additional_categories',
+    'target_keywords',
+    'services_catalog',
+    'services_descriptions',
+  ]);
+  const ACTIVITY_CHECK_IDS = new Set([
+    'photos_freshness',
+    'photo_freshness',
+    'reviews_velocity',
+    'monthly_posts',
+  ]);
+
+  const taggedChecks: AuditCheckItem[] = checks.map((c) => {
+    const group: AuditCheckGroup = ACTIVITY_CHECK_IDS.has(c.id)
+      ? 'activity'
+      : COMPETITOR_CHECK_IDS.has(c.id)
+        ? 'competitors'
+        : 'basics';
+    return { ...c, group };
+  });
+
+  const groupSummary: GbpAuditGroupSummary = {
+    basics: {
+      passed: taggedChecks.filter((c) => c.group === 'basics' && c.passed).length,
+      total: taggedChecks.filter((c) => c.group === 'basics').length,
+    },
+    competitors: {
+      passed: taggedChecks.filter((c) => c.group === 'competitors' && c.passed).length,
+      total: taggedChecks.filter((c) => c.group === 'competitors').length,
+    },
+    activity: {
+      passed: taggedChecks.filter((c) => c.group === 'activity' && c.passed).length,
+      total: taggedChecks.filter((c) => c.group === 'activity').length,
+    },
+  };
+
   return {
     score,
     grade: score >= 90 ? 'A+' : score >= 80 ? 'A' : score >= 70 ? 'B' : score >= 50 ? 'C' : 'D',
     isFullyOptimized: score === 100,
-    checks,
+    checks: taggedChecks,
+    groupSummary,
+    monthlyPace: {
+      postsLast30d,
+      postsTarget: 4,
+      reviewsLast30d,
+      reviewsTarget: 3,
+      photosLast30d,
+      photosTarget: 4,
+    },
     missingCount: missingChecks.length,
     recommendations: missingChecks.map((m) => m.recommendation),
     connectedToGoogle: Boolean(googleAccount),

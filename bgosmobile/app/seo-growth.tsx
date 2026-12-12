@@ -207,18 +207,20 @@ export default function SeoGrowthScreen() {
     }
   }
 
-  async function runGridScan() {
-    if (!gridKeyword.trim()) {
+  async function runGridScan(keywordOverride?: string) {
+    const cleanKw = (keywordOverride ?? gridKeyword).trim();
+    if (!cleanKw) {
       Alert.alert('Keyword Required', 'Enter a keyword first.');
       return;
     }
+    if (keywordOverride) setGridKeyword(cleanKw);
     setScanningGrid(true);
     try {
       await apiRequest('/api/gbp/rankings', {
         method: 'POST',
         body: {
           mode: 'maps_grid',
-          keyword: gridKeyword.trim(),
+          keyword: cleanKw,
           placeId: rankingsRes.data?.autoDefaults?.placeId,
           centerLat: rankingsRes.data?.autoDefaults?.centerLat,
           centerLng: rankingsRes.data?.autoDefaults?.centerLng,

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CornerstoneLayout } from "@/components/seo/cornerstone-layout";
 import { BlogCard } from "@/components/blog/blog-card";
 import { getAllPostSummaries, getAllCategories } from "@/lib/blog";
+import { listPublishedCmsPosts } from "@/lib/blog-cms";
 import { StructuredData } from "@/components/seo/structured-data";
 import { getItemListSchema } from "@/lib/seo/schemas";
 import { Rss } from "lucide-react";
@@ -33,9 +34,25 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-export default function BlogIndexPage() {
-  const posts = getAllPostSummaries();
-  const categories = getAllCategories();
+export const dynamic = "force-dynamic";
+
+export default async function BlogIndexPage() {
+  const [staticPosts, cmsPosts] = await Promise.all([
+    Promise.resolve(getAllPostSummaries()),
+    listPublishedCmsPosts(),
+  ]);
+  const cmsSummaries = cmsPosts.map((c) => ({
+    slug: c.slug,
+    title: c.title,
+    description: c.description,
+    category: c.category,
+    date: c.publishedAt,
+    readTime: c.readTime,
+    author: c.authorName,
+    keywords: [c.category, "BGOS"],
+  }));
+  const posts = [...cmsSummaries, ...staticPosts];
+  const categories = Array.from(new Set([...cmsPosts.map((c) => c.category), ...getAllCategories()]));
 
   const itemListSchema = getItemListSchema({
     name: "Fieseros Blog Articles",

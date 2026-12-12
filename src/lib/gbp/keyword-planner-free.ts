@@ -163,6 +163,7 @@ async function searchPlacesForKeyword(params: {
     userRatingCount?: number;
     websiteUri?: string;
     primaryTypeDisplayName?: string;
+    address?: string;
   }>
 > {
   const body: Record<string, unknown> = {
@@ -191,7 +192,7 @@ async function searchPlacesForKeyword(params: {
       'Content-Type': 'application/json',
       'X-Goog-Api-Key': params.apiKey,
       'X-Goog-FieldMask':
-        'places.id,places.displayName,places.rating,places.userRatingCount,places.websiteUri,places.primaryTypeDisplayName',
+        'places.id,places.displayName,places.rating,places.userRatingCount,places.websiteUri,places.primaryTypeDisplayName,places.shortFormattedAddress',
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10000),
@@ -207,6 +208,7 @@ async function searchPlacesForKeyword(params: {
     websiteUri: typeof p?.websiteUri === 'string' ? p.websiteUri : undefined,
     primaryTypeDisplayName:
       typeof p?.primaryTypeDisplayName?.text === 'string' ? p.primaryTypeDisplayName.text : undefined,
+    address: typeof p?.shortFormattedAddress === 'string' ? p.shortFormattedAddress : undefined,
   }));
 }
 
@@ -457,27 +459,35 @@ export async function scanPlacesGridFallback(params: {
           }),
         );
         const top = list[0];
+        const topCompetitors = list
+          .filter((item) => typeof item?.name === 'string' && item.name.trim())
+          .slice(0, 15)
+          .map((item, idx) => ({
+            rank: idx + 1,
+            placeId: item.id || null,
+            name: String(item.name).trim(),
+            rating: typeof item.rating === 'number' ? item.rating : null,
+            reviewCount: typeof item.userRatingCount === 'number' ? item.userRatingCount : null,
+            category: item.primaryTypeDisplayName || null,
+            address: item.address || null,
+          }));
         return {
           ...pt,
           rank: matchIdx >= 0 ? matchIdx + 1 : null,
           topCompetitorName: top?.name || null,
           topCompetitorRating: top?.rating ?? null,
+          topCompetitors,
         } satisfies GeoGridPointResult;
       }),
     );
     points.push(...settled);
   }
 
-  const ranked = points.filter((p) => p.rank != null).map((p) => p.rank as number);
-  // Treat out-of-top-20 points as rank 21 (matching Google Maps 20-result cap)
+  const ranked = points.filter((p) => p.rank != null && p.rank > 0).map((p) => p.rank as number);
+  // Keep avgRank null when the business does not appear in top 20 at any pin (UI formats as "20+")
   const avgRank =
-    points.length > 0
-      ? Number(
-          (
-            points.reduce((sum, p) => sum + (p.rank != null && p.rank > 0 ? p.rank : 21), 0) /
-            points.length
-          ).toFixed(1),
-        )
+    ranked.length > 0
+      ? Number((ranked.reduce((sum, r) => sum + r, 0) / ranked.length).toFixed(1))
       : null;
   const top3Count = ranked.filter((r) => r <= 3).length;
   const top3Pct = Math.round((top3Count / points.length) * 100);
@@ -825,15 +835,17 @@ export async function scanTargetKeywordsBatch(params: {
             businessName: bizName,
           }),
         );
-        return matchIdx >= 0 ? matchIdx + 1 : 21;
+        return matchIdx >= 0 ? matchIdx + 1 : null;
       }),
     );
 
-    const avgRank = Number(
-      (pointRanks.reduce((sum, r) => sum + r, 0) / Math.max(1, pointRanks.length)).toFixed(1),
-    );
+    const ranked = pointRanks.filter((r): r is number => typeof r === 'number' && r > 0);
+    const avgRank =
+      ranked.length > 0
+        ? Number((ranked.reduce((sum, r) => sum + r, 0) / ranked.length).toFixed(1))
+        : null;
     const prev = findPreviousRank(keyword.toLowerCase());
-    const rankChange = prev != null ? Number((prev - avgRank).toFixed(1)) : null;
+    const rankChange = prev != null && avgRank != null ? Number((prev - avgRank).toFixed(1)) : null;
     scanResults.push({ keyword, rank: avgRank, rankChange });
   }
 

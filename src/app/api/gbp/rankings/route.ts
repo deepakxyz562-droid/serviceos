@@ -162,6 +162,8 @@ export async function GET(request: NextRequest) {
       name: true,
       slug: true,
       publicSlug: true,
+      logo: true,
+      address: true,
       industry: true,
       city: true,
       country: true,
@@ -172,6 +174,7 @@ export async function GET(request: NextRequest) {
       longitude: true,
       googlePlaceId: true,
       settingsJson: true,
+      brandProfile: { select: { businessName: true, industry: true, location: true } },
     },
   });
   if (!tenant) return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
@@ -279,6 +282,12 @@ export async function GET(request: NextRequest) {
     : [];
 
   const gridScans = dbGridScans.length > 0 ? dbGridScans : storedGridScans;
+  const targetPlaceId = geoDefaults.placeId || tenant.googlePlaceId || null;
+  const targetBusinessName =
+    tenant.brandProfile?.businessName || stored?.activeGbpTitle || tenant.name || '';
+  const enrichedGridScans = gridScans.slice(0, 15).map((scan: any) =>
+    enrichGridScan(scan, targetPlaceId, targetBusinessName),
+  );
   const organicScans = dbOrganicScans.length > 0 ? dbOrganicScans : storedOrganicScans;
 
   const trackedKeywordStrings = Array.isArray(trackedRows)
@@ -321,10 +330,17 @@ export async function GET(request: NextRequest) {
     const earlier = gridScans.find(
       (other: any) => other.id !== gs.id && String(other.keyword || '').trim().toLowerCase() === key && other.avgRank != null,
     );
-    const curr = typeof gs.avgRank === 'number' ? Number(gs.avgRank.toFixed(1)) : null;
+    const curr =
+      typeof gs.avgRank === 'number' && gs.avgRank > 0 && gs.avgRank <= 20
+        ? Number(gs.avgRank.toFixed(1))
+        : null;
+    const prevVal =
+      typeof earlier?.avgRank === 'number' && earlier.avgRank > 0 && earlier.avgRank <= 20
+        ? earlier.avgRank
+        : null;
     const delta =
-      curr != null && typeof earlier?.avgRank === 'number'
-        ? Number((earlier.avgRank - curr).toFixed(1))
+      curr != null && prevVal != null
+        ? Number((prevVal - curr).toFixed(1))
         : null;
     measuredKeywordMap.set(key, {
       keyword: gs.keyword,
@@ -384,7 +400,7 @@ export async function GET(request: NextRequest) {
   }
   const rawKeywords = Array.from(measuredKeywordMap.values()).slice(0, 10);
 
-  const latestGrid = gridScans[0] || null;
+  const latestGrid = enrichedGridScans[0] || null;
   const gridSize: 3 | 5 = latestGrid?.gridSize === 5 ? 5 : 3;
   const centerIdx = Math.floor(gridSize / 2);
 
@@ -396,7 +412,7 @@ export async function GET(request: NextRequest) {
         lastUpdated: latestGrid.date
           ? new Date(latestGrid.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
           : null,
-        avgRank: typeof latestGrid.avgRank === 'number' ? latestGrid.avgRank : null,
+        avgRank: typeof latestGrid.avgRank === 'number' && latestGrid.avgRank > 0 && latestGrid.avgRank <= 20 ? latestGrid.avgRank : null,
         top3Pct: typeof latestGrid.top3Pct === 'number' ? latestGrid.top3Pct : 0,
         gridSize,
         radiusKm: latestGrid.radiusKm || 3,
@@ -436,6 +452,89 @@ export async function GET(request: NextRequest) {
   const dataForSeoConfigured = !!(process.env.DATAFORSEO_LOGIN && process.env.DATAFORSEO_PASSWORD);
   const placesConfigured = Boolean(getGooglePlacesApiKey());
 
+  // Unified Keywords-with-Rank list for Web & Mobile Geo-Grid keyword pills
+  const keywordRankMap = new Map<
+    string,
+    {
+      keyword: string;
+      avgRank: number | null;
+      hasGridScan: boolean;
+      scanId: string | null;
+      top3Pct: number | null;
+      visibilityPct: number | null;
+      lastScannedAt: string | null;
+    }
+  >();
+  for (const scan of enrichedGridScans) {
+    const clean = String(scan?.keyword || '').trim();
+    const key = clean.toLowerCase();
+    if (!key || keywordRankMap.has(key)) continue;
+    keywordRankMap.set(key, {
+      keyword: clean,
+      avgRank: typeof scan.avgRank === 'number' && scan.avgRank > 0 && scan.avgRank <= 20 ? scan.avgRank : null,
+      hasGridScan: true,
+      scanId: scan.id,
+      top3Pct: typeof scan.top3Pct === 'number' ? scan.top3Pct : 0,
+      visibilityPct: typeof scan.visibilityPct === 'number' ? scan.visibilityPct : 0,
+      lastScannedAt: scan.date || null,
+    });
+  }
+  for (const tk of trackedRows || []) {
+    const clean = String((tk as any)?.keyword || '').trim();
+    const key = clean.toLowerCase();
+    if (!key) continue;
+    const existing = keywordRankMap.get(key);
+    const dbRank =
+      typeof (tk as any)?.mapsRank === 'number' && (tk as any).mapsRank > 0 && (tk as any).mapsRank <= 20
+        ? Number((tk as any).mapsRank.toFixed(1))
+        : null;
+    if (existing) {
+      if (existing.avgRank == null && dbRank != null) existing.avgRank = dbRank;
+    } else {
+      keywordRankMap.set(key, {
+        keyword: clean,
+        avgRank: dbRank,
+        hasGridScan: false,
+        scanId: null,
+        top3Pct: null,
+        visibilityPct: null,
+        lastScannedAt: null,
+      });
+    }
+  }
+  for (const rk of rawKeywords) {
+    const clean = String(rk?.keyword || '').trim();
+    const key = clean.toLowerCase();
+    if (!key || keywordRankMap.has(key)) continue;
+    const r = typeof rk.rank === 'number' && rk.rank > 0 && rk.rank <= 20 ? rk.rank : null;
+    keywordRankMap.set(key, {
+      keyword: clean,
+      avgRank: r,
+      hasGridScan: false,
+      scanId: null,
+      top3Pct: null,
+      visibilityPct: null,
+      lastScannedAt: null,
+    });
+  }
+  const trackedKeywordsWithRanks = Array.from(keywordRankMap.values()).slice(0, 12);
+
+  const gbpMeta =
+    typeof googleAccount?.metadata === 'string'
+      ? safeJsonParse<Record<string, any>>(googleAccount.metadata, {})
+      : googleAccount?.metadata || {};
+
+  const businessSummary = {
+    name: targetBusinessName || 'Your Business',
+    category: stored?.activeGbpCategory || tenant.brandProfile?.industry || tenant.industry || null,
+    address: tenant.address || tenant.brandProfile?.location || tenant.city || null,
+    photoUrl: tenant.logo || (typeof gbpMeta?.photoUrl === 'string' ? gbpMeta.photoUrl : null),
+    placeId: targetPlaceId,
+    mapsUrl: targetPlaceId
+      ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(targetPlaceId)}`
+      : null,
+  };
+
   return NextResponse.json({
     success: true,
     ...summary,
@@ -451,6 +550,7 @@ export async function GET(request: NextRequest) {
       : null,
     search: stored.rankSearch || null,
     presence,
+    businessSummary,
     autoDefaults: {
       ...geoDefaults,
       city: tenant.city || null,
@@ -460,52 +560,169 @@ export async function GET(request: NextRequest) {
       suggestedKeywords: trackedKeywordStrings.slice(0, 5),
     },
     rankedKeywords: rawKeywords,
+    trackedKeywordsWithRanks,
     geoGrid,
-    gridScans: gridScans.slice(0, 10).map(enrichGridScan),
+    gridScans: enrichedGridScans,
     organicScans: organicScans.slice(0, 15),
   });
 }
 
-function enrichGridScan(scan: any) {
+function enrichGridScan(scan: any, targetPlaceId?: string | null, targetBusinessName?: string | null) {
   const pts = Array.isArray(scan?.points) ? scan.points : [];
   if (pts.length === 0) {
     return {
       ...scan,
+      avgRank: null,
+      rankedPoints: 0,
       visibilityPct: 0,
       areaDifficulty: 'LOW' as const,
-      competitors: [] as Array<{ rank: number; name: string; rating: number | null; appearances: number }>,
+      totalCompetitorsCount: 0,
+      competitors: [] as Array<{
+        rank: number;
+        placeId?: string | null;
+        name: string;
+        rating: number | null;
+        reviewCount?: number | null;
+        category?: string | null;
+        address?: string | null;
+        appearances: number;
+        avgPinRank?: number | null;
+      }>,
     };
   }
 
   let scoreSum = 0;
-  const compMap = new Map<string, { name: string; rating: number | null; appearances: number }>();
+  const rankedValues: number[] = [];
+  const normTargetId = targetPlaceId ? targetPlaceId.replace(/^places\//, '').trim() : '';
+  const normTargetName = (targetBusinessName || '').trim().toLowerCase();
+
+  const compMap = new Map<
+    string,
+    {
+      placeId?: string | null;
+      name: string;
+      rating: number | null;
+      reviewCount: number | null;
+      category: string | null;
+      address: string | null;
+      appearances: number;
+      pinRankSum: number;
+      pinRankCount: number;
+    }
+  >();
 
   for (const pt of pts) {
-    const r = typeof pt.rank === 'number' ? pt.rank : null;
-    if (r !== null && r > 0) {
+    const rawR = typeof pt.rank === 'number' ? pt.rank : null;
+    const r = rawR !== null && rawR > 0 && rawR <= 20 ? rawR : null;
+    if (r !== null) {
+      rankedValues.push(r);
       if (r <= 3) scoreSum += 100;
       else if (r <= 10) scoreSum += 60;
       else if (r <= 20) scoreSum += 25;
     }
-    const compName = typeof pt.topCompetitorName === 'string' ? pt.topCompetitorName.trim() : '';
-    if (compName) {
-      const key = compName.toLowerCase();
-      const prev = compMap.get(key);
-      const rating = typeof pt.topCompetitorRating === 'number' ? pt.topCompetitorRating : null;
-      if (prev) {
-        prev.appearances += 1;
-        if (prev.rating == null && rating != null) prev.rating = rating;
-      } else {
-        compMap.set(key, { name: compName, rating, appearances: 1 });
+
+    const ptComps = Array.isArray(pt.topCompetitors) ? pt.topCompetitors : [];
+    if (ptComps.length > 0) {
+      for (const c of ptComps) {
+        const cName = typeof c?.name === 'string' ? c.name.trim() : '';
+        if (!cName) continue;
+        const cPlace = typeof c?.placeId === 'string' ? c.placeId.replace(/^places\//, '').trim() : '';
+        if (normTargetId && cPlace && cPlace === normTargetId) continue;
+        if (normTargetName && cName.toLowerCase() === normTargetName) continue;
+
+        const key = cPlace || cName.toLowerCase();
+        const prev = compMap.get(key);
+        const cRank = typeof c?.rank === 'number' && c.rank > 0 ? c.rank : null;
+        const cRating = typeof c?.rating === 'number' ? c.rating : null;
+        const cReviews = typeof c?.reviewCount === 'number' ? c.reviewCount : null;
+        const cCat = typeof c?.category === 'string' && c.category.trim() ? c.category.trim() : null;
+        const cAddr = typeof c?.address === 'string' && c.address.trim() ? c.address.trim() : null;
+
+        if (prev) {
+          prev.appearances += 1;
+          if (cRank != null) {
+            prev.pinRankSum += cRank;
+            prev.pinRankCount += 1;
+          }
+          if (prev.rating == null && cRating != null) prev.rating = cRating;
+          if (prev.reviewCount == null && cReviews != null) prev.reviewCount = cReviews;
+          if (!prev.category && cCat) prev.category = cCat;
+          if (!prev.address && cAddr) prev.address = cAddr;
+        } else {
+          compMap.set(key, {
+            placeId: cPlace || null,
+            name: cName,
+            rating: cRating,
+            reviewCount: cReviews,
+            category: cCat,
+            address: cAddr,
+            appearances: 1,
+            pinRankSum: cRank ?? 0,
+            pinRankCount: cRank != null ? 1 : 0,
+          });
+        }
+      }
+    } else {
+      const compName = typeof pt.topCompetitorName === 'string' ? pt.topCompetitorName.trim() : '';
+      if (compName && (!normTargetName || compName.toLowerCase() !== normTargetName)) {
+        const key = compName.toLowerCase();
+        const prev = compMap.get(key);
+        const rating = typeof pt.topCompetitorRating === 'number' ? pt.topCompetitorRating : null;
+        if (prev) {
+          prev.appearances += 1;
+          prev.pinRankSum += 1;
+          prev.pinRankCount += 1;
+          if (prev.rating == null && rating != null) prev.rating = rating;
+        } else {
+          compMap.set(key, {
+            placeId: null,
+            name: compName,
+            rating,
+            reviewCount: null,
+            category: null,
+            address: null,
+            appearances: 1,
+            pinRankSum: 1,
+            pinRankCount: 1,
+          });
+        }
       }
     }
   }
 
+  const normalizedPoints = pts.map((pt: any) => ({
+    ...pt,
+    rank: typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 20 ? pt.rank : null,
+    topCompetitors: Array.isArray(pt.topCompetitors) ? pt.topCompetitors.slice(0, 5) : undefined,
+  }));
+
+  const normalizedAvgRank =
+    rankedValues.length > 0
+      ? Number((rankedValues.reduce((s, r) => s + r, 0) / rankedValues.length).toFixed(1))
+      : null;
+  const top3Pct = Math.round((rankedValues.filter((r) => r <= 3).length / pts.length) * 100);
   const visibilityPct = Math.round(scoreSum / pts.length);
-  const competitors = Array.from(compMap.values())
-    .sort((a, b) => b.appearances - a.appearances || (b.rating ?? 0) - (a.rating ?? 0))
-    .slice(0, 15)
-    .map((c, idx) => ({ rank: idx + 1, ...c }));
+
+  const sortedComps = Array.from(compMap.values())
+    .sort((a, b) => {
+      if (b.appearances !== a.appearances) return b.appearances - a.appearances;
+      const aAvg = a.pinRankCount > 0 ? a.pinRankSum / a.pinRankCount : 99;
+      const bAvg = b.pinRankCount > 0 ? b.pinRankSum / b.pinRankCount : 99;
+      if (aAvg !== bAvg) return aAvg - bAvg;
+      return (b.rating ?? 0) - (a.rating ?? 0);
+    });
+
+  const competitors = sortedComps.slice(0, 50).map((c, idx) => ({
+    rank: idx + 1,
+    placeId: c.placeId,
+    name: c.name,
+    rating: c.rating,
+    reviewCount: c.reviewCount,
+    category: c.category,
+    address: c.address,
+    appearances: c.appearances,
+    avgPinRank: c.pinRankCount > 0 ? Number((c.pinRankSum / c.pinRankCount).toFixed(1)) : null,
+  }));
 
   const rated = competitors.filter((c) => c.rating != null);
   const avgCompRating = rated.length > 0 ? rated.reduce((s, c) => s + (c.rating || 0), 0) / rated.length : 0;
@@ -518,8 +735,13 @@ function enrichGridScan(scan: any) {
 
   return {
     ...scan,
+    avgRank: normalizedAvgRank,
+    top3Pct,
+    rankedPoints: rankedValues.length,
+    points: normalizedPoints,
     visibilityPct,
     areaDifficulty,
+    totalCompetitorsCount: sortedComps.length,
     competitors,
   };
 }
@@ -937,7 +1159,7 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json({
         success: true,
-        scan: savedGridRecord,
+        scan: enrichGridScan(savedGridRecord, placeId, tenant.brandProfile?.businessName || tenant.name),
         cost: gridResult.cost,
       });
     } catch (error) {
