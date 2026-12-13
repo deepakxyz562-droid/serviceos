@@ -15,6 +15,7 @@ import {
   clearReplyKeepMetaResponseJson,
   mergeReplyIntoResponseJson,
 } from '@/lib/reviews/report-review-shared';
+import { publishMetaReply } from '@/lib/reviews/sync-meta-service';
 
 async function forceRefreshGoogleAccount(account: SocialAccountData): Promise<SocialAccountData | null> {
   if (!account.refreshToken) return null;
@@ -100,11 +101,22 @@ export async function POST(
       return NextResponse.json({ error: 'Sync this review from Google to verify its location before replying.' }, { status: 409 });
     }
     let publishedToGoogle = false;
+    let publishedToMeta = false;
+    let metaReplyId: string | undefined;
+    let metaError: string | null = null;
     let moderationState: string | undefined;
     let policyViolation: string | undefined;
     let googleError: string | null = null;
 
+    let parsedMeta: Record<string, any> = {};
+    try {
+      parsedMeta = review.responseJson ? JSON.parse(review.responseJson) : {};
+    } catch {}
+
     let mapsUrl = review.reviewUrl || review.externalUrl || null;
+    if ((review.source === 'facebook' || review.source === 'instagram') && parsedMeta?.metaPermalink) {
+      mapsUrl = parsedMeta.metaPermalink;
+    }
     const googleAccount = review.googleReviewId ? await prepareGoogleAccount(user.tenantId, reviewLocationId(review.googleReviewId)) : null;
 
     if (googleAccount?.metadata) {
@@ -112,6 +124,24 @@ export async function POST(
       if (meta?.mapsUri && !mapsUrl) {
         mapsUrl = meta.mapsUri;
       }
+    }
+
+    // If review is from Facebook or Instagram with a Meta comment/story target, publish via Meta Graph API
+    if (
+      (review.source === 'facebook' || review.source === 'instagram') &&
+      typeof parsedMeta?.metaReplyTargetId === 'string' &&
+      parsedMeta.metaReplyTargetId.trim()
+    ) {
+      const metaRes = await publishMetaReply({
+        tenantId: user.tenantId,
+        source: review.source,
+        replyTargetId: parsedMeta.metaReplyTargetId.trim(),
+        accountId: typeof parsedMeta.metaAccountId === 'string' ? parsedMeta.metaAccountId : undefined,
+        message: replyText.trim(),
+      });
+      publishedToMeta = metaRes.publishedToMeta;
+      metaReplyId = metaRes.metaReplyId;
+      metaError = metaRes.metaError;
     }
 
     // If review is linked to Google Business, attempt publishing to Google
@@ -172,6 +202,13 @@ export async function POST(
       repliedAt: new Date().toISOString(),
       repliedBy: user.email || user.name || 'Owner',
       publishedToGoogle,
+      ...(review.source === 'facebook' || review.source === 'instagram'
+        ? {
+            publishedToMeta,
+            metaReplyId,
+            metaError,
+          }
+        : {}),
       moderationState,
       policyViolation,
       googleError,
@@ -187,19 +224,36 @@ export async function POST(
       },
     });
 
+    const isMetaSource = review.source === 'facebook' || review.source === 'instagram';
+    const metaLabel = review.source === 'instagram' ? 'Instagram' : 'Facebook';
+    const message = isMetaSource
+      ? publishedToMeta
+        ? `Reply published successfully to ${metaLabel} and saved locally.`
+        : metaError
+          ? `Reply saved locally. (${metaLabel} sync notice: ${metaError})`
+          : `Reply saved locally in BGOS.`
+      : publishedToGoogle
+        ? 'Reply published successfully to Google Business Profile and saved locally.'
+        : googleError
+          ? `Reply saved locally. (Google sync notice: ${googleError})`
+          : moderationState === 'PENDING'
+            ? 'Reply submitted to Google and pending approval. Editing is locked until moderation completes.'
+            : moderationState === 'REJECTED'
+              ? 'Google rejected this reply. Review the policy feedback before editing.'
+              : 'Reply saved; Google publication has not been confirmed.';
+
     return NextResponse.json({
       success: true,
       review: updatedReview,
       publishedToGoogle,
+      publishedToMeta,
+      metaReplyId,
+      metaError,
       moderationState,
       policyViolation,
       googleError,
       mapsUrl,
-      message: publishedToGoogle
-        ? 'Reply published successfully to Google Business Profile and saved locally.'
-        : googleError
-          ? `Reply saved locally. (Google sync notice: ${googleError})`
-          : moderationState === 'PENDING' ? 'Reply submitted to Google and pending approval. Editing is locked until moderation completes.' : moderationState === 'REJECTED' ? 'Google rejected this reply. Review the policy feedback before editing.' : 'Reply saved; Google publication has not been confirmed.',
+      message,
     });
   } catch (error: unknown) {
     console.error('Error posting review reply:', error);

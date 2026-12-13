@@ -25,7 +25,7 @@ export interface SocialConnectOutcome {
  */
 export async function connectSocialPlatform(
   platform: SocialConnectPlatform,
-  options?: { returnView?: string; oauthPath?: string; next?: string },
+  options?: { returnView?: string; oauthPath?: string; next?: string; reputationScopes?: boolean },
 ): Promise<SocialConnectOutcome> {
   const ticket = await getMobileHandoffTicket();
   if (platform === 'whatsapp' && !ticket) {
@@ -49,7 +49,8 @@ export async function connectSocialPlatform(
           `&redirectUri=${encodeURIComponent(returnUrl)}` +
           `&originHost=${encodeURIComponent(WEB_URL)}` +
           authQuery
-        : `${WEB_URL}${basePath}?product=bgos&originHost=${encodeURIComponent(WEB_URL)}` +
+        : `${WEB_URL}${basePath}${basePath.includes('?') ? '&' : '?'}product=bgos&originHost=${encodeURIComponent(WEB_URL)}` +
+          `${options?.reputationScopes ? '&reputationScopes=1' : ''}` +
           `&returnUrl=${encodeURIComponent(returnUrl)}` +
           authQuery;
 

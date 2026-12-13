@@ -210,7 +210,24 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
     searchParams.get('returnUrl') ||
     (queryOrigin?.startsWith('bgos://') ? queryOrigin : undefined);
 
-  // ── 4. Build state (CSRF + tenant/user context) ────────────────────────
+  // ── 4. Build state + scopes (CSRF + tenant/user context) ───────────────
+  const includeReputationScopes =
+    searchParams.get('reputationScopes') === '1' ||
+    process.env.META_REPUTATION_SCOPES_ENABLED === 'true';
+
+  const FB_BASE_SCOPES = 'pages_manage_posts,pages_read_engagement,pages_show_list';
+  const rawScopes = cred?.scopes && cred.scopes.trim().length > 0 ? cred.scopes : FB_BASE_SCOPES;
+  const baseScopesList = rawScopes
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s && s !== 'instagram_content_publish' && (includeReputationScopes || s !== 'pages_read_user_content'));
+  if (includeReputationScopes) {
+    for (const extra of ['pages_read_user_content', 'pages_manage_engagement']) {
+      if (!baseScopesList.includes(extra)) baseScopesList.push(extra);
+    }
+  }
+  const scopes = baseScopesList.join(',') || FB_BASE_SCOPES;
+
   const csrf = randomBytes(32).toString('hex');
   const expires = Date.now() + 10 * 60 * 1000; // 10 min
   const state = Buffer.from(
@@ -221,24 +238,15 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
       expires,
       flow: 'publishing',
       platform: 'facebook',
+      scopes,
+      reputationScopes: includeReputationScopes,
       returnUrl,
       redirectUri: callbackUrl,
     }),
   ).toString('base64url');
 
-  // ── 5. Build Facebook consent URL (Graph API v18.0) ────────────────────
-  const FB_SCOPES =
-    'pages_manage_posts,pages_read_engagement,pages_show_list';
-  // Canonical FB publishing scopes. Filter out any deprecated/cross-platform scopes
-  // (like pages_read_user_content or instagram_content_publish) that may be stored in DB.
-  const rawScopes = cred?.scopes && cred.scopes.trim().length > 0 ? cred.scopes : FB_SCOPES;
-  const scopes = rawScopes
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => s && s !== 'pages_read_user_content' && s !== 'instagram_content_publish')
-    .join(',') || FB_SCOPES;
-
-  const authUrl = new URL('https://www.facebook.com/v18.0/dialog/oauth');
+  // ── 5. Build Facebook consent URL (Graph API v21.0) ────────────────────
+  const authUrl = new URL('https://www.facebook.com/v21.0/dialog/oauth');
   authUrl.searchParams.set('client_id', clientId);
   authUrl.searchParams.set('redirect_uri', callbackUrl);
   authUrl.searchParams.set('response_type', 'code');

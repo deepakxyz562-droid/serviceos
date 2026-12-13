@@ -74,6 +74,8 @@ export async function GET(request: NextRequest) {
     expires?: number;
     flow?: string;
     platform?: string;
+    scopes?: string;
+    reputationScopes?: boolean;
     // Legacy DM connect route uses { provider, ts } instead of { flow, expires }.
     provider?: string;
     ts?: number;
@@ -409,6 +411,11 @@ export async function GET(request: NextRequest) {
   const createdAccounts: Array<{ igBusinessId: string; username: string | null }> = [];
   let firstError: string | null = null;
 
+  const resolvedScopes =
+    (typeof state.scopes === 'string' && state.scopes.trim()) ||
+    cred.scopes ||
+    'instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement';
+
   for (const ig of igProfiles) {
     try {
       await upsertIgAccount({
@@ -418,8 +425,19 @@ export async function GET(request: NextRequest) {
         username: ig.username,
         pageId: ig.pageId,
         pageAccessToken: ig.pageAccessToken,
-        scopes: cred.scopes || '',
+        scopes: resolvedScopes,
       });
+      if (state.reputationScopes || /instagram_manage_comments/.test(resolvedScopes)) {
+        try {
+          const subBody = new URLSearchParams();
+          subBody.set('subscribed_fields', 'comments,messages');
+          subBody.set('access_token', ig.pageAccessToken);
+          await fetch(`https://graph.facebook.com/v21.0/${ig.pageId}/subscribed_apps`, {
+            method: 'POST',
+            body: subBody,
+          });
+        } catch {}
+      }
       createdAccounts.push({
         igBusinessId: ig.igBusinessId,
         username: ig.username,

@@ -62,7 +62,10 @@ interface ParsedReply {
   repliedBy?: string;
   moderationState?: string;
   publishedToGoogle?: boolean;
+  publishedToMeta?: boolean;
+  metaReplyTargetId?: string | null;
   googleError?: string | null;
+  metaError?: string | null;
   mapsUrl?: string | null;
   keywords?: KeywordUsage[];
 }
@@ -92,8 +95,12 @@ function parseReply(review: Review): ParsedReply | null {
         repliedAt: parsed.repliedAt,
         repliedBy: parsed.repliedBy || 'Owner',
         publishedToGoogle: Boolean(parsed.publishedToGoogle),
+        publishedToMeta: Boolean(parsed.publishedToMeta),
+        metaReplyTargetId:
+          typeof parsed.metaReplyTargetId === 'string' ? parsed.metaReplyTargetId : null,
         moderationState: parsed.moderationState,
         googleError: parsed.googleError || null,
+        metaError: parsed.metaError || null,
         mapsUrl: parsed.mapsUrl || null,
         keywords: Array.isArray(parsed.keywords) && parsed.keywords.length > 0
           ? parsed.keywords
@@ -173,14 +180,15 @@ function GradientOutlineReplyButton({
 export default function ReviewRepliesScreen() {
   const router = useRouter();
   const [filter, setFilter] = useState<ReviewFilter>('needs_reply');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'google' | 'facebook' | 'instagram'>('all');
   const [displayLimit, setDisplayLimit] = useState(25);
   const [settingsOpen,setSettingsOpen] = useState(false);
   const [tutorialVideoOpen, setTutorialVideoOpen] = useState(false);
   const [tutorialVideoId, setTutorialVideoId] = useState<TutorialVideoId>('reviews_trust');
   const pendingCount = useResource<{total:number}>(pendingCountPath,0,false);
   const [pendingPage,setPendingPage] = useState(1);
-  const pendingFeed = useResource<ReviewsResponse>(`/api/reviews?source=google&needsReply=true&limit=250&page=${pendingPage}`,0,filter==='needs_reply');
-  const reviews = useResource<ReviewsResponse>('/api/reviews?source=google&limit=50');
+  const pendingFeed = useResource<ReviewsResponse>(`/api/reviews?needsReply=true&limit=250&page=${pendingPage}`,0,filter==='needs_reply');
+  const reviews = useResource<ReviewsResponse>('/api/reviews?limit=100');
   const gbpPlace = useResource<GbpPlaceResult>('/api/gbp/place');
   const discover = useResource<DiscoverResponse>('/api/gbp/accounts/discover');
   const autoReplyConfig = useResource<{
@@ -275,21 +283,29 @@ export default function ReviewRepliesScreen() {
     const rep = parseReply(r);
     if (!rep || !rep.text?.trim()) return false;
     const isGoogle = Boolean(r.googleReviewId || r.source === 'google');
-    return isGoogle ? rep.publishedToGoogle === true : true;
+    if (isGoogle) return rep.publishedToGoogle === true;
+    const isMeta = r.source === 'facebook' || r.source === 'instagram';
+    if (isMeta && rep.metaReplyTargetId) return rep.publishedToMeta === true;
+    return true;
   }, []);
 
   const isSyncFailed = useCallback((r: Review) => {
     const rep = parseReply(r);
     if (!rep || !rep.text?.trim()) return false;
     const isGoogle = Boolean(r.googleReviewId || r.source === 'google');
-    return isGoogle && rep.publishedToGoogle !== true;
+    if (isGoogle) return rep.publishedToGoogle !== true;
+    const isMeta = r.source === 'facebook' || r.source === 'instagram';
+    return isMeta && Boolean(rep.metaReplyTargetId) && rep.publishedToMeta !== true;
   }, []);
 
   const isPending = useCallback((r: Review) => {
     const rep = parseReply(r);
     if (!rep || !rep.text?.trim()) return true;
     const isGoogle = Boolean(r.googleReviewId || r.source === 'google');
-    return isGoogle ? rep.publishedToGoogle !== true : false;
+    if (isGoogle) return rep.publishedToGoogle !== true;
+    const isMeta = r.source === 'facebook' || r.source === 'instagram';
+    if (isMeta && rep.metaReplyTargetId) return rep.publishedToMeta !== true;
+    return false;
   }, []);
 
   const pending = useMemo(() => all.filter(isPending), [all, isPending]);
@@ -365,14 +381,23 @@ export default function ReviewRepliesScreen() {
   const critical = useMemo(() => all.filter((r) => Math.round(r.rating || 5) <= 2), [all]);
 
   const shown = useMemo(() => {
-    if (filter === 'needs_reply') return (pendingFeed.data?.reviews || []).filter(isPending);
-    if (filter === '5star') return fiveStars;
-    if (filter === '4star') return fourStars;
-    if (filter === '3star') return threeStars;
-    if (filter === 'critical') return critical;
-    if (filter === 'replied') return replied;
-    return all;
-  }, [pendingFeed.data,isPending,all, filter, fiveStars, fourStars, threeStars, critical, replied]);
+    const base =
+      filter === 'needs_reply'
+        ? (pendingFeed.data?.reviews || []).filter(isPending)
+        : filter === '5star'
+          ? fiveStars
+          : filter === '4star'
+            ? fourStars
+            : filter === '3star'
+              ? threeStars
+              : filter === 'critical'
+                ? critical
+                : filter === 'replied'
+                  ? replied
+                  : all;
+    if (sourceFilter === 'all') return base;
+    return base.filter((r) => (r.source || (r.googleReviewId ? 'google' : 'internal')) === sourceFilter);
+  }, [pendingFeed.data, isPending, all, filter, sourceFilter, fiveStars, fourStars, threeStars, critical, replied]);
 
   const visibleReviews = useMemo(() => shown.slice(0, displayLimit), [shown, displayLimit]);
 
@@ -499,6 +524,8 @@ export default function ReviewRepliesScreen() {
   }
 
   const [syncBusy, setSyncBusy] = useState(false);
+  const [metaSyncBusy, setMetaSyncBusy] = useState(false);
+  const [metaMissingScopes, setMetaMissingScopes] = useState<string[]>([]);
   const autoSyncedAtRef = useRef<Record<string, number>>({});
   const SYNC_COOLDOWN_MS = 60_000;
 
@@ -576,6 +603,48 @@ export default function ReviewRepliesScreen() {
     },
     [syncBusy, profileSyncKey, all.length, reviews, pendingFeed, pendingCount, gbpPlace],
   );
+
+  const handleSyncMeta = useCallback(async () => {
+    if (metaSyncBusy) return;
+    setMetaSyncBusy(true);
+    setLocalError(null);
+    try {
+      const res = await apiRequest<{
+        success: boolean;
+        totalFetched: number;
+        newReviewsCount: number;
+        missingScopes?: string[];
+        message: string;
+      }>('/api/reviews/sync-meta', {
+        method: 'POST',
+        timeoutMs: 90_000,
+      });
+      const missing = Array.isArray(res.missingScopes) ? res.missingScopes : [];
+      setMetaMissingScopes(missing);
+      setNotice(res.message || `Synced ${res.totalFetched || 0} Meta items.`);
+      if (missing.length > 0) {
+        Alert.alert(
+          'Meta Permissions Needed',
+          `${res.message}\n\nTo enable full Facebook Reviews & Instagram Comments replies, reconnect Facebook/Instagram with permissions: ${missing.join(', ')}.`,
+          [
+            { text: 'OK', style: 'cancel' },
+            { text: 'Open Connections', onPress: () => router.push('/integrations') },
+          ],
+        );
+      } else {
+        Alert.alert('Facebook & Instagram Sync', res.message || 'Meta reviews & comments synced!');
+      }
+      await Promise.all([reviews.refresh(), pendingFeed.refresh(), pendingCount.refresh()]);
+    } catch (err: unknown) {
+      const msg = (err as Error).message || 'Connect a Facebook Page or Instagram Business account first.';
+      Alert.alert('Meta Sync', msg, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Connect FB / IG', onPress: () => router.push('/integrations') },
+      ]);
+    } finally {
+      setMetaSyncBusy(false);
+    }
+  }, [metaSyncBusy, pendingCount, pendingFeed, reviews, router]);
 
   useEffect(() => {
     if (
@@ -2024,6 +2093,34 @@ export default function ReviewRepliesScreen() {
                   </>
                 )}
               </Pressable>
+
+              <Pressable
+                disabled={metaSyncBusy}
+                onPress={() => void handleSyncMeta()}
+                style={({ pressed }) => ({
+                  backgroundColor: '#EFF6FF',
+                  borderWidth: 1,
+                  borderColor: '#BFDBFE',
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  opacity: metaSyncBusy ? 0.6 : pressed ? 0.85 : 1,
+                })}
+              >
+                {metaSyncBusy ? (
+                  <ActivityIndicator size="small" color="#1D4ED8" />
+                ) : (
+                  <>
+                    <MaterialIcons name="public" size={13} color="#1D4ED8" />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#1D4ED8' }}>
+                      Sync FB & IG
+                    </Text>
+                  </>
+                )}
+              </Pressable>
             </View>
           </View>
         </View>
@@ -2195,6 +2292,77 @@ export default function ReviewRepliesScreen() {
           </View>
         )}
 
+        {/* ── CHANNEL SOURCE FILTER PILLS: All | Google | Facebook | Instagram ── */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 8 }}
+        >
+          {(
+            [
+              { id: 'all', label: 'All Channels' },
+              { id: 'google', label: 'Google' },
+              { id: 'facebook', label: 'Facebook' },
+              { id: 'instagram', label: 'Instagram' },
+            ] as const
+          ).map((ch) => (
+            <Pressable
+              key={ch.id}
+              onPress={() => setSourceFilter(ch.id)}
+              style={{
+                backgroundColor: sourceFilter === ch.id ? '#1E293B' : '#FFFFFF',
+                borderWidth: 1,
+                borderColor: sourceFilter === ch.id ? '#1E293B' : '#E2E8F0',
+                paddingHorizontal: 11,
+                paddingVertical: 5,
+                borderRadius: 16,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: '700',
+                  color: sourceFilter === ch.id ? '#FFFFFF' : '#475569',
+                }}
+              >
+                {ch.label}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+
+        {metaMissingScopes.length > 0 ? (
+          <View
+            style={{
+              backgroundColor: '#FFFBEB',
+              borderWidth: 1,
+              borderColor: '#FDE68A',
+              borderRadius: 12,
+              padding: 10,
+              marginBottom: 8,
+              gap: 6,
+            }}
+          >
+            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#92400E' }}>
+              Meta scopes needed: {metaMissingScopes.join(', ')}
+            </Text>
+            <Pressable
+              onPress={() => router.push('/integrations')}
+              style={{
+                alignSelf: 'flex-start',
+                backgroundColor: '#1D4ED8',
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 8,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                Reconnect Facebook / Instagram
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* ── REVIEW LIST ── */}
         {(filter==='needs_reply'?pendingFeed.loading:reviews.loading) ? (
           <Loading />
@@ -2271,17 +2439,40 @@ export default function ReviewRepliesScreen() {
                     </View>
 
                     <View style={{ flex: 1 }}>
-                      <Text
-                        style={{
-                          fontSize: 15,
-                          fontWeight: '800',
-                          color: '#0F172A',
-                          textDecorationLine: 'underline',
-                        }}
-                        numberOfLines={1}
-                      >
-                        {author}
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text
+                          style={{
+                            fontSize: 15,
+                            fontWeight: '800',
+                            color: '#0F172A',
+                            textDecorationLine: 'underline',
+                            flexShrink: 1,
+                          }}
+                          numberOfLines={1}
+                        >
+                          {author}
+                        </Text>
+                        {review.source === 'facebook' || review.source === 'instagram' ? (
+                          <View
+                            style={{
+                              backgroundColor: review.source === 'facebook' ? '#EFF6FF' : '#FDF2F8',
+                              paddingHorizontal: 6,
+                              paddingVertical: 2,
+                              borderRadius: 6,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 9.5,
+                                fontWeight: '800',
+                                color: review.source === 'facebook' ? '#1D4ED8' : '#BE185D',
+                              }}
+                            >
+                              {review.source === 'facebook' ? 'FACEBOOK' : 'INSTAGRAM'}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
                       {/* Orange Stars row */}
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 4 }}>
                         {[1, 2, 3, 4, 5].map((star) => (
@@ -2410,7 +2601,17 @@ export default function ReviewRepliesScreen() {
                               {reply.repliedAt ? `Replied ${relativeDate(reply.repliedAt) || 'recently'}` : 'Replied'}
                             </Text>
                             <Text style={{ fontSize: 10, color: '#CBD5E1' }}>•</Text>
-                            {reply.publishedToGoogle ? (
+                            {review.source === 'facebook' || review.source === 'instagram' ? (
+                              reply.publishedToMeta ? (
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>
+                                  🟢 Live on {review.source === 'instagram' ? 'Instagram' : 'Facebook'}
+                                </Text>
+                              ) : (
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#D97706' }}>
+                                  {reply.metaReplyTargetId ? 'Saved · Not synced to Meta' : 'Saved in BGOS'}
+                                </Text>
+                              )
+                            ) : reply.publishedToGoogle ? (
                               <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>
                                 🟢 Live on Google
                               </Text>

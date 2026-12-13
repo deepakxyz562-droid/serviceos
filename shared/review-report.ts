@@ -233,6 +233,19 @@ export function clearReplyKeepMetaResponseJson(existingResponseJson: unknown): s
   if (obj.flagReport && typeof obj.flagReport === 'object' && !Array.isArray(obj.flagReport)) {
     preserved.flagReport = obj.flagReport;
   }
+  for (const metaKey of [
+    'metaExternalId',
+    'metaKind',
+    'metaSource',
+    'metaReplyTargetId',
+    'metaAccountId',
+    'metaPermalink',
+    'metaCreateTime',
+  ]) {
+    if (obj[metaKey] !== undefined) {
+      preserved[metaKey] = obj[metaKey];
+    }
+  }
   return Object.keys(preserved).length > 0 ? JSON.stringify(preserved) : '{}';
 }
 

@@ -204,7 +204,15 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
     searchParams.get('returnUrl') ||
     (queryOrigin?.startsWith('bgos://') ? queryOrigin : undefined);
 
-  // ── 4. Build state (CSRF + tenant/user context) ────────────────────────
+  // ── 4. Build state + scopes (CSRF + tenant/user context) ───────────────
+  const includeReputationScopes =
+    searchParams.get('reputationScopes') === '1' ||
+    process.env.META_REPUTATION_SCOPES_ENABLED === 'true';
+
+  const IG_SCOPES = includeReputationScopes
+    ? 'instagram_basic,instagram_content_publish,instagram_manage_comments,pages_show_list,pages_read_engagement'
+    : 'instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement';
+
   const csrf = randomBytes(32).toString('hex');
   const expires = Date.now() + 10 * 60 * 1000; // 10 min
   const state = Buffer.from(
@@ -215,19 +223,15 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
       expires,
       flow: 'publishing',
       platform: 'instagram',
+      scopes: IG_SCOPES,
+      reputationScopes: includeReputationScopes,
       returnUrl,
       redirectUri: callbackUrl,
     }),
   ).toString('base64url');
 
-  // ── 5. Build Meta consent URL (Graph API v18.0) ────────────────────────
-  // IG publishing scopes per task spec.
-  const IG_SCOPES =
-    'instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement';
-  // We do NOT use the scopes from the credential here — the credential's
-  // scopes field may have been set for the legacy DM flow (different
-  // scopes). The IG publishing scopes are fixed by the spec.
-  const authUrl = new URL('https://www.facebook.com/v18.0/dialog/oauth');
+  // ── 5. Build Meta consent URL (Graph API v21.0) ────────────────────────
+  const authUrl = new URL('https://www.facebook.com/v21.0/dialog/oauth');
   authUrl.searchParams.set('client_id', clientId);
   authUrl.searchParams.set('redirect_uri', callbackUrl);
   authUrl.searchParams.set('response_type', 'code');

@@ -30,24 +30,28 @@ if [ ! -d "$SRC" ]; then
   exit 1
 fi
 
-if [ ! -d "$DST" ]; then
-  echo "  creating $DST"
-  mkdir -p "$DST"
-fi
+if [ "${SKIP_STANDALONE_PUBLIC_SYNC:-0}" != "1" ]; then
+  if [ ! -d "$DST" ]; then
+    echo "  creating $DST"
+    mkdir -p "$DST"
+  fi
 
-echo "Syncing public/ → standalone/public/ ..."
+  echo "Syncing public/ → standalone/public/ ..."
 
-# rsync preserves mtimes and deletes stale files; fall back to cp -r.
-if command -v rsync >/dev/null 2>&1; then
-  rsync -a --delete "$SRC/" "$DST/"
+  # rsync preserves mtimes and deletes stale files; fall back to cp -r.
+  if command -v rsync >/dev/null 2>&1; then
+    rsync -a --delete "$SRC/" "$DST/"
+  else
+    cp -r "$SRC/." "$DST/"
+  fi
+
+  echo "✓ standalone/public/ is now in sync with public/"
 else
-  cp -r "$SRC/." "$DST/"
+  echo "Skipping duplicate standalone/public copy (Docker copies public/ directly)."
 fi
-
-echo "✓ standalone/public/ is now in sync with public/"
 
 # Sanity check: every icon referenced by manifest.json must exist on disk.
-MANIFEST="$DST/manifest.json"
+MANIFEST="$SRC/manifest.json"
 if [ -f "$MANIFEST" ]; then
   echo ""
   echo "Verifying manifest icon references..."
@@ -57,8 +61,8 @@ if [ -f "$MANIFEST" ]; then
     case "$src" in
       /*)
         rel="${src#/}"
-        if [ ! -f "$DST/$rel" ]; then
-          echo "  ✗ MISSING: $src  (file not found in standalone/public/)"
+        if [ ! -f "$SRC/$rel" ]; then
+          echo "  ✗ MISSING: $src  (file not found in public/)"
           MISSING=$((MISSING + 1))
         else
           echo "  ✓ $src"
@@ -68,7 +72,7 @@ if [ -f "$MANIFEST" ]; then
   done
   if [ "$MISSING" -gt 0 ]; then
     echo ""
-    echo "✗ $MISSING manifest-referenced asset(s) missing from standalone/public/!" >&2
+    echo "✗ $MISSING manifest-referenced asset(s) missing from public/!" >&2
     exit 1
   fi
   echo "✓ All manifest-referenced assets present."

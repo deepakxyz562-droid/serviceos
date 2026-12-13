@@ -9,6 +9,7 @@ import {
   resolveReviewBusinessContext,
 } from '@/lib/reviews/generate-reply';
 import { mergeReplyIntoResponseJson } from '@/lib/reviews/report-review-shared';
+import { publishMetaReply } from '@/lib/reviews/sync-meta-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -228,7 +229,12 @@ export async function POST(request: NextRequest) {
     const reviewSeoKeywords = reviewCtx.seoKeywords;
 
     let processedCount = 0;
-    const processedReviews: Array<{ id: string; replyText: string; publishedToGoogle: boolean }> = [];
+    const processedReviews: Array<{
+      id: string;
+      replyText: string;
+      publishedToGoogle: boolean;
+      publishedToMeta?: boolean;
+    }> = [];
 
     const processReview = async (review: (typeof toReply)[0]) => {
       try {
@@ -257,10 +263,21 @@ export async function POST(request: NextRequest) {
         });
         const replyText = generated.replyText;
 
+        let parsedMeta: Record<string, any> = {};
+        try {
+          parsedMeta =
+            typeof review.responseJson === 'string'
+              ? JSON.parse(review.responseJson || '{}')
+              : (review.responseJson || {});
+        } catch {}
+
         let publishedToGoogle = false;
+        let publishedToMeta = false;
+        let metaReplyId: string | undefined;
+        let metaError: string | null = null;
         let moderationState: string | undefined;
         let googleError: string | null = null;
-        let mapsUrl = review.reviewUrl || (review as any).externalUrl || null;
+        let mapsUrl = review.reviewUrl || (review as any).externalUrl || parsedMeta?.metaPermalink || null;
         if (googleAccount?.metadata) {
           const meta = googleAccount.metadata as Record<string, any>;
           if (meta?.mapsUri && !mapsUrl) {
@@ -268,7 +285,22 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        if (googleAccount && review.googleReviewId) {
+        if (
+          (review.source === 'facebook' || review.source === 'instagram') &&
+          typeof parsedMeta?.metaReplyTargetId === 'string' &&
+          parsedMeta.metaReplyTargetId.trim()
+        ) {
+          const metaRes = await publishMetaReply({
+            tenantId: user.tenantId!,
+            source: review.source,
+            replyTargetId: parsedMeta.metaReplyTargetId.trim(),
+            accountId: typeof parsedMeta.metaAccountId === 'string' ? parsedMeta.metaAccountId : undefined,
+            message: replyText,
+          });
+          publishedToMeta = metaRes.publishedToMeta;
+          metaReplyId = metaRes.metaReplyId;
+          metaError = metaRes.metaError;
+        } else if (googleAccount && review.googleReviewId) {
           try {
             const result = await replyToGoogleBusinessReview(googleAccount, review.googleReviewId, replyText);
             moderationState = result.reviewReplyState;
@@ -278,7 +310,7 @@ export async function POST(request: NextRequest) {
             console.warn(`[reviews/auto-reply] Direct Google sync failed for review ${review.id}:`, msg);
             googleError = msg;
           }
-        } else if (!googleAccount) {
+        } else if (!googleAccount && review.source === 'google') {
           googleError = 'Google Business Profile account not linked';
         }
 
@@ -287,6 +319,13 @@ export async function POST(request: NextRequest) {
           repliedAt: new Date().toISOString(),
           repliedBy: 'BGOS AI Reputation Agent',
           publishedToGoogle,
+          ...(review.source === 'facebook' || review.source === 'instagram'
+            ? {
+                publishedToMeta,
+                metaReplyId,
+                metaError,
+              }
+            : {}),
           moderationState,
           googleError,
           mapsUrl,
@@ -297,7 +336,7 @@ export async function POST(request: NextRequest) {
           where: { id: review.id },
           data: {
             responseJson: mergeReplyIntoResponseJson(review.responseJson, replyPayload),
-            status: googleReplyState(moderationState).status,
+            status: review.googleReviewId ? googleReplyState(moderationState).status : 'published',
           },
         });
 
@@ -305,6 +344,7 @@ export async function POST(request: NextRequest) {
           id: review.id,
           replyText,
           publishedToGoogle,
+          publishedToMeta,
         };
       } catch (itemErr) {
         console.error(`[reviews/auto-reply] Error processing review ${review.id}:`, itemErr);
@@ -335,7 +375,9 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const publishedCount = processedReviews.filter((r) => r.publishedToGoogle).length;
+    const publishedCount = processedReviews.filter(
+      (r) => r.publishedToGoogle || r.publishedToMeta,
+    ).length;
     const localCount = processedReviews.length - publishedCount;
 
     let responseMessage: string;

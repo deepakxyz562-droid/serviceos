@@ -382,6 +382,153 @@ const instagramAdapter: PlatformAdapter = {
   },
 };
 
+// ─── Reputation & Comment Management Helpers ──────────────────────────────────
+
+const GRAPH_REPUTATION_BASE = 'https://graph.facebook.com/v21.0';
+
+export interface InstagramCommentItem {
+  externalId: string;
+  commentId: string;
+  mediaId: string;
+  mediaCaption?: string;
+  permalink?: string | null;
+  authorUsername: string;
+  comment: string;
+  createdTime?: string;
+  existingReplyText?: string | null;
+  existingReplyTime?: string | null;
+}
+
+function detectInstagramPermissionGap(errMsg: string): string | undefined {
+  if (/instagram_manage_comments/i.test(errMsg)) return 'instagram_manage_comments';
+  if (/instagram_basic/i.test(errMsg)) return 'instagram_basic';
+  if (/\(code (10|200|190)\)|permission|authorized|capability/i.test(errMsg)) {
+    return 'instagram_manage_comments';
+  }
+  return undefined;
+}
+
+/**
+ * Fetch recent comments on Instagram Business media posts/Reels.
+ * Requires `instagram_basic` + `instagram_manage_comments`.
+ */
+export async function fetchInstagramComments(
+  account: SocialAccountData,
+): Promise<{ items: InstagramCommentItem[]; missingPermission?: string; error?: string }> {
+  const igBusinessId = getIgBusinessId(account);
+  if (!igBusinessId || !account.accessToken) {
+    return { items: [], error: 'Missing Instagram Business Account ID or access token' };
+  }
+
+  const igHandle = (account.accountName || '').replace(/^@/, '').trim().toLowerCase();
+  const url = new URL(`${GRAPH_REPUTATION_BASE}/${igBusinessId}/media`);
+  url.searchParams.set(
+    'fields',
+    'id,caption,permalink,timestamp,comments.limit(25){id,text,username,timestamp,replies{id,text,username,timestamp}}',
+  );
+  url.searchParams.set('limit', '15');
+  url.searchParams.set('access_token', account.accessToken);
+
+  try {
+    const res = await graphFetch<{
+      data?: Array<{
+        id?: string;
+        caption?: string;
+        permalink?: string;
+        comments?: {
+          data?: Array<{
+            id?: string;
+            text?: string;
+            username?: string;
+            timestamp?: string;
+            replies?: {
+              data?: Array<{
+                id?: string;
+                text?: string;
+                username?: string;
+                timestamp?: string;
+              }>;
+            };
+          }>;
+        };
+      }>;
+    }>(url.toString());
+
+    const items: InstagramCommentItem[] = [];
+    for (const media of res.data || []) {
+      const mediaId = media.id || '';
+      const comments = media.comments?.data || [];
+      for (const c of comments) {
+        if (!c.id || !c.text?.trim()) continue;
+        const username = (c.username || '').trim();
+        // Skip comments left by the business account itself
+        if (igHandle && username.toLowerCase() === igHandle) continue;
+
+        const replies = c.replies?.data || [];
+        const businessReply =
+          (igHandle
+            ? replies.find((r) => (r.username || '').trim().toLowerCase() === igHandle && r.text?.trim())
+            : undefined) || replies[0];
+
+        items.push({
+          externalId: `ig_comment:${c.id}`,
+          commentId: c.id,
+          mediaId,
+          mediaCaption: media.caption?.trim(),
+          permalink: media.permalink || null,
+          authorUsername: username || 'Instagram User',
+          comment: c.text.trim(),
+          createdTime: c.timestamp,
+          existingReplyText: businessReply?.text?.trim() || null,
+          existingReplyTime: businessReply?.timestamp || null,
+        });
+      }
+    }
+
+    return { items };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      items: [],
+      missingPermission: detectInstagramPermissionGap(msg),
+      error: msg,
+    };
+  }
+}
+
+/**
+ * Reply to an Instagram comment (`POST /{commentId}/replies`).
+ * Requires `instagram_manage_comments`.
+ */
+export async function replyToInstagramComment(
+  account: SocialAccountData,
+  commentId: string,
+  message: string,
+): Promise<{ id: string }> {
+  if (!account.accessToken) {
+    throw new Error('[instagram adapter] Cannot reply: missing access token');
+  }
+  const cleanId = commentId.trim();
+  const cleanMessage = message.trim();
+  if (!cleanId || !cleanMessage) {
+    throw new Error('[instagram adapter] Cannot reply: comment ID and message are required');
+  }
+
+  const body = new URLSearchParams();
+  body.set('message', cleanMessage);
+  body.set('access_token', account.accessToken);
+
+  const res = await graphFetch<{ id?: string }>(
+    `${GRAPH_REPUTATION_BASE}/${encodeURIComponent(cleanId)}/replies`,
+    {
+      method: 'POST',
+      body,
+    },
+  );
+
+  return { id: res.id || '' };
+}
+
 // ─── Register ──────────────────────────────────────────────────────────────
 
 registerAdapter(instagramAdapter);

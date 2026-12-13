@@ -4,6 +4,12 @@ import { db } from '@/lib/db';
 import { callAI, type ChatMessage } from '@/lib/ai-client';
 import { decryptToken } from '@/lib/social/crypto';
 import { resolveAllowedWebhookVerifyTokens } from '@/lib/whatsapp-config';
+import {
+  inferCommentRating,
+  upsertMetaReviewCandidate,
+} from '@/lib/reviews/sync-meta-service';
+import { generateReviewReplyDraft } from '@/lib/reviews/generate-reply';
+import { mergeReplyIntoResponseJson } from '@/lib/reviews/report-review-shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -265,86 +271,180 @@ async function processMessagingEvent(platform: string, event: any) {
 
 async function processCommentChangeEvent(platform: string, entryId: string, change: any) {
   const field = change?.field;
-  if (field !== 'comments' && field !== 'feed') return;
+  if (field !== 'comments' && field !== 'feed' && field !== 'ratings') return;
   const val = change?.value;
   if (!val) return;
 
-  const commentId = val.id || val.comment_id;
-  const commentText = (val.text || val.message || '').trim();
-  const fromUser = val.from;
+  const isIg = platform === 'instagram';
+  const commentId = val.id || val.comment_id || val.open_graph_story_id;
+  const commentText = (val.text || val.message || val.review_text || '').trim();
+  const fromUser = val.from || val.reviewer;
   const fromId = fromUser?.id;
   const fromName = fromUser?.name || fromUser?.username || 'there';
 
-  if (!commentId || !commentText || !fromId) return;
-
-  // Do not reply to the business page/account itself
-  if (fromId === entryId) return;
+  if (!commentId || !commentText) return;
+  if (fromId && fromId === entryId) return;
 
   const socialAccount = await db.socialAccount.findFirst({
     where: {
-      platform: platform === 'instagram' ? 'instagram' : 'facebook',
+      platform: isIg ? 'instagram' : 'facebook',
       accountId: entryId,
       isActive: true,
     },
-    select: { id: true, tenantId: true, accessToken: true },
+    select: { id: true, tenantId: true, accountId: true, accessToken: true },
   }).catch(() => null);
 
   if (!socialAccount) return;
 
   const accessToken = socialAccount.accessToken ? decryptToken(socialAccount.accessToken) : null;
+
+  const tenant = await db.tenant.findUnique({
+    where: { id: socialAccount.tenantId },
+    select: { name: true, slug: true, website: true, settingsJson: true },
+  }).catch(() => null);
+
+  const businessName = tenant?.name || 'our team';
+  let settings: Record<string, any> = {};
+  try {
+    settings = tenant?.settingsJson ? JSON.parse(tenant.settingsJson) : {};
+  } catch {}
+
+  const autoReplyReviews = settings.autoReplyReviews || {};
+  const autoReplyEnabled = Boolean(autoReplyReviews.enabled);
+  const autoPublish = autoReplyReviews.autoPublish !== false;
+  const minRating = typeof autoReplyReviews.minRating === 'number' ? autoReplyReviews.minRating : 4;
+  const replyLanguage = settings.replySettings?.replyLanguage || 'English';
+
+  const isRatingEvent = field === 'ratings';
+  const inferredRating = isRatingEvent
+    ? val.recommendation_type === 'negative'
+      ? 1
+      : typeof val.rating === 'number' && val.rating >= 1 && val.rating <= 5
+        ? Math.round(val.rating)
+        : 5
+    : inferCommentRating(commentText);
+
+  const source: 'facebook' | 'instagram' = isIg ? 'instagram' : 'facebook';
+  const externalId = isRatingEvent
+    ? `fb_rating:${entryId}:${commentId}`
+    : isIg
+      ? `ig_comment:${commentId}`
+      : `fb_comment:${commentId}`;
+
+  const upserted = await upsertMetaReviewCandidate(socialAccount.tenantId, {
+    externalId,
+    source,
+    metaKind: isRatingEvent ? 'facebook_rating' : isIg ? 'instagram_comment' : 'facebook_comment',
+    authorName: fromName,
+    rating: inferredRating,
+    comment: commentText,
+    createdTime: new Date().toISOString(),
+    replyTargetId: String(commentId),
+    accountId: socialAccount.accountId,
+    permalink: val.permalink_url || null,
+  }).catch(() => null);
+
   if (!accessToken) return;
 
   // High-intent conversion keywords: price, how much, cost, quote, book, available, link, info, details
   const triggers = ['price', 'how much', 'cost', 'quote', 'book', 'available', 'link', 'info', 'service', 'details', 'dm'];
   const lower = commentText.toLowerCase();
-  const hasTrigger = triggers.some((t) => lower.includes(t));
+  const hasTrigger = !isRatingEvent && triggers.some((t) => lower.includes(t));
 
-  const tenant = await db.tenant.findUnique({
-    where: { id: socialAccount.tenantId },
-    select: { name: true, settingsJson: true },
-  }).catch(() => null);
-
-  const businessName = tenant?.name || 'our team';
-
-  // 1. Reply publicly on the comment
-  const publicReply = `Thanks @${fromName}! We just sent you a private message with our pricing and instant booking link 🚀`;
-  try {
-    const commentReplyUrl = `https://graph.facebook.com/v21.0/${commentId}/comments`;
-    await fetch(commentReplyUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({ message: publicReply }),
-    });
-  } catch (err) {
-    console.warn('[meta/webhook] Failed to post public comment reply:', err);
+  let publicReply = '';
+  if (autoReplyEnabled && autoPublish && inferredRating >= minRating) {
+    try {
+      const drafted = await generateReviewReplyDraft({
+        tenantId: socialAccount.tenantId,
+        author: fromName,
+        rating: inferredRating,
+        comment: commentText,
+        language: replyLanguage,
+        timeoutMs: 7000,
+        variationSeed: String(commentId),
+      });
+      publicReply = drafted.replyText;
+    } catch {}
   }
 
-  // 2. Send private DM / message to the commenter with direct booking/quote link
-  try {
-    const sendUrl = 'https://graph.facebook.com/v21.0/me/messages';
-    const privateDmText = `Hi ${fromName}! Thanks for reaching out to ${businessName}. For instant pricing, service options, or to book an appointment with zero wait, check out our direct link: https://fieseros.com. Let us know if you have any questions!`;
+  if (!publicReply && hasTrigger) {
+    publicReply = `Thanks @${fromName}! We just sent you a private message with our pricing and booking details.`;
+  }
 
-    const sendPayload: Record<string, unknown> = {
-      recipient: { comment_id: commentId },
-      message: { text: privateDmText },
-    };
-    if (platform !== 'instagram') {
-      sendPayload.messaging_type = 'RESPONSE';
+  if (publicReply) {
+    let publishedToMeta = false;
+    let metaReplyId: string | undefined;
+    let metaError: string | null = null;
+    try {
+      const commentReplyUrl = isIg
+        ? `https://graph.facebook.com/v21.0/${encodeURIComponent(String(commentId))}/replies`
+        : `https://graph.facebook.com/v21.0/${encodeURIComponent(String(commentId))}/comments`;
+      const replyBody = new URLSearchParams();
+      replyBody.set('message', publicReply);
+      replyBody.set('access_token', accessToken);
+      const replyRes = await fetch(commentReplyUrl, {
+        method: 'POST',
+        body: replyBody,
+      });
+      const replyData = await replyRes.json().catch(() => ({}));
+      if (replyRes.ok) {
+        publishedToMeta = true;
+        metaReplyId = replyData?.id;
+      } else {
+        metaError = replyData?.error?.message || `HTTP ${replyRes.status}`;
+      }
+    } catch (err) {
+      metaError = err instanceof Error ? err.message : String(err);
+      console.warn('[meta/webhook] Failed to post public comment reply:', err);
     }
 
-    await fetch(sendUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify(sendPayload),
-    });
-  } catch (err) {
-    console.warn('[meta/webhook] Failed to send private DM from comment:', err);
+    if (upserted?.review?.id) {
+      await db.review
+        .update({
+          where: { id: upserted.review.id },
+          data: {
+            responseJson: mergeReplyIntoResponseJson(upserted.review.responseJson, {
+              text: publicReply,
+              repliedAt: new Date().toISOString(),
+              repliedBy: 'BGOS AI Reputation Agent',
+              publishedToMeta,
+              metaReplyId,
+              metaError,
+            }),
+          },
+        })
+        .catch(() => {});
+    }
+  }
+
+  // Send private DM only for high-intent pricing/booking comments
+  if (hasTrigger) {
+    const publicSiteUrl =
+      tenant?.website ||
+      (tenant?.slug ? `https://${tenant.slug}.bgos.site` : 'https://bgos.site');
+    try {
+      const sendUrl = 'https://graph.facebook.com/v21.0/me/messages';
+      const privateDmText = `Hi ${fromName}! Thanks for reaching out to ${businessName}. For instant pricing, service options, or to book an appointment, check out: ${publicSiteUrl}. Let us know if you have any questions!`;
+
+      const sendPayload: Record<string, unknown> = {
+        recipient: { comment_id: commentId },
+        message: { text: privateDmText },
+      };
+      if (!isIg) {
+        sendPayload.messaging_type = 'RESPONSE';
+      }
+
+      await fetch(sendUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(sendPayload),
+      });
+    } catch (err) {
+      console.warn('[meta/webhook] Failed to send private DM from comment:', err);
+    }
   }
 }
 

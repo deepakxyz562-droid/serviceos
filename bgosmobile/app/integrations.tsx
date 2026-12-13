@@ -28,6 +28,7 @@ interface Account {
   accountName: string;
   isActive: boolean;
   tokenExpiry?: string;
+  scopes?: string;
 }
 
 interface WhatsAppConfig {
@@ -498,7 +499,7 @@ function IntegrationsScreen() {
   };
 
   // Connect Channel via Meta Embedded Signup (WhatsApp) or shared OAuth launcher
-  const handleConnect = async (channel: ChannelDef) => {
+  const handleConnect = async (channel: ChannelDef, options?: { reputationScopes?: boolean }) => {
     if (channel.key === 'whatsapp') {
       await handleEmbeddedWhatsAppConnect();
       return;
@@ -508,6 +509,7 @@ function IntegrationsScreen() {
       const outcome = await connectSocialPlatform(channel.key as SocialConnectPlatform, {
         returnView: 'growth',
         oauthPath: channel.oauthPath,
+        reputationScopes: options?.reputationScopes,
       });
       if (outcome.error) {
         Alert.alert('Connection Notice', outcome.error);
@@ -746,14 +748,31 @@ function IntegrationsScreen() {
                       </Pressable>
 
                       {matchedAccount ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => setDisconnectingAccount(matchedAccount)}
-                          style={styles.disconnectBtn}
-                        >
-                          <MaterialIcons name="link-off" size={16} color="#EF4444" />
-                          <Text style={styles.disconnectBtnText}>Disconnect</Text>
-                        </Pressable>
+                        <>
+                          {(ch.key === 'facebook' || ch.key === 'instagram') &&
+                          !/pages_manage_engagement|pages_read_user_content|instagram_manage_comments/.test(
+                            matchedAccount.scopes || '',
+                          ) ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => void handleConnect(ch, { reputationScopes: true })}
+                              style={[styles.settingsBtn, { backgroundColor: '#EFF6FF' }]}
+                            >
+                              <MaterialIcons name="reviews" size={15} color="#1D4ED8" />
+                              <Text style={[styles.settingsBtnText, { color: '#1D4ED8' }]}>
+                                Enable Reviews &amp; Comments
+                              </Text>
+                            </Pressable>
+                          ) : null}
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => setDisconnectingAccount(matchedAccount)}
+                            style={styles.disconnectBtn}
+                          >
+                            <MaterialIcons name="link-off" size={16} color="#EF4444" />
+                            <Text style={styles.disconnectBtnText}>Disconnect</Text>
+                          </Pressable>
+                        </>
                       ) : isWa ? (
                         <>
                           {waConfig.data?.qrCodeDataUrl ? (

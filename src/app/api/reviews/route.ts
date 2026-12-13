@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
       if (customerIdParam) where.customerId = customerIdParam;
 
       const profileId = searchParams.get('profileId');
-      if (source === 'google' || profileId) {
+      if (source === 'google' || (profileId && profileId !== 'all' && !source)) {
         where.AND = [await googleReviewScope(user.tenantId!, profileId && profileId !== 'all' ? profileId : undefined)];
       }
     }
@@ -67,8 +67,13 @@ export async function GET(request: NextRequest) {
         where.status = { in: statuses };
       }
     }
-    if (source) {
-      where.source = source === 'google' ? 'google' : source;
+    const sourceList = source && source !== 'all'
+      ? source.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+    if (sourceList.length === 1) {
+      where.source = sourceList[0];
+    } else if (sourceList.length > 1) {
+      where.source = { in: sourceList };
     }
     if (employeeId) where.employeeId = employeeId;
     if (minRating) where.rating = { gte: parseInt(minRating) };
@@ -132,7 +137,11 @@ export async function GET(request: NextRequest) {
         ? { customerId: user.id }
         : {
             tenantId: user.tenantId,
-            ...(source ? { source: source === 'google' ? 'google' : source } : {}),
+            ...(sourceList.length === 1
+              ? { source: sourceList[0] }
+              : sourceList.length > 1
+                ? { source: { in: sourceList } }
+                : {}),
             ...(scopeConditions.length > 0 ? { AND: scopeConditions } : {}),
           };
 
@@ -203,17 +212,25 @@ export async function GET(request: NextRequest) {
     const normalizedReviews = reviews.map((review: any) => {
       const normalizedCreatedAt = toIsoStringSafe(review?.createdAt);
       const flagReport = parseReviewFlagReport(review?.responseJson);
-      if (review?.source === 'google' && typeof review.responseJson === 'string' && review.responseJson) {
+      if (typeof review.responseJson === 'string' && review.responseJson) {
         try {
           const parsed = JSON.parse(review.responseJson);
-          const createIso = toIsoStringSafe(parsed?.googleCreateTime);
+          const createIso = toIsoStringSafe(
+            review?.source === 'google' ? parsed?.googleCreateTime : parsed?.metaCreateTime,
+          );
           if (createIso) {
             return {
               ...review,
               flagReport,
               createdAt: createIso,
               createTime: createIso,
-              googleUpdateTime: toIsoStringSafe(parsed?.googleUpdateTime) || (typeof parsed?.googleUpdateTime === 'string' ? parsed.googleUpdateTime : undefined),
+              ...(review?.source === 'google'
+                ? {
+                    googleUpdateTime:
+                      toIsoStringSafe(parsed?.googleUpdateTime) ||
+                      (typeof parsed?.googleUpdateTime === 'string' ? parsed.googleUpdateTime : undefined),
+                  }
+                : {}),
             };
           }
         } catch {}
@@ -249,6 +266,9 @@ export async function GET(request: NextRequest) {
               if (!txt || typeof txt !== 'string' || !txt.trim()) return true;
               if (review?.source === 'google') {
                 return parsed?.publishedToGoogle !== true;
+              }
+              if ((review?.source === 'facebook' || review?.source === 'instagram') && parsed?.metaReplyTargetId) {
+                return parsed?.publishedToMeta !== true;
               }
               return false;
             } catch {

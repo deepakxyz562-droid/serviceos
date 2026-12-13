@@ -141,6 +141,7 @@ export interface ReviewItem {
   source?: string;
   failedSync?: boolean;
   publishedToGoogle?: boolean;
+  publishedToMeta?: boolean;
   status?: 'published' | 'pending' | 'hidden';
   replyText?: string;
   replyEdited?: string;
@@ -478,6 +479,9 @@ export function ReviewsView({
   );
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'google' | 'facebook' | 'instagram'>('all');
+  const [isSyncingMeta, setIsSyncingMeta] = useState(false);
+  const [metaMissingScopes, setMetaMissingScopes] = useState<string[]>([]);
   const [filterRating, setFilterRating] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortOrder, setSortOrder] = useState('newest');
@@ -509,6 +513,75 @@ export function ReviewsView({
       return null;
     }
   }
+
+  const mapApiReviewRow = useCallback((r: any, idx: number): ReviewItem => {
+    const avatarBgs = [
+      'bg-[#009F50]',
+      'bg-emerald-600',
+      'bg-blue-600',
+      'bg-rose-600',
+      'bg-amber-600',
+      'bg-purple-600',
+      'bg-teal-600',
+    ];
+    const authorName = r.authorName || r.reviewerName || 'Customer';
+    const initials =
+      authorName
+        .split(' ')
+        .filter(Boolean)
+        .map((w: string) => w[0])
+        .slice(0, 2)
+        .join('')
+        .toUpperCase() || 'CU';
+    const parsedResp = safeJsonParse(r.responseJson);
+    const rawRating = Number(r.rating);
+    const validRating =
+      Number.isFinite(rawRating) && rawRating >= 1 && rawRating <= 5 ? rawRating : 5;
+    const comment = r.comment || r.text || '';
+    const words = comment.toLowerCase().match(/\b[a-z]{5,}\b/g) || [];
+    const extractedKeywords = Array.from(new Set(words)).slice(0, 4);
+    const revSource = r.source || (r.googleReviewId ? 'google' : 'internal');
+    const isMeta = revSource === 'facebook' || revSource === 'instagram';
+    const hasReplyText = Boolean(parsedResp?.text || parsedResp?.replyText);
+    const publishedToGoogle = Boolean(parsedResp?.publishedToGoogle);
+    const publishedToMeta = Boolean(parsedResp?.publishedToMeta);
+    const needsRemoteSync =
+      revSource === 'google'
+        ? !publishedToGoogle
+        : isMeta && Boolean(parsedResp?.metaReplyTargetId)
+          ? !publishedToMeta
+          : false;
+
+    return {
+      id: r.id,
+      name: authorName,
+      initials,
+      avatarBg: avatarBgs[idx % avatarBgs.length],
+      rating: validRating,
+      timeAgo:
+        r.relativeTime ||
+        r.timeAgo ||
+        ((r.createTime || r.publishedAt || r.createdAt)
+          ? new Date(r.createTime || r.publishedAt || r.createdAt).toLocaleDateString()
+          : 'Recent'),
+      text: comment || '(No written comment provided)',
+      keywords: r.keywords || (extractedKeywords.length > 0 ? extractedKeywords : undefined),
+      source: revSource,
+      replied: hasReplyText && !needsRemoteSync,
+      failedSync: hasReplyText && needsRemoteSync,
+      publishedToGoogle,
+      publishedToMeta,
+      status: (r.status as 'published' | 'pending' | 'hidden') || 'published',
+      replyText: parsedResp?.text || parsedResp?.replyText || undefined,
+      replyEdited: parsedResp?.repliedAt ? 'Published' : undefined,
+      replyKeywords: parsedResp?.keywords || undefined,
+      location: r.location || r.city || undefined,
+      reviewCount: r.reviewCount || 1,
+      flagReport: r.flagReport ?? parseReviewFlagReport(r.responseJson),
+      responseJson: typeof r.responseJson === 'string' ? r.responseJson : null,
+      mapsUrl: parsedResp?.metaPermalink || r.externalUrl || r.reviewUrl || parsedResp?.mapsUrl || null,
+    };
+  }, []);
 
   // Hydrate Brand Profile from DB
   useEffect(() => {
@@ -729,7 +802,7 @@ export function ReviewsView({
     let mounted = true;
     setIsLoading(true);
     setFetchError(null);
-    authFetch('/api/reviews?limit=50&source=google')
+    authFetch('/api/reviews?limit=100')
       .then(async (res) => {
         if (!res.ok) {
           throw new Error('Failed to load reviews from server.');
@@ -745,58 +818,7 @@ export function ReviewsView({
           }
           return;
         }
-        const avatarBgs = [
-          'bg-[#009F50]',
-          'bg-emerald-600',
-          'bg-blue-600',
-          'bg-rose-600',
-          'bg-amber-600',
-          'bg-purple-600',
-          'bg-teal-600',
-        ];
-        const mapped: ReviewItem[] = data.reviews.map((r: any, idx: number) => {
-          const authorName = r.authorName || r.reviewerName || 'Customer';
-          const initials =
-            authorName
-              .split(' ')
-              .filter(Boolean)
-              .map((w: string) => w[0])
-              .slice(0, 2)
-              .join('')
-              .toUpperCase() || 'CU';
-          const parsedResp = safeJsonParse(r.responseJson);
-          const rawRating = Number(r.rating);
-          const validRating =
-            Number.isFinite(rawRating) && rawRating >= 1 && rawRating <= 5 ? rawRating : 5;
-          const comment = r.comment || r.text || '';
-          const words = comment.toLowerCase().match(/\b[a-z]{5,}\b/g) || [];
-          const extractedKeywords = Array.from(new Set(words)).slice(0, 4);
-
-          return {
-            id: r.id,
-            name: authorName,
-            initials,
-            avatarBg: avatarBgs[idx % avatarBgs.length],
-            rating: validRating,
-            timeAgo: (r.createTime || r.publishedAt || r.createdAt)
-              ? new Date(r.createTime || r.publishedAt || r.createdAt).toLocaleDateString()
-              : 'Recent',
-            text: comment || '(No written comment provided)',
-            keywords: r.keywords || (extractedKeywords.length > 0 ? extractedKeywords : undefined),
-            replied: !!(parsedResp && parsedResp.text && parsedResp.publishedToGoogle),
-            failedSync: !!(parsedResp && parsedResp.text && !parsedResp.publishedToGoogle),
-            publishedToGoogle: Boolean(parsedResp?.publishedToGoogle),
-            status: (r.status as 'published' | 'pending' | 'hidden') || 'published',
-            replyText: parsedResp?.text || undefined,
-            replyEdited: parsedResp?.repliedAt ? 'Published' : undefined,
-            replyKeywords: parsedResp?.keywords || undefined,
-            location: r.location || r.city || undefined,
-            reviewCount: r.reviewCount || 1,
-            flagReport: r.flagReport ?? parseReviewFlagReport(r.responseJson),
-            responseJson: typeof r.responseJson === 'string' ? r.responseJson : null,
-            mapsUrl: r.reviewUrl || parsedResp?.mapsUrl || null,
-          };
-        });
+        const mapped: ReviewItem[] = data.reviews.map(mapApiReviewRow);
         setReviewsList(mapped);
         if (mapped[0]) setSelectedReviewId(mapped[0].id);
       })
@@ -816,8 +838,8 @@ export function ReviewsView({
       const newProfileId = e?.detail?.profileId;
       setIsLoading(true);
       const url = newProfileId
-        ? `/api/reviews?limit=50&source=google&profileId=${newProfileId}`
-        : '/api/reviews?limit=50&source=google';
+        ? `/api/reviews?limit=100&profileId=${newProfileId}`
+        : '/api/reviews?limit=100';
       authFetch(url)
         .then(async (res) => {
           if (!res.ok) throw new Error('Failed to load reviews');
@@ -826,57 +848,7 @@ export function ReviewsView({
         .then((data) => {
           if (!mounted) return;
           if (data?.reviews && Array.isArray(data.reviews)) {
-            const avatarBgs = [
-              'bg-[#009F50]',
-              'bg-emerald-600',
-              'bg-blue-600',
-              'bg-rose-600',
-              'bg-amber-600',
-              'bg-purple-600',
-              'bg-teal-600',
-            ];
-            const mapped: ReviewItem[] = data.reviews.map((r: any, idx: number) => {
-              const authorName = r.authorName || r.reviewerName || 'Customer';
-              const initials =
-                authorName
-                  .split(' ')
-                  .filter(Boolean)
-                  .map((w: string) => w[0])
-                  .slice(0, 2)
-                  .join('')
-                  .toUpperCase() || 'CU';
-              const parsedResp = safeJsonParse(r.responseJson);
-              const rawRating = Number(r.rating);
-              const validRating =
-                Number.isFinite(rawRating) && rawRating >= 1 && rawRating <= 5 ? rawRating : 5;
-              const comment = r.comment || r.text || '';
-              const words = comment.toLowerCase().match(/\b[a-z]{5,}\b/g) || [];
-              const extractedKeywords = Array.from(new Set(words)).slice(0, 4);
-              return {
-                id: r.id,
-                name: authorName,
-                initials,
-                avatarBg: avatarBgs[idx % avatarBgs.length],
-                rating: validRating,
-                timeAgo:
-                  r.relativeTime ||
-                  r.timeAgo ||
-                  ((r.createTime || r.publishedAt || r.createdAt)
-                    ? new Date(r.createTime || r.publishedAt || r.createdAt).toLocaleDateString()
-                    : 'Recently'),
-                text: comment,
-                keywords: extractedKeywords,
-                replied:
-                  r.status === 'replied' || Boolean(r.response || r.replyText || parsedResp?.comment),
-                replyText: r.response || r.replyText || parsedResp?.comment || '',
-                replyEdited: r.updatedAt ? new Date(r.updatedAt).toLocaleDateString() : undefined,
-                location: r.location || r.city || undefined,
-                reviewCount: r.reviewCount || 1,
-                flagReport: r.flagReport ?? parseReviewFlagReport(r.responseJson),
-                responseJson: typeof r.responseJson === 'string' ? r.responseJson : null,
-                mapsUrl: r.reviewUrl || parsedResp?.mapsUrl || null,
-              };
-            });
+            const mapped: ReviewItem[] = data.reviews.map(mapApiReviewRow);
             setReviewsList(mapped);
             if (mapped[0]) setSelectedReviewId(mapped[0].id);
           }
@@ -897,7 +869,7 @@ export function ReviewsView({
         window.removeEventListener('gbp-profile-changed', handleProfileChange);
       }
     };
-  }, [initialReviews, isDemo]);
+  }, [initialReviews, isDemo, mapApiReviewRow]);
 
   // Real "Sync GBP" Action
   const handleSyncGbp = async () => {
@@ -920,60 +892,11 @@ export function ReviewsView({
         syncError = err?.message || 'Google Business sync request failed';
       }
 
-      const res = await authFetch('/api/reviews?limit=50&source=google');
+      const res = await authFetch('/api/reviews?limit=100');
       if (res.ok) {
         const data = await res.json();
         if (data?.reviews && Array.isArray(data.reviews)) {
-          const avatarBgs = [
-            'bg-[#009F50]',
-            'bg-emerald-600',
-            'bg-blue-600',
-            'bg-rose-600',
-            'bg-amber-600',
-            'bg-purple-600',
-            'bg-teal-600',
-          ];
-          const mapped: ReviewItem[] = data.reviews.map((r: any, idx: number) => {
-            const authorName = r.authorName || r.reviewerName || 'Customer';
-            const initials =
-              authorName
-                .split(' ')
-                .filter(Boolean)
-                .map((w: string) => w[0])
-                .slice(0, 2)
-                .join('')
-                .toUpperCase() || 'CU';
-            const parsedResp = safeJsonParse(r.responseJson);
-            const rawRating = Number(r.rating);
-            const validRating =
-              Number.isFinite(rawRating) && rawRating >= 1 && rawRating <= 5 ? rawRating : 5;
-            const comment = r.comment || r.text || '';
-            const words = comment.toLowerCase().match(/\b[a-z]{5,}\b/g) || [];
-            const extractedKeywords = Array.from(new Set(words)).slice(0, 4);
-
-            return {
-              id: r.id,
-              name: authorName,
-              initials,
-              avatarBg: avatarBgs[idx % avatarBgs.length],
-              rating: validRating,
-              timeAgo: (r.createTime || r.publishedAt || r.createdAt)
-              ? new Date(r.createTime || r.publishedAt || r.createdAt).toLocaleDateString()
-              : 'Recent',
-              text: comment || '(No written comment provided)',
-              keywords: r.keywords || (extractedKeywords.length > 0 ? extractedKeywords : undefined),
-              replied: !!(parsedResp && parsedResp.text && parsedResp.publishedToGoogle),
-            failedSync: !!(parsedResp && parsedResp.text && !parsedResp.publishedToGoogle),
-            publishedToGoogle: Boolean(parsedResp?.publishedToGoogle),
-              replyText: parsedResp?.text || undefined,
-              replyEdited: parsedResp?.repliedAt ? 'Published' : undefined,
-              location: r.location || r.city || undefined,
-              reviewCount: r.reviewCount || 1,
-              flagReport: r.flagReport ?? parseReviewFlagReport(r.responseJson),
-              responseJson: typeof r.responseJson === 'string' ? r.responseJson : null,
-              mapsUrl: r.reviewUrl || parsedResp?.mapsUrl || null,
-            };
-          });
+          const mapped: ReviewItem[] = data.reviews.map(mapApiReviewRow);
           setReviewsList(mapped);
           if (mapped[0]) setSelectedReviewId(mapped[0].id);
 
@@ -1009,6 +932,43 @@ export function ReviewsView({
       toast.error('Failed to sync Google Business Profile. Please try again.');
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  // Real "Sync Facebook & Instagram" Action
+  const handleSyncMeta = async () => {
+    setIsSyncingMeta(true);
+    try {
+      const syncRes = await authFetch('/api/reviews/sync-meta', { method: 'POST' });
+      const syncData = await syncRes.json().catch(() => ({}));
+      if (!syncRes.ok) {
+        toast.error(syncData?.error || 'Connect Facebook Page or Instagram Business first.');
+        return;
+      }
+      const missing = Array.isArray(syncData.missingScopes) ? syncData.missingScopes : [];
+      setMetaMissingScopes(missing);
+
+      const res = await authFetch('/api/reviews?limit=100');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.reviews)) {
+          const mapped: ReviewItem[] = data.reviews.map(mapApiReviewRow);
+          setReviewsList(mapped);
+          if (mapped[0] && !selectedReviewId) setSelectedReviewId(mapped[0].id);
+        }
+      }
+
+      if (missing.length > 0) {
+        toast.warning(
+          `Synced ${syncData.totalFetched || 0} Meta items. Reconnect Facebook/Instagram to grant: ${missing.join(', ')}`,
+        );
+      } else {
+        toast.success(syncData.message || 'Synced Facebook & Instagram reviews and comments!');
+      }
+    } catch {
+      toast.error('Failed to sync Facebook & Instagram reviews.');
+    } finally {
+      setIsSyncingMeta(false);
     }
   };
 
@@ -1448,7 +1408,8 @@ export function ReviewsView({
       return;
     }
     let persisted = false;
-    let toastMessage = 'Reply saved and published to Google Business Profile!';
+    let publishedRemote = false;
+    let toastMessage = 'Reply saved and published!';
     try {
       const res = await authFetch(`/api/reviews/${targetId}/reply`, {
         method: 'POST',
@@ -1458,6 +1419,7 @@ export function ReviewsView({
       if (res.ok) {
         persisted = true;
         const data = await res.json().catch(() => ({}));
+        publishedRemote = Boolean(data.publishedToGoogle || data.publishedToMeta);
         if (data.message) toastMessage = data.message;
       } else if (res.status === 409) {
         const data = await res.json().catch(() => ({}));
@@ -1493,11 +1455,24 @@ export function ReviewsView({
             ? {
                 ...r,
                 replied: true,
+                failedSync:
+                  (r.source === 'google' || r.source === 'facebook' || r.source === 'instagram')
+                    ? !publishedRemote
+                    : false,
+                publishedToGoogle: r.source === 'google' ? publishedRemote : r.publishedToGoogle,
+                publishedToMeta:
+                  r.source === 'facebook' || r.source === 'instagram'
+                    ? publishedRemote
+                    : r.publishedToMeta,
                 replyText: textToSave.trim(),
-                replyEdited: 'Just now',
+                replyEdited: publishedRemote ? 'Published' : 'Saved',
                 responseJson: mergeReplyIntoResponseJson(r.responseJson, {
                   text: textToSave.trim(),
                   repliedAt: new Date().toISOString(),
+                  ...(r.source === 'google' ? { publishedToGoogle: publishedRemote } : {}),
+                  ...(r.source === 'facebook' || r.source === 'instagram'
+                    ? { publishedToMeta: publishedRemote }
+                    : {}),
                 }),
               }
             : r
@@ -1894,6 +1869,10 @@ export function ReviewsView({
 
   // Filtered reviews for Triage Workstation
   const filteredReviews = reviewsList.filter((r) => {
+    const revSource = r.source || 'google';
+    if (sourceFilter === 'google' && revSource !== 'google') return false;
+    if (sourceFilter === 'facebook' && revSource !== 'facebook') return false;
+    if (sourceFilter === 'instagram' && revSource !== 'instagram') return false;
     if (filterRating === 'replied' && !r.replied) return false;
     if (filterRating === 'unreplied' && r.replied) return false;
     if (filterRating === '5' && r.rating !== 5) return false;
@@ -2145,6 +2124,17 @@ export function ReviewsView({
           >
             <RefreshCw className={cn('size-3.5 text-[#009F50]', isSyncing && 'animate-spin')} />
             <span>{isSyncing ? 'Syncing...' : 'Sync GBP'}</span>
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleSyncMeta}
+            disabled={isSyncingMeta}
+            className="h-9 gap-1.5 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl"
+          >
+            <RefreshCw className={cn('size-3.5 text-blue-600', isSyncingMeta && 'animate-spin')} />
+            <span>{isSyncingMeta ? 'Syncing Meta...' : 'Sync FB & IG'}</span>
           </Button>
 
           <Button
@@ -3520,6 +3510,50 @@ export function ReviewsView({
                 <h2 className="text-sm font-bold">Reviews ({reviewsList.length})</h2>
               </div>
 
+              {metaMissingScopes.length > 0 && (
+                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] space-y-1.5">
+                  <p className="font-semibold text-amber-900 dark:text-amber-200">
+                    Meta permissions needed: {metaMissingScopes.join(', ')}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <a
+                      href="/api/oauth/facebook?reputationScopes=1"
+                      className="px-2 py-1 rounded-md bg-blue-600 text-white font-semibold"
+                    >
+                      Grant FB Reviews & Comments
+                    </a>
+                    <a
+                      href="/api/oauth/instagram?reputationScopes=1"
+                      className="px-2 py-1 rounded-md bg-pink-600 text-white font-semibold"
+                    >
+                      Grant IG Comments
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              {/* Source Filter Pills */}
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none">
+                {[
+                  { id: 'all' as const, label: 'All Channels' },
+                  { id: 'google' as const, label: `Google (${reviewsList.filter((r) => !r.source || r.source === 'google').length})` },
+                  { id: 'facebook' as const, label: `Facebook (${reviewsList.filter((r) => r.source === 'facebook').length})` },
+                  { id: 'instagram' as const, label: `Instagram (${reviewsList.filter((r) => r.source === 'instagram').length})` },
+                ].map((src) => (
+                  <button
+                    key={src.id}
+                    onClick={() => setSourceFilter(src.id)}
+                    className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition-colors ${
+                      sourceFilter === src.id
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                    }`}
+                  >
+                    {src.label}
+                  </button>
+                ))}
+              </div>
+
               {/* Filter Pills */}
               <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none">
                 {[
@@ -3662,11 +3696,27 @@ export function ReviewsView({
                               : item.status === 'hidden'
                                 ? 'Hidden'
                                 : item.replied
-                                  ? 'Live on Google'
+                                  ? item.source === 'facebook'
+                                    ? 'Live on Facebook'
+                                    : item.source === 'instagram'
+                                      ? 'Live on Instagram'
+                                      : 'Live on Google'
                                   : item.failedSync
                                     ? 'Sync Failed'
                                     : 'Unreplied'}
                           </Badge>
+                          {(item.source === 'facebook' || item.source === 'instagram') && (
+                            <span
+                              className={cn(
+                                'text-[9px] font-bold px-1.5 py-0.5 rounded uppercase',
+                                item.source === 'facebook'
+                                  ? 'bg-blue-50 text-blue-700'
+                                  : 'bg-pink-50 text-pink-700',
+                              )}
+                            >
+                              {item.source === 'facebook' ? 'FB' : 'IG'}
+                            </span>
+                          )}
                           <ReviewReportStatusBadge flagReport={item.flagReport} />
                         </div>
                       </div>
@@ -3730,7 +3780,11 @@ export function ReviewsView({
                               : selectedReview.status === 'hidden'
                                 ? 'Hidden'
                                 : selectedReview.replied
-                                  ? 'Live on Google'
+                                  ? selectedReview.source === 'facebook'
+                                    ? 'Live on Facebook'
+                                    : selectedReview.source === 'instagram'
+                                      ? 'Live on Instagram'
+                                      : 'Live on Google'
                                   : selectedReview.failedSync
                                     ? 'Sync Failed'
                                     : 'Unreplied'}

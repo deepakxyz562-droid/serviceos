@@ -438,6 +438,265 @@ const facebookAdapter: PlatformAdapter = {
   },
 };
 
+// ─── Reputation & Comment Management Helpers ──────────────────────────────────
+
+const GRAPH_REPUTATION_BASE = 'https://graph.facebook.com/v21.0';
+
+export interface FacebookPageRatingItem {
+  externalId: string;
+  reviewerId?: string;
+  reviewerName: string;
+  rating: number;
+  recommendationType?: 'positive' | 'negative' | null;
+  comment: string;
+  createdTime?: string;
+  replyTargetId: string | null;
+  existingReplyText?: string | null;
+  existingReplyTime?: string | null;
+  permalink?: string | null;
+}
+
+export interface FacebookPageCommentItem {
+  externalId: string;
+  commentId: string;
+  postId: string;
+  postMessage?: string;
+  permalink?: string | null;
+  authorId?: string;
+  authorName: string;
+  comment: string;
+  createdTime?: string;
+  existingReplyText?: string | null;
+  existingReplyTime?: string | null;
+}
+
+function detectMetaPermissionGap(errMsg: string, fallbackScope: string): string | undefined {
+  if (/pages_read_user_content/i.test(errMsg)) return 'pages_read_user_content';
+  if (/pages_manage_engagement/i.test(errMsg)) return 'pages_manage_engagement';
+  if (/pages_read_engagement/i.test(errMsg)) return 'pages_read_engagement';
+  if (/\(code (10|200|190)\)|permission|authorized|capability/i.test(errMsg)) {
+    return fallbackScope;
+  }
+  return undefined;
+}
+
+/**
+ * Fetch Facebook Page Reviews / Recommendations (`GET /{pageId}/ratings`).
+ * Requires `pages_read_user_content` on the Page Access Token.
+ */
+export async function fetchFacebookPageRatings(
+  account: SocialAccountData,
+): Promise<{ items: FacebookPageRatingItem[]; missingPermission?: string; error?: string }> {
+  const pageId = getPageId(account);
+  if (!pageId || !account.accessToken) {
+    return { items: [], error: 'Missing Facebook Page ID or access token' };
+  }
+
+  const url = new URL(`${GRAPH_REPUTATION_BASE}/${pageId}/ratings`);
+  url.searchParams.set(
+    'fields',
+    'reviewer{id,name},rating,recommendation_type,review_text,created_time,open_graph_story{id,message,comments.limit(5){id,from,message,created_time}}',
+  );
+  url.searchParams.set('limit', '50');
+  url.searchParams.set('access_token', account.accessToken);
+
+  try {
+    const res = await graphFetch<{
+      data?: Array<{
+        reviewer?: { id?: string; name?: string };
+        rating?: number;
+        recommendation_type?: 'positive' | 'negative';
+        review_text?: string;
+        created_time?: string;
+        open_graph_story?: {
+          id?: string;
+          message?: string;
+          comments?: {
+            data?: Array<{
+              id?: string;
+              from?: { id?: string; name?: string };
+              message?: string;
+              created_time?: string;
+            }>;
+          };
+        };
+      }>;
+    }>(url.toString());
+
+    const items: FacebookPageRatingItem[] = [];
+    for (const row of res.data || []) {
+      const reviewerId = row.reviewer?.id?.trim();
+      const reviewerName = row.reviewer?.name?.trim() || 'Facebook User';
+      const storyId = row.open_graph_story?.id?.trim() || null;
+      const recType = row.recommendation_type === 'negative'
+        ? 'negative'
+        : row.recommendation_type === 'positive'
+          ? 'positive'
+          : null;
+      const rating =
+        typeof row.rating === 'number' && Number.isFinite(row.rating) && row.rating >= 1 && row.rating <= 5
+          ? Math.round(row.rating)
+          : recType === 'negative'
+            ? 1
+            : 5;
+      const comment =
+        (row.review_text || row.open_graph_story?.message || '').trim() ||
+        (recType === 'negative'
+          ? 'Does not recommend on Facebook'
+          : recType === 'positive'
+            ? 'Recommends on Facebook'
+            : '');
+
+      // Look for an existing reply from the Page itself inside open_graph_story.comments
+      const storyComments = row.open_graph_story?.comments?.data || [];
+      const pageReply = storyComments.find(
+        (c) => c.from?.id === pageId && typeof c.message === 'string' && c.message.trim(),
+      );
+
+      const externalKey = storyId || `${reviewerId || reviewerName}_${row.created_time || ''}`;
+      items.push({
+        externalId: `fb_rating:${pageId}:${externalKey}`,
+        reviewerId,
+        reviewerName,
+        rating,
+        recommendationType: recType,
+        comment,
+        createdTime: row.created_time,
+        replyTargetId: storyId,
+        existingReplyText: pageReply?.message?.trim() || null,
+        existingReplyTime: pageReply?.created_time || null,
+        permalink: `https://www.facebook.com/${pageId}/reviews`,
+      });
+    }
+
+    return { items };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      items: [],
+      missingPermission: detectMetaPermissionGap(msg, 'pages_read_user_content'),
+      error: msg,
+    };
+  }
+}
+
+/**
+ * Fetch recent comments on Facebook Page posts (`GET /{pageId}/posts` with nested comments).
+ */
+export async function fetchFacebookPageComments(
+  account: SocialAccountData,
+): Promise<{ items: FacebookPageCommentItem[]; missingPermission?: string; error?: string }> {
+  const pageId = getPageId(account);
+  if (!pageId || !account.accessToken) {
+    return { items: [], error: 'Missing Facebook Page ID or access token' };
+  }
+
+  const url = new URL(`${GRAPH_REPUTATION_BASE}/${pageId}/posts`);
+  url.searchParams.set(
+    'fields',
+    'id,message,permalink_url,created_time,comments.limit(20){id,from,message,created_time,comments.limit(5){id,from,message,created_time}}',
+  );
+  url.searchParams.set('limit', '15');
+  url.searchParams.set('access_token', account.accessToken);
+
+  try {
+    const res = await graphFetch<{
+      data?: Array<{
+        id?: string;
+        message?: string;
+        permalink_url?: string;
+        comments?: {
+          data?: Array<{
+            id?: string;
+            from?: { id?: string; name?: string };
+            message?: string;
+            created_time?: string;
+            comments?: {
+              data?: Array<{
+                id?: string;
+                from?: { id?: string; name?: string };
+                message?: string;
+                created_time?: string;
+              }>;
+            };
+          }>;
+        };
+      }>;
+    }>(url.toString());
+
+    const items: FacebookPageCommentItem[] = [];
+    for (const post of res.data || []) {
+      const postId = post.id || '';
+      const comments = post.comments?.data || [];
+      for (const c of comments) {
+        if (!c.id || !c.message?.trim()) continue;
+        // Skip comments authored by the Page itself
+        if (c.from?.id && c.from.id === pageId) continue;
+
+        const subComments = c.comments?.data || [];
+        const pageReply =
+          subComments.find((r) => r.from?.id === pageId && r.message?.trim()) || subComments[0];
+
+        items.push({
+          externalId: `fb_comment:${c.id}`,
+          commentId: c.id,
+          postId,
+          postMessage: post.message?.trim(),
+          permalink: post.permalink_url || (postId ? `https://www.facebook.com/${postId}` : null),
+          authorId: c.from?.id,
+          authorName: c.from?.name?.trim() || 'Facebook User',
+          comment: c.message.trim(),
+          createdTime: c.created_time,
+          existingReplyText: pageReply?.message?.trim() || null,
+          existingReplyTime: pageReply?.created_time || null,
+        });
+      }
+    }
+
+    return { items };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      items: [],
+      missingPermission: detectMetaPermissionGap(msg, 'pages_read_engagement'),
+      error: msg,
+    };
+  }
+}
+
+/**
+ * Post a reply to a Facebook Page comment or review story (`POST /{targetId}/comments`).
+ * Requires `pages_manage_engagement`.
+ */
+export async function replyToFacebookComment(
+  account: SocialAccountData,
+  targetId: string,
+  message: string,
+): Promise<{ id: string }> {
+  if (!account.accessToken) {
+    throw new Error('[facebook adapter] Cannot reply: missing access token');
+  }
+  const cleanTarget = targetId.trim();
+  const cleanMessage = message.trim();
+  if (!cleanTarget || !cleanMessage) {
+    throw new Error('[facebook adapter] Cannot reply: target ID and message are required');
+  }
+
+  const body = new URLSearchParams();
+  body.set('message', cleanMessage);
+  body.set('access_token', account.accessToken);
+
+  const res = await graphFetch<{ id?: string }>(
+    `${GRAPH_REPUTATION_BASE}/${encodeURIComponent(cleanTarget)}/comments`,
+    {
+      method: 'POST',
+      body,
+    },
+  );
+
+  return { id: res.id || '' };
+}
+
 // ─── Register ──────────────────────────────────────────────────────────────
 
 registerAdapter(facebookAdapter);

@@ -59,6 +59,8 @@ export async function GET(request: NextRequest) {
     expires?: number;
     flow?: string;
     platform?: string;
+    scopes?: string;
+    reputationScopes?: boolean;
     returnUrl?: string;
     redirectUri?: string;
   };
@@ -293,6 +295,11 @@ export async function GET(request: NextRequest) {
   const createdPages: Array<{ pageId: string; pageName: string }> = [];
   let firstError: string | null = null;
 
+  const resolvedScopes =
+    (typeof state.scopes === 'string' && state.scopes.trim()) ||
+    cred.scopes ||
+    'pages_manage_posts,pages_read_engagement,pages_show_list';
+
   for (const page of pages) {
     if (!page.id || !page.name || !page.access_token) {
       // Skip malformed entries — shouldn't happen but be defensive.
@@ -305,8 +312,19 @@ export async function GET(request: NextRequest) {
         pageId: page.id,
         pageName: page.name,
         pageAccessToken: page.access_token,
-        scopes: cred.scopes || '',
+        scopes: resolvedScopes,
       });
+      if (state.reputationScopes || /pages_manage_engagement|pages_read_user_content/.test(resolvedScopes)) {
+        try {
+          const subBody = new URLSearchParams();
+          subBody.set('subscribed_fields', 'feed,ratings,messages');
+          subBody.set('access_token', page.access_token);
+          await fetch(`https://graph.facebook.com/v21.0/${page.id}/subscribed_apps`, {
+            method: 'POST',
+            body: subBody,
+          });
+        } catch {}
+      }
       createdPages.push({ pageId: page.id, pageName: page.name });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

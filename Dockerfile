@@ -56,7 +56,7 @@ ENV NEXT_PUBLIC_WHATSAPP_EMBEDDED_CONFIG_ID=${NEXT_PUBLIC_WHATSAPP_EMBEDDED_CONF
 ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
 
 RUN node node_modules/.bin/prisma generate
-RUN bun run build
+RUN SKIP_STANDALONE_PUBLIC_SYNC=1 bun run build
 
 # -----------------------------------------------------------------------------
 # 4. Runner stage (Production)
@@ -66,13 +66,14 @@ WORKDIR /app
 
 # Headless Chromium + playwright-core for >#60 center-pin Maps deep scans (enabled by default; override --build-arg INSTALL_CHROMIUM=false if needed)
 ARG INSTALL_CHROMIUM=true
-RUN if [ "$INSTALL_CHROMIUM" = "true" ]; then \
-      apt-get update -y && apt-get install -y --no-install-recommends chromium fonts-liberation && \
-      rm -rf /var/lib/apt/lists/* && \
+RUN apt-get update -y && \
+    apt-get install -y --no-install-recommends openssl ca-certificates \
+      $(if [ "$INSTALL_CHROMIUM" = "true" ]; then echo "chromium fonts-liberation"; fi) && \
+    rm -rf /var/lib/apt/lists/* && \
+    if [ "$INSTALL_CHROMIUM" = "true" ]; then \
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --omit=dev --prefix /opt/playwright playwright-core; \
     fi
 ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
-RUN apt-get update -y && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production
 ENV PORT=3000
