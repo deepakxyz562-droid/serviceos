@@ -26,7 +26,7 @@ const {
     inboxMessage: { findFirst: vi.fn(), create: vi.fn() },
     campaignTemplate: { findFirst: vi.fn(), findMany: vi.fn() },
     campaign: { create: vi.fn(), updateMany: vi.fn() },
-    communicationProvider: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+    communicationProvider: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), delete: vi.fn() },
     credential: { findMany: vi.fn() },
   },
   mockSendWhatsAppMessage: vi.fn(),
@@ -1057,6 +1057,24 @@ describe('BGOS WhatsApp AI, Lead Welcome & Brochure Campaign Flows', () => {
       phase: 'manual_pending',
       pendingActivation: true,
       activationStatus: 'pending',
+    });
+
+    // 5. DELETE /api/whatsapp/config?scope=pending clears stuck pending row so user can retry immediately
+    mockDb.communicationProvider.deleteMany.mockResolvedValueOnce({ count: 1 });
+    const { DELETE: configDelete } = await import('@/app/api/whatsapp/config/route');
+    const delRes = await configDelete(
+      new Request('https://bgos.site/api/whatsapp/config?scope=pending', { method: 'DELETE' }) as any,
+    );
+    const delJson = await delRes.json();
+    expect(delRes.status).toBe(200);
+    expect(delJson).toMatchObject({ success: true, scope: 'pending', cleared: 1, mode: 'reset' });
+    expect(mockDb.communicationProvider.deleteMany).toHaveBeenCalledWith({
+      where: {
+        tenantId: 'ten_chk_1',
+        type: 'whatsapp',
+        isPlatform: false,
+        status: 'pending',
+      },
     });
   });
 });

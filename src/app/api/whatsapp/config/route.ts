@@ -109,6 +109,21 @@ export async function GET(request: NextRequest) {
             },
           })
           .catch(() => {});
+        const latestSub = await (db as any).subscription
+          ?.findFirst?.({
+            where: { tenantId },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true, ownWhatsappConnected: true },
+          })
+          ?.catch?.(() => null);
+        if (latestSub && !latestSub.ownWhatsappConnected) {
+          await (db as any).subscription
+            ?.update?.({
+              where: { id: latestSub.id },
+              data: { ownWhatsappConnected: true },
+            })
+            ?.catch?.(() => {});
+        }
         if (snapshot.displayPhoneNumber) {
           await syncTenantWhatsAppIdentity({
             tenantId,
@@ -364,16 +379,56 @@ export async function PUT(request: NextRequest) {
 }
 
 /**
- * DELETE - Clear WhatsApp configuration (reset to demo mode)
+ * DELETE - Clear stuck pending (or all tenant-owned when ?scope=all) WhatsApp provider config
  */
 export async function DELETE(request: NextRequest) {
   const caller = await resolveWhatsAppConfigCaller(request);
   if (!caller.ok) {
     return NextResponse.json({ error: caller.error }, { status: caller.status });
   }
+
+  let scope: 'pending' | 'all' = 'pending';
+  try {
+    const rawScope = new URL(request.url).searchParams.get('scope');
+    if (rawScope === 'all') scope = 'all';
+  } catch {}
+
+  const where = {
+    tenantId: caller.tenantId,
+    type: 'whatsapp',
+    isPlatform: false,
+    ...(scope === 'pending' ? { status: 'pending' } : {}),
+  };
+
+  let cleared = 0;
+  try {
+    if (typeof (db.communicationProvider as any).deleteMany === 'function') {
+      const res = await (db.communicationProvider as any).deleteMany({ where });
+      cleared = Number(res?.count ?? 0);
+    } else if (typeof (db.communicationProvider as any).findFirst === 'function') {
+      const existing = await db.communicationProvider.findFirst({ where, select: { id: true } });
+      if (existing?.id && typeof (db.communicationProvider as any).delete === 'function') {
+        await (db.communicationProvider as any).delete({ where: { id: existing.id } });
+        cleared = 1;
+      }
+    }
+
+    if (scope === 'all') {
+      await db.tenant
+        .update({
+          where: { id: caller.tenantId },
+          data: { whatsappConfigJson: null },
+        })
+        .catch(() => {});
+    }
+  } catch (err) {
+    console.warn('[DELETE /api/whatsapp/config] cleanup warning:', err);
+  }
+
   return NextResponse.json({
     success: true,
-    mode: 'demo',
-    message: 'To fully reset WhatsApp config, remove the WhatsApp CommunicationProvider from the database or disable it in Communication Providers settings.',
+    scope,
+    cleared,
+    mode: cleared > 0 ? 'reset' : 'unchanged',
   });
 }

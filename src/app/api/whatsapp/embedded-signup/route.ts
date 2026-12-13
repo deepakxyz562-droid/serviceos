@@ -433,6 +433,24 @@ export async function POST(request: NextRequest) {
       })
       .catch(() => {});
 
+    if (activationStatus === 'active') {
+      const latestSub = await (db as any).subscription
+        ?.findFirst?.({
+          where: { tenantId: authUser.tenantId },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, ownWhatsappConnected: true },
+        })
+        ?.catch?.(() => null);
+      if (latestSub && !latestSub.ownWhatsappConnected) {
+        await (db as any).subscription
+          ?.update?.({
+            where: { id: latestSub.id },
+            data: { ownWhatsappConnected: true },
+          })
+          ?.catch?.(() => {});
+      }
+    }
+
     const identitySync = await syncTenantWhatsAppIdentity({
       tenantId: authUser.tenantId,
       phone: displayPhoneNumber,

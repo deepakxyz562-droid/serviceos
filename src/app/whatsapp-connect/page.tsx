@@ -239,6 +239,21 @@ function WhatsAppConnectContent() {
     }
   }, []);
 
+  const handleResetPending = useCallback(async () => {
+    setCheckingActivation(true);
+    try {
+      await fetch('/api/whatsapp/config?scope=pending', {
+        method: 'DELETE',
+        headers: buildRequestHeaders(),
+        credentials: 'include',
+      });
+      setPendingResult(null);
+      setAllowReconnectOverride(true);
+    } finally {
+      setCheckingActivation(false);
+    }
+  }, [buildRequestHeaders]);
+
   const checkActivationStatus = useCallback(
     async (redirectWhenActivated = false) => {
       setCheckingActivation(true);
@@ -481,16 +496,29 @@ function WhatsAppConnectContent() {
     ticket,
   ]);
 
-  // Auto-poll Meta activation while waiting screen is open
+  // Auto-poll Meta activation while waiting screen is open (only when Meta credentials/IDs exist)
   useEffect(() => {
-    if (authState !== 'authenticated' || !pendingResult || connectedResult || allowReconnectOverride) {
+    if (
+      authState !== 'authenticated' ||
+      !pendingResult ||
+      connectedResult ||
+      allowReconnectOverride ||
+      configMeta?.needsTokenFinalization
+    ) {
       return;
     }
     const timer = setInterval(() => {
       void checkActivationStatus(true);
     }, 6000);
     return () => clearInterval(timer);
-  }, [allowReconnectOverride, authState, checkActivationStatus, connectedResult, pendingResult]);
+  }, [
+    allowReconnectOverride,
+    authState,
+    checkActivationStatus,
+    configMeta?.needsTokenFinalization,
+    connectedResult,
+    pendingResult,
+  ]);
 
   const safeWebNextPath = nextPath.startsWith('/') ? nextPath : '/integrations';
 
@@ -572,30 +600,48 @@ function WhatsAppConnectContent() {
             <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 space-y-3">
               <div className="flex items-center gap-2 text-amber-900 font-semibold text-sm">
                 <Clock className="w-5 h-5 shrink-0" />
-                Submitted — Waiting for Meta Activation
+                {configMeta?.needsTokenFinalization
+                  ? 'Setup Incomplete — Finish Meta Connection'
+                  : 'Submitted — Waiting for Meta Activation'}
               </div>
               <p className="text-xs text-amber-800 leading-relaxed">
-                {pendingResult.displayPhoneNumber
-                  ? `Number ${pendingResult.displayPhoneNumber} has been submitted to Meta. `
-                  : 'Your WhatsApp Business account has been submitted to Meta. '}
-                We have locked re-submission while Meta activates your number — once active, BGOS switches to <strong>Connected</strong> automatically.
-              </p>
-              <button
-                type="button"
-                onClick={() => void checkActivationStatus(true)}
-                disabled={checkingActivation}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-semibold text-sm py-2.5 px-4 transition"
-              >
-                {checkingActivation ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" /> Checking Activation…
-                  </>
+                {configMeta?.needsTokenFinalization ? (
+                  'Meta login closed before finishing token verification, so BGOS cannot check or activate your number yet. Click Finish Meta Connection below or reset pending setup.'
                 ) : (
                   <>
-                    <RefreshCw className="w-4 h-4" /> Check Activation Status
+                    {pendingResult.displayPhoneNumber
+                      ? `Number ${pendingResult.displayPhoneNumber} has been submitted to Meta. `
+                      : 'Your WhatsApp Business account has been submitted to Meta. '}
+                    We have locked re-submission while Meta activates your number — once active, BGOS switches to <strong>Connected</strong> automatically.
                   </>
                 )}
-              </button>
+              </p>
+              {configMeta?.needsTokenFinalization ? (
+                <button
+                  type="button"
+                  onClick={() => setAllowReconnectOverride(true)}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm py-2.5 px-4 transition"
+                >
+                  Finish Meta Connection
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void checkActivationStatus(true)}
+                  disabled={checkingActivation}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-semibold text-sm py-2.5 px-4 transition"
+                >
+                  {checkingActivation ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" /> Checking Activation…
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw className="w-4 h-4" /> Check Activation Status
+                    </>
+                  )}
+                </button>
+              )}
               <a
                 href={isMobileClient ? buildDeepLink('whatsapp=pending') : safeWebNextPath}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-white border border-amber-200 text-amber-900 font-semibold text-sm py-2 px-4 hover:bg-amber-100/50 transition"
@@ -604,13 +650,23 @@ function WhatsAppConnectContent() {
                 {isMobileClient ? 'Return to BGOS App' : 'Back to BGOS Dashboard'}
               </a>
             </div>
-            <button
-              type="button"
-              onClick={() => setAllowReconnectOverride(true)}
-              className="w-full text-center text-[11px] font-medium text-slate-500 hover:text-slate-700 underline"
-            >
-              Need to connect a different phone number instead?
-            </button>
+            <div className="flex items-center justify-center gap-4">
+              <button
+                type="button"
+                onClick={() => setAllowReconnectOverride(true)}
+                className="text-[11px] font-medium text-slate-500 hover:text-slate-700 underline"
+              >
+                Connect different number
+              </button>
+              <button
+                type="button"
+                disabled={checkingActivation}
+                onClick={() => void handleResetPending()}
+                className="text-[11px] font-medium text-rose-600 hover:text-rose-700 underline disabled:opacity-50"
+              >
+                Reset pending state
+              </button>
+            </div>
           </div>
         ) : connectedResult ? (
           <div className="space-y-3">
