@@ -56,7 +56,7 @@ ENV NEXT_PUBLIC_WHATSAPP_EMBEDDED_CONFIG_ID=${NEXT_PUBLIC_WHATSAPP_EMBEDDED_CONF
 ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
 
 RUN node node_modules/.bin/prisma generate
-RUN SKIP_STANDALONE_PUBLIC_SYNC=1 bun run build
+RUN SKIP_STANDALONE_PUBLIC_SYNC=1 bun run build && rm -rf .next/cache
 
 # -----------------------------------------------------------------------------
 # 4. Runner stage (Production)
@@ -69,6 +69,7 @@ ARG INSTALL_CHROMIUM=true
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends openssl ca-certificates \
       $(if [ "$INSTALL_CHROMIUM" = "true" ]; then echo "chromium fonts-liberation"; fi) && \
+    apt-get clean && \
     rm -rf /var/lib/apt/lists/* && \
     if [ "$INSTALL_CHROMIUM" = "true" ]; then \
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --omit=dev --prefix /opt/playwright playwright-core; \

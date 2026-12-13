@@ -38,3 +38,11 @@ test-results
 dev.log
 *.tsbuildinfo
 server/rembg-service/.venv
+standalone
+*.zip
+assets
+scratch
+.agents
+package-lock.json
+supabase-migration*.sql
+gsc-opportunity-report.md
