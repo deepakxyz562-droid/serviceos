@@ -128,7 +128,7 @@ export function WhatsAppEmbeddedSignupButton({
         resolvedIdsRef.current.configId;
 
       if (!appId || !cfgId) {
-        const cfgRes = await fetch('/api/whatsapp/config', {
+        const cfgRes = await fetch('/api/whatsapp/config?lite=1', {
           headers: buildRequestHeaders(),
           credentials: 'include',
         }).catch(() => null);

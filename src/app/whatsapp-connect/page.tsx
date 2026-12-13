@@ -27,6 +27,7 @@ import {
   decodeWhatsappOAuthState,
   resolveWhatsappRedirectUri,
 } from '@/lib/whatsapp/activation';
+import { loadFBSDK } from '@/lib/meta/fb-sdk';
 
 const WA_FLOW_CONTEXT_STORAGE_KEY = 'bgos_wa_flow_ctx';
 
@@ -34,6 +35,11 @@ type HandoffExchangeResult = {
   ok: boolean;
   status?: number;
   token?: string | null;
+  user?: {
+    id?: string;
+    tenantId?: string;
+    role?: string;
+  } | null;
 };
 
 type StoredFlowContext = {
@@ -95,6 +101,7 @@ function exchangeMobileHandoffTicket(ticket: string): Promise<HandoffExchangeRes
         ok: res.ok,
         status: res.status,
         token: typeof data?.token === 'string' && data.token ? data.token : null,
+        user: data?.user && typeof data.user === 'object' ? data.user : null,
       };
     })
     .catch(() => ({ ok: false }));
@@ -337,11 +344,29 @@ function WhatsAppConnectContent() {
       setAuthState((prev) => (prev === 'authenticated' ? prev : 'checking'));
       setTicketExpired(false);
 
+      if (!preferRedirectFlow && typeof window !== 'undefined') {
+        void loadFBSDK().catch(() => {});
+      }
+
       const storedHandoff = readStoredString(WA_HANDOFF_TOKEN_STORAGE_KEY);
       if (storedHandoff && !handoffTokenRef.current) {
         handoffTokenRef.current = storedHandoff;
         setHandoffToken(storedHandoff);
       }
+
+      const prefetchedCfgPromise =
+        !oauthCode && !oauthError
+          ? fetch(
+              `/api/whatsapp/config?lite=1${ticket ? `&ticket=${encodeURIComponent(ticket)}` : ''}`,
+              {
+                headers: buildRequestHeaders(),
+                credentials: 'include',
+                cache: 'no-store',
+              },
+            ).catch(() => null)
+          : null;
+
+      let authenticatedUser: { id?: string; tenantId?: string; role?: string } | null = null;
 
       if (ticket) {
         const exchange = await exchangeMobileHandoffTicket(ticket);
@@ -353,6 +378,9 @@ function WhatsAppConnectContent() {
         if (!exchange.ok) {
           setTicketExpired(true);
         } else {
+          if (exchange.user?.id && exchange.user?.tenantId) {
+            authenticatedUser = exchange.user;
+          }
           if (exchange.token) {
             handoffTokenRef.current = exchange.token;
             setHandoffToken(exchange.token);
@@ -371,19 +399,22 @@ function WhatsAppConnectContent() {
       const reqHeaders = buildRequestHeaders();
 
       try {
-        const meRes = await fetch('/api/auth/me', {
-          headers: reqHeaders,
-          credentials: 'include',
-          cache: 'no-store',
-        });
-        const meJson = meRes.ok ? await meRes.json().catch(() => null) : null;
-        if (cancelled) return;
+        if (!authenticatedUser) {
+          const meRes = await fetch('/api/auth/me', {
+            headers: reqHeaders,
+            credentials: 'include',
+            cache: 'no-store',
+          });
+          const meJson = meRes.ok ? await meRes.json().catch(() => null) : null;
+          if (cancelled) return;
+          authenticatedUser = meJson?.user || null;
+        }
 
-        if (!meJson?.user?.id || !meJson?.user?.tenantId) {
+        if (!authenticatedUser?.id || !authenticatedUser?.tenantId) {
           setAuthState('unauthenticated');
           return;
         }
-        if (meJson.user.role === 'customer') {
+        if (authenticatedUser.role === 'customer') {
           setAuthState('customer_forbidden');
           return;
         }
@@ -473,14 +504,26 @@ function WhatsAppConnectContent() {
           return;
         }
 
-        const cfgRes = await fetch('/api/whatsapp/config', {
-          headers: reqHeaders,
-          credentials: 'include',
-          cache: 'no-store',
-        }).catch(() => null);
+        const cfgRes = prefetchedCfgPromise
+          ? await prefetchedCfgPromise
+          : await fetch('/api/whatsapp/config?lite=1', {
+              headers: reqHeaders,
+              credentials: 'include',
+              cache: 'no-store',
+            }).catch(() => null);
         if (!cancelled && cfgRes?.ok) {
           const json = await cfgRes.json().catch(() => null);
           applyConfigPayload(json);
+        } else if (!cancelled && prefetchedCfgPromise && (!cfgRes || !cfgRes.ok)) {
+          const retryCfgRes = await fetch('/api/whatsapp/config?lite=1', {
+            headers: reqHeaders,
+            credentials: 'include',
+            cache: 'no-store',
+          }).catch(() => null);
+          if (!cancelled && retryCfgRes?.ok) {
+            const json = await retryCfgRes.json().catch(() => null);
+            applyConfigPayload(json);
+          }
         }
       } catch {
         if (!cancelled) setAuthState('unauthenticated');
@@ -501,6 +544,7 @@ function WhatsAppConnectContent() {
     oauthErrorDesc,
     oauthRedirectUriParam,
     oauthState,
+    preferRedirectFlow,
     ticket,
   ]);
 

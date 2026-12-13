@@ -299,7 +299,9 @@ function IntegrationsScreen() {
     setWaConnecting(false);
     if (handledWaRouteParamRef.current) return;
     const fresh = await refreshWhatsAppConfigNow();
+    if (handledWaRouteParamRef.current) return;
     if (fresh?.isConfigured) {
+      handledWaRouteParamRef.current = 'connected';
       Alert.alert('WhatsApp Connected', 'Your WhatsApp Business account is now active and connected!');
       return;
     }
@@ -311,6 +313,7 @@ function IntegrationsScreen() {
       return;
     }
     if (fresh?.pendingActivation || fresh?.mode === 'pending_activation') {
+      handledWaRouteParamRef.current = 'pending';
       setWaOptimisticPending(true);
       Alert.alert(
         'Submitted — Waiting for Meta',

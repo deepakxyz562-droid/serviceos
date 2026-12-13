@@ -66,8 +66,12 @@ export async function GET(request: NextRequest) {
     const tenantId = caller.tenantId;
 
     let config = await resolveWhatsAppConfig(tenantId);
-    const shouldRefreshPending =
-      new URL(request.url).searchParams.get('refresh') === '1';
+    let searchParams: URLSearchParams | null = null;
+    try {
+      searchParams = new URL(request.url).searchParams;
+    } catch {}
+    const shouldRefreshPending = searchParams?.get('refresh') === '1';
+    const isLite = searchParams?.get('lite') === '1';
 
     if (
       shouldRefreshPending &&
@@ -170,13 +174,15 @@ export async function GET(request: NextRequest) {
             select: { id: true, configJson: true },
           })
           .catch(() => null),
-        db.inboxMessage
-          .findFirst({
-            where: { tenantId, channel: 'whatsapp', direction: 'outbound', status: 'failed' },
-            orderBy: { createdAt: 'desc' },
-            select: { metadataJson: true, createdAt: true },
-          })
-          .catch(() => null),
+        isLite
+          ? Promise.resolve(null)
+          : db.inboxMessage
+              .findFirst({
+                where: { tenantId, channel: 'whatsapp', direction: 'outbound', status: 'failed' },
+                orderBy: { createdAt: 'desc' },
+                select: { metadataJson: true, createdAt: true },
+              })
+              .catch(() => null),
       ]);
       if (ownWaMetaRow?.configJson) {
         try {
@@ -252,10 +258,11 @@ export async function GET(request: NextRequest) {
     const phoneDigits = configured
       ? normalizeWhatsAppDigits(config.displayPhoneNumber, resolvedCountry) || ''
       : '';
-    const waMeUrl = phoneDigits ? `https://wa.me/${phoneDigits}` : null;
-    const qrCodeDataUrl = waMeUrl
-      ? await QRCode.toDataURL(waMeUrl, { margin: 2, width: 320 }).catch(() => null)
-      : null;
+    const waMeUrl = phoneDigits && !isLite ? `https://wa.me/${phoneDigits}` : null;
+    const qrCodeDataUrl =
+      waMeUrl && !isLite
+        ? await QRCode.toDataURL(waMeUrl, { margin: 2, width: 320 }).catch(() => null)
+        : null;
 
     const embeddedConfigId = (
       process.env.NEXT_PUBLIC_WHATSAPP_EMBEDDED_CONFIG_ID ||

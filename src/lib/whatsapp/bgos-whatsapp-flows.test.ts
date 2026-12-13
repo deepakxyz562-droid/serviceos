@@ -1144,6 +1144,19 @@ describe('BGOS WhatsApp AI, Lead Welcome & Brochure Campaign Flows', () => {
         else process.env.NEXT_PUBLIC_APP_URL = prevNextPublicAppUrl;
       }
 
+      // Verify ?lite=1 fast path returns metaAppId + oauthRedirectUri without QR generation or inboxMessage lookup
+      mockGetAuthUser.mockResolvedValueOnce({ id: 'u_8210', tenantId: 'ten_8210', role: 'owner' });
+      mockDb.communicationProvider.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      mockDb.tenant.findUnique.mockResolvedValueOnce({ settingsJson: '{}', country: 'IN' });
+      const liteRes = await configGet(
+        new Request('https://bgos.site/api/whatsapp/config?lite=1') as any,
+      );
+      const liteJson = await liteRes.json();
+      expect(liteRes.status).toBe(200);
+      expect(liteJson.qrCodeDataUrl).toBeNull();
+      expect(liteJson.metaAppId).toBe('2180370786060435');
+      expect(liteJson.oauthRedirectUri).toBeTruthy();
+
       // Verify embedded-signup exchanges code using the forwarded callback redirectUri for +91 8210883772
       mockGetAuthUser.mockResolvedValue({ id: 'u_8210', tenantId: 'ten_8210', role: 'owner' });
       const capturedBodies: string[] = [];

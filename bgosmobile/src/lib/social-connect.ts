@@ -57,18 +57,13 @@ export async function connectSocialPlatform(
 
   try {
     // WhatsApp Embedded Signup relies on Facebook JS SDK (`FB.login`) popup + `window.opener`
-    // `WA_EMBEDDED_SIGNUP` postMessage (Meta's "Continue to feature setup" leaves redirect URLs).
-    // `openBrowserAsync` (SFSafariViewController / Chrome Custom Tabs) stays inside the app, shares
-    // Safari Facebook login cookies, and keeps `/whatsapp-connect?sdk=1` alive as `window.opener`.
+    // `WA_EMBEDDED_SIGNUP` postMessage, and iOS SFSafariViewController isolates cookies from Safari.app
+    // (forcing Facebook email/password re-login). Open `/whatsapp-connect?sdk=1` in the system browser
+    // (Safari / Chrome) so existing Facebook login cookies work immediately with zero password prompt
+    // and auto-return to the app via `bgos://gbp-callback`.
     if (platform === 'whatsapp') {
-      const browserRes = await WebBrowser.openBrowserAsync(targetUrl, {
-        presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
-        enableBarCollapsing: true,
-      });
-      if (browserRes.type === 'cancel' || browserRes.type === 'dismiss') {
-        return { status: 'cancelled' };
-      }
-      return {};
+      await Linking.openURL(targetUrl);
+      return { status: 'launched_external', url: targetUrl };
     }
 
     const result = await WebBrowser.openAuthSessionAsync(targetUrl, returnUrl);
