@@ -107,49 +107,103 @@ function safeParseJsonObj(raw?: string | null): Record<string, any> {
 }
 
 export async function buildVirtualCmoContext(tenantId: string): Promise<VirtualCmoContextSummary> {
-  const [tenant, audit, keywords, gridScans, reviews, googleAccount] = await Promise.all([
-    db.tenant.findUnique({
-      where: { id: tenantId },
-      include: { brandProfile: true },
-    }),
+  const loadTenantSafely = async (): Promise<any> => {
+    try {
+      return await db.tenant.findUnique({
+        where: { id: tenantId },
+        include: { brandProfile: true },
+      });
+    } catch {
+      return await db.tenant
+        .findUnique({
+          where: { id: tenantId },
+        })
+        .catch(() => null);
+    }
+  };
+
+  const [tenant, audit, rawKeywords, rawGridScans, reviews, googleAccount] = await Promise.all([
+    loadTenantSafely(),
     computeGbpAudit(tenantId).catch(() => null),
-    db.trackedKeyword.findMany({
-      where: { tenantId },
-      orderBy: { updatedAt: 'desc' },
-      take: 10,
-      select: {
-        keyword: true,
-        mapsRank: true,
-        organicRank: true,
-        aiOverviewCited: true,
-      },
-    }),
-    db.rankGridScan.findMany({
-      where: { tenantId, scanType: 'maps_grid' },
-      orderBy: { createdAt: 'desc' },
-      take: 6,
-      select: {
-        keyword: true,
-        avgRank: true,
-        top3Pct: true,
-        gridSize: true,
-        radiusKm: true,
-      },
-    }),
-    db.review.findMany({
-      where: { tenantId },
-      orderBy: { createdAt: 'desc' },
-      take: 30,
-      select: {
-        rating: true,
-        comment: true,
-        responseJson: true,
-      },
-    }),
+    (db as any).trackedKeyword?.findMany
+      ? (db as any).trackedKeyword
+          .findMany({
+            where: { tenantId },
+            orderBy: { position: 'asc' },
+            take: 10,
+            select: {
+              keyword: true,
+              mapsRank: true,
+              organicRank: true,
+              aiOverviewCited: true,
+            },
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
+    (db as any).rankGridScan?.findMany
+      ? (db as any).rankGridScan
+          .findMany({
+            where: { tenantId, scanType: 'maps_grid' },
+            orderBy: { createdAt: 'desc' },
+            take: 6,
+            select: {
+              keyword: true,
+              avgRank: true,
+              top3Pct: true,
+              gridSize: true,
+              radiusKm: true,
+            },
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
+    (db as any).review?.findMany
+      ? (db as any).review
+          .findMany({
+            where: { tenantId },
+            orderBy: { createdAt: 'desc' },
+            take: 30,
+            select: {
+              rating: true,
+              comment: true,
+              responseJson: true,
+            },
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
     prepareGoogleAccount(tenantId).catch(() => null),
   ]);
 
   const settings = safeParseJsonObj(tenant?.settingsJson);
+  const keywords =
+    Array.isArray(rawKeywords) && rawKeywords.length > 0
+      ? rawKeywords
+      : Array.isArray(settings.trackedKeywords)
+        ? settings.trackedKeywords
+            .filter((k: any) => typeof k?.keyword === 'string' && k.keyword.trim())
+            .slice(0, 10)
+            .map((k: any) => ({
+              keyword: String(k.keyword).trim(),
+              mapsRank: typeof k.mapsRank === 'number' ? k.mapsRank : null,
+              organicRank: typeof k.organicRank === 'number' ? k.organicRank : null,
+              aiOverviewCited: typeof k.aiOverviewCited === 'boolean' ? k.aiOverviewCited : null,
+            }))
+        : [];
+  const gridScans =
+    Array.isArray(rawGridScans) && rawGridScans.length > 0
+      ? rawGridScans
+      : Array.isArray(settings.measuredGridScans)
+        ? [...settings.measuredGridScans]
+            .reverse()
+            .slice(0, 6)
+            .map((s: any) => ({
+              keyword: String(s?.keyword || '').trim(),
+              avgRank: typeof s?.avgRank === 'number' ? s.avgRank : null,
+              top3Pct: typeof s?.top3Pct === 'number' ? s.top3Pct : null,
+              gridSize: Number(s?.gridSize) === 5 ? 5 : 3,
+              radiusKm: typeof s?.radiusKm === 'number' ? s.radiusKm : null,
+            }))
+            .filter((s: any) => s.keyword)
+        : [];
   const category = String(
     settings.activeGbpCategory ||
       settings.category ||

@@ -6,6 +6,7 @@ import { resolveWhatsAppConfig, WHATSAPP_API_VERSION } from '@/lib/whatsapp-conf
 import { normalizeWhatsAppDigits, resolveCountryCode } from '@/lib/bgos-business-sanitizers';
 import { db } from '@/lib/db';
 import { fetchMetaAccountActivationSnapshot } from '@/lib/whatsapp/activation';
+import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
 import { syncTenantWhatsAppIdentity } from '@/lib/whatsapp/identity-sync';
 
 function maskString(value: string): string {
@@ -129,14 +130,76 @@ export async function GET(request: NextRequest) {
     let googleMapsWhatsappUrl: string | null = null;
     let googleMapsWhatsappSynced = false;
     let googleMapsWhatsappWarnings: string[] = [];
+    let chatLinkOnlyPhone: string | null = null;
+    let webhookSubscribed: boolean | null = null;
+    let webhookError: string | null = null;
+    let lastOutboundError: string | null = null;
     let resolvedCountry = 'US';
     if (tenantId) {
-      const tenantRow = await db.tenant
-        .findUnique({
-          where: { id: tenantId },
-          select: { settingsJson: true, country: true, address: true, phone: true },
-        })
-        .catch(() => null);
+      const [tenantRow, ownWaMetaRow, failedWaMsg] = await Promise.all([
+        db.tenant
+          .findUnique({
+            where: { id: tenantId },
+            select: { settingsJson: true, country: true, address: true, phone: true, whatsappPhone: true },
+          })
+          .catch(() => null),
+        db.communicationProvider
+          .findFirst({
+            where: { tenantId, type: 'whatsapp', isPlatform: false },
+            orderBy: { updatedAt: 'desc' },
+            select: { id: true, configJson: true },
+          })
+          .catch(() => null),
+        db.inboxMessage
+          .findFirst({
+            where: { tenantId, channel: 'whatsapp', direction: 'outbound', status: 'failed' },
+            orderBy: { createdAt: 'desc' },
+            select: { metadataJson: true, createdAt: true },
+          })
+          .catch(() => null),
+      ]);
+      if (ownWaMetaRow?.configJson) {
+        try {
+          const ownCfg = JSON.parse(ownWaMetaRow.configJson) as Record<string, any>;
+          if (typeof ownCfg.webhookSubscribed === 'boolean') {
+            webhookSubscribed = ownCfg.webhookSubscribed;
+          }
+          if (typeof ownCfg.webhookError === 'string' && ownCfg.webhookError) {
+            webhookError = ownCfg.webhookError;
+          }
+          if (shouldRefreshPending && webhookSubscribed !== true && ownCfg.wabaId && ownCfg.accessToken) {
+            const subRes = await subscribeWabaToAppWebhooks({
+              wabaId: ownCfg.wabaId,
+              accessToken: ownCfg.accessToken,
+            });
+            webhookSubscribed = subRes.subscribed;
+            webhookError = subRes.error;
+            await db.communicationProvider
+              .update({
+                where: { id: ownWaMetaRow.id },
+                data: {
+                  configJson: JSON.stringify({
+                    ...ownCfg,
+                    webhookSubscribed: subRes.subscribed,
+                    ...(subRes.error ? { webhookError: subRes.error } : { webhookError: null }),
+                  }),
+                },
+              })
+              .catch(() => {});
+          }
+        } catch {}
+      }
+      if (failedWaMsg?.metadataJson) {
+        try {
+          const metaObj =
+            typeof failedWaMsg.metadataJson === 'string'
+              ? (JSON.parse(failedWaMsg.metadataJson) as Record<string, any>)
+              : (failedWaMsg.metadataJson as Record<string, any>);
+          if (typeof metaObj?.deliveryError === 'string' && metaObj.deliveryError.trim()) {
+            lastOutboundError = metaObj.deliveryError.trim();
+          }
+        } catch {}
+      }
       if (tenantRow) {
         let s: Record<string, any> = {};
         if (tenantRow.settingsJson) {
@@ -151,10 +214,17 @@ export async function GET(request: NextRequest) {
             }
           } catch {}
         }
+        const savedPhone =
+          (typeof tenantRow.whatsappPhone === 'string' && tenantRow.whatsappPhone.trim()) ||
+          (typeof s?.whatsappNumber === 'string' && s.whatsappNumber.trim()) ||
+          null;
+        if (!configured && savedPhone) {
+          chatLinkOnlyPhone = savedPhone;
+        }
         resolvedCountry = resolveCountryCode({
           country: (typeof s?.country === 'string' ? s.country : null) || tenantRow.country,
           address: (typeof s?.activeGbpAddress === 'string' ? s.activeGbpAddress : null) || tenantRow.address,
-          phone: config.displayPhoneNumber || tenantRow.phone,
+          phone: config.displayPhoneNumber || savedPhone || tenantRow.phone,
         });
       }
     }
@@ -217,6 +287,10 @@ export async function GET(request: NextRequest) {
       googleMapsWhatsappUrl,
       googleMapsWhatsappSynced,
       googleMapsWhatsappWarnings,
+      chatLinkOnlyPhone,
+      webhookSubscribed,
+      webhookError,
+      lastOutboundError,
       embeddedConfigId: embeddedConfigId || null,
       metaAppId: metaAppId || null,
       webhookUrl: `${process.env.NEXT_PUBLIC_APP_URL || 'https://fieseros.com'}/api/whatsapp/callback`,

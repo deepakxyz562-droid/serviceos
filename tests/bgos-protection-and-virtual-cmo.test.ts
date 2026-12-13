@@ -317,4 +317,36 @@ describe('Google Profile Protection & Owner Virtual CMO', () => {
     expect(json.provider).toBe('deterministic-fallback');
     expect(json.reply).toContain('82/100');
   });
+
+  it('recovers gracefully from Supabase table/relation errors in Virtual CMO using settingsJson fallback', async () => {
+    mockTenantFindUnique
+      .mockRejectedValueOnce(new Error('[SupabaseDB] findUnique on Tenant relation failed'))
+      .mockResolvedValueOnce({
+        id: 'tenant-1',
+        name: 'Siftly',
+        industry: 'Software company',
+        city: 'Patna',
+        website: 'https://bgos.site/siftly',
+        settingsJson: JSON.stringify({
+          trackedKeywords: [{ keyword: 'software company in patna', mapsRank: 51 }],
+          measuredGridScans: [{ keyword: 'software company in patna', avgRank: 51, top3Pct: 0, gridSize: 3, radiusKm: 3 }],
+        }),
+      });
+    mockTrackedKeywordsFindMany.mockRejectedValueOnce(
+      new Error('[SupabaseDB] findMany on TrackedKeyword failed'),
+    );
+    mockRankGridFindMany.mockRejectedValueOnce(
+      new Error('[SupabaseDB] Table RankGridScan not in Supabase'),
+    );
+    mockReviewFindMany.mockRejectedValueOnce(
+      new Error('[SupabaseDB] findMany on Review failed'),
+    );
+
+    const res = await getVirtualCmo(new NextRequest('http://localhost/api/bgos/virtual-cmo'));
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.context.business.name).toBe('Siftly');
+    expect(json.context.rankings.trackedKeywordsCount).toBe(1);
+    expect(json.context.rankings.recentGridScans[0].avgRank).toBe(51);
+  });
 });

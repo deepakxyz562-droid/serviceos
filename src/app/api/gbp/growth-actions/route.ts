@@ -115,7 +115,7 @@ export async function GET(request: NextRequest) {
     const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     const geoGridCutoffMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
 
-    const [autoPlan, mediaPosts7d, allPosts, allReviews, tenant, recentGeoGridScan] = await Promise.all([
+    const [autoPlan, mediaPosts7d, allPosts, allReviews, tenant, recentGeoGridScan, ownWhatsappProvider] = await Promise.all([
       buildAutoOptimizePlan(tenantId, { syncCompetitors: false }).catch(() => null),
       db.socialPost.count({ where: { tenantId, mediaUrls: { not: '[]' }, createdAt: { gte: since7d } } }).catch(() => 0),
       db.socialPost.findMany({
@@ -152,6 +152,13 @@ export async function GET(request: NextRequest) {
             })
             .catch(() => null)
         : Promise.resolve(null),
+      db.communicationProvider
+        .findFirst({
+          where: { tenantId, type: 'whatsapp', isPlatform: false },
+          orderBy: { updatedAt: 'desc' },
+          select: { id: true, status: true, sendingEnabled: true },
+        })
+        .catch(() => null),
     ]);
 
     const audit = autoPlan?.audit ?? (await computeGbpAudit(tenantId).catch(() => null));
@@ -281,6 +288,8 @@ export async function GET(request: NextRequest) {
     const defaultWhatsappUrl = normalizedWhatsappDigits ? `https://wa.me/${normalizedWhatsappDigits}` : '';
     const activeWhatsappUrl = String(tenantSettings.googlePlaceActions?.whatsappUri || tenantSettings.whatsappChatLink || defaultWhatsappUrl).trim();
     const hasWhatsappChat = Boolean(tenantSettings.googlePlaceActions?.whatsappUri || tenantSettings.whatsappChatLink);
+    const hasWhatsappCloudApi = Boolean(ownWhatsappProvider?.status === 'active' && ownWhatsappProvider?.sendingEnabled);
+    const isWhatsappCloudPending = Boolean(!hasWhatsappCloudApi && ownWhatsappProvider?.status === 'pending');
     const resolvedUrls = resolveTenantPublicUrls(
       { name: tenant?.name || 'Business', slug: tenant?.slug, publicSlug: tenant?.publicSlug },
       tenantSettings,
@@ -322,9 +331,11 @@ export async function GET(request: NextRequest) {
         | 'enable_booking'
         | 'add_services'
         | 'enable_whatsapp'
+        | 'open_integrations'
         | 'scan_grid'
         | 'competitor_gap';
       readyCount?: number;
+      stepId?: string;
       whatsappUrl?: string;
       phone?: string;
       bookingUrl?: string;
@@ -351,6 +362,31 @@ export async function GET(request: NextRequest) {
         phaseDays: 'Days 1–7',
         cta: 'Setup WhatsApp Button',
         actionType: 'enable_whatsapp',
+        whatsappUrl: activeWhatsappUrl,
+        phone: effectivePhone,
+      });
+    } else if (!hasWhatsappCloudApi) {
+      autopilotActions.push({
+        id: 'whatsapp_ai_chat',
+        category: 'P1_conversion',
+        priorityLevel: 'P0',
+        priorityScore: (5 * 4) / 2, // 10
+        impact: 5,
+        confidence: 4,
+        effort: 2,
+        title: isWhatsappCloudPending
+          ? 'Finish Meta WhatsApp Activation'
+          : 'Activate 24/7 WhatsApp AI Auto-Reply',
+        finding: isWhatsappCloudPending
+          ? 'Your WhatsApp Business Meta onboarding is pending activation. Check status in Integrations.'
+          : 'Your Google Maps WhatsApp chat link is saved, but Meta Cloud API / App Coexistence is not connected yet — incoming customer messages stay on your phone without AI auto-replies.',
+        evidence: 'Connecting Meta WhatsApp Business Cloud API enables instant 24/7 AI answers, lead capture, and booking replies on your WhatsApp number.',
+        status: isWhatsappCloudPending ? 'waiting_for_owner' : 'action_required',
+        executionMode: 'authorized_execution',
+        phase: 'foundation',
+        phaseDays: 'Days 1–7',
+        cta: isWhatsappCloudPending ? 'Check Status' : 'Enable AI Chat',
+        actionType: 'open_integrations',
         whatsappUrl: activeWhatsappUrl,
         phone: effectivePhone,
       });
@@ -806,6 +842,8 @@ export async function GET(request: NextRequest) {
         },
         whatsapp: {
           hasChat: hasWhatsappChat,
+          cloudApiConnected: hasWhatsappCloudApi,
+          cloudApiPending: isWhatsappCloudPending,
           url: activeWhatsappUrl,
           phone: effectivePhone,
         },
@@ -1252,14 +1290,26 @@ export async function POST(request: NextRequest) {
       const rawUrl = typeof body?.whatsappUrl === 'string' ? body.whatsappUrl.trim() : '';
 
       const { syncTenantWhatsAppIdentity } = await import('@/lib/whatsapp/identity-sync');
-      const syncResult = await syncTenantWhatsAppIdentity({
-        tenantId: user.tenantId,
-        phone: rawPhone,
-        whatsappUrl: rawUrl,
-        locationId: typeof body?.locationId === 'string' ? body.locationId : undefined,
-        syncChatbot: true,
-        syncGoogleBusiness: true,
-      });
+      const [syncResult, ownWaProv] = await Promise.all([
+        syncTenantWhatsAppIdentity({
+          tenantId: user.tenantId,
+          phone: rawPhone,
+          whatsappUrl: rawUrl,
+          locationId: typeof body?.locationId === 'string' ? body.locationId : undefined,
+          syncChatbot: true,
+          syncGoogleBusiness: true,
+        }),
+        db.communicationProvider
+          .findFirst({
+            where: { tenantId: user.tenantId, type: 'whatsapp', isPlatform: false },
+            orderBy: { updatedAt: 'desc' },
+            select: { status: true, sendingEnabled: true },
+          })
+          .catch(() => null),
+      ]);
+
+      const whatsappCloudConnected = Boolean(ownWaProv?.status === 'active' && ownWaProv?.sendingEnabled);
+      const whatsappCloudPending = Boolean(!whatsappCloudConnected && ownWaProv?.status === 'pending');
 
       return NextResponse.json({
         success: true,
@@ -1267,6 +1317,8 @@ export async function POST(request: NextRequest) {
         phone: syncResult.phone,
         syncedToGoogle: syncResult.syncedToGoogle,
         chatbotEnsured: syncResult.chatbotEnsured,
+        whatsappCloudConnected,
+        whatsappCloudPending,
         googleWarnings: syncResult.googleWarnings,
         message: syncResult.syncedToGoogle
           ? `WhatsApp chat button synced to Google Maps (${syncResult.whatsappUrl}).`

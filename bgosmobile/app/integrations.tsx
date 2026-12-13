@@ -51,6 +51,10 @@ interface WhatsAppConfig {
   googleMapsWhatsappUrl?: string | null;
   googleMapsWhatsappSynced?: boolean;
   googleMapsWhatsappWarnings?: string[];
+  chatLinkOnlyPhone?: string | null;
+  webhookSubscribed?: boolean | null;
+  webhookError?: string | null;
+  lastOutboundError?: string | null;
 }
 
 function formatMetaTierLabel(tier?: string | null): string {
@@ -686,6 +690,45 @@ function IntegrationsScreen() {
                         </View>
                       ) : null}
                     </View>
+                    {waConfig.data?.webhookSubscribed === false || waConfig.data?.lastOutboundError ? (
+                      <View
+                        style={{
+                          backgroundColor: '#FEF2F2',
+                          borderWidth: 1,
+                          borderColor: '#FECACA',
+                          borderRadius: 10,
+                          padding: 9,
+                          gap: 2,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#991B1B' }}>
+                          WhatsApp AI Delivery Notice
+                        </Text>
+                        <Text style={{ fontSize: 11, color: '#B91C1C', lineHeight: 15 }}>
+                          {waConfig.data?.webhookError ||
+                            waConfig.data?.lastOutboundError ||
+                            'Meta webhook is not subscribed yet — tap Sync to retry webhook subscription.'}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : isWa && waConfig.data?.chatLinkOnlyPhone ? (
+                  <View
+                    style={{
+                      backgroundColor: '#FFFBEB',
+                      borderWidth: 1,
+                      borderColor: '#FDE68A',
+                      borderRadius: 10,
+                      padding: 10,
+                      gap: 4,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#92400E' }}>
+                      Chat Link Saved ({waConfig.data.chatLinkOnlyPhone}) · AI Auto-Reply Not Linked
+                    </Text>
+                    <Text style={{ fontSize: 11, color: '#B45309', lineHeight: 15 }}>
+                      This number is currently used only for Google Maps click-to-chat links. Tap Connect WhatsApp below to enable 24/7 Meta AI replies on this number.
+                    </Text>
                   </View>
                 ) : null}
 

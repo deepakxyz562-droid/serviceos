@@ -48,6 +48,7 @@ export interface AutopilotGrowthActionItem {
     | 'enable_booking'
     | 'add_services'
     | 'enable_whatsapp'
+    | 'open_integrations'
     | 'scan_grid'
     | 'competitor_gap';
   readyCount?: number;
@@ -449,19 +450,23 @@ export function GrowthActionSheet({
         success: boolean;
         whatsappUrl: string;
         syncedToGoogle?: boolean;
+        whatsappCloudConnected?: boolean;
         googleWarnings?: string[];
         message: string;
       }>('/api/gbp/growth-actions', {
         method: 'POST',
         body: { action: 'update_whatsapp_chat', phone: whatsappPhone.trim() },
       });
+      const aiNote = !res.whatsappCloudConnected
+        ? ' Note: This saves your Google Maps chat link — connect Meta Cloud API in Integrations to turn on 24/7 WhatsApp AI auto-replies.'
+        : '';
       if (res.syncedToGoogle) {
-        showNotice('✓ WhatsApp Added to Google Maps', res.message || 'WhatsApp chat button synced to Google Business Profile.', 'success');
+        showNotice('✓ WhatsApp Chat Link Saved', `${res.message || 'WhatsApp chat button synced to Google Business Profile.'}${aiNote}`, 'success');
       } else {
         const warnText = res.googleWarnings?.length ? ` (${res.googleWarnings[0]})` : '';
         showNotice(
-          'Saved in BGOS',
-          `${res.message || 'WhatsApp link saved to BGOS & Booking Page.'}${warnText}`,
+          'Saved Chat Link in BGOS',
+          `${res.message || 'WhatsApp link saved to BGOS & Booking Page.'}${warnText}${aiNote}`,
           res.googleWarnings?.length ? 'error' : 'success',
         );
       }
@@ -519,6 +524,10 @@ export function GrowthActionSheet({
       case 'enable_whatsapp':
         setWhatsappPhone(action.phone || '');
         setWhatsappModalOpen(true);
+        break;
+      case 'open_integrations':
+        onClose();
+        router.push('/integrations');
         break;
       case 'enable_booking':
         if (action.bookingUrl) {
@@ -1280,6 +1289,9 @@ export function GrowthActionSheet({
                                       setQuickInputValue('');
                                     } else if (task.actionType === 'enable_whatsapp') {
                                       setWhatsappModalOpen(true);
+                                    } else if (task.actionType === 'open_integrations') {
+                                      onClose();
+                                      router.push('/integrations');
                                     } else if (task.actionType === 'add_website') {
                                       setQuickInputType('website');
                                       setQuickInputValue('');
@@ -1970,14 +1982,28 @@ export function GrowthActionSheet({
 
                 <View
                   style={{
-                    backgroundColor: '#F8FAFC',
+                    backgroundColor: '#FFFBEB',
+                    borderColor: '#FDE68A',
+                    borderWidth: 1,
                     borderRadius: 10,
-                    padding: 9,
+                    padding: 10,
+                    gap: 6,
                   }}
                 >
-                  <Text style={{ fontSize: 11, color: '#64748B', lineHeight: 15 }}>
-                    💡 <Text style={{ fontWeight: '700' }}>Google Maps Tip:</Text> In Google Business Profile under Edit profile &gt; Contact &gt; Chat, third-party messaging links route directly to WhatsApp.
+                  <Text style={{ fontSize: 11, color: '#92400E', lineHeight: 15 }}>
+                    <Text style={{ fontWeight: '800' }}>Click-to-Chat vs AI Auto-Reply:</Text> Saving here links your number (`wa.me`) to Google Maps &amp; your Booking Page. To let BGOS AI reply automatically inside WhatsApp, connect Meta Cloud API / App Coexistence in Integrations.
                   </Text>
+                  <Pressable
+                    onPress={() => {
+                      setWhatsappModalOpen(false);
+                      onClose();
+                      router.push('/integrations');
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#2563EB' }}>
+                      Enable 24/7 WhatsApp AI Chat in Integrations →
+                    </Text>
+                  </Pressable>
                 </View>
 
                 <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>

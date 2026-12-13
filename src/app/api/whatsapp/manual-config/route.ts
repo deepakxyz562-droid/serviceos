@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { normalizeWhatsAppAccessToken } from '@/lib/whatsapp-config';
+import { fetchMetaAccountActivationSnapshot } from '@/lib/whatsapp/activation';
+import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
 import { syncTenantWhatsAppIdentity } from '@/lib/whatsapp/identity-sync';
 
 /**
@@ -44,11 +46,34 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const cleanedPhone = phoneNumber.trim();
+    const cleanedPhoneId = phoneNumberId.trim();
+    const cleanedWabaId = wabaId.trim();
+
+    const [snapshot, webhookSub] = await Promise.all([
+      fetchMetaAccountActivationSnapshot({
+        wabaId: cleanedWabaId,
+        phoneNumberId: cleanedPhoneId,
+        accessToken: cleanedToken,
+      }).catch(() => null),
+      subscribeWabaToAppWebhooks({
+        wabaId: cleanedWabaId,
+        accessToken: cleanedToken,
+      }),
+    ]);
+
+    const resolvedDisplayPhone = snapshot?.displayPhoneNumber || cleanedPhone;
     const configJson = JSON.stringify({
       accessToken: cleanedToken,
-      phoneNumberId: phoneNumberId.trim(),
-      wabaId: wabaId.trim(),
-      displayPhoneNumber: phoneNumber.trim(),
+      phoneNumberId: snapshot?.phoneNumberId || cleanedPhoneId,
+      wabaId: snapshot?.wabaId || cleanedWabaId,
+      displayPhoneNumber: resolvedDisplayPhone,
+      verifiedName: snapshot?.verifiedName || '',
+      qualityRating: snapshot?.qualityRating || '',
+      messagingLimitTier: snapshot?.messagingLimitTier || '',
+      activationStatus: snapshot?.activationStatus || 'active',
+      webhookSubscribed: webhookSub.subscribed,
+      ...(webhookSub.error ? { webhookError: webhookSub.error } : {}),
       apiVersion: 'v21.0',
       source: 'manual_config',
       connectedAt: new Date().toISOString(),
@@ -87,34 +112,55 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // Mark Subscription.ownWhatsappConnected=true so outbound sends bypass trial credit blocks
+    const latestSub = await db.subscription
+      .findFirst({
+        where: { tenantId: user.tenantId },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, ownWhatsappConnected: true },
+      })
+      .catch(() => null);
+    if (latestSub && !latestSub.ownWhatsappConnected) {
+      await db.subscription
+        .update({
+          where: { id: latestSub.id },
+          data: { ownWhatsappConnected: true },
+        })
+        .catch(() => {});
+    }
+
     // Also update Tenant.whatsappConfigJson and Tenant.whatsappPhone for backward compatibility
     await db.tenant.update({
       where: { id: user.tenantId },
       data: {
         whatsappConfigJson: configJson,
-        whatsappPhone: phoneNumber.trim(),
+        whatsappPhone: resolvedDisplayPhone,
       },
     }).catch(() => {});
 
     const identitySync = await syncTenantWhatsAppIdentity({
       tenantId: user.tenantId,
-      phone: phoneNumber.trim(),
+      phone: resolvedDisplayPhone,
       syncChatbot: true,
       syncGoogleBusiness: true,
     }).catch(() => null);
 
     console.log('[whatsapp/manual-config] WhatsApp configured manually:', {
-      wabaId,
-      phoneNumberId,
-      displayPhoneNumber: phoneNumber,
+      wabaId: cleanedWabaId,
+      phoneNumberId: cleanedPhoneId,
+      displayPhoneNumber: resolvedDisplayPhone,
+      webhookSubscribed: webhookSub.subscribed,
       tenantId: user.tenantId,
     });
 
     return NextResponse.json({
       success: true,
-      wabaId,
-      phoneNumberId,
-      displayPhoneNumber: phoneNumber,
+      wabaId: cleanedWabaId,
+      phoneNumberId: cleanedPhoneId,
+      displayPhoneNumber: resolvedDisplayPhone,
+      verifiedName: snapshot?.verifiedName || '',
+      webhookSubscribed: webhookSub.subscribed,
+      webhookError: webhookSub.error,
       chatbotEnsured: Boolean(identitySync?.chatbotEnsured),
       googleMapsSynced: Boolean(identitySync?.syncedToGoogle),
       whatsappUrl: identitySync?.whatsappUrl || '',

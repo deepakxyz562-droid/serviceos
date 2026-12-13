@@ -7,6 +7,7 @@ import {
   fetchMetaAccountActivationSnapshot,
   validateWhatsappRedirectUri,
 } from '@/lib/whatsapp/activation';
+import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
 
 /**
  * WhatsApp Embedded Signup — Code Exchange + WABA Registration + Coexistence
@@ -330,15 +331,19 @@ export async function POST(request: NextRequest) {
     wabaId = snapshot.wabaId || wabaId;
     phoneNumberId = snapshot.phoneNumberId || phoneNumberId;
 
+    let webhookSubscribed = false;
+    let webhookError: string | null = null;
     if (wabaId) {
       // 4. Subscribe the WABA to app webhooks (messages + Coexistence smb_message_echoes)
-      try {
-        await fetch(`${META_GRAPH_API}/${wabaId}/subscribed_apps`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${longLivedToken}` },
-        });
-      } catch (err) {
-        console.warn('[whatsapp/embedded-signup] Failed to subscribe WABA:', err);
+      const subRes = await subscribeWabaToAppWebhooks({
+        wabaId,
+        accessToken: longLivedToken,
+        apiBase: META_GRAPH_API,
+      });
+      webhookSubscribed = subRes.subscribed;
+      webhookError = subRes.error;
+      if (!subRes.subscribed) {
+        console.warn('[whatsapp/embedded-signup] Failed to subscribe WABA:', subRes.error);
       }
     }
 
@@ -399,6 +404,8 @@ export async function POST(request: NextRequest) {
       accountReviewStatus: snapshot.accountReviewStatus || '',
       activationStatus,
       coexistenceMode: isCoexistence,
+      webhookSubscribed,
+      ...(webhookError ? { webhookError } : {}),
       apiVersion: 'v21.0',
       source: isCoexistence ? 'embedded_signup_coexistence' : 'embedded_signup',
       connectedAt: new Date().toISOString(),
@@ -447,6 +454,8 @@ export async function POST(request: NextRequest) {
       accountReviewStatus: snapshot.accountReviewStatus || '',
       coexistenceMode: isCoexistence,
       coexistenceSyncRequested,
+      webhookSubscribed,
+      webhookError,
       chatbotEnsured: Boolean(identitySync?.chatbotEnsured),
       googleMapsSynced: Boolean(identitySync?.syncedToGoogle),
       whatsappUrl: identitySync?.whatsappUrl || '',

@@ -16,6 +16,9 @@ import {
 } from '@/lib/scheduling/chat-booking-helper';
 import { checkAvailability } from '@/lib/scheduling/ai-tools';
 import { getLocalDateParts, resolveTenantLocale } from '@/lib/locale-timezone';
+import { resolveTenantIdByPhoneNumberId } from '@/lib/whatsapp/webhook-routing';
+import { ensureAndSyncBusinessChatbot } from '@/lib/bgos-business-chatbot';
+import { getBgosPublicBusinessProfileUncached } from '@/lib/bgos-public-business';
 import crypto from 'crypto';
 
 /**
@@ -559,61 +562,6 @@ async function handleIncomingMessage(
  *      sendWhatsAppMessage() internally. If the tenant is online, no
  *      auto-reply fires.
  */
-async function resolveTenantIdByPhoneNumberId(
-  phoneNumberId: string,
-  allowPlatformFallback = true,
-): Promise<string | null> {
-  if (phoneNumberId) {
-    try {
-      const provider = await db.communicationProvider.findFirst({
-        where: {
-          type: 'whatsapp',
-          status: 'active',
-          configJson: { contains: phoneNumberId },
-        },
-        orderBy: [{ isDefault: 'desc' }, { updatedAt: 'desc' }],
-        select: { id: true, tenantId: true },
-      });
-      if (provider?.tenantId) {
-        return provider.tenantId;
-      }
-    } catch (err) {
-      console.warn('[WhatsApp Callback] tenant lookup failed:', err);
-    }
-  }
-
-  if (!allowPlatformFallback) {
-    return null;
-  }
-
-  // Dynamic platform fallback: resolve active default platform provider for shared-number trial mode
-  try {
-    const defaultProvider = await db.communicationProvider.findFirst({
-      where: {
-        type: 'whatsapp',
-        status: 'active',
-        isDefault: true,
-      },
-      orderBy: { updatedAt: 'desc' },
-      select: { tenantId: true },
-    });
-    if (defaultProvider?.tenantId) {
-      return defaultProvider.tenantId;
-    }
-    const anyActiveProvider = await db.communicationProvider.findFirst({
-      where: {
-        type: 'whatsapp',
-        status: 'active',
-      },
-      orderBy: { updatedAt: 'desc' },
-      select: { tenantId: true },
-    });
-    return anyActiveProvider?.tenantId || null;
-  } catch (fallbackErr) {
-    console.warn('[WhatsApp Callback] dynamic provider fallback lookup failed:', fallbackErr);
-    return null;
-  }
-}
 
 async function upsertWhatsAppInboxConversation(params: {
   tenantId: string;
@@ -1173,23 +1121,47 @@ async function handlePlainTextInbound(
       }).timeZone;
 
       if (!convRecord?.aiPaused) {
-        const activeAgent = await db.formAgent.findFirst({
+        let activeAgent = await db.formAgent.findFirst({
           where: { tenantId, status: 'active' },
           orderBy: { updatedAt: 'desc' },
           select: { id: true, name: true, configJson: true, voiceTone: true },
         });
 
-        if (activeAgent) {
+        if (!activeAgent) {
+          await ensureAndSyncBusinessChatbot(tenantId, { triggerSource: 'whatsapp_inbound' }).catch(() => null);
+          activeAgent = await db.formAgent.findFirst({
+            where: { tenantId, status: 'active' },
+            orderBy: { updatedAt: 'desc' },
+            select: { id: true, name: true, configJson: true, voiceTone: true },
+          });
+        }
+
+        const publicProfile = await getBgosPublicBusinessProfileUncached(tenantId).catch(() => null);
+
+        if (activeAgent || publicProfile) {
           let agentConfig: any = {};
           try {
-            agentConfig = activeAgent.configJson ? JSON.parse(activeAgent.configJson) : {};
+            agentConfig = activeAgent?.configJson ? JSON.parse(activeAgent.configJson) : {};
           } catch {}
 
-          const agentName = activeAgent.name || agentConfig.name || 'AI Assistant';
+          const agentName = activeAgent?.name || agentConfig.name || publicProfile?.businessName || 'AI Assistant';
+          const serviceSnippet = publicProfile?.services?.length
+            ? `Services offered: ${publicProfile.services
+                .slice(0, 8)
+                .map((s) => `${s.name}${s.price ? ` (${s.price})` : ''}`)
+                .join(', ')}.`
+            : '';
+          const locationSnippet = [publicProfile?.address, publicProfile?.city].filter(Boolean).join(', ');
+          const profileUrl = publicProfile?.canonicalUrl || '';
+          const profileContext = publicProfile
+            ? `\n\nBUSINESS PROFILE:\n- Business: ${publicProfile.businessName}\n- Category: ${publicProfile.category}${locationSnippet ? `\n- Address: ${locationSnippet}` : ''}${publicProfile.phone ? `\n- Phone: ${publicProfile.phone}` : ''}${serviceSnippet ? `\n- ${serviceSnippet}` : ''}${profileUrl ? `\n- Website & Booking Link: ${profileUrl}` : ''}`
+            : '';
+
           let systemPrompt =
-            agentConfig.knowledge?.systemPrompt ||
-            agentConfig.systemPrompt ||
-            `You are ${agentName}, an intelligent and friendly assistant for this business. Answer concisely and helpfully (1-3 sentences) in natural WhatsApp style. Assist the customer with information, bookings, and inquiries.`;
+            (agentConfig.knowledge?.systemPrompt ||
+              agentConfig.systemPrompt ||
+              `You are ${agentName}, an intelligent and friendly assistant for ${publicProfile?.businessName || 'this business'}. Answer concisely and helpfully (1-3 sentences) in natural WhatsApp style. Assist the customer with information, pricing, bookings, and inquiries.`) +
+            profileContext;
 
           const followUpLangMode = agentConfig?.settings?.followUp?.languageMode;
           if (followUpLangMode === 'hinglish') {
@@ -1231,7 +1203,7 @@ async function handlePlainTextInbound(
               leadCaptured = true;
               const autoBooking = await tryExecuteChatBooking({
                 tenantId,
-                agentId: activeAgent.id,
+                agentId: activeAgent?.id,
                 message: textBody,
                 history: conversationHistory,
                 customerPhone: from,
@@ -1298,7 +1270,7 @@ async function handlePlainTextInbound(
               customerPhone: from,
               customerName: contactProfileName,
               message: textBody,
-              agentId: activeAgent.id,
+              agentId: activeAgent?.id,
               timezone: tenantTz,
             }).catch(() => null);
           }
@@ -1319,11 +1291,21 @@ async function handlePlainTextInbound(
             return null;
           });
 
-          const replyText = aiResult?.content?.trim();
+          const replyText =
+            aiResult?.content?.trim() ||
+            (publicProfile
+              ? `Hi${contactProfileName ? ` ${contactProfileName}` : ''}! Thanks for contacting ${publicProfile.businessName}. Our team received your message and will assist you shortly.${profileUrl ? ` You can also check our services & book here: ${profileUrl}` : ''}`
+              : '');
           if (replyText) {
+            let savedOutboundId: string | null = null;
+            const replyMeta: Record<string, unknown> = {
+              ...(activeAgent?.id ? { agentId: activeAgent.id } : {}),
+              agentName,
+              feature: aiResult?.content?.trim() ? 'form_agent_chatbot' : 'whatsapp_profile_fallback',
+            };
             // Save the outbound reply message in InboxMessage
             try {
-              await db.inboxMessage.create({
+              const savedMsg = await db.inboxMessage.create({
                 data: {
                   tenantId,
                   conversationId,
@@ -1334,37 +1316,62 @@ async function handlePlainTextInbound(
                   direction: 'outbound',
                   content: replyText,
                   messageType: 'text',
-                  status: 'sent',
-                  metadataJson: {
-                    agentId: activeAgent.id,
-                    agentName,
-                    feature: 'form_agent_chatbot',
-                  },
+                  status: 'pending',
+                  metadataJson: replyMeta as any,
                 },
+                select: { id: true },
               });
-
-              await db.conversation.update({
-                where: { conversationId },
-                data: {
-                  lastMessageAt: new Date(),
-                  lastMessageBody: replyText,
-                  lastDirection: 'outbound',
-                },
-              });
+              savedOutboundId = savedMsg?.id || null;
             } catch (saveErr) {
               console.warn('[WhatsApp Callback] Error saving AI reply InboxMessage:', saveErr);
             }
 
-            // Send via WhatsApp
-            await sendWhatsAppMessage({
+            // Send via WhatsApp and record real delivery outcome instead of assuming success
+            const sendRes = await sendWhatsAppMessage({
               tenantId,
               to: from,
               message: replyText,
-            }).catch((sendErr) => {
-              console.warn('[WhatsApp Callback] FormAgent sendWhatsAppMessage failed:', sendErr);
-            });
+            }).catch((sendErr) => ({
+              success: false,
+              simulated: false,
+              error: sendErr instanceof Error ? sendErr.message : 'WhatsApp send failed',
+            }));
 
-            console.log(`[WhatsApp Callback] FormAgent ${activeAgent.id} successfully replied to ${from}`);
+            const deliveryOk = Boolean(sendRes?.success && !sendRes?.simulated);
+            if (savedOutboundId) {
+              await db.inboxMessage
+                .update({
+                  where: { id: savedOutboundId },
+                  data: {
+                    status: deliveryOk ? 'sent' : sendRes?.simulated ? 'simulated' : 'failed',
+                    ...((sendRes as any)?.messageId ? { externalId: (sendRes as any).messageId } : {}),
+                    metadataJson: {
+                      ...replyMeta,
+                      ...(sendRes?.error ? { deliveryError: sendRes.error } : {}),
+                      ...(sendRes?.simulated ? { simulated: true } : {}),
+                    } as any,
+                  },
+                })
+                .catch(() => {});
+            }
+
+            if (deliveryOk) {
+              await db.conversation
+                .update({
+                  where: { conversationId },
+                  data: {
+                    lastMessageAt: new Date(),
+                    lastMessageBody: replyText,
+                    lastDirection: 'outbound',
+                  },
+                })
+                .catch(() => {});
+              console.log(`[WhatsApp Callback] AI Agent ${activeAgent?.id || tenantId} replied to ${from}`);
+            } else {
+              console.warn(
+                `[WhatsApp Callback] AI reply not delivered to ${from}: ${sendRes?.error || 'simulated/not configured'}`,
+              );
+            }
             return; // Chatbot handled the message!
           }
         }
