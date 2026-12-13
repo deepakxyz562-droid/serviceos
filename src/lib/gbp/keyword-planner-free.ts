@@ -11,7 +11,11 @@ import {
 } from '@/lib/social/ranking-data';
 import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { safeParseJsonObject } from '@/lib/gbp/seo-context';
-import { findDeepGoogleMapsCenterRank } from '@/lib/gbp/maps-deep-rank';
+import {
+  findDeepGoogleMapsCenterRank,
+  findDeepGoogleMapsCenterRanksBatch,
+  isDeepMapsScraperAvailable,
+} from '@/lib/gbp/maps-deep-rank';
 import { fetchPlaceDiagnosticsForGrid, type GeoGridPlaceDiagnostics } from '@/lib/gbp/grid-diagnostics';
 
 export interface KeywordWinnabilityItem {
@@ -656,6 +660,7 @@ export async function scanPlacesGridFallback(params: {
   let local1kmRank: number | null | undefined = undefined;
   let deepCenterRank: number | null | undefined = undefined;
   let deepTotalScanned: number | null | undefined = undefined;
+  let deepScanStatus: MapsGridScanResult['deepScanStatus'] = undefined;
   let placeDiagnostics: GeoGridPlaceDiagnostics | null | undefined = undefined;
   if (avgRank === null || centerOutsideTop60) {
     try {
@@ -695,7 +700,7 @@ export async function scanPlacesGridFallback(params: {
             centerLat: params.centerLat,
             centerLng: params.centerLng,
             maxResults: 250,
-            timeoutMs: 18000,
+            timeoutMs: 38000,
             isMatch: (cand) =>
               matchesGooglePlaceListing(cand, {
                 placeId: normalizedTargetPlaceId,
@@ -711,9 +716,10 @@ export async function scanPlacesGridFallback(params: {
         competitors: centerComps,
       }).catch(() => null),
     ]);
+    deepScanStatus = deep.source;
+    deepTotalScanned = deep.totalScanned;
     if (deep.source === 'playwright_maps') {
       deepCenterRank = deep.rank;
-      deepTotalScanned = deep.totalScanned;
     }
     placeDiagnostics = diag;
   }
@@ -734,6 +740,7 @@ export async function scanPlacesGridFallback(params: {
     local1kmRank,
     deepCenterRank,
     deepTotalScanned,
+    deepScanStatus,
     placeDiagnostics,
     providerMode: 'places_area_grid',
   };
@@ -1045,7 +1052,12 @@ export async function scanTargetKeywordsBatch(params: {
     return null;
   };
 
-  const scanResults: Array<{ keyword: string; rank: number | null; rankChange: number | null }> = [];
+  const scanResults: Array<{
+    keyword: string;
+    rank: number | null;
+    rankChange: number | null;
+    deepCenterRank?: number | null;
+  }> = [];
   for (const keyword of targetList) {
     const pointRanks = await Promise.all(
       sampleCoords.map(async (pt) => {
@@ -1080,6 +1092,28 @@ export async function scanTargetKeywordsBatch(params: {
     scanResults.push({ keyword, rank: avgRank, rankChange });
   }
 
+  // Run one shared headless Chromium session to resolve deep #61-#250 center ranks for any 60+ keywords
+  const sixtyPlusKeywords = scanResults.filter((r) => r.rank === null).map((r) => r.keyword);
+  if (sixtyPlusKeywords.length > 0 && bizName && isDeepMapsScraperAvailable()) {
+    const deepBatch = await findDeepGoogleMapsCenterRanksBatch({
+      keywords: sixtyPlusKeywords,
+      businessName: bizName,
+      placeId,
+      centerLat,
+      centerLng,
+      maxResults: 200,
+      perKeywordTimeoutMs: 22000,
+      isMatch: (cand) => matchesGooglePlaceListing(cand, { placeId, businessName: bizName }),
+    }).catch(() => ({} as Record<string, { rank: number | null }>));
+
+    for (const item of scanResults) {
+      const hit = deepBatch[item.keyword.toLowerCase()];
+      if (hit && typeof hit.rank === 'number' && hit.rank > 0) {
+        item.deepCenterRank = hit.rank;
+      }
+    }
+  }
+
   const scannedAt = new Date().toISOString();
   const coordStr = `${centerLat},${centerLng},15z`;
   const newScan: RankScan = {
@@ -1089,7 +1123,11 @@ export async function scanTargetKeywordsBatch(params: {
     placeId,
     location: coordStr,
     cost: 0,
-    keywords: scanResults.map((r) => ({ keyword: r.keyword, rank: r.rank })),
+    keywords: scanResults.map((r) => ({
+      keyword: r.keyword,
+      rank: r.rank,
+      ...(typeof r.deepCenterRank === 'number' ? { deepCenterRank: r.deepCenterRank } : {}),
+    })),
   };
 
   // Refresh settings & persist snapshot + TrackedKeyword.mapsRank

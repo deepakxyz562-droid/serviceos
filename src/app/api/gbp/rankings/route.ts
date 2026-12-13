@@ -225,15 +225,19 @@ export async function GET(request: NextRequest) {
     : [];
   const storedGridModeMap = new Map<string, string>();
   const storedGridLocal1kmMap = new Map<string, number | null>();
-  const storedGridDeepRankMap = new Map<string, { deepCenterRank: number | null; deepTotalScanned: number | null }>();
+  const storedGridDeepRankMap = new Map<
+    string,
+    { deepCenterRank: number | null; deepTotalScanned: number | null; deepScanStatus: string | null }
+  >();
   const storedGridDiagnosticsMap = new Map<string, GeoGridPlaceDiagnostics | null>();
   for (const s of storedGridScans) {
     if (s?.id && s?.providerMode) storedGridModeMap.set(s.id, s.providerMode);
     if (s?.id && s?.local1kmRank !== undefined) storedGridLocal1kmMap.set(s.id, s.local1kmRank ?? null);
-    if (s?.id && (s?.deepCenterRank !== undefined || s?.deepTotalScanned !== undefined)) {
+    if (s?.id && (s?.deepCenterRank !== undefined || s?.deepTotalScanned !== undefined || s?.deepScanStatus !== undefined)) {
       storedGridDeepRankMap.set(s.id, {
         deepCenterRank: s.deepCenterRank ?? null,
         deepTotalScanned: s.deepTotalScanned ?? null,
+        deepScanStatus: s.deepScanStatus ?? null,
       });
     }
     if (s?.id && s?.placeDiagnostics) {
@@ -273,6 +277,7 @@ export async function GET(request: NextRequest) {
             local1kmRank: storedGridLocal1kmMap.get(r.id) ?? null,
             deepCenterRank: storedGridDeepRankMap.get(r.id)?.deepCenterRank ?? null,
             deepTotalScanned: storedGridDeepRankMap.get(r.id)?.deepTotalScanned ?? null,
+            deepScanStatus: storedGridDeepRankMap.get(r.id)?.deepScanStatus ?? null,
             placeDiagnostics: storedGridDiagnosticsMap.get(r.id) ?? null,
             providerMode: storedGridModeMap.get(r.id) || 'places_area_grid',
           };
@@ -460,6 +465,7 @@ export async function GET(request: NextRequest) {
         avgRank: typeof latestGrid.avgRank === 'number' && latestGrid.avgRank > 0 && latestGrid.avgRank <= 60 ? latestGrid.avgRank : null,
         deepCenterRank: typeof latestGrid.deepCenterRank === 'number' && latestGrid.deepCenterRank > 0 ? latestGrid.deepCenterRank : null,
         deepTotalScanned: typeof latestGrid.deepTotalScanned === 'number' ? latestGrid.deepTotalScanned : null,
+        deepScanStatus: latestGrid.deepScanStatus ?? null,
         top3Pct: typeof latestGrid.top3Pct === 'number' ? latestGrid.top3Pct : 0,
         placeDiagnostics: latestGrid.placeDiagnostics ?? null,
         gridSize,
@@ -509,6 +515,17 @@ export async function GET(request: NextRequest) {
     } catch {}
   }
 
+  // Map latest deepCenterRank from measuredRankScans so batch scans populate Web & Mobile 60+ pills too
+  const batchDeepRankMap = new Map<string, number>();
+  for (let i = rawScans.length - 1; i >= 0; i--) {
+    for (const pk of rawScans[i]?.keywords || []) {
+      const key = String(pk?.keyword || '').trim().toLowerCase();
+      if (key && !batchDeepRankMap.has(key) && typeof pk?.deepCenterRank === 'number' && pk.deepCenterRank > 0) {
+        batchDeepRankMap.set(key, pk.deepCenterRank);
+      }
+    }
+  }
+
   // Unified Keywords-with-Rank list for Web & Mobile Geo-Grid keyword pills
   const keywordRankMap = new Map<
     string,
@@ -530,7 +547,10 @@ export async function GET(request: NextRequest) {
     keywordRankMap.set(key, {
       keyword: clean,
       avgRank: typeof scan.avgRank === 'number' && scan.avgRank > 0 && scan.avgRank <= 60 ? scan.avgRank : null,
-      deepCenterRank: typeof scan.deepCenterRank === 'number' && scan.deepCenterRank > 0 ? scan.deepCenterRank : null,
+      deepCenterRank:
+        typeof scan.deepCenterRank === 'number' && scan.deepCenterRank > 0
+          ? scan.deepCenterRank
+          : batchDeepRankMap.get(key) ?? null,
       hasGridScan: true,
       scanId: scan.id,
       top3Pct: typeof scan.top3Pct === 'number' ? scan.top3Pct : 0,
@@ -549,10 +569,14 @@ export async function GET(request: NextRequest) {
         : null;
     if (existing) {
       if (existing.avgRank == null && dbRank != null) existing.avgRank = dbRank;
+      if (existing.deepCenterRank == null && batchDeepRankMap.has(key)) {
+        existing.deepCenterRank = batchDeepRankMap.get(key) ?? null;
+      }
     } else {
       keywordRankMap.set(key, {
         keyword: clean,
         avgRank: dbRank,
+        deepCenterRank: batchDeepRankMap.get(key) ?? null,
         hasGridScan: false,
         scanId: null,
         top3Pct: null,
@@ -569,6 +593,7 @@ export async function GET(request: NextRequest) {
     keywordRankMap.set(key, {
       keyword: clean,
       avgRank: r,
+      deepCenterRank: batchDeepRankMap.get(key) ?? null,
       hasGridScan: false,
       scanId: null,
       top3Pct: null,
@@ -614,9 +639,21 @@ export async function GET(request: NextRequest) {
       const key = String(k?.keyword || '').trim().toLowerCase();
       if (!key) continue;
       if (!scannedKeywordStatus[key]) {
-        scannedKeywordStatus[key] = { scanned: true };
+        scannedKeywordStatus[key] = {
+          scanned: true,
+          ...(typeof k?.deepCenterRank === 'number' && k.deepCenterRank > 0
+            ? { deepCenterRank: k.deepCenterRank }
+            : {}),
+        };
       } else {
         scannedKeywordStatus[key].scanned = true;
+        if (
+          scannedKeywordStatus[key].deepCenterRank == null &&
+          typeof k?.deepCenterRank === 'number' &&
+          k.deepCenterRank > 0
+        ) {
+          scannedKeywordStatus[key].deepCenterRank = k.deepCenterRank;
+        }
       }
     }
   }

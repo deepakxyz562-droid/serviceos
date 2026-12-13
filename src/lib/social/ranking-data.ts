@@ -7,7 +7,7 @@ export interface RankScan {
   placeId: string;
   location: string;
   cost: number;
-  keywords: { keyword: string; rank: number | null }[];
+  keywords: { keyword: string; rank: number | null; deepCenterRank?: number | null }[];
 }
 
 export interface GeoGridCoord {
@@ -51,6 +51,7 @@ export interface MapsGridScanResult {
   local1kmRank?: number | null;
   deepCenterRank?: number | null;
   deepTotalScanned?: number | null;
+  deepScanStatus?: 'playwright_maps' | 'unavailable' | 'blocked' | 'timeout' | 'error' | null;
   placeDiagnostics?: GeoGridPlaceDiagnostics | null;
 }
 

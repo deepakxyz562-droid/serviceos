@@ -64,6 +64,7 @@ export interface WebGridScan {
   local1kmRank?: number | null;
   deepCenterRank?: number | null;
   deepTotalScanned?: number | null;
+  deepScanStatus?: string | null;
   placeDiagnostics?: WebGridPlaceDiagnostics | null;
   top3Pct: number;
   rankedPoints?: number;
@@ -647,11 +648,22 @@ export function WebPositionMap({
                               ? `Outside top 60${activeScan.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
                               : 'Outside top 60'
                       ) : rankedPts > 0 && rankedPts < totalPts && bestPinRank != null ? (
-                        `Best pin #${bestPinRank} (${rankedPts}/${totalPts} pins in Top 60; unranked pins weighted at 61)`
+                        `${activeScan.deepCenterRank != null ? `Center pin #${activeScan.deepCenterRank} · ` : ''}Best pin #${bestPinRank} (${rankedPts}/${totalPts} pins in Top 60; unranked pins weighted at 61)`
                       ) : (
-                        `Ranked #${Math.round(normalizedAvg)} avg across ${rankedPts}/${totalPts} grid pins`
+                        `${activeScan.deepCenterRank != null ? `Center pin #${activeScan.deepCenterRank} · ` : ''}Ranked #${Math.round(normalizedAvg)} avg across ${rankedPts}/${totalPts} grid pins`
                       )}
                     </p>
+                    {activeScan.deepCenterRank == null && activeScan.deepScanStatus && activeScan.deepScanStatus !== 'unavailable' && (
+                      <p className="text-[10.5px] text-muted-foreground mt-0.5">
+                        {activeScan.deepScanStatus === 'playwright_maps'
+                          ? `Deep scan checked top ${activeScan.deepTotalScanned || 250} Maps listings — outside #${activeScan.deepTotalScanned || 250}.`
+                          : activeScan.deepScanStatus === 'blocked'
+                            ? 'Deep >#60 lookup was blocked by Google on the server IP.'
+                            : activeScan.deepScanStatus === 'timeout'
+                              ? `Deep >#60 check reached ${activeScan.deepTotalScanned || 0} listings before timeout — click Refresh to retry.`
+                              : null}
+                      </p>
+                    )}
                     {normalizedAvg == null &&
                       activeScan.deepCenterRank == null &&
                       activeScan.placeDiagnostics &&
