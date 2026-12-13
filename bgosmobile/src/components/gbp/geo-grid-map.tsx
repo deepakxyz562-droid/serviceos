@@ -91,6 +91,7 @@ function buildLeafletHtml({
   gridSize,
   radiusKm,
   focusedBusinessName,
+  deepCenterRank,
 }: {
   centerLat: number;
   centerLng: number;
@@ -99,14 +100,19 @@ function buildLeafletHtml({
   gridSize: number;
   radiusKm: number;
   focusedBusinessName?: string | null;
+  deepCenterRank?: number | null;
 }): string {
   const stepKm = radiusKm / Math.max(1, centerIdx);
   const haloRadiusMeters = Math.max(240, Math.min(2000, Math.round(stepKm * 600)));
   const isCompetitorMode = Boolean(focusedBusinessName && focusedBusinessName.trim());
   const markerPayload = points.map((p, idx) => {
     const cleanRank = typeof p.rank === 'number' && p.rank > 0 && p.rank <= 60 ? p.rank : null;
-    const pal = gridTilePalette(cleanRank);
     const isCenter = Boolean(p.isCenter || (p.row === centerIdx && p.col === centerIdx));
+    const deepRankVal =
+      !isCompetitorMode && isCenter && cleanRank == null && typeof deepCenterRank === 'number' && deepCenterRank > 0
+        ? deepCenterRank
+        : null;
+    const pal = gridTilePalette(cleanRank);
     return {
       idx,
       lat: p.lat,
@@ -121,7 +127,7 @@ function buildLeafletHtml({
             : cleanRank <= 3
               ? '#16A34A'
               : '#F59E0B',
-      label: isCompetitorMode && cleanRank == null ? '—' : pal.label,
+      label: isCompetitorMode && cleanRank == null ? '—' : deepRankVal ? String(deepRankVal) : pal.label,
       isCenter,
       topCompetitorName: p.topCompetitorName ? escapeHtmlText(p.topCompetitorName) : '',
     };
@@ -308,6 +314,7 @@ export function GeoGridMap({
   availableKeywords,
   onSelectKeyword,
   focusedBusinessName,
+  deepCenterRank,
 }: {
   keyword?: string | null;
   lastUpdated?: string | null;
@@ -324,6 +331,7 @@ export function GeoGridMap({
   availableKeywords?: string[];
   onSelectKeyword?: (kw: string) => void;
   focusedBusinessName?: string | null;
+  deepCenterRank?: number | null;
 }) {
   const inferredSize = useMemo(() => {
     if (gridSize === 5 || gridSize === 3) return gridSize;
@@ -368,8 +376,9 @@ export function GeoGridMap({
       gridSize: inferredSize,
       radiusKm: typeof radiusKm === 'number' && radiusKm > 0 ? radiusKm : 3,
       focusedBusinessName,
+      deepCenterRank,
     });
-  }, [hasCenterCoords, geoPoints, centerLat, centerLng, centerIdx, inferredSize, radiusKm, focusedBusinessName]);
+  }, [hasCenterCoords, geoPoints, centerLat, centerLng, centerIdx, inferredSize, radiusKm, focusedBusinessName, deepCenterRank]);
 
   if (points.length === 0) {
     return (
@@ -587,6 +596,10 @@ export function GeoGridMap({
                   const pt = ptIdx >= 0 ? points[ptIdx] : null;
                   const isCenter = Boolean(pt?.isCenter || (row === centerIdx && col === centerIdx));
                   const rank = typeof pt?.rank === 'number' && pt.rank > 0 ? pt.rank : null;
+                  const deepFallback =
+                    !focusedBusinessName && isCenter && rank == null && typeof deepCenterRank === 'number' && deepCenterRank > 0
+                      ? deepCenterRank
+                      : null;
                   const pal = gridTilePalette(rank);
 
                   return (
@@ -612,7 +625,7 @@ export function GeoGridMap({
                         }}
                       >
                         <Text style={{ fontSize: 12, fontWeight: '800', color: pal.fg }}>
-                          {pt ? pal.label : '—'}
+                          {deepFallback ? String(deepFallback) : pt ? pal.label : '—'}
                         </Text>
                       </View>
                       {isCenter ? (

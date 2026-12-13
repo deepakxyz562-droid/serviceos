@@ -458,6 +458,8 @@ export async function GET(request: NextRequest) {
           ? new Date(latestGrid.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
           : null,
         avgRank: typeof latestGrid.avgRank === 'number' && latestGrid.avgRank > 0 && latestGrid.avgRank <= 60 ? latestGrid.avgRank : null,
+        deepCenterRank: typeof latestGrid.deepCenterRank === 'number' && latestGrid.deepCenterRank > 0 ? latestGrid.deepCenterRank : null,
+        deepTotalScanned: typeof latestGrid.deepTotalScanned === 'number' ? latestGrid.deepTotalScanned : null,
         top3Pct: typeof latestGrid.top3Pct === 'number' ? latestGrid.top3Pct : 0,
         placeDiagnostics: latestGrid.placeDiagnostics ?? null,
         gridSize,
@@ -513,6 +515,7 @@ export async function GET(request: NextRequest) {
     {
       keyword: string;
       avgRank: number | null;
+      deepCenterRank?: number | null;
       hasGridScan: boolean;
       scanId: string | null;
       top3Pct: number | null;
@@ -527,6 +530,7 @@ export async function GET(request: NextRequest) {
     keywordRankMap.set(key, {
       keyword: clean,
       avgRank: typeof scan.avgRank === 'number' && scan.avgRank > 0 && scan.avgRank <= 60 ? scan.avgRank : null,
+      deepCenterRank: typeof scan.deepCenterRank === 'number' && scan.deepCenterRank > 0 ? scan.deepCenterRank : null,
       hasGridScan: true,
       scanId: scan.id,
       top3Pct: typeof scan.top3Pct === 'number' ? scan.top3Pct : 0,
@@ -842,6 +846,7 @@ function enrichGridScan(
       ? analyzeSixtyPlusGap({
           keyword: String(scan.keyword || ''),
           selfPrimaryType: selfMeta?.selfPrimaryType,
+          selfConfiguredCategory: selfMeta?.selfPrimaryType,
           selfRating: selfMeta?.selfRating,
           selfReviewCount: selfMeta?.selfReviewCount,
           competitors,
@@ -1182,10 +1187,13 @@ export async function POST(request: NextRequest) {
     }
 
     try {
+      const storedForGrid = settings(tenant.settingsJson);
       const gridResult: MapsGridScanResult & { providerMode?: string } = await scanPlacesGridFallback({
         keyword,
         placeId,
         businessName: tenant.brandProfile?.businessName || tenant.name || undefined,
+        businessCategory:
+          storedForGrid?.activeGbpCategory || (tenant as any)?.industry || undefined,
         centerLat,
         centerLng,
         gridSize,

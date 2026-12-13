@@ -64,11 +64,12 @@ RUN bun run build
 FROM node:20-bookworm-slim AS runner
 WORKDIR /app
 
-# Opt-in headless Chromium for >#60 center-pin Maps deep scans (disabled by default to keep image compact)
-ARG INSTALL_CHROMIUM=false
+# Headless Chromium + playwright-core for >#60 center-pin Maps deep scans (enabled by default; override --build-arg INSTALL_CHROMIUM=false if needed)
+ARG INSTALL_CHROMIUM=true
 RUN if [ "$INSTALL_CHROMIUM" = "true" ]; then \
-      apt-get update -y && apt-get install -y --no-install-recommends chromium && \
-      rm -rf /var/lib/apt/lists/*; \
+      apt-get update -y && apt-get install -y --no-install-recommends chromium fonts-liberation && \
+      rm -rf /var/lib/apt/lists/* && \
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --omit=dev --prefix /opt/playwright playwright-core; \
     fi
 ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 RUN apt-get update -y && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*

@@ -571,6 +571,7 @@ export async function scanPlacesGridFallback(params: {
   keyword: string;
   placeId: string;
   businessName?: string;
+  businessCategory?: string | null;
   centerLat: number;
   centerLng: number;
   gridSize?: 3 | 5;
@@ -647,12 +648,16 @@ export async function scanPlacesGridFallback(params: {
   const top3Count = ranked.filter((r) => r <= 3).length;
   const top3Pct = Math.round((top3Count / points.length) * 100);
 
-  // When citywide Geo-Grid is 60+, run 1 tight 1 km neighborhood check + optional Playwright deep center scan
+  const centerIdx = Math.floor(gridSize / 2);
+  const centerPoint = points.find((pt) => pt.row === centerIdx && pt.col === centerIdx);
+  const centerOutsideTop60 = !centerPoint || centerPoint.rank == null || centerPoint.rank > 60;
+
+  // When citywide Geo-Grid or center pin is 60+, run 1 tight 1 km neighborhood check + Playwright deep center scan + Place diagnostics
   let local1kmRank: number | null | undefined = undefined;
   let deepCenterRank: number | null | undefined = undefined;
   let deepTotalScanned: number | null | undefined = undefined;
   let placeDiagnostics: GeoGridPlaceDiagnostics | null | undefined = undefined;
-  if (avgRank === null) {
+  if (avgRank === null || centerOutsideTop60) {
     try {
       const localList = await searchPlacesForKeyword({
         apiKey,
@@ -702,6 +707,7 @@ export async function scanPlacesGridFallback(params: {
         apiKey,
         placeId: normalizedTargetPlaceId,
         keyword,
+        selfConfiguredCategory: params.businessCategory,
         competitors: centerComps,
       }).catch(() => null),
     ]);

@@ -30,6 +30,7 @@ const GENERIC_GOOGLE_TYPES = new Set([
 export function analyzeSixtyPlusGap(params: {
   keyword: string;
   selfPrimaryType?: string | null;
+  selfConfiguredCategory?: string | null;
   selfTypes?: string[];
   selfRating?: number | null;
   selfReviewCount?: number | null;
@@ -81,9 +82,20 @@ export function analyzeSixtyPlusGap(params: {
       .split(/\s+/)
       .filter((w) => w.length >= 3 && !['the', 'and', 'for', 'near', 'best', 'top', 'in'].includes(w));
 
+  const cleanKeywordForTarget = (raw: string) =>
+    raw
+      .replace(/\b(best|top|top rated|affordable|cheap|cheapest|near me|in\s+[a-z\s]+)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const configuredCat = String(params.selfConfiguredCategory || '').trim();
   const targetCatText = [selfPrimaryType || '', ...cleanTypes.map(formatGooglePlaceTypeLabel)].join(' ');
   const targetTokens = new Set(normTokens(targetCatText));
-  const expectedSource = topCompetitorPrimaryType || params.keyword;
+  const expectedSource =
+    topCompetitorPrimaryType ||
+    (configuredCat && configuredCat.toLowerCase() !== 'local business' ? configuredCat : '') ||
+    cleanKeywordForTarget(params.keyword) ||
+    params.keyword;
   const expectedTokens = normTokens(expectedSource);
 
   let categoryMismatch = false;
@@ -99,7 +111,11 @@ export function analyzeSixtyPlusGap(params: {
     const prettySelf = cleanTypes.length > 0
       ? cleanTypes.slice(0, 2).map(formatGooglePlaceTypeLabel).join(' / ')
       : selfPrimaryType;
-    const expectedLabel = topCompetitorPrimaryType || `"${params.keyword}"`;
+    const expectedLabel =
+      topCompetitorPrimaryType ||
+      (configuredCat && configuredCat.toLowerCase() !== 'local business' ? configuredCat : '') ||
+      formatGooglePlaceTypeLabel(cleanKeywordForTarget(params.keyword)) ||
+      params.keyword;
     reasons.push(
       `Category mismatch: Google lists your place as ${prettySelf} instead of ${expectedLabel}.`,
     );
@@ -142,6 +158,7 @@ export async function fetchPlaceDiagnosticsForGrid(params: {
   apiKey: string;
   placeId: string;
   keyword: string;
+  selfConfiguredCategory?: string | null;
   competitors?: Array<{
     name?: string | null;
     category?: string | null;
@@ -183,6 +200,7 @@ export async function fetchPlaceDiagnosticsForGrid(params: {
     return analyzeSixtyPlusGap({
       keyword: params.keyword,
       selfPrimaryType: data.primaryTypeDisplayName?.text || data.primaryType || null,
+      selfConfiguredCategory: params.selfConfiguredCategory,
       selfTypes: Array.isArray(data.types) ? data.types : [],
       selfRating: typeof data.rating === 'number' ? data.rating : null,
       selfReviewCount: typeof data.userRatingCount === 'number' ? data.userRatingCount : null,

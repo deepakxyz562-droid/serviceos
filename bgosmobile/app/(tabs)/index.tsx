@@ -1939,68 +1939,67 @@ export default function HomeScreen() {
             </Pressable>
           </View>
         </View>
-        <View style={[ui.row, { justifyContent: 'space-between', marginTop: -4, alignItems: 'center', gap: 8 }]}>
-          <View style={{ flex: 1 }}>
-            <Text style={[ui.caption, { fontWeight: '700', letterSpacing: 0.4 }]}>
+        <View style={{ gap: 4, marginTop: -4 }}>
+          <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center', gap: 8 }]}>
+            <Text style={[ui.caption, { fontWeight: '700', letterSpacing: 0.4, flex: 1 }]}>
               COMPETITORS AHEAD OF YOU • WITHIN 5 KM
             </Text>
-            {competitors.data?.rankMeta?.searchQuery ? (
-              <Text style={{ fontSize: 11, color: colors.muted, marginTop: 1 }} numberOfLines={1}>
-                For: “{competitors.data.rankMeta.searchQuery}”
-              </Text>
-            ) : null}
+            {(() => {
+              const rankSource =
+                selfCompetitor?.rankSource || competitors.data?.rankMeta?.selfRankSource;
+              const liveRank =
+                selfCompetitor?.liveMapsRank ?? competitors.data?.rankMeta?.selfLiveMapsRank ?? null;
+              const gridAvg =
+                selfCompetitor?.geoGridAvgRank ??
+                competitors.data?.rankMeta?.selfGeoGridAvgRank ??
+                (rankSource === 'geo_grid_avg' ? selfCompetitor?.mapsRank ?? selfCompetitor?.rank ?? null : null);
+              const rawSelfRank = liveRank ?? selfCompetitor?.mapsRank ?? selfCompetitor?.rank;
+              const hasSelfRank = typeof rawSelfRank === 'number' && rawSelfRank > 0;
+              const isOutOfTop20 =
+                Boolean(selfCompetitor?.selfRankOutOfTop20) ||
+                (hasSelfRank && Number(rawSelfRank) > 20);
+              let badgeText = 'Rank: Pending';
+              if (rankSource === 'places_live' && liveRank != null && liveRank <= 20) {
+                badgeText = `Your Rank: #${Math.round(liveRank)}`;
+              } else if (rankSource === 'geo_grid_avg' && gridAvg != null) {
+                badgeText =
+                  gridAvg > 20 ? 'Your Rank: 20+' : `Your Rank: ~#${Math.round(gridAvg)}`;
+              } else if (hasSelfRank && !isOutOfTop20) {
+                badgeText = `Your Rank: #${Math.round(Number(rawSelfRank))}`;
+              } else if (isOutOfTop20) {
+                badgeText = 'Your Rank: 20+';
+              }
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="How competitor rank is calculated"
+                  onPress={() => setShowRankInfo((prev) => !prev)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    backgroundColor: hasSelfRank || isOutOfTop20 ? '#FFF7ED' : '#F1F5F9',
+                    borderWidth: 1,
+                    borderColor: hasSelfRank || isOutOfTop20 ? '#FDBA74' : '#E2E8F0',
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 10,
+                    flexShrink: 0,
+                  }}
+                >
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: hasSelfRank || isOutOfTop20 ? '#C2410C' : '#64748B' }}>
+                    {badgeText}
+                  </Text>
+                  <MaterialIcons name="help-outline" size={12} color={hasSelfRank || isOutOfTop20 ? '#C2410C' : '#64748B'} />
+                </Pressable>
+              );
+            })()}
           </View>
-          {(() => {
-            const rankSource =
-              selfCompetitor?.rankSource || competitors.data?.rankMeta?.selfRankSource;
-            const liveRank =
-              selfCompetitor?.liveMapsRank ?? competitors.data?.rankMeta?.selfLiveMapsRank ?? null;
-            const gridAvg =
-              selfCompetitor?.geoGridAvgRank ??
-              competitors.data?.rankMeta?.selfGeoGridAvgRank ??
-              (rankSource === 'geo_grid_avg' ? selfCompetitor?.mapsRank ?? selfCompetitor?.rank ?? null : null);
-            const rawSelfRank = liveRank ?? selfCompetitor?.mapsRank ?? selfCompetitor?.rank;
-            const hasSelfRank = typeof rawSelfRank === 'number' && rawSelfRank > 0;
-            const isOutOfTop20 =
-              Boolean(selfCompetitor?.selfRankOutOfTop20) ||
-              (hasSelfRank && Number(rawSelfRank) > 20);
-            let badgeText = 'Rank: Pending Scan';
-            if (rankSource === 'places_live' && liveRank != null && liveRank <= 20) {
-              badgeText = `Your Rank: #${Math.round(liveRank)}`;
-            } else if (rankSource === 'geo_grid_avg' && gridAvg != null) {
-              badgeText =
-                gridAvg > 20
-                  ? `Your Rank: 20+ (Grid #${Math.round(gridAvg)})`
-                  : `Your Rank: ~#${Math.round(gridAvg)} avg`;
-            } else if (hasSelfRank && !isOutOfTop20) {
-              badgeText = `Your Rank: #${Math.round(Number(rawSelfRank))}`;
-            } else if (isOutOfTop20) {
-              badgeText = 'Your Rank: 20+';
-            }
-            return (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="How competitor rank is calculated"
-                onPress={() => setShowRankInfo((prev) => !prev)}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                  backgroundColor: hasSelfRank || isOutOfTop20 ? '#FFF7ED' : '#F1F5F9',
-                  borderWidth: 1,
-                  borderColor: hasSelfRank || isOutOfTop20 ? '#FDBA74' : '#E2E8F0',
-                  paddingHorizontal: 8,
-                  paddingVertical: 3,
-                  borderRadius: 10,
-                }}
-              >
-                <Text style={{ fontSize: 10, fontWeight: '800', color: hasSelfRank || isOutOfTop20 ? '#C2410C' : '#64748B' }}>
-                  {badgeText}
-                </Text>
-                <MaterialIcons name="help-outline" size={12} color={hasSelfRank || isOutOfTop20 ? '#C2410C' : '#64748B'} />
-              </Pressable>
-            );
-          })()}
+          {competitors.data?.rankMeta?.searchQuery ? (
+            <Text style={{ fontSize: 11.5, color: colors.muted }}>
+              Searched: “{competitors.data.rankMeta.searchQuery}”
+            </Text>
+          ) : null}
         </View>
 
         {showRankInfo ? (

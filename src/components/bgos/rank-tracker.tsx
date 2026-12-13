@@ -77,6 +77,7 @@ type Result = {
   placesConfigured?: boolean;
   placesKeySource?: string;
   geminiConfigured?: boolean;
+  deepScanAvailable?: boolean;
   hasGoogleConnection: boolean;
   nativeDiscovery: NativeDiscovery | null;
   currentAvgRank: number | null;
@@ -326,25 +327,16 @@ export function RankTracker() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-xl font-bold tracking-tight">Google Maps &amp; Search Ranking Telemetry</h2>
+            <h2 className="text-xl font-bold tracking-tight">Local Search &amp; Google Maps Rankings</h2>
             <Badge
               variant="outline"
               className="text-xs bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200"
             >
               {data?.hasGoogleConnection ? 'Google Profile Connected' : 'Google Disconnected'}
             </Badge>
-            {presence && (
-              <Badge variant="outline" className="text-xs">
-                {presence.mode === 'custom_domain'
-                  ? `Domain: ${presence.domain}`
-                  : presence.mode === 'bgos_hosted'
-                    ? 'BGOS Hosted Mini-Site'
-                    : 'No Dedicated Website'}
-              </Badge>
-            )}
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            Track official Google Maps discovery, multi-point Geo-Grid rankings, Google Organic Web SERPs, and AI Overview citations.
+            See where customers find your business on Google Maps across nearby neighborhoods.
           </p>
         </div>
         {data?.hasGoogleConnection && (
@@ -364,9 +356,9 @@ export function RankTracker() {
       {/* Sub-navigation switcher — Position Map (Geo-Grid) first by default */}
       <div className="flex items-center gap-2 flex-wrap border-b border-border pb-2">
         {[
-          { id: 'geo-grid' as const, label: 'Position Map (Geo-Grid)', icon: Grid3x3 },
-          { id: 'overview' as const, label: 'Google Discovery & Keywords', icon: Compass },
-          { id: 'organic-serp' as const, label: 'Google Web & AI Overviews', icon: Globe },
+          { id: 'geo-grid' as const, label: 'Maps Position Grid', icon: Grid3x3 },
+          { id: 'overview' as const, label: 'Maps Views & Calls', icon: Compass },
+          { id: 'organic-serp' as const, label: 'Website & AI Search', icon: Globe },
         ].map(({ id, label, icon: Icon }) => {
           const isActive = activeTab === id;
           return (
@@ -616,36 +608,22 @@ export function RankTracker() {
               </div>
             </div>
 
-            {data?.configured && data?.placesConfigured && (
-              <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                {(data as any)?.deepScanAvailable
-                  ? 'Powered by Google Places Geo-Grid (top 60 Maps listings per pin + center-pin deep scan).'
-                  : 'Powered by Google Places Geo-Grid (top 60 Maps listings per pin; listings past #60 show 60+ with gap diagnostics).'}
-              </p>
-            )}
             {data && !data.configured && (
               <p className="text-xs text-amber-600 dark:text-amber-400">
-                Geo-Grid scanner unavailable: server Maps/Places env key is missing ({data.placesKeySource || 'none'}).
+                Google Maps rank scanner is not configured on the server yet.
               </p>
             )}
 
-            <div className="rounded-lg border border-border/80 bg-muted/20 p-3 space-y-2.5">
+            <div className="rounded-lg border border-border/80 bg-muted/20 px-3 py-2.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-2">
                   <MapPin className="size-3.5 text-[#009F50] shrink-0" />
-                  <span>
-                    Grid Center:{' '}
-                    <span className="font-mono font-semibold text-foreground">
-                      {data?.autoDefaults?.centerLat != null && data?.autoDefaults?.centerLng != null
-                        ? `${data.autoDefaults.centerLat}, ${data.autoDefaults.centerLng}`
-                        : location || 'Auto-detect on first scan'}
-                    </span>
+                  <span className="font-semibold text-foreground">
+                    {data?.businessSummary?.name || 'Your Business'}
                   </span>
-                  {(placeId || data?.autoDefaults?.placeId) && (
-                    <span className="font-mono text-[11px] bg-background border rounded px-1.5 py-0.5">
-                      Place ID: {(placeId || data?.autoDefaults?.placeId || '').slice(0, 18)}…
-                    </span>
-                  )}
+                  <span>
+                    · {data?.businessSummary?.address || data?.autoDefaults?.city || location || 'Verified Google Profile Location'}
+                  </span>
                 </div>
                 <Button
                   type="button"
@@ -654,7 +632,7 @@ export function RankTracker() {
                   onClick={() => setShowLocationEditor((v) => !v)}
                   className="h-7 text-[11px]"
                 >
-                  {showLocationEditor ? 'Close Editor' : 'Edit Location / Place ID'}
+                  {showLocationEditor ? 'Close Editor' : 'Edit Location'}
                 </Button>
               </div>
 
@@ -751,10 +729,10 @@ export function RankTracker() {
             <div className="rounded-xl border bg-card p-5 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-base font-bold">Google Organic Web SERP &amp; AI Overview Tracker</h3>
+                  <h3 className="text-base font-bold">Website Ranking &amp; AI Mentions</h3>
                   <p className="text-xs text-muted-foreground">
-                    Tracking domain/page:{' '}
-                    <span className="font-mono font-semibold text-foreground">
+                    Website:{' '}
+                    <span className="font-medium text-foreground">
                       {presence?.canonicalUrl || presence?.domain}
                     </span>
                   </p>
@@ -762,7 +740,7 @@ export function RankTracker() {
               </div>
 
               <label className="block text-xs font-semibold">
-                Keywords (1 to 3 per scan, 12-hour cooldown)
+                Target Keywords (1 to 3 per check)
                 <textarea
                   className="mt-1 w-full rounded-lg border bg-background p-2.5 text-xs"
                   rows={3}

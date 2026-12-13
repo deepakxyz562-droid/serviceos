@@ -79,6 +79,7 @@ export interface WebGridScan {
 export interface WebTrackedKeywordRank {
   keyword: string;
   avgRank: number | null;
+  deepCenterRank?: number | null;
   hasGridScan: boolean;
   scanId: string | null;
   top3Pct?: number | null;
@@ -168,10 +169,12 @@ export function WebPositionMap({
       if (!key) continue;
       const existing = map.get(key);
       const normRank = typeof s.avgRank === 'number' && s.avgRank > 0 && s.avgRank <= 60 ? s.avgRank : null;
+      const deepRank = typeof s.deepCenterRank === 'number' && s.deepCenterRank > 0 ? s.deepCenterRank : null;
       if (!existing) {
         map.set(key, {
           keyword: s.keyword,
           avgRank: normRank,
+          deepCenterRank: deepRank,
           hasGridScan: true,
           scanId: s.id,
           top3Pct: s.top3Pct,
@@ -182,7 +185,10 @@ export function WebPositionMap({
         existing.hasGridScan = true;
         existing.scanId = s.id;
         existing.avgRank = normRank;
+        existing.deepCenterRank = deepRank;
         existing.visibilityPct = s.visibilityPct ?? s.top3Pct;
+      } else if (existing.deepCenterRank == null && deepRank != null) {
+        existing.deepCenterRank = deepRank;
       }
     }
     return Array.from(map.values());
@@ -372,11 +378,18 @@ export function WebPositionMap({
 
           const cleanRank = resolvePinRankForView(pt);
           const ownRank = typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null;
+          const isCenter = pt.row === centerIdx && pt.col === centerIdx;
+          const deepCenter =
+            !selectedCompetitor && isCenter && cleanRank == null && activeScan.deepCenterRank != null
+              ? activeScan.deepCenterRank
+              : null;
+          const effectiveCenterOrPinRank = deepCenter ?? cleanRank;
           const colors =
             selectedCompetitor && cleanRank == null
               ? { bg: '#64748B', fg: '#ffffff', halo: '#94A3B8', label: '—' }
-              : pinColors(cleanRank);
-          const isCenter = pt.row === centerIdx && pt.col === centerIdx;
+              : deepCenter != null
+                ? { bg: '#991B1B', fg: '#ffffff', halo: '#991B1B', label: String(deepCenter) }
+                : pinColors(cleanRank);
           const centerPinCaption = selectedCompetitor
             ? 'Your Area Center'
             : 'Your Business';
@@ -412,9 +425,9 @@ export function WebPositionMap({
           const popupLines = selectedCompetitor
             ? [
                 `<b>${escapeHtml(selectedCompetitor.name)}: ${cleanRank ? `#${cleanRank}` : 'Outside Top 60 at pin'}</b>`,
-                `<span style="color:#64748b;">Your Rank: ${ownRank ? `#${ownRank}` : '60+'}</span>`,
+                `<span style="color:#64748b;">Your Rank: ${ownRank ? `#${ownRank}` : activeScan.deepCenterRank ? `#${activeScan.deepCenterRank} center` : '60+'}</span>`,
               ]
-            : [`<b>Your Rank: ${cleanRank ? `#${cleanRank}` : '60+'}</b>`];
+            : [`<b>Your Rank: ${effectiveCenterOrPinRank ? `#${effectiveCenterOrPinRank}` : '60+'}</b>`];
           if (Array.isArray(pt.topCompetitors) && pt.topCompetitors.length > 0) {
             popupLines.push('<div style="margin-top:4px;font-weight:600;color:#475569;">Top Nearby:</div>');
             for (const c of pt.topCompetitors.slice(0, 5)) {
@@ -513,10 +526,16 @@ export function WebPositionMap({
                 const selected = Boolean(activeScan && entry.keyword.toLowerCase() === activeScan.keyword.toLowerCase());
                 const isScanningThis = scanningKeyword?.toLowerCase() === entry.keyword.toLowerCase();
                 const badgeText = entry.hasGridScan
-                  ? formatGridRankLabel(entry.avgRank)
+                  ? entry.avgRank != null
+                    ? formatGridRankLabel(entry.avgRank)
+                    : entry.deepCenterRank != null
+                      ? `#${entry.deepCenterRank}`
+                      : formatGridRankLabel(entry.avgRank)
                   : entry.avgRank != null
                     ? formatGridRankLabel(entry.avgRank)
-                    : 'Scan';
+                    : entry.deepCenterRank != null
+                      ? `#${entry.deepCenterRank}`
+                      : 'Scan';
 
                 return (
                   <button

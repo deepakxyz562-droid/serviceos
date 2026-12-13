@@ -8,7 +8,12 @@ function loadPlaywrightDynamic(): { chromium: any } | null {
   try {
     // Dynamic runtime require prevents Next.js/Webpack from bundling dev/server Chromium binaries.
     const runtimeRequire = eval('require') as NodeRequire;
-    for (const modName of ['playwright', 'playwright-core', '@playwright/test']) {
+    for (const modName of [
+      'playwright',
+      'playwright-core',
+      '/opt/playwright/node_modules/playwright-core',
+      '@playwright/test',
+    ]) {
       try {
         const pw = runtimeRequire(modName);
         if (pw?.chromium) return pw;
@@ -79,7 +84,9 @@ export async function findDeepGoogleMapsCenterRank(params: {
 
   let browser: any = null;
   try {
-    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
+    const fs = eval('require')('node:fs') as typeof import('node:fs');
+    const configured = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+    const executablePath = configured && fs.existsSync(configured) ? configured : undefined;
     browser = await pw.chromium.launch({
       ...(executablePath ? { executablePath } : {}),
       headless: true,

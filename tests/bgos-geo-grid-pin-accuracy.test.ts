@@ -217,6 +217,24 @@ describe('Geo-Grid pin accuracy, 60-competitor retention & providerCost persiste
     expect(diag.reasons[1]).toContain('Authority gap');
   });
 
+  it('uses configured business category instead of raw search phrase when competitors return generic Local business', () => {
+    const diag = analyzeSixtyPlusGap({
+      keyword: 'affordable Software company near me',
+      selfPrimaryType: 'Travel agency',
+      selfConfiguredCategory: 'Software company',
+      selfTypes: ['travel_agency', 'university', 'point_of_interest'],
+      selfRating: 3.0,
+      selfReviewCount: 4,
+      competitors: [
+        { name: 'Kala Softech Pvt. Ltd.', category: 'Local business', rating: 4.9, reviewCount: 912 },
+      ],
+    });
+
+    expect(diag.categoryMismatch).toBe(true);
+    expect(diag.reasons[0]).toContain('instead of Software company');
+    expect(diag.reasons[0]).not.toContain('affordable Software company near me');
+  });
+
   it('does not falsely report deep scraper availability when configured Chromium path does not exist', () => {
     process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH = '/nonexistent/path/chromium';
     expect(isDeepMapsScraperAvailable()).toBe(false);

@@ -41,6 +41,7 @@ interface GeoGridData {
   keyword: string;
   lastUpdated: string | null;
   avgRank: number | null;
+  deepCenterRank?: number | null;
   top3Pct?: number | null;
   gridSize?: 3 | 5;
   radiusKm?: number;
@@ -569,18 +570,22 @@ export function PerformancePanel({
     ? {
         keyword: activeGridScan.keyword,
         lastUpdated: activeGridScan.date || rankingsRes.data?.geoGrid?.lastUpdated || '',
-        avgRank: activeGridScan.avgRank ?? 0,
+        avgRank: typeof activeGridScan.avgRank === 'number' && activeGridScan.avgRank > 0 ? activeGridScan.avgRank : null,
+        deepCenterRank: typeof activeGridScan.deepCenterRank === 'number' && activeGridScan.deepCenterRank > 0 ? activeGridScan.deepCenterRank : null,
         top3Pct: activeGridScan.top3Pct ?? 0,
         gridSize: activeGridScan.gridSize || 5,
         radiusKm: activeGridScan.radiusKm,
         centerLat: activeGridScan.centerLat ?? rankingsRes.data?.autoDefaults?.centerLat ?? null,
         centerLng: activeGridScan.centerLng ?? rankingsRes.data?.autoDefaults?.centerLng ?? null,
+        placeDiagnostics: activeGridScan.placeDiagnostics ?? rankingsRes.data?.geoGrid?.placeDiagnostics ?? null,
         points: Array.isArray(activeGridScan.points) ? activeGridScan.points : [],
       }
     : rankingsRes.data?.geoGrid || {
         keyword: keywordsList[0]?.keyword || '',
         lastUpdated: '',
-        avgRank: 0,
+        avgRank: null,
+        deepCenterRank: null,
+        placeDiagnostics: null,
         points: [],
       };
   const availableGridKeywords = useMemo(
@@ -933,62 +938,83 @@ export function PerformancePanel({
           SECTION 3: COMPETITORS AHEAD OF YOU (ALWAYS SHOWS YOUR BUSINESS RANK)
       ════════════════════════════════════════════════════════════════════════ */}
       <View style={{ gap: 12 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>
+        <View style={{ gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A', flexShrink: 1 }}>
               Competitors Ahead of You
             </Text>
-            {competitorsRes.data?.rankMeta?.searchQuery ? (
-              <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }} numberOfLines={1}>
-                Google Maps: “{competitorsRes.data.rankMeta.searchQuery}”
-              </Text>
+            {selfCompEntry ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Explain how Competitor Ahead Rank works"
+                onPress={() => setShowCompetitorHelp((prev) => !prev)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: '#EFF6FF',
+                  borderWidth: 1,
+                  borderColor: '#BFDBFE',
+                  paddingHorizontal: 9,
+                  paddingVertical: 4,
+                  borderRadius: 12,
+                  flexShrink: 0,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>
+                  {(() => {
+                    const src = selfCompEntry.rankSource || competitorsRes.data?.rankMeta?.selfRankSource;
+                    const live = selfCompEntry.liveMapsRank ?? competitorsRes.data?.rankMeta?.selfLiveMapsRank ?? null;
+                    const grid =
+                      selfCompEntry.geoGridAvgRank ??
+                      competitorsRes.data?.rankMeta?.selfGeoGridAvgRank ??
+                      (src === 'geo_grid_avg' ? selfCompEntry.mapsRank ?? selfCompEntry.rank ?? null : null);
+                    if (src === 'places_live' && live != null && live <= 20) {
+                      return `Your Rank: #${Math.round(live)}`;
+                    }
+                    if (src === 'geo_grid_avg' && grid != null) {
+                      return grid > 20 ? 'Your Rank: 20+' : `Your Rank: ~#${Math.round(grid)}`;
+                    }
+                    const val = selfCompEntry.mapsRank ?? selfCompEntry.rank;
+                    if (val != null && Number(val) > 0 && Number(val) <= 20) {
+                      return `Your Rank: #${Math.round(Number(val))}`;
+                    }
+                    if (selfCompEntry.selfRankOutOfTop20 || (val != null && Number(val) > 20)) {
+                      return 'Your Rank: 20+';
+                    }
+                    return 'Rank: Pending';
+                  })()}
+                </Text>
+                <MaterialIcons name="help-outline" size={13} color="#1D4ED8" />
+              </Pressable>
             ) : null}
           </View>
-          {selfCompEntry ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Explain how Competitor Ahead Rank works"
-              onPress={() => setShowCompetitorHelp((prev) => !prev)}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-                backgroundColor: '#EFF6FF',
-                borderWidth: 1,
-                borderColor: '#BFDBFE',
-                paddingHorizontal: 9,
-                paddingVertical: 3,
-                borderRadius: 12,
-              }}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>
-                {(() => {
-                  const src = selfCompEntry.rankSource || competitorsRes.data?.rankMeta?.selfRankSource;
-                  const live = selfCompEntry.liveMapsRank ?? competitorsRes.data?.rankMeta?.selfLiveMapsRank ?? null;
-                  const grid =
-                    selfCompEntry.geoGridAvgRank ??
-                    competitorsRes.data?.rankMeta?.selfGeoGridAvgRank ??
-                    (src === 'geo_grid_avg' ? selfCompEntry.mapsRank ?? selfCompEntry.rank ?? null : null);
-                  if (src === 'places_live' && live != null && live <= 20) {
-                    return `Your Rank: #${Math.round(live)}`;
-                  }
-                  if (src === 'geo_grid_avg' && grid != null) {
-                    return grid > 20
-                      ? `Your Rank: 20+ (Grid #${Math.round(grid)})`
-                      : `Your Rank: ~#${Math.round(grid)} avg`;
-                  }
-                  const val = selfCompEntry.mapsRank ?? selfCompEntry.rank;
-                  if (val != null && Number(val) > 0 && Number(val) <= 20) {
-                    return `Your Rank: #${Math.round(Number(val))}`;
-                  }
-                  if (selfCompEntry.selfRankOutOfTop20 || (val != null && Number(val) > 20)) {
-                    return 'Your Rank: 20+';
-                  }
-                  return 'Rank: Pending Scan';
-                })()}
-              </Text>
-              <MaterialIcons name="help-outline" size={13} color="#1D4ED8" />
-            </Pressable>
+          {competitorsRes.data?.rankMeta?.searchQuery ||
+          (selfCompEntry &&
+            (selfCompEntry.rankSource === 'geo_grid_avg' ||
+              competitorsRes.data?.rankMeta?.selfRankSource === 'geo_grid_avg') &&
+            (selfCompEntry.geoGridAvgRank ?? competitorsRes.data?.rankMeta?.selfGeoGridAvgRank) != null) ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              {competitorsRes.data?.rankMeta?.searchQuery ? (
+                <Text style={{ fontSize: 12, color: '#64748B' }}>
+                  Searched: “{competitorsRes.data.rankMeta.searchQuery}”
+                </Text>
+              ) : null}
+              {(() => {
+                const grid =
+                  selfCompEntry?.geoGridAvgRank ??
+                  competitorsRes.data?.rankMeta?.selfGeoGridAvgRank ??
+                  null;
+                if (grid == null) return null;
+                return (
+                  <View style={{ backgroundColor: '#F1F5F9', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 }}>
+                    <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#475569' }}>
+                      Citywide Grid avg ~#{Math.round(grid)}
+                    </Text>
+                  </View>
+                );
+              })()}
+            </View>
           ) : null}
         </View>
 
@@ -1071,7 +1097,7 @@ export function PerformancePanel({
                           </View>
                         ) : null}
                       </View>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 2, columnGap: 6 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                           <MaterialIcons name="star" size={13} color="#F59E0B" />
                           <Text style={{ fontSize: 12, fontWeight: '600', color: '#64748B' }}>
@@ -1084,7 +1110,7 @@ export function PerformancePanel({
                           </Text>
                         ) : null}
                         {comp.primaryCategoryLabel ? (
-                          <Text style={{ fontSize: 11, color: '#64748B', flex: 1 }} numberOfLines={1}>
+                          <Text style={{ fontSize: 11, color: '#64748B', flexShrink: 1 }}>
                             · {comp.primaryCategoryLabel}
                             {(comp.secondaryCategories?.length || 0) > 0 ? ` (+${comp.secondaryCategories!.length})` : ''}
                           </Text>
@@ -1238,11 +1264,11 @@ export function PerformancePanel({
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}
           >
             <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <Text style={{ fontSize: 16.5, fontWeight: '800', color: '#0F172A', flexShrink: 1 }}>
                   Rank for Targeted Keywords
                 </Text>
-                <MaterialIcons name="info-outline" size={17} color="#64748B" />
+                <MaterialIcons name="info-outline" size={16} color="#64748B" />
               </View>
               <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 1 }}>
                 Multi-pin neighborhood average across your city
@@ -1431,6 +1457,7 @@ export function PerformancePanel({
           keyword={geoGridData.keyword}
           lastUpdated={geoGridData.lastUpdated}
           avgRank={geoGridData.avgRank}
+          deepCenterRank={geoGridData.deepCenterRank}
           top3Pct={geoGridData.top3Pct}
           gridSize={geoGridData.gridSize}
           radiusKm={geoGridData.radiusKm}

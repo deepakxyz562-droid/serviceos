@@ -44,6 +44,7 @@ export interface RankingsResponse {
   trackedKeywordsWithRanks?: Array<{
     keyword: string;
     avgRank: number | null;
+    deepCenterRank?: number | null;
     hasGridScan: boolean;
     scanId: string | null;
     top3Pct?: number | null;
@@ -63,6 +64,10 @@ export interface RankingsResponse {
     local1kmRank?: number | null;
     deepCenterRank?: number | null;
     deepTotalScanned?: number | null;
+    placeDiagnostics?: {
+      reasons?: string[];
+      categoryMismatch?: boolean;
+    } | null;
     top3Pct: number;
     rankedPoints?: number;
     totalPoints?: number;
@@ -379,11 +384,12 @@ export function SeoGridTab({
             onPress={() => setShowLocationForm((p) => !p)}
             style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
           >
-            <Text style={{ fontSize: 11, color: colors.muted }}>
-              Center: {data?.autoDefaults?.centerLat?.toFixed(4)}, {data?.autoDefaults?.centerLng?.toFixed(4)}
+            <Text style={{ fontSize: 11.5, color: colors.ink, fontWeight: '600', flex: 1 }} numberOfLines={1}>
+              {data?.businessSummary?.name || 'Your Business'}
+              {data?.businessSummary?.address ? ` · ${data.businessSummary.address}` : ''}
             </Text>
             <Text style={{ fontSize: 11, fontWeight: '700', color: colors.brandDark }}>
-              {showLocationForm ? 'Hide Coordinates' : 'Edit Location'}
+              {showLocationForm ? 'Hide Editor' : 'Edit Location'}
             </Text>
           </Pressable>
         )}
@@ -564,7 +570,7 @@ export function SeoGridTab({
         {(() => {
           const keywordEntriesMap = new Map<
             string,
-            { keyword: string; avgRank: number | null; hasGridScan: boolean; scanId: string | null }
+            { keyword: string; avgRank: number | null; deepCenterRank?: number | null; hasGridScan: boolean; scanId: string | null }
           >();
           for (const item of data?.trackedKeywordsWithRanks || []) {
             const key = item.keyword.trim().toLowerCase();
@@ -574,6 +580,10 @@ export function SeoGridTab({
                 avgRank:
                   typeof item.avgRank === 'number' && item.avgRank > 0 && item.avgRank <= 60
                     ? item.avgRank
+                    : null,
+                deepCenterRank:
+                  typeof item.deepCenterRank === 'number' && item.deepCenterRank > 0
+                    ? item.deepCenterRank
                     : null,
                 hasGridScan: item.hasGridScan,
                 scanId: item.scanId,
@@ -585,13 +595,19 @@ export function SeoGridTab({
             if (!key) continue;
             const cleanAvg =
               typeof s.avgRank === 'number' && s.avgRank > 0 && s.avgRank <= 60 ? s.avgRank : null;
-            if (!keywordEntriesMap.has(key)) {
+            const deepRank =
+              typeof s.deepCenterRank === 'number' && s.deepCenterRank > 0 ? s.deepCenterRank : null;
+            const existing = keywordEntriesMap.get(key);
+            if (!existing) {
               keywordEntriesMap.set(key, {
                 keyword: s.keyword,
                 avgRank: cleanAvg,
+                deepCenterRank: deepRank,
                 hasGridScan: true,
                 scanId: s.id,
               });
+            } else if (existing.deepCenterRank == null && deepRank != null) {
+              existing.deepCenterRank = deepRank;
             }
           }
           const keywordEntries = Array.from(keywordEntriesMap.values());
@@ -612,10 +628,14 @@ export function SeoGridTab({
                   const rankLabel = entry.hasGridScan
                     ? entry.avgRank != null
                       ? `#${Number.isInteger(entry.avgRank) ? entry.avgRank : entry.avgRank.toFixed(1)}`
-                      : '60+'
+                      : entry.deepCenterRank != null
+                        ? `#${entry.deepCenterRank}`
+                        : '60+'
                     : entry.avgRank != null
                       ? `#${Number.isInteger(entry.avgRank) ? entry.avgRank : entry.avgRank.toFixed(1)}`
-                      : 'Scan';
+                      : entry.deepCenterRank != null
+                        ? `#${entry.deepCenterRank}`
+                        : 'Scan';
                   const badgeBg = !entry.hasGridScan && entry.avgRank == null
                     ? '#E2E8F0'
                     : entry.avgRank == null || entry.avgRank > 10
@@ -694,6 +714,7 @@ export function SeoGridTab({
           keyword={activeGrid?.keyword}
           lastUpdated={activeGrid?.date ? new Date(activeGrid.date).toLocaleDateString() : null}
           avgRank={selectedCompetitor ? (selectedCompetitor.avgPinRank ?? null) : (activeGrid?.avgRank ?? null)}
+          deepCenterRank={!selectedCompetitor ? (activeGrid?.deepCenterRank ?? null) : null}
           top3Pct={activeGrid?.top3Pct ?? null}
           gridSize={activeGrid?.gridSize || 3}
           radiusKm={activeGrid?.radiusKm}
@@ -704,7 +725,20 @@ export function SeoGridTab({
         />
 
         {activeGrid && (() => {
-          const vis = activeGrid.visibilityPct ?? activeGrid.top3Pct ?? 0;
+          const vis = selectedCompetitor
+            ? displayPoints.length > 0
+              ? Math.round(
+                  displayPoints.reduce((acc, p) => {
+                    const r = typeof p.rank === 'number' && p.rank > 0 ? p.rank : null;
+                    if (r == null) return acc;
+                    if (r <= 3) return acc + 100;
+                    if (r <= 10) return acc + 60;
+                    if (r <= 20) return acc + 25;
+                    return acc + 10;
+                  }, 0) / displayPoints.length,
+                )
+              : 0
+            : activeGrid.visibilityPct ?? activeGrid.top3Pct ?? 0;
           const diff = activeGrid.areaDifficulty || 'LOW';
           const comps = activeGrid.competitors || [];
           const totalCompCount = activeGrid.totalCompetitorsCount ?? comps.length;
@@ -810,7 +844,7 @@ export function SeoGridTab({
                         {selectedCompetitor
                           ? cleanAvg != null
                             ? `Avg #${cleanAvg}`
-                            : 'Not in top 20'
+                            : 'Outside Top 60'
                           : cleanAvg != null
                             ? `Rank #${cleanAvg}`
                             : activeGrid.deepCenterRank != null
@@ -828,15 +862,38 @@ export function SeoGridTab({
                 </View>
 
                 {!selectedCompetitor && cleanAvg == null && (
-                  <Text style={{ fontSize: 11, color: colors.muted }}>
-                    {activeGrid.deepCenterRank != null
-                      ? `Center Maps rank #${activeGrid.deepCenterRank}${activeGrid.deepTotalScanned ? ` (of ${activeGrid.deepTotalScanned} scanned)` : ''}`
-                      : activeGrid.local1kmRank != null
-                        ? `Outside top 60 citywide · #${activeGrid.local1kmRank} within 1 km`
-                        : totalCompCount > 0
-                          ? `Outside top 60${activeGrid.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
-                          : 'Outside top 60'}
-                  </Text>
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ fontSize: 11, color: colors.muted }}>
+                      {activeGrid.deepCenterRank != null
+                        ? `Center Maps rank #${activeGrid.deepCenterRank}${activeGrid.deepTotalScanned ? ` (of ${activeGrid.deepTotalScanned} scanned)` : ''}`
+                        : activeGrid.local1kmRank != null
+                          ? `Outside top 60 citywide · #${activeGrid.local1kmRank} within 1 km`
+                          : totalCompCount > 0
+                            ? `Outside top 60${activeGrid.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
+                            : 'Outside top 60'}
+                    </Text>
+                    {activeGrid.deepCenterRank == null &&
+                    activeGrid.placeDiagnostics?.reasons &&
+                    activeGrid.placeDiagnostics.reasons.length > 0 ? (
+                      <View
+                        style={{
+                          backgroundColor: '#FFFBEB',
+                          borderRadius: 8,
+                          borderWidth: 1,
+                          borderColor: '#FDE68A',
+                          padding: 8,
+                          gap: 3,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#92400E' }}>Why 60+?</Text>
+                        {activeGrid.placeDiagnostics.reasons.map((r, rIdx) => (
+                          <Text key={rIdx} style={{ fontSize: 10.5, color: '#78350F', lineHeight: 15 }}>
+                            • {r}
+                          </Text>
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
                 )}
 
                 <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
