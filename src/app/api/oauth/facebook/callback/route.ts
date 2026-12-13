@@ -51,11 +51,11 @@ export async function GET(request: NextRequest) {
   // so mobile and web flows can share the already-whitelisted Facebook callback URI.
   const waState = stateParam ? decodeWhatsappOAuthState(stateParam) : null;
   if (waState) {
-    const forwardedProto = request.headers.get('x-forwarded-proto');
-    const forwardedHost = request.headers.get('x-forwarded-host');
-    const hostHeader = forwardedHost || request.headers.get('host');
+    const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+    const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+    const hostHeader = forwardedHost || request.headers.get('host')?.split(',')[0]?.trim();
     const derivedOrigin = hostHeader
-      ? `${forwardedProto || (hostHeader.startsWith('localhost') ? 'http' : 'https')}://${hostHeader}`
+      ? `${forwardedProto || (hostHeader.startsWith('localhost') || hostHeader.startsWith('127.0.0.1') ? 'http' : 'https')}://${hostHeader}`
       : new URL(request.url).origin;
     const callbackOrigin = isAllowedWhatsappOrigin(derivedOrigin)
       ? derivedOrigin

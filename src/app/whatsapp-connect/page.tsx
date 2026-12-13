@@ -151,6 +151,7 @@ function WhatsAppConnectContent() {
   const [connectingInProgress, setConnectingInProgress] = useState(false);
   const [checkingActivation, setCheckingActivation] = useState(false);
   const [allowReconnectOverride, setAllowReconnectOverride] = useState(false);
+  const [useSdkFallback, setUseSdkFallback] = useState(searchParams.get('sdk') === '1');
   const [configMeta, setConfigMeta] = useState<{
     metaAppId?: string | null;
     embeddedConfigId?: string | null;
@@ -830,7 +831,7 @@ function WhatsAppConnectContent() {
             ) : null}
 
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11.5px] text-slate-600 leading-relaxed">
-              {preferRedirectFlow ? (
+              {preferRedirectFlow && !useSdkFallback ? (
                 <>
                   <strong className="text-slate-800">Final Meta step:</strong> After linking WhatsApp in Meta, tap <em>Continue to feature setup</em> (skip <em>Add payment method</em> — inbound AI chat is free) so Meta returns you straight to BGOS automatically.
                 </>
@@ -850,15 +851,17 @@ function WhatsAppConnectContent() {
               mode={mode}
               handoffTicket={ticket}
               authToken={handoffToken || undefined}
-              preferRedirectFlow={preferRedirectFlow}
+              preferRedirectFlow={preferRedirectFlow && !useSdkFallback}
               redirectUri={configMeta.oauthRedirectUri || undefined}
               autoStartRedirect={
                 searchParams.get('autoLaunch') === '1' &&
                 !searchParams.get('code') &&
                 !searchParams.get('error') &&
+                !errorMsg &&
                 !submittingCode &&
                 !connectingInProgress &&
                 !allowReconnectOverride &&
+                !useSdkFallback &&
                 Boolean(configMeta.metaAppId)
               }
               isMobileClient={isMobileClient}
@@ -872,6 +875,20 @@ function WhatsAppConnectContent() {
               onError={(msg) => setErrorMsg(msg)}
               className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl"
             />
+
+            {preferRedirectFlow ? (
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setUseSdkFallback((v) => !v)}
+                  className="text-[11px] font-medium text-slate-500 underline hover:text-slate-700"
+                >
+                  {useSdkFallback
+                    ? 'Switch back to direct Meta redirect flow'
+                    : 'Having redirect issues? Try Meta JS SDK popup'}
+                </button>
+              </div>
+            ) : null}
 
             <p className="text-[11px] text-slate-500 text-center leading-relaxed">
               No Developer tokens required. Start immediately with unlimited inbound AI chat replies &amp; 250 free-tier conversations; business verification in Meta is only needed later for 1,000+ daily broadcasts.

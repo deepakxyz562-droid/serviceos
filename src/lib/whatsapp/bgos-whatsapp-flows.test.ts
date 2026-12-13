@@ -1120,6 +1120,30 @@ describe('BGOS WhatsApp AI, Lead Welcome & Brochure Campaign Flows', () => {
         'https://bgos.site/api/oauth/facebook/callback',
       );
 
+      // Verify GET /api/whatsapp/config resolves whitelisted fieseros.com callback when accessed from bgos.site
+      const { GET: configGet } = await import('@/app/api/whatsapp/config/route');
+      mockGetAuthUser.mockResolvedValueOnce({ id: 'u_8210', tenantId: 'ten_8210', role: 'owner' });
+      mockDb.communicationProvider.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      mockDb.tenant.findUnique.mockResolvedValueOnce({ settingsJson: '{}', country: 'IN' });
+      const prevNextPublicAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+      process.env.NEXT_PUBLIC_APP_URL = 'https://fieseros.com';
+      try {
+        const cfgRes = await configGet(
+          new Request('https://bgos.site/api/whatsapp/config', {
+            headers: {
+              'x-forwarded-proto': 'https',
+              'x-forwarded-host': 'bgos.site',
+            },
+          }) as any,
+        );
+        const cfgJson = await cfgRes.json();
+        expect(cfgRes.status).toBe(200);
+        expect(cfgJson.oauthRedirectUri).toBe('https://fieseros.com/api/oauth/facebook/callback');
+      } finally {
+        if (prevNextPublicAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+        else process.env.NEXT_PUBLIC_APP_URL = prevNextPublicAppUrl;
+      }
+
       // Verify embedded-signup exchanges code using the forwarded callback redirectUri for +91 8210883772
       mockGetAuthUser.mockResolvedValue({ id: 'u_8210', tenantId: 'ten_8210', role: 'owner' });
       const capturedBodies: string[] = [];

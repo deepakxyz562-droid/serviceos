@@ -269,11 +269,11 @@ export async function GET(request: NextRequest) {
       ''
     ).trim();
 
-    const forwardedProto = request.headers.get('x-forwarded-proto');
-    const forwardedHost = request.headers.get('x-forwarded-host');
-    const hostHeader = forwardedHost || request.headers.get('host');
+    const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+    const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+    const hostHeader = forwardedHost || request.headers.get('host')?.split(',')[0]?.trim();
     const derivedOrigin = hostHeader
-      ? `${forwardedProto || (hostHeader.startsWith('localhost') ? 'http' : 'https')}://${hostHeader}`
+      ? `${forwardedProto || (hostHeader.startsWith('localhost') || hostHeader.startsWith('127.0.0.1') ? 'http' : 'https')}://${hostHeader}`
       : (() => {
           try {
             return new URL(request.url).origin;
@@ -284,17 +284,58 @@ export async function GET(request: NextRequest) {
     const canonicalOrigin = isAllowedWhatsappOrigin(derivedOrigin)
       ? derivedOrigin
       : 'https://bgos.site';
-    const metaCred = await (db as any).integrationCredential
-      ?.findFirst?.({
-        where: { provider: { in: ['whatsapp', 'facebook', 'instagram'] }, status: 'active' },
-        select: { redirectUri: true },
-      })
-      ?.catch?.(() => null);
-    const configuredRedirectUri = metaCred?.redirectUri
-      ? validateWhatsappRedirectUri(metaCred.redirectUri)
+    const isLocalOrigin =
+      canonicalOrigin.startsWith('http://localhost') ||
+      canonicalOrigin.startsWith('https://localhost') ||
+      canonicalOrigin.startsWith('http://127.0.0.1') ||
+      canonicalOrigin.startsWith('https://127.0.0.1');
+
+    const credProviders = ['whatsapp', 'facebook'] as const;
+    let configuredRedirectUri: string | null = process.env.WHATSAPP_OAUTH_REDIRECT_URI
+      ? validateWhatsappRedirectUri(process.env.WHATSAPP_OAUTH_REDIRECT_URI)
       : null;
+
+    if (!configuredRedirectUri) {
+      try {
+        const icModel = (db as any).integrationCredential;
+        if (typeof icModel?.findMany === 'function') {
+          const rows = await icModel.findMany({
+            where: { provider: { in: [...credProviders] }, status: 'active' },
+            select: { provider: true, redirectUri: true },
+          });
+          if (Array.isArray(rows)) {
+            for (const prov of credProviders) {
+              const match = rows.find((r: any) => r?.provider === prov && r?.redirectUri);
+              const valid = match?.redirectUri
+                ? validateWhatsappRedirectUri(match.redirectUri)
+                : null;
+              if (valid) {
+                configuredRedirectUri = valid;
+                break;
+              }
+            }
+          }
+        } else if (typeof icModel?.findFirst === 'function') {
+          const metaCred = await icModel.findFirst({
+            where: { provider: { in: [...credProviders] }, status: 'active' },
+            select: { redirectUri: true },
+          });
+          configuredRedirectUri = metaCred?.redirectUri
+            ? validateWhatsappRedirectUri(metaCred.redirectUri)
+            : null;
+        }
+      } catch {
+        // Fall back cleanly below
+      }
+    }
+
+    const envAppOriginRaw = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || 'https://fieseros.com';
+    const envAppOrigin = isAllowedWhatsappOrigin(envAppOriginRaw)
+      ? new URL(envAppOriginRaw).origin
+      : 'https://fieseros.com';
+    const redirectOrigin = !isLocalOrigin ? envAppOrigin : canonicalOrigin;
     const oauthRedirectUri =
-      configuredRedirectUri || resolveWhatsappRedirectUri(canonicalOrigin);
+      configuredRedirectUri || resolveWhatsappRedirectUri(redirectOrigin);
 
     return NextResponse.json({
       isConfigured: configured,
