@@ -64,6 +64,7 @@ export interface WhatsappOAuthStateMeta {
   nonce: string;
   mobile?: boolean;
   mode?: 'coexistence' | 'cloud_api';
+  flow?: 'oauth' | 'embedded';
   returnUrl?: string;
   returnOrigin?: string;
   nextPath?: string;
@@ -100,6 +101,7 @@ export function encodeWhatsappOAuthState(meta: WhatsappOAuthStateMeta): string {
   const compact: Record<string, unknown> = { n: meta.nonce };
   if (meta.mobile) compact.m = 1;
   if (meta.mode) compact.md = meta.mode;
+  if (meta.flow) compact.fl = meta.flow;
   if (meta.returnUrl) compact.r = meta.returnUrl;
   if (meta.returnOrigin) compact.ro = meta.returnOrigin;
   if (meta.nextPath) compact.nx = meta.nextPath;
@@ -127,6 +129,7 @@ export function decodeWhatsappOAuthState(rawState?: string | null): WhatsappOAut
       nonce: parsed.n,
       mobile: Boolean(parsed.m),
       mode: parsed.md === 'cloud_api' ? 'cloud_api' : parsed.md === 'coexistence' ? 'coexistence' : undefined,
+      flow: parsed.fl === 'oauth' ? 'oauth' : parsed.fl === 'embedded' ? 'embedded' : undefined,
       returnUrl: safeRet,
       returnOrigin: safeReturnOrigin,
       nextPath: safeNext,
@@ -299,4 +302,104 @@ export async function fetchMetaAccountActivationSnapshot(params: {
     codeVerificationStatus,
     accountReviewStatus,
   };
+}
+
+export interface MetaWabaPhoneCandidate {
+  wabaId: string;
+  wabaName: string | null;
+  phoneNumberId: string;
+  displayPhoneNumber: string;
+  verifiedName: string | null;
+  nameStatus: string | null;
+  messagingLimitTier: string | null;
+  qualityRating: string | null;
+  phoneStatus: string | null;
+  codeVerificationStatus: string | null;
+  accountReviewStatus: string | null;
+  isTestNumber: boolean;
+  activationStatus: WhatsAppActivationState;
+}
+
+export function isMetaSandboxTestPhone(displayPhoneNumber?: string | null): boolean {
+  const digits = (displayPhoneNumber || '').replace(/\D/g, '');
+  return digits.startsWith('1555') && digits.length >= 10 && digits.length <= 12;
+}
+
+/**
+ * Inspect all authorized WABAs in parallel so standard OAuth flows can detect or present
+ * every WhatsApp Business number connected on the user's Meta portfolio.
+ */
+export async function fetchMetaWabaPhoneCandidates(params: {
+  wabaIds: string[];
+  accessToken: string;
+  apiBase?: string;
+}): Promise<MetaWabaPhoneCandidate[]> {
+  const apiBase = params.apiBase || DEFAULT_GRAPH_API;
+  const uniqueWabaIds = Array.from(
+    new Set(params.wabaIds.map((id) => String(id || '').trim()).filter(Boolean)),
+  ).slice(0, 8);
+
+  if (!uniqueWabaIds.length || !params.accessToken) {
+    return [];
+  }
+
+  const perWaba = await Promise.all(
+    uniqueWabaIds.map(async (wabaId): Promise<MetaWabaPhoneCandidate[]> => {
+      try {
+        const [wabaRes, phoneRes] = await Promise.all([
+          fetch(
+            `${apiBase}/${wabaId}?fields=id,name,account_review_status&access_token=${encodeURIComponent(params.accessToken)}`,
+          ).catch(() => null),
+          fetch(
+            `${apiBase}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,name_status,code_verification_status,quality_rating,messaging_limit_tier,status&access_token=${encodeURIComponent(params.accessToken)}`,
+          ).catch(() => null),
+        ]);
+
+        let wabaName: string | null = null;
+        let accountReviewStatus: string | null = null;
+        if (wabaRes?.ok) {
+          const wabaData = await wabaRes.json().catch(() => ({}));
+          wabaName = typeof wabaData.name === 'string' ? wabaData.name : null;
+          accountReviewStatus = wabaData.account_review_status || null;
+        }
+
+        if (!phoneRes?.ok) return [];
+        const phoneData = await phoneRes.json().catch(() => ({}));
+        const numbers: any[] = Array.isArray(phoneData.data) ? phoneData.data : [];
+
+        return numbers
+          .filter((n) => typeof n?.id === 'string' && n.id.trim())
+          .map((n) => {
+            const phoneNumberId = String(n.id).trim();
+            const displayPhoneNumber = String(n.display_phone_number || '').trim();
+            const phoneStatus = n.status || null;
+            const codeVerificationStatus = n.code_verification_status || null;
+            return {
+              wabaId,
+              wabaName,
+              phoneNumberId,
+              displayPhoneNumber,
+              verifiedName: n.verified_name || null,
+              nameStatus: n.name_status || null,
+              messagingLimitTier: n.messaging_limit_tier || null,
+              qualityRating: n.quality_rating || null,
+              phoneStatus,
+              codeVerificationStatus,
+              accountReviewStatus,
+              isTestNumber: isMetaSandboxTestPhone(displayPhoneNumber),
+              activationStatus: determineWhatsAppActivation({
+                phoneNumberId,
+                phoneStatus,
+                codeVerificationStatus,
+                accountReviewStatus,
+              }),
+            };
+          });
+      } catch {
+        return [];
+      }
+    }),
+  );
+
+  return perWaba.flat();
 }

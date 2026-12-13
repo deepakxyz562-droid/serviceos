@@ -1307,4 +1307,125 @@ describe('BGOS WhatsApp AI, Lead Welcome & Brochure Campaign Flows', () => {
       process.env = prevEnv;
     }
   });
+
+  it('returns multi-WABA selection list and activates +91 82108 83772 on phase=select_number', async () => {
+    const { POST: embeddedPost } = await import('@/app/api/whatsapp/embedded-signup/route');
+    const prevEnv = { ...process.env };
+    process.env.META_APP_ID = '2180370786060435';
+    process.env.META_APP_SECRET = 'meta_secret_sel_1';
+    mockGetAuthUser.mockResolvedValue({ id: 'u_sel', tenantId: 'ten_sel_1', role: 'owner' });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const target = String(url);
+      if (target.includes('/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'EAA_MULTI_TOK' }), { status: 200 });
+      }
+      if (target.includes('/debug_token')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              granular_scopes: [
+                {
+                  scope: 'whatsapp_business_management',
+                  target_ids: ['waba_old_1', 'waba_chandra_2'],
+                },
+              ],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.includes('/waba_old_1/phone_numbers')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'pn_6127',
+                display_phone_number: '+91 61279 67087',
+                verified_name: 'FieserOS',
+                status: 'CONNECTED',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.includes('/waba_chandra_2/phone_numbers')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'pn_8210_chandra',
+                display_phone_number: '+91 82108 83772',
+                verified_name: 'chandra',
+                status: 'CONNECTED',
+                code_verification_status: 'VERIFIED',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.includes('/waba_old_1?')) {
+        return new Response(JSON.stringify({ id: 'waba_old_1', name: 'deepak' }), { status: 200 });
+      }
+      if (target.includes('/waba_chandra_2?')) {
+        return new Response(JSON.stringify({ id: 'waba_chandra_2', name: 'chandra', account_review_status: 'APPROVED' }), { status: 200 });
+      }
+      if (target.includes('/subscribed_apps') || target.includes('/smb_app_data')) {
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    try {
+      mockDb.tenant.findUnique.mockResolvedValueOnce({ whatsappPhone: null, phone: null, settingsJson: '{}' });
+      const listRes = await embeddedPost(
+        new Request('https://bgos.site/api/whatsapp/embedded-signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: 'wa_multi_code',
+            redirectUri: 'https://fieseros.com/api/oauth/facebook/callback',
+            isCoexistence: true,
+          }),
+        }) as any,
+      );
+      const listJson = await listRes.json();
+      expect(listRes.status).toBe(200);
+      expect(listJson.requiresSelection).toBe(true);
+      expect(listJson.selectionToken).toBeTruthy();
+      expect(listJson.availableNumbers).toHaveLength(2);
+
+      // Select +91 82108 83772
+      mockDb.communicationProvider.findFirst.mockResolvedValueOnce(null);
+      mockDb.communicationProvider.create.mockResolvedValueOnce({ id: 'prov_sel_8210' });
+      const selRes = await embeddedPost(
+        new Request('https://bgos.site/api/whatsapp/embedded-signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phase: 'select_number',
+            selectionToken: listJson.selectionToken,
+            wabaId: 'waba_chandra_2',
+            phoneNumberId: 'pn_8210_chandra',
+            isCoexistence: true,
+          }),
+        }) as any,
+      );
+      const selJson = await selRes.json();
+      expect(selRes.status).toBe(200);
+      expect(selJson).toMatchObject({
+        success: true,
+        wabaId: 'waba_chandra_2',
+        phoneNumberId: 'pn_8210_chandra',
+        displayPhoneNumber: '+91 82108 83772',
+        activationStatus: 'active',
+        webhookSubscribed: true,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+      process.env = prevEnv;
+    }
+  });
 });

@@ -5,8 +5,12 @@ import { db } from '@/lib/db';
 import { syncTenantWhatsAppIdentity } from '@/lib/whatsapp/identity-sync';
 import {
   fetchMetaAccountActivationSnapshot,
+  fetchMetaWabaPhoneCandidates,
   validateWhatsappRedirectUri,
+  type MetaActivationSnapshot,
+  type MetaWabaPhoneCandidate,
 } from '@/lib/whatsapp/activation';
+import { encryptToken, decryptToken } from '@/lib/social/crypto';
 import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
 
 /**
@@ -98,6 +102,228 @@ async function upsertTenantWhatsAppProvider(params: {
   });
 }
 
+function extractLast10Digits(raw?: string | null): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+interface SealedWaSelectionPayload {
+  purpose: 'bgos-wa-select-v1';
+  tenantId: string;
+  accessToken: string;
+  candidates: MetaWabaPhoneCandidate[];
+  exp: number;
+}
+
+function sealWaSelectionToken(payload: Omit<SealedWaSelectionPayload, 'purpose' | 'exp'>): string {
+  return encryptToken(
+    JSON.stringify({
+      ...payload,
+      purpose: 'bgos-wa-select-v1',
+      exp: Date.now() + 15 * 60 * 1000,
+    }),
+  );
+}
+
+function unsealWaSelectionToken(raw?: string | null): SealedWaSelectionPayload | null {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(decryptToken(raw)) as SealedWaSelectionPayload;
+    if (
+      parsed?.purpose !== 'bgos-wa-select-v1' ||
+      !parsed.tenantId ||
+      !parsed.accessToken ||
+      !Array.isArray(parsed.candidates) ||
+      !Number.isFinite(parsed.exp) ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function finalizeActivatedWhatsAppConnection(params: {
+  tenantId: string;
+  userId: string;
+  accessToken: string;
+  wabaId: string | null;
+  phoneNumberId: string | null;
+  snapshot: MetaActivationSnapshot;
+  isCoexistence: boolean;
+  state?: string;
+  sourceOverride?: string;
+}) {
+  const {
+    tenantId,
+    userId,
+    accessToken,
+    wabaId,
+    phoneNumberId,
+    snapshot,
+    isCoexistence,
+    state,
+    sourceOverride,
+  } = params;
+
+  let webhookSubscribed = false;
+  let webhookError: string | null = null;
+  if (wabaId) {
+    const subRes = await subscribeWabaToAppWebhooks({
+      wabaId,
+      accessToken,
+      apiBase: META_GRAPH_API,
+    });
+    webhookSubscribed = subRes.subscribed;
+    webhookError = subRes.error;
+    if (!subRes.subscribed) {
+      console.warn('[whatsapp/embedded-signup] Failed to subscribe WABA:', subRes.error);
+    }
+  }
+
+  let updatedSnapshot = snapshot;
+  let coexistenceSyncRequested = false;
+  const currentPhoneStatus = String(updatedSnapshot.phoneStatus || '').toUpperCase();
+  if (
+    phoneNumberId &&
+    !isCoexistence &&
+    updatedSnapshot.activationStatus !== 'active' &&
+    currentPhoneStatus !== 'CONNECTED'
+  ) {
+    try {
+      const regRes = await fetch(`${META_GRAPH_API}/${phoneNumberId}/register`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          pin: '000000',
+        }),
+      });
+      if (regRes.ok && updatedSnapshot.activationStatus !== 'active') {
+        updatedSnapshot = await fetchMetaAccountActivationSnapshot({
+          wabaId,
+          phoneNumberId,
+          accessToken,
+          apiBase: META_GRAPH_API,
+        });
+      }
+    } catch (err) {
+      console.warn('[whatsapp/embedded-signup] Phone registration notice:', err);
+    }
+  } else if (phoneNumberId && isCoexistence) {
+    coexistenceSyncRequested = await triggerCoexistenceInitialSync(
+      phoneNumberId,
+      accessToken,
+    );
+  }
+
+  const resolvedWabaId = updatedSnapshot.wabaId || wabaId || '';
+  const resolvedPhoneId = updatedSnapshot.phoneNumberId || phoneNumberId || '';
+  const displayPhoneNumber = updatedSnapshot.displayPhoneNumber;
+  const verifiedName = updatedSnapshot.verifiedName;
+  const nameStatus = updatedSnapshot.nameStatus;
+  const messagingLimitTier = updatedSnapshot.messagingLimitTier;
+  const qualityRating = updatedSnapshot.qualityRating;
+  const activationStatus = updatedSnapshot.activationStatus;
+  const pendingActivation = activationStatus === 'pending';
+
+  const configJson = JSON.stringify({
+    accessToken,
+    phoneNumberId: resolvedPhoneId,
+    wabaId: resolvedWabaId,
+    displayPhoneNumber: displayPhoneNumber || '',
+    verifiedName: verifiedName || '',
+    nameStatus: nameStatus || '',
+    messagingLimitTier: messagingLimitTier || '',
+    qualityRating: qualityRating || '',
+    phoneStatus: updatedSnapshot.phoneStatus || '',
+    codeVerificationStatus: updatedSnapshot.codeVerificationStatus || '',
+    accountReviewStatus: updatedSnapshot.accountReviewStatus || '',
+    activationStatus,
+    coexistenceMode: isCoexistence,
+    webhookSubscribed,
+    ...(webhookError ? { webhookError } : {}),
+    apiVersion: 'v21.0',
+    source:
+      sourceOverride ||
+      (isCoexistence ? 'embedded_signup_coexistence' : 'embedded_signup'),
+    connectedAt: new Date().toISOString(),
+    connectedBy: userId,
+    state: state || undefined,
+  });
+
+  await upsertTenantWhatsAppProvider({
+    tenantId,
+    name: isCoexistence
+      ? 'WhatsApp Business App (Coexistence)'
+      : 'WhatsApp Business (Meta Cloud API)',
+    configJson,
+    status: activationStatus === 'active' ? 'active' : 'pending',
+    sendingEnabled: activationStatus === 'active',
+  });
+
+  await db.tenant
+    .update({
+      where: { id: tenantId },
+      data: {
+        whatsappConfigJson: configJson,
+        ...(displayPhoneNumber ? { whatsappPhone: displayPhoneNumber } : {}),
+      },
+    })
+    .catch(() => {});
+
+  if (activationStatus === 'active') {
+    const latestSub = await (db as any).subscription
+      ?.findFirst?.({
+        where: { tenantId },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, ownWhatsappConnected: true },
+      })
+      ?.catch?.(() => null);
+    if (latestSub && !latestSub.ownWhatsappConnected) {
+      await (db as any).subscription
+        ?.update?.({
+          where: { id: latestSub.id },
+          data: { ownWhatsappConnected: true },
+        })
+        ?.catch?.(() => {});
+    }
+  }
+
+  const identitySync = await syncTenantWhatsAppIdentity({
+    tenantId,
+    phone: displayPhoneNumber,
+    syncChatbot: true,
+    syncGoogleBusiness: Boolean(displayPhoneNumber && activationStatus === 'active'),
+  }).catch(() => null);
+
+  return {
+    success: true,
+    wabaId: resolvedWabaId,
+    phoneNumberId: resolvedPhoneId,
+    displayPhoneNumber: displayPhoneNumber || identitySync?.phone || '',
+    verifiedName: verifiedName || '',
+    messagingLimitTier: messagingLimitTier || '',
+    activationStatus,
+    pendingActivation,
+    phoneStatus: updatedSnapshot.phoneStatus || '',
+    codeVerificationStatus: updatedSnapshot.codeVerificationStatus || '',
+    accountReviewStatus: updatedSnapshot.accountReviewStatus || '',
+    coexistenceMode: isCoexistence,
+    coexistenceSyncRequested,
+    webhookSubscribed,
+    webhookError,
+    chatbotEnsured: Boolean(identitySync?.chatbotEnsured),
+    googleMapsSynced: Boolean(identitySync?.syncedToGoogle),
+    whatsappUrl: identitySync?.whatsappUrl || '',
+  };
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -108,16 +334,18 @@ export async function POST(request: NextRequest) {
       redirectUri: rawRedirectUri,
       wabaId: sessionWabaId,
       phoneNumberId: sessionPhoneNumberId,
+      selectionToken,
       isCoexistence: rawIsCoexistence,
       featureType,
       ticket,
     } = body as {
       code?: string;
       state?: string;
-      phase?: 'finish_event' | 'manual_pending' | 'complete';
+      phase?: 'finish_event' | 'manual_pending' | 'select_number' | 'complete';
       redirectUri?: string;
       wabaId?: string;
       phoneNumberId?: string;
+      selectionToken?: string;
       isCoexistence?: boolean;
       featureType?: string;
       ticket?: string;
@@ -156,6 +384,51 @@ export async function POST(request: NextRequest) {
     const isCoexistence =
       Boolean(rawIsCoexistence) ||
       featureType === 'whatsapp_business_app_onboarding';
+
+    if (phase === 'select_number') {
+      const sealed = unsealWaSelectionToken(selectionToken);
+      if (!sealed || sealed.tenantId !== authUser.tenantId) {
+        return NextResponse.json(
+          { error: 'WhatsApp number selection expired. Please authorize again.' },
+          { status: 400 },
+        );
+      }
+      const chosenWaba = sessionWabaId?.trim() || '';
+      const chosenPhone = sessionPhoneNumberId?.trim() || '';
+      const matched = sealed.candidates.find(
+        (c) => c.phoneNumberId === chosenPhone && (!chosenWaba || c.wabaId === chosenWaba),
+      );
+      if (!matched) {
+        return NextResponse.json(
+          { error: 'Selected WhatsApp number was not found in authorized list.' },
+          { status: 400 },
+        );
+      }
+      const result = await finalizeActivatedWhatsAppConnection({
+        tenantId: authUser.tenantId,
+        userId: authUser.id,
+        accessToken: sealed.accessToken,
+        wabaId: matched.wabaId,
+        phoneNumberId: matched.phoneNumberId,
+        snapshot: {
+          activationStatus: matched.activationStatus,
+          wabaId: matched.wabaId,
+          phoneNumberId: matched.phoneNumberId,
+          displayPhoneNumber: matched.displayPhoneNumber,
+          verifiedName: matched.verifiedName,
+          nameStatus: matched.nameStatus,
+          messagingLimitTier: matched.messagingLimitTier,
+          qualityRating: matched.qualityRating,
+          phoneStatus: matched.phoneStatus,
+          codeVerificationStatus: matched.codeVerificationStatus,
+          accountReviewStatus: matched.accountReviewStatus,
+        },
+        isCoexistence,
+        state: state || undefined,
+        sourceOverride: 'meta_oauth_selected',
+      });
+      return NextResponse.json(result);
+    }
 
     if ((phase === 'finish_event' || phase === 'manual_pending') && !code) {
       const checkpointWabaId = sessionWabaId?.trim() || '';
@@ -428,196 +701,144 @@ export async function POST(request: NextRequest) {
       });
       if (wabaRes.ok) {
         const debugData = await wabaRes.json();
-        const wabaScope = debugData.data?.granular_scopes?.find(
-          (s: any) =>
-            (s.scope === 'whatsapp_business_management' || s.scope === 'whatsapp_business_messaging') &&
-            Array.isArray(s.target_ids) &&
-            s.target_ids.length > 0,
-        );
-        if (wabaScope?.target_ids?.length > 0) {
-          candidateWabaIds = wabaScope.target_ids
-            .map((id: unknown) => String(id || '').trim())
-            .filter(Boolean);
+        const scopesList: any[] = Array.isArray(debugData.data?.granular_scopes)
+          ? debugData.data.granular_scopes
+          : [];
+        const collectedIds = new Set<string>();
+        for (const s of scopesList) {
+          if (
+            (s?.scope === 'whatsapp_business_management' ||
+              s?.scope === 'whatsapp_business_messaging') &&
+            Array.isArray(s.target_ids)
+          ) {
+            for (const rawId of s.target_ids) {
+              const clean = String(rawId || '').trim();
+              if (clean) collectedIds.add(clean);
+            }
+          }
+        }
+        candidateWabaIds = Array.from(collectedIds);
+        if (candidateWabaIds.length > 0) {
           wabaId = candidateWabaIds[0];
         }
       }
     }
 
-    let snapshot = await fetchMetaAccountActivationSnapshot({
+    if (!sessionWabaId && !sessionPhoneNumberId && candidateWabaIds.length > 1) {
+      const candidates = await fetchMetaWabaPhoneCandidates({
+        wabaIds: candidateWabaIds,
+        accessToken: longLivedToken,
+        apiBase: META_GRAPH_API,
+      });
+
+      if (candidates.length > 0) {
+        const realCandidates = candidates.filter((c) => !c.isTestNumber);
+        const pool = realCandidates.length > 0 ? realCandidates : candidates;
+
+        let chosenCandidate: MetaWabaPhoneCandidate | null =
+          pool.length === 1 ? pool[0] : null;
+
+        if (!chosenCandidate && pool.length > 1) {
+          const tenantRow = await db.tenant
+            .findUnique({
+              where: { id: authUser.tenantId },
+              select: { whatsappPhone: true, phone: true, settingsJson: true },
+            })
+            .catch(() => null);
+          let settingsWaPhone = '';
+          if (tenantRow?.settingsJson) {
+            try {
+              const sObj = JSON.parse(tenantRow.settingsJson) as Record<string, any>;
+              settingsWaPhone = String(sObj?.whatsappNumber || '');
+            } catch {}
+          }
+          const tenantTargets = [
+            extractLast10Digits(tenantRow?.whatsappPhone),
+            extractLast10Digits(settingsWaPhone),
+            extractLast10Digits(tenantRow?.phone),
+          ].filter((d) => d.length >= 8);
+
+          for (const targetDigits of tenantTargets) {
+            const matches = pool.filter(
+              (c) => extractLast10Digits(c.displayPhoneNumber) === targetDigits,
+            );
+            if (matches.length === 1) {
+              chosenCandidate = matches[0];
+              break;
+            }
+          }
+        }
+
+        if (chosenCandidate) {
+          const result = await finalizeActivatedWhatsAppConnection({
+            tenantId: authUser.tenantId,
+            userId: authUser.id,
+            accessToken: longLivedToken,
+            wabaId: chosenCandidate.wabaId,
+            phoneNumberId: chosenCandidate.phoneNumberId,
+            snapshot: {
+              activationStatus: chosenCandidate.activationStatus,
+              wabaId: chosenCandidate.wabaId,
+              phoneNumberId: chosenCandidate.phoneNumberId,
+              displayPhoneNumber: chosenCandidate.displayPhoneNumber,
+              verifiedName: chosenCandidate.verifiedName,
+              nameStatus: chosenCandidate.nameStatus,
+              messagingLimitTier: chosenCandidate.messagingLimitTier,
+              qualityRating: chosenCandidate.qualityRating,
+              phoneStatus: chosenCandidate.phoneStatus,
+              codeVerificationStatus: chosenCandidate.codeVerificationStatus,
+              accountReviewStatus: chosenCandidate.accountReviewStatus,
+            },
+            isCoexistence,
+            state: state || undefined,
+          });
+          return NextResponse.json(result);
+        }
+
+        const selectionCandidates = pool.slice(0, 12);
+        const sealedToken = sealWaSelectionToken({
+          tenantId: authUser.tenantId,
+          accessToken: longLivedToken,
+          candidates: selectionCandidates,
+        });
+        return NextResponse.json({
+          success: true,
+          requiresSelection: true,
+          selectionToken: sealedToken,
+          availableNumbers: selectionCandidates.map((c) => ({
+            wabaId: c.wabaId,
+            wabaName: c.wabaName,
+            phoneNumberId: c.phoneNumberId,
+            displayPhoneNumber: c.displayPhoneNumber,
+            verifiedName: c.verifiedName,
+            phoneStatus: c.phoneStatus,
+            activationStatus: c.activationStatus,
+          })),
+        });
+      }
+    }
+
+    const snapshot = await fetchMetaAccountActivationSnapshot({
       wabaId,
       phoneNumberId,
       accessToken: longLivedToken,
       apiBase: META_GRAPH_API,
     });
-    if (
-      !sessionWabaId &&
-      candidateWabaIds.length > 1 &&
-      !snapshot.phoneNumberId
-    ) {
-      for (const altWabaId of candidateWabaIds.slice(1, 5)) {
-        const altSnapshot = await fetchMetaAccountActivationSnapshot({
-          wabaId: altWabaId,
-          phoneNumberId,
-          accessToken: longLivedToken,
-          apiBase: META_GRAPH_API,
-        });
-        if (altSnapshot.phoneNumberId) {
-          wabaId = altWabaId;
-          snapshot = altSnapshot;
-          break;
-        }
-      }
-    }
     wabaId = snapshot.wabaId || wabaId;
     phoneNumberId = snapshot.phoneNumberId || phoneNumberId;
 
-    let webhookSubscribed = false;
-    let webhookError: string | null = null;
-    if (wabaId) {
-      // 4. Subscribe the WABA to app webhooks (messages + Coexistence smb_message_echoes)
-      const subRes = await subscribeWabaToAppWebhooks({
-        wabaId,
-        accessToken: longLivedToken,
-        apiBase: META_GRAPH_API,
-      });
-      webhookSubscribed = subRes.subscribed;
-      webhookError = subRes.error;
-      if (!subRes.subscribed) {
-        console.warn('[whatsapp/embedded-signup] Failed to subscribe WABA:', subRes.error);
-      }
-    }
-
-    // 5. Register Cloud API number ONLY for non-coexistence accounts;
-    // for Coexistence, request initial chat/contact sync via smb_app_data
-    let coexistenceSyncRequested = false;
-    if (phoneNumberId && !isCoexistence) {
-      try {
-        const regRes = await fetch(`${META_GRAPH_API}/${phoneNumberId}/register`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${longLivedToken}`,
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            pin: '000000',
-          }),
-        });
-        if (regRes.ok && snapshot.activationStatus !== 'active') {
-          snapshot = await fetchMetaAccountActivationSnapshot({
-            wabaId,
-            phoneNumberId,
-            accessToken: longLivedToken,
-            apiBase: META_GRAPH_API,
-          });
-        }
-      } catch (err) {
-        console.warn('[whatsapp/embedded-signup] Phone registration notice:', err);
-      }
-    } else if (phoneNumberId && isCoexistence) {
-      coexistenceSyncRequested = await triggerCoexistenceInitialSync(
-        phoneNumberId,
-        longLivedToken,
-      );
-    }
-
-    const displayPhoneNumber = snapshot.displayPhoneNumber;
-    const verifiedName = snapshot.verifiedName;
-    const nameStatus = snapshot.nameStatus;
-    const messagingLimitTier = snapshot.messagingLimitTier;
-    const qualityRating = snapshot.qualityRating;
-    const activationStatus = snapshot.activationStatus;
-    const pendingActivation = activationStatus === 'pending';
-
-    // 6. Store credentials & rich Meta status in tenant-owned CommunicationProvider
-    const configJson = JSON.stringify({
+    const result = await finalizeActivatedWhatsAppConnection({
+      tenantId: authUser.tenantId,
+      userId: authUser.id,
       accessToken: longLivedToken,
-      phoneNumberId: phoneNumberId || '',
-      wabaId: wabaId || '',
-      displayPhoneNumber: displayPhoneNumber || '',
-      verifiedName: verifiedName || '',
-      nameStatus: nameStatus || '',
-      messagingLimitTier: messagingLimitTier || '',
-      qualityRating: qualityRating || '',
-      phoneStatus: snapshot.phoneStatus || '',
-      codeVerificationStatus: snapshot.codeVerificationStatus || '',
-      accountReviewStatus: snapshot.accountReviewStatus || '',
-      activationStatus,
-      coexistenceMode: isCoexistence,
-      webhookSubscribed,
-      ...(webhookError ? { webhookError } : {}),
-      apiVersion: 'v21.0',
-      source: isCoexistence ? 'embedded_signup_coexistence' : 'embedded_signup',
-      connectedAt: new Date().toISOString(),
-      connectedBy: authUser.id,
+      wabaId,
+      phoneNumberId,
+      snapshot,
+      isCoexistence,
       state: state || undefined,
     });
 
-    await upsertTenantWhatsAppProvider({
-      tenantId: authUser.tenantId,
-      name: isCoexistence
-        ? 'WhatsApp Business App (Coexistence)'
-        : 'WhatsApp Business (Embedded Signup)',
-      configJson,
-      status: activationStatus === 'active' ? 'active' : 'pending',
-      sendingEnabled: activationStatus === 'active',
-    });
-
-    await db.tenant
-      .update({
-        where: { id: authUser.tenantId },
-        data: {
-          whatsappConfigJson: configJson,
-          ...(displayPhoneNumber ? { whatsappPhone: displayPhoneNumber } : {}),
-        },
-      })
-      .catch(() => {});
-
-    if (activationStatus === 'active') {
-      const latestSub = await (db as any).subscription
-        ?.findFirst?.({
-          where: { tenantId: authUser.tenantId },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true, ownWhatsappConnected: true },
-        })
-        ?.catch?.(() => null);
-      if (latestSub && !latestSub.ownWhatsappConnected) {
-        await (db as any).subscription
-          ?.update?.({
-            where: { id: latestSub.id },
-            data: { ownWhatsappConnected: true },
-          })
-          ?.catch?.(() => {});
-      }
-    }
-
-    const identitySync = await syncTenantWhatsAppIdentity({
-      tenantId: authUser.tenantId,
-      phone: displayPhoneNumber,
-      syncChatbot: true,
-      syncGoogleBusiness: Boolean(displayPhoneNumber && activationStatus === 'active'),
-    }).catch(() => null);
-
-    return NextResponse.json({
-      success: true,
-      wabaId: wabaId || '',
-      phoneNumberId: phoneNumberId || '',
-      displayPhoneNumber: displayPhoneNumber || identitySync?.phone || '',
-      verifiedName: verifiedName || '',
-      messagingLimitTier: messagingLimitTier || '',
-      activationStatus,
-      pendingActivation,
-      phoneStatus: snapshot.phoneStatus || '',
-      codeVerificationStatus: snapshot.codeVerificationStatus || '',
-      accountReviewStatus: snapshot.accountReviewStatus || '',
-      coexistenceMode: isCoexistence,
-      coexistenceSyncRequested,
-      webhookSubscribed,
-      webhookError,
-      chatbotEnsured: Boolean(identitySync?.chatbotEnsured),
-      googleMapsSynced: Boolean(identitySync?.syncedToGoogle),
-      whatsappUrl: identitySync?.whatsappUrl || '',
-    });
+    return NextResponse.json(result);
   } catch (error) {
     console.error('[whatsapp/embedded-signup] Fatal error:', error);
     return NextResponse.json(

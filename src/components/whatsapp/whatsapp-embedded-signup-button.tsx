@@ -41,6 +41,8 @@ interface WhatsAppEmbeddedSignupButtonProps {
   authToken?: string;
   /** Prefer full-tab Meta dialog/oauth redirect instead of JS popup (recommended on mobile WebViews) */
   preferRedirectFlow?: boolean;
+  /** 'oauth' uses standard WhatsApp permissions without Embedded Signup UI (avoids business.facebook.com redirect); 'embedded' uses config_id */
+  redirectFlowVariant?: 'oauth' | 'embedded';
   /** Automatically launch dialog/oauth redirect once Meta config is ready (used by mobile in-app auth sheet) */
   autoStartRedirect?: boolean;
   /** Explicit redirect_uri for dialog/oauth redirect mode */
@@ -74,6 +76,7 @@ export function WhatsAppEmbeddedSignupButton({
   handoffTicket,
   authToken,
   preferRedirectFlow = false,
+  redirectFlowVariant = 'embedded',
   autoStartRedirect = false,
   redirectUri: redirectUriProp,
   isMobileClient = false,
@@ -334,6 +337,7 @@ export function WhatsAppEmbeddedSignupButton({
         nonce,
         mobile: isMobileClient,
         mode,
+        flow: redirectFlowVariant,
         returnUrl: oauthReturnUrl || undefined,
         returnOrigin: window.location.origin,
         nextPath: oauthNextPath || undefined,
@@ -345,6 +349,7 @@ export function WhatsAppEmbeddedSignupButton({
           JSON.stringify({
             state: oauthState,
             mode,
+            flow: redirectFlowVariant,
             redirectUri: targetRedirectUri,
             ts: Date.now(),
           }),
@@ -358,12 +363,20 @@ export function WhatsAppEmbeddedSignupButton({
 
       const oauthUrl = new URL('https://www.facebook.com/v21.0/dialog/oauth');
       oauthUrl.searchParams.set('client_id', resolvedAppId);
-      oauthUrl.searchParams.set('config_id', resolvedConfigId);
       oauthUrl.searchParams.set('redirect_uri', targetRedirectUri);
       oauthUrl.searchParams.set('response_type', 'code');
-      oauthUrl.searchParams.set('override_default_response_type', 'true');
       oauthUrl.searchParams.set('state', oauthState);
-      oauthUrl.searchParams.set('extras', JSON.stringify(buildSignupExtras()));
+      if (redirectFlowVariant === 'oauth') {
+        oauthUrl.searchParams.set(
+          'scope',
+          'whatsapp_business_messaging,whatsapp_business_management',
+        );
+        oauthUrl.searchParams.set('auth_type', 'rerequest');
+      } else {
+        oauthUrl.searchParams.set('config_id', resolvedConfigId);
+        oauthUrl.searchParams.set('override_default_response_type', 'true');
+        oauthUrl.searchParams.set('extras', JSON.stringify(buildSignupExtras()));
+      }
 
       window.location.assign(oauthUrl.toString());
     },
@@ -374,6 +387,7 @@ export function WhatsAppEmbeddedSignupButton({
       mode,
       oauthNextPath,
       oauthReturnUrl,
+      redirectFlowVariant,
       redirectUriProp,
     ],
   );
@@ -432,7 +446,7 @@ export function WhatsAppEmbeddedSignupButton({
       process.env.NEXT_PUBLIC_WHATSAPP_EMBEDDED_CONFIG_ID ||
       DEFAULT_TECH_PROVIDER_CONFIG_ID;
 
-    if (preferRedirectFlow && currentAppId && currentConfigId) {
+    if (preferRedirectFlow && currentAppId && (redirectFlowVariant === 'oauth' || currentConfigId)) {
       launchRedirectOAuthFlow(currentAppId, currentConfigId);
       return;
     }
@@ -509,6 +523,7 @@ export function WhatsAppEmbeddedSignupButton({
     onError,
     onSubmittingChange,
     preferRedirectFlow,
+    redirectFlowVariant,
   ]);
 
   return (

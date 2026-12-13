@@ -149,6 +149,12 @@ function WhatsAppConnectContent() {
   const preferRedirectFlow =
     searchParams.get('sdk') !== '1' &&
     (searchParams.get('redirect') === '1' || isMobileClient);
+  const redirectFlowVariant: 'oauth' | 'embedded' =
+    searchParams.get('flow') === 'embedded'
+      ? 'embedded'
+      : searchParams.get('flow') === 'oauth' || isMobileClient
+        ? 'oauth'
+        : 'embedded';
 
   const handoffTokenRef = useRef<string | null>(null);
   const [handoffToken, setHandoffToken] = useState<string | null>(null);
@@ -161,6 +167,20 @@ function WhatsAppConnectContent() {
   const [checkingActivation, setCheckingActivation] = useState(false);
   const [allowReconnectOverride, setAllowReconnectOverride] = useState(false);
   const [useSdkFallback, setUseSdkFallback] = useState(searchParams.get('sdk') === '1');
+  const [selectingPhoneId, setSelectingPhoneId] = useState<string | null>(null);
+  const [selectionState, setSelectionState] = useState<{
+    selectionToken: string;
+    mode: 'coexistence' | 'cloud_api';
+    availableNumbers: Array<{
+      wabaId: string;
+      wabaName?: string | null;
+      phoneNumberId: string;
+      displayPhoneNumber: string;
+      verifiedName?: string | null;
+      phoneStatus?: string | null;
+      activationStatus?: 'active' | 'pending';
+    }>;
+  } | null>(null);
   const [configMeta, setConfigMeta] = useState<{
     metaAppId?: string | null;
     embeddedConfigId?: string | null;
@@ -481,6 +501,20 @@ function WhatsAppConnectContent() {
                 throw new Error(data?.error || 'Failed to finalize WhatsApp connection.');
               }
 
+              if (
+                data.requiresSelection &&
+                data.selectionToken &&
+                Array.isArray(data.availableNumbers)
+              ) {
+                removeStoredKey(WA_OAUTH_PENDING_STORAGE_KEY);
+                setSelectionState({
+                  selectionToken: data.selectionToken,
+                  mode: chosenMode,
+                  availableNumbers: data.availableNumbers,
+                });
+                return;
+              }
+
               applySubmissionOutcome(data.phoneNumberId || '', data.wabaId || '', {
                 displayPhoneNumber: data.displayPhoneNumber,
                 verifiedName: data.verifiedName,
@@ -574,6 +608,45 @@ function WhatsAppConnectContent() {
 
   const safeWebNextPath = nextPath.startsWith('/') ? nextPath : '/integrations';
 
+  const handleSelectAuthorizedNumber = useCallback(
+    async (candidate: { wabaId: string; phoneNumberId: string }) => {
+      if (!selectionState) return;
+      setSelectingPhoneId(candidate.phoneNumberId);
+      setErrorMsg(null);
+      try {
+        const res = await fetch('/api/whatsapp/embedded-signup', {
+          method: 'POST',
+          headers: buildRequestHeaders({ 'Content-Type': 'application/json' }),
+          credentials: 'include',
+          body: JSON.stringify({
+            phase: 'select_number',
+            selectionToken: selectionState.selectionToken,
+            wabaId: candidate.wabaId,
+            phoneNumberId: candidate.phoneNumberId,
+            isCoexistence: selectionState.mode === 'coexistence',
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || 'Could not activate selected WhatsApp number.');
+        }
+        setSelectionState(null);
+        applySubmissionOutcome(data.phoneNumberId || '', data.wabaId || '', {
+          displayPhoneNumber: data.displayPhoneNumber,
+          verifiedName: data.verifiedName,
+          coexistenceMode: Boolean(data.coexistenceMode),
+          pendingActivation: Boolean(data.pendingActivation),
+          activationStatus: data.activationStatus,
+        });
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to activate selected number.');
+      } finally {
+        setSelectingPhoneId(null);
+      }
+    },
+    [applySubmissionOutcome, buildRequestHeaders, selectionState],
+  );
+
   const handleSuccess = useCallback(
     (
       phoneNumberId: string,
@@ -645,6 +718,57 @@ function WhatsAppConnectContent() {
                   Return to BGOS App
                 </a>
               ) : null}
+            </div>
+          </div>
+        ) : selectionState ? (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-2">
+              <div className="flex items-center gap-2 text-emerald-900 font-semibold text-sm">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                Select Your WhatsApp Business Number
+              </div>
+              <p className="text-xs text-emerald-800 leading-relaxed">
+                Meta authorized multiple WhatsApp numbers. Tap the number you want BGOS to activate for 24/7 AI replies and reminders:
+              </p>
+            </div>
+
+            {errorMsg ? (
+              <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+                {errorMsg}
+              </div>
+            ) : null}
+
+            <div className="space-y-2.5">
+              {selectionState.availableNumbers.map((item) => {
+                const isBusy = selectingPhoneId === item.phoneNumberId;
+                return (
+                  <button
+                    key={item.phoneNumberId}
+                    type="button"
+                    disabled={Boolean(selectingPhoneId)}
+                    onClick={() => void handleSelectAuthorizedNumber(item)}
+                    className="w-full text-left rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/40 p-3.5 transition flex items-center justify-between gap-3 disabled:opacity-60"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 truncate">
+                        {item.displayPhoneNumber || item.phoneNumberId}
+                      </p>
+                      <p className="text-xs text-slate-600 truncate">
+                        {[item.verifiedName, item.wabaName].filter(Boolean).join(' · ') || 'WhatsApp Business Account'}
+                      </p>
+                    </div>
+                    <span className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5">
+                      {isBusy ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Connecting…
+                        </>
+                      ) : (
+                        'Connect'
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         ) : pendingResult && !connectedResult && !allowReconnectOverride ? (
@@ -878,9 +1002,15 @@ function WhatsAppConnectContent() {
 
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11.5px] text-slate-600 leading-relaxed">
               {preferRedirectFlow && !useSdkFallback ? (
-                <>
-                  <strong className="text-slate-800">Final Meta step:</strong> After linking WhatsApp in Meta, wait for the automatic return — if Meta opens <em>Continue to feature setup</em> instead, switch to the JS SDK popup below.
-                </>
+                redirectFlowVariant === 'oauth' ? (
+                  <>
+                    <strong className="text-slate-800">1-Tap Meta Approval:</strong> Select your WhatsApp Business accounts and tap <em>Continue</em> — Meta returns straight back to BGOS automatically.
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-slate-800">Final Meta step:</strong> After linking WhatsApp in Meta, wait for the automatic return — if Meta opens <em>Continue to feature setup</em> instead, switch to the JS SDK popup below.
+                  </>
+                )
               ) : (
                 <>
                   <strong className="text-slate-800">Important Final Step:</strong> Once Meta shows <em>&ldquo;Your account is connected&rdquo;</em>, tap <strong>✕ (Close)</strong> on the Meta popup window (<strong>do not</strong> tap <em>Continue to feature setup</em>, which opens WhatsApp Manager) so Meta returns your token to BGOS immediately.
@@ -898,6 +1028,7 @@ function WhatsAppConnectContent() {
               handoffTicket={ticket}
               authToken={handoffToken || undefined}
               preferRedirectFlow={preferRedirectFlow && !useSdkFallback}
+              redirectFlowVariant={redirectFlowVariant}
               redirectUri={configMeta.oauthRedirectUri || undefined}
               autoStartRedirect={
                 searchParams.get('autoLaunch') === '1' &&
@@ -930,8 +1061,8 @@ function WhatsAppConnectContent() {
                   className="text-[11px] font-medium text-slate-500 underline hover:text-slate-700"
                 >
                   {useSdkFallback
-                    ? 'Switch back to direct Meta redirect flow'
-                    : 'Having redirect issues? Try Meta JS SDK popup'}
+                    ? 'Switch back to 1-tap Meta approval flow'
+                    : 'Brand-new number not in Meta yet? Run Embedded Onboarding'}
                 </button>
               </div>
             ) : null}

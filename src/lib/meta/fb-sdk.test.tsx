@@ -258,4 +258,59 @@ describe('Meta Facebook JS SDK callback validation', () => {
       fetchSpy.mockRestore();
     }
   });
+
+  it('uses standard Meta OAuth scopes without config_id/extras when redirectFlowVariant is oauth', () => {
+    cleanup();
+    sessionStorage.clear();
+    const assignMock = vi.fn();
+    const origLocation = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: {
+        ...origLocation,
+        origin: 'https://bgos.site',
+        assign: assignMock,
+      },
+    });
+
+    try {
+      render(
+        <WhatsAppEmbeddedSignupButton
+          label="Continue with Facebook & WhatsApp"
+          mode="coexistence"
+          preferRedirectFlow
+          redirectFlowVariant="oauth"
+          redirectUri="https://fieseros.com/api/oauth/facebook/callback"
+          isMobileClient
+          oauthReturnUrl="bgos://gbp-callback"
+          oauthNextPath="/integrations"
+          metaAppId="2180370786060435"
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /continue with facebook & whatsapp/i }));
+
+      expect(assignMock).toHaveBeenCalledTimes(1);
+      const navUrl = new URL(String(assignMock.mock.calls[0][0]));
+      expect(navUrl.origin + navUrl.pathname).toBe('https://www.facebook.com/v21.0/dialog/oauth');
+      expect(navUrl.searchParams.get('redirect_uri')).toBe(
+        'https://fieseros.com/api/oauth/facebook/callback',
+      );
+      expect(navUrl.searchParams.get('scope')).toBe(
+        'whatsapp_business_messaging,whatsapp_business_management',
+      );
+      expect(navUrl.searchParams.get('config_id')).toBeNull();
+      expect(navUrl.searchParams.get('extras')).toBeNull();
+      expect(decodeWhatsappOAuthState(navUrl.searchParams.get('state'))).toMatchObject({
+        flow: 'oauth',
+        mobile: true,
+        returnOrigin: 'https://bgos.site',
+      });
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: origLocation,
+      });
+    }
+  });
 });

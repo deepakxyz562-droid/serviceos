@@ -41,7 +41,7 @@ export async function connectSocialPlatform(
   const targetUrl =
     platform === 'whatsapp'
       ? `${WEB_URL}/whatsapp-connect?product=bgos&client=mobile` +
-        `&sdk=1` +
+        `&flow=oauth&redirect=1&autoLaunch=1` +
         `&returnUrl=${encodeURIComponent(returnUrl)}` +
         `&next=${encodeURIComponent(options?.next || '/integrations')}` +
         authQuery
@@ -56,16 +56,6 @@ export async function connectSocialPlatform(
           authQuery;
 
   try {
-    // WhatsApp Embedded Signup relies on Facebook JS SDK (`FB.login`) popup + `window.opener`
-    // `WA_EMBEDDED_SIGNUP` postMessage, and iOS SFSafariViewController isolates cookies from Safari.app
-    // (forcing Facebook email/password re-login). Open `/whatsapp-connect?sdk=1` in the system browser
-    // (Safari / Chrome) so existing Facebook login cookies work immediately with zero password prompt
-    // and auto-return to the app via `bgos://gbp-callback`.
-    if (platform === 'whatsapp') {
-      await Linking.openURL(targetUrl);
-      return { status: 'launched_external', url: targetUrl };
-    }
-
     const result = await WebBrowser.openAuthSessionAsync(targetUrl, returnUrl);
     if (result.type === 'cancel' || result.type === 'dismiss') {
       return { status: 'cancelled' };
