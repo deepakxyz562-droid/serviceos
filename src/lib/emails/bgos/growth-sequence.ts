@@ -1,5 +1,9 @@
 import { escapeHtml } from '@/lib/outreach/policy';
-import { DEFAULT_BGOS_PLAY_STORE_URL } from '@/lib/bgos/open-handoff';
+import {
+  DEFAULT_BGOS_DOWNLOAD_URL,
+  DEFAULT_BGOS_IOS_APP_STORE_URL,
+  DEFAULT_BGOS_PLAY_STORE_URL,
+} from '@/lib/bgos/open-handoff';
 
 export type BgosBusinessSegment =
   | 'restaurants'
@@ -196,6 +200,8 @@ export interface RenderGrowthEmailInput {
   signupUrl?: string;
   demoUrl?: string;
   playStoreUrl?: string;
+  appStoreUrl?: string;
+  downloadUrl?: string;
   promoBannerImageUrl?: string | null;
   regularPriceUsd?: number;
   launchPriceUsd?: number;
@@ -234,6 +240,8 @@ export function renderBgosGrowthSequenceEmail(input: RenderGrowthEmailInput): {
   const signupUrl = input.signupUrl || `${baseBgosUrl}#pricing`;
   const demoUrl = input.demoUrl || 'https://bgos.site?region=international#how-it-works';
   const playStoreUrl = input.playStoreUrl || DEFAULT_BGOS_PLAY_STORE_URL;
+  const appStoreUrl = input.appStoreUrl || DEFAULT_BGOS_IOS_APP_STORE_URL;
+  const downloadUrl = input.downloadUrl || DEFAULT_BGOS_DOWNLOAD_URL;
 
   const stepMeta =
     BGOS_GROWTH_SEQUENCE_STEPS.find((s) => s.step === input.step) || BGOS_GROWTH_SEQUENCE_STEPS[0];
@@ -252,7 +260,7 @@ export function renderBgosGrowthSequenceEmail(input: RenderGrowthEmailInput): {
   let ctaLabel = 'Explore BGOS Free Trial';
   let ctaUrl = signupUrl;
   let secondaryLabel = 'Download BGOS App';
-  let secondaryUrl = playStoreUrl;
+  let secondaryUrl = downloadUrl;
 
   switch (input.step) {
     case 1:
@@ -301,7 +309,7 @@ export function renderBgosGrowthSequenceEmail(input: RenderGrowthEmailInput): {
         `1) A new customer leaves a Google review → BGOS drafts a thoughtful reply in seconds.\n2) You want a weekly offer post → BGOS generates the visual creative + caption.\n3) A prospect messages after hours → Your AI Business Assistant answers and captures the inquiry.`,
       ];
       highlights = [
-        'Works from web or mobile app (Android)',
+        'Works from web or mobile app (iPhone & Android)',
         'Supports multi-channel customer enquiries & review links',
         'Takes under 5 minutes to connect your Google Business Profile',
       ];
@@ -409,6 +417,11 @@ export function renderBgosGrowthSequenceEmail(input: RenderGrowthEmailInput): {
         <a href="${escapeHtml(secondaryUrl)}" style="font-size:13px;font-weight:600;color:#0f766e;text-decoration:underline;">
           ${escapeHtml(secondaryLabel)}
         </a>
+        <p style="margin:6px 0 0;font-size:11.5px;color:#64748b;">
+          <a href="${escapeHtml(appStoreUrl)}" style="color:#475569;text-decoration:underline;">iPhone (App Store)</a>
+          &nbsp;·&nbsp;
+          <a href="${escapeHtml(playStoreUrl)}" style="color:#475569;text-decoration:underline;">Android (Google Play)</a>
+        </p>
       </div>
     </div>
 
@@ -427,7 +440,7 @@ export function renderBgosGrowthSequenceEmail(input: RenderGrowthEmailInput): {
 </body>
 </html>`;
 
-  const text = `${eyebrow}\n${headline}\n${subheadline}\n\n${bodyParagraphs.join('\n\n')}\n\nHighlights:\n${highlights.map((h) => `- ${h}`).join('\n')}\n\n${ctaLabel}: ${ctaUrl}\n${secondaryLabel}: ${secondaryUrl}\n\nUnsubscribe: ${input.unsubscribeUrl}`;
+  const text = `${eyebrow}\n${headline}\n${subheadline}\n\n${bodyParagraphs.join('\n\n')}\n\nHighlights:\n${highlights.map((h) => `- ${h}`).join('\n')}\n\n${ctaLabel}: ${ctaUrl}\n${secondaryLabel}: ${secondaryUrl}\niPhone App Store: ${appStoreUrl}\nAndroid Google Play: ${playStoreUrl}\n\nUnsubscribe: ${input.unsubscribeUrl}`;
 
   return { subject, html, text, segment: seg };
 }

@@ -345,8 +345,8 @@ export async function proxy(request: NextRequest) {
       return response;
     }
 
-    // Keep critical OAuth/WhatsApp bridge routes explicitly listed here alongside BGOS_RESERVED_SLUGS
-    const BGOS_PROXY_RESERVED = new Set(['whatsapp-connect']);
+    // Keep critical OAuth/WhatsApp/Download bridge routes explicitly listed here alongside BGOS_RESERVED_SLUGS
+    const BGOS_PROXY_RESERVED = new Set(['whatsapp-connect', 'download']);
     const shortMatch = extractBgosShortPathSlug(pathname, BGOS_PROXY_RESERVED);
     if (shortMatch) {
       const { slug: slugCandidate, subPath } = shortMatch;

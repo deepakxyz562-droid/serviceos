@@ -1,5 +1,7 @@
 export const BGOS_ANDROID_PACKAGE = 'com.fieseros.bgos';
 export const DEFAULT_BGOS_PLAY_STORE_URL = `https://play.google.com/store/apps/details?id=${BGOS_ANDROID_PACKAGE}`;
+export const DEFAULT_BGOS_IOS_APP_STORE_URL = 'https://apps.apple.com/app/bgos/id6845695595';
+export const DEFAULT_BGOS_DOWNLOAD_URL = 'https://bgos.site/download';
 
 export type MobilePlatform = 'android' | 'ios' | 'mobile' | 'desktop';
 
@@ -20,6 +22,51 @@ export function detectMobilePlatform(userAgent: string): MobilePlatform {
   if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
   if (/Mobile/i.test(ua)) return 'mobile';
   return 'desktop';
+}
+
+/**
+ * Resolve direct mobile store redirect URL based on request User-Agent (or explicit platform override).
+ * Returns null for desktop/unknown callers so `/download` can render the dual-store chooser + QR page.
+ */
+export function resolveBgosDownloadTarget(input: {
+  userAgent?: string | null;
+  platformOverride?: string | null;
+  androidPlayStoreUrl?: string;
+  iosAppStoreUrl?: string;
+}): {
+  platform: MobilePlatform;
+  storeUrl: string | null;
+  iosUrl: string;
+  androidUrl: string;
+} {
+  const iosUrl = (
+    input.iosAppStoreUrl ||
+    process.env.BGOS_IOS_APP_STORE_URL ||
+    DEFAULT_BGOS_IOS_APP_STORE_URL
+  ).trim();
+  const androidUrl = (
+    input.androidPlayStoreUrl ||
+    process.env.BGOS_ANDROID_PLAY_STORE_URL ||
+    DEFAULT_BGOS_PLAY_STORE_URL
+  ).trim();
+
+  const override = (input.platformOverride || '').trim().toLowerCase();
+  const platform: MobilePlatform =
+    override === 'ios' || override === 'iphone' || override === 'ipad'
+      ? 'ios'
+      : override === 'android'
+        ? 'android'
+        : detectMobilePlatform(input.userAgent || '');
+
+  const storeUrl =
+    platform === 'ios' ? iosUrl : platform === 'android' ? androidUrl : null;
+
+  return {
+    platform,
+    storeUrl,
+    iosUrl,
+    androidUrl,
+  };
 }
 
 export function actionLabelForOpenView(view: string, socialTab: string): string {
@@ -153,7 +200,7 @@ export function buildBgosOpenHandoffConfig(input: {
   const iosUrl = (
     input.iosAppStoreUrl ||
     process.env.BGOS_IOS_APP_STORE_URL ||
-    ''
+    DEFAULT_BGOS_IOS_APP_STORE_URL
   ).trim();
 
   let storeUrl: string | null = null;
