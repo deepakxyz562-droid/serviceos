@@ -5,7 +5,12 @@ import { verifyHandoffTicket } from '@/lib/bgos-mobile-auth';
 import { resolveWhatsAppConfig, WHATSAPP_API_VERSION } from '@/lib/whatsapp-config';
 import { normalizeWhatsAppDigits, resolveCountryCode } from '@/lib/bgos-business-sanitizers';
 import { db } from '@/lib/db';
-import { fetchMetaAccountActivationSnapshot } from '@/lib/whatsapp/activation';
+import {
+  fetchMetaAccountActivationSnapshot,
+  isAllowedWhatsappOrigin,
+  resolveWhatsappRedirectUri,
+  validateWhatsappRedirectUri,
+} from '@/lib/whatsapp/activation';
 import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
 import { syncTenantWhatsAppIdentity } from '@/lib/whatsapp/identity-sync';
 
@@ -264,6 +269,33 @@ export async function GET(request: NextRequest) {
       ''
     ).trim();
 
+    const forwardedProto = request.headers.get('x-forwarded-proto');
+    const forwardedHost = request.headers.get('x-forwarded-host');
+    const hostHeader = forwardedHost || request.headers.get('host');
+    const derivedOrigin = hostHeader
+      ? `${forwardedProto || (hostHeader.startsWith('localhost') ? 'http' : 'https')}://${hostHeader}`
+      : (() => {
+          try {
+            return new URL(request.url).origin;
+          } catch {
+            return 'https://bgos.site';
+          }
+        })();
+    const canonicalOrigin = isAllowedWhatsappOrigin(derivedOrigin)
+      ? derivedOrigin
+      : 'https://bgos.site';
+    const metaCred = await (db as any).integrationCredential
+      ?.findFirst?.({
+        where: { provider: { in: ['whatsapp', 'facebook', 'instagram'] }, status: 'active' },
+        select: { redirectUri: true },
+      })
+      ?.catch?.(() => null);
+    const configuredRedirectUri = metaCred?.redirectUri
+      ? validateWhatsappRedirectUri(metaCred.redirectUri)
+      : null;
+    const oauthRedirectUri =
+      configuredRedirectUri || resolveWhatsappRedirectUri(canonicalOrigin);
+
     return NextResponse.json({
       isConfigured: configured,
       mode: configured ? 'live' : pendingActivation ? 'pending_activation' : 'not_connected',
@@ -308,6 +340,7 @@ export async function GET(request: NextRequest) {
       lastOutboundError,
       embeddedConfigId: embeddedConfigId || null,
       metaAppId: metaAppId || null,
+      oauthRedirectUri,
       webhookUrl: `${process.env.NEXT_PUBLIC_APP_URL || 'https://fieseros.com'}/api/whatsapp/callback`,
       apiVersion: WHATSAPP_API_VERSION,
       verifyTokenSet: !!config.verifyToken && config.verifyToken !== 'fieseros_verify_token',

@@ -112,6 +112,7 @@ function WhatsAppConnectContent() {
   const oauthState = searchParams.get('state') || '';
   const oauthError = searchParams.get('error') || '';
   const oauthErrorDesc = searchParams.get('error_description') || '';
+  const oauthRedirectUriParam = searchParams.get('redirectUri') || '';
 
   const storedFlowCtx = useMemo(() => readStoredJson<StoredFlowContext>(WA_FLOW_CONTEXT_STORAGE_KEY), []);
   const decodedOAuthState = useMemo(
@@ -160,6 +161,7 @@ function WhatsAppConnectContent() {
     verifiedName?: string | null;
     coexistenceMode?: boolean;
     needsTokenFinalization?: boolean;
+    oauthRedirectUri?: string | null;
     source?: string;
   }>({});
   const [connectedResult, setConnectedResult] = useState<{
@@ -411,6 +413,7 @@ function WhatsAppConnectContent() {
                 const cleanUrl = new URL(window.location.href);
                 cleanUrl.searchParams.delete('code');
                 cleanUrl.searchParams.delete('state');
+                cleanUrl.searchParams.delete('redirectUri');
                 window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search);
               }
 
@@ -431,7 +434,7 @@ function WhatsAppConnectContent() {
                 body: JSON.stringify({
                   code: oauthCode,
                   state: oauthState || undefined,
-                  redirectUri: pendingMeta?.redirectUri || fallbackRedirectUri,
+                  redirectUri: oauthRedirectUriParam || pendingMeta?.redirectUri || fallbackRedirectUri,
                   isCoexistence: chosenMode === 'coexistence',
                   featureType:
                     chosenMode === 'coexistence'
@@ -493,6 +496,7 @@ function WhatsAppConnectContent() {
     oauthCode,
     oauthError,
     oauthErrorDesc,
+    oauthRedirectUriParam,
     oauthState,
     ticket,
   ]);
@@ -847,6 +851,7 @@ function WhatsAppConnectContent() {
               handoffTicket={ticket}
               authToken={handoffToken || undefined}
               preferRedirectFlow={preferRedirectFlow}
+              redirectUri={configMeta.oauthRedirectUri || undefined}
               autoStartRedirect={
                 searchParams.get('autoLaunch') === '1' &&
                 !searchParams.get('code') &&

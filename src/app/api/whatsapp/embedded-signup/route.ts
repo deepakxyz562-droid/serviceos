@@ -271,7 +271,14 @@ export async function POST(request: NextRequest) {
     if (!tokenRes.ok) {
       const tokenErr = await tokenRes.text();
       console.error('[whatsapp/embedded-signup] Token exchange failed:', tokenErr);
-      return NextResponse.json({ error: 'Failed to exchange authorization code' }, { status: 400 });
+      let metaMsg = 'Failed to exchange authorization code';
+      try {
+        const parsedErr = JSON.parse(tokenErr);
+        if (typeof parsedErr?.error?.message === 'string' && parsedErr.error.message.trim()) {
+          metaMsg = `Meta authorization failed: ${parsedErr.error.message.trim()}`;
+        }
+      } catch {}
+      return NextResponse.json({ error: metaMsg }, { status: 400 });
     }
 
     const tokenData = await tokenRes.json();
@@ -303,6 +310,7 @@ export async function POST(request: NextRequest) {
     // 3. Resolve WABA ID & Phone Number ID (prefer exact session info from WA_EMBEDDED_SIGNUP)
     let wabaId: string | null = sessionWabaId?.trim() || null;
     let phoneNumberId: string | null = sessionPhoneNumberId?.trim() || null;
+    let candidateWabaIds: string[] = [];
 
     if (!wabaId) {
       const wabaRes = await fetch(`${META_GRAPH_API}/debug_token?input_token=${longLivedToken}`, {
@@ -317,7 +325,10 @@ export async function POST(request: NextRequest) {
             s.target_ids.length > 0,
         );
         if (wabaScope?.target_ids?.length > 0) {
-          wabaId = wabaScope.target_ids[0];
+          candidateWabaIds = wabaScope.target_ids
+            .map((id: unknown) => String(id || '').trim())
+            .filter(Boolean);
+          wabaId = candidateWabaIds[0];
         }
       }
     }
@@ -328,6 +339,25 @@ export async function POST(request: NextRequest) {
       accessToken: longLivedToken,
       apiBase: META_GRAPH_API,
     });
+    if (
+      !sessionWabaId &&
+      candidateWabaIds.length > 1 &&
+      !snapshot.phoneNumberId
+    ) {
+      for (const altWabaId of candidateWabaIds.slice(1, 5)) {
+        const altSnapshot = await fetchMetaAccountActivationSnapshot({
+          wabaId: altWabaId,
+          phoneNumberId,
+          accessToken: longLivedToken,
+          apiBase: META_GRAPH_API,
+        });
+        if (altSnapshot.phoneNumberId) {
+          wabaId = altWabaId;
+          snapshot = altSnapshot;
+          break;
+        }
+      }
+    }
     wabaId = snapshot.wabaId || wabaId;
     phoneNumberId = snapshot.phoneNumberId || phoneNumberId;
 

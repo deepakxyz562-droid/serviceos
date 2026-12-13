@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { encryptToken } from '@/lib/social/crypto';
 import { logActivity } from '@/lib/activity-log';
+import {
+  decodeWhatsappOAuthState,
+  isAllowedWhatsappOrigin,
+} from '@/lib/whatsapp/activation';
 
 /**
  * GET /api/oauth/facebook/callback
@@ -42,6 +46,33 @@ export async function GET(request: NextRequest) {
   const code = searchParams.get('code');
   const stateParam = searchParams.get('state');
   const errorParam = searchParams.get('error');
+
+  // Hand off WhatsApp Embedded Signup OAuth redirects back to /whatsapp-connect
+  // so mobile and web flows can share the already-whitelisted Facebook callback URI.
+  const waState = stateParam ? decodeWhatsappOAuthState(stateParam) : null;
+  if (waState) {
+    const forwardedProto = request.headers.get('x-forwarded-proto');
+    const forwardedHost = request.headers.get('x-forwarded-host');
+    const hostHeader = forwardedHost || request.headers.get('host');
+    const derivedOrigin = hostHeader
+      ? `${forwardedProto || (hostHeader.startsWith('localhost') ? 'http' : 'https')}://${hostHeader}`
+      : new URL(request.url).origin;
+    const callbackOrigin = isAllowedWhatsappOrigin(derivedOrigin)
+      ? derivedOrigin
+      : waState.returnOrigin || 'https://bgos.site';
+    const targetOrigin =
+      waState.returnOrigin && isAllowedWhatsappOrigin(waState.returnOrigin)
+        ? waState.returnOrigin
+        : callbackOrigin;
+    const targetUrl = new URL('/whatsapp-connect', targetOrigin);
+    if (code) targetUrl.searchParams.set('code', code);
+    if (stateParam) targetUrl.searchParams.set('state', stateParam);
+    if (errorParam) targetUrl.searchParams.set('error', errorParam);
+    const errorDesc = searchParams.get('error_description');
+    if (errorDesc) targetUrl.searchParams.set('error_description', errorDesc);
+    targetUrl.searchParams.set('redirectUri', `${callbackOrigin}/api/oauth/facebook/callback`);
+    return NextResponse.redirect(targetUrl.toString());
+  }
 
   // ── 1. Handle FB-side error (user denied consent, etc.) ────────────────
   if (errorParam) {

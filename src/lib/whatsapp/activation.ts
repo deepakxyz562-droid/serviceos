@@ -13,8 +13,33 @@ const WWW_CANONICAL_HOST_ALIASES: Record<string, string> = {
   'www.fieseros.com': 'fieseros.com',
 };
 
+const WHATSAPP_OAUTH_CALLBACK_PATH = '/api/oauth/facebook/callback';
+const VALID_WHATSAPP_REDIRECT_PATHS = new Set([
+  '/whatsapp-connect',
+  '/api/oauth/facebook/callback',
+  '/api/oauth/whatsapp/callback',
+]);
+
 /**
- * Resolve the canonical `/whatsapp-connect` URI matching Meta Valid OAuth Redirect URIs.
+ * Resolve whether an origin belongs to a trusted first-party BGOS host or localhost.
+ */
+export function isAllowedWhatsappOrigin(origin?: string | null): boolean {
+  if (!origin || typeof origin !== 'string') return false;
+  try {
+    const parsed = new URL(origin.trim());
+    const host = parsed.hostname.toLowerCase();
+    const isLocalHost = host === 'localhost' || host === '127.0.0.1';
+    if (parsed.protocol === 'https:' && ALLOWED_REDIRECT_HOSTS.has(host)) {
+      return true;
+    }
+    return isLocalHost && (parsed.protocol === 'http:' || parsed.protocol === 'https:');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolve the canonical `/api/oauth/facebook/callback` URI matching Meta Valid OAuth Redirect URIs.
  */
 export function resolveWhatsappRedirectUri(origin?: string | null): string {
   if (origin) {
@@ -22,17 +47,17 @@ export function resolveWhatsappRedirectUri(origin?: string | null): string {
       const parsed = new URL(origin.trim());
       const host = parsed.hostname.toLowerCase();
       if (host === 'localhost' || host === '127.0.0.1') {
-        return `${parsed.origin}/whatsapp-connect`;
+        return `${parsed.origin}${WHATSAPP_OAUTH_CALLBACK_PATH}`;
       }
       const canonicalHost =
         WWW_CANONICAL_HOST_ALIASES[host] ||
         (ALLOWED_REDIRECT_HOSTS.has(host) ? host : 'bgos.site');
-      return `https://${canonicalHost}/whatsapp-connect`;
+      return `https://${canonicalHost}${WHATSAPP_OAUTH_CALLBACK_PATH}`;
     } catch {
       // Fall back to primary BGOS domain
     }
   }
-  return 'https://bgos.site/whatsapp-connect';
+  return `https://bgos.site${WHATSAPP_OAUTH_CALLBACK_PATH}`;
 }
 
 export interface WhatsappOAuthStateMeta {
@@ -40,6 +65,7 @@ export interface WhatsappOAuthStateMeta {
   mobile?: boolean;
   mode?: 'coexistence' | 'cloud_api';
   returnUrl?: string;
+  returnOrigin?: string;
   nextPath?: string;
 }
 
@@ -75,6 +101,7 @@ export function encodeWhatsappOAuthState(meta: WhatsappOAuthStateMeta): string {
   if (meta.mobile) compact.m = 1;
   if (meta.mode) compact.md = meta.mode;
   if (meta.returnUrl) compact.r = meta.returnUrl;
+  if (meta.returnOrigin) compact.ro = meta.returnOrigin;
   if (meta.nextPath) compact.nx = meta.nextPath;
   return `${OAUTH_STATE_PREFIX}${toBase64Url(JSON.stringify(compact))}`;
 }
@@ -92,6 +119,8 @@ export function decodeWhatsappOAuthState(rawState?: string | null): WhatsappOAut
     const rawRet = typeof parsed.r === 'string' ? parsed.r : undefined;
     const safeRet =
       rawRet && (rawRet.startsWith('bgos://') || rawRet.startsWith('/')) ? rawRet : undefined;
+    const rawReturnOrigin = typeof parsed.ro === 'string' ? parsed.ro : undefined;
+    const safeReturnOrigin = isAllowedWhatsappOrigin(rawReturnOrigin) ? rawReturnOrigin : undefined;
     const rawNext = typeof parsed.nx === 'string' ? parsed.nx : undefined;
     const safeNext = rawNext && rawNext.startsWith('/') ? rawNext : undefined;
     return {
@@ -99,6 +128,7 @@ export function decodeWhatsappOAuthState(rawState?: string | null): WhatsappOAut
       mobile: Boolean(parsed.m),
       mode: parsed.md === 'cloud_api' ? 'cloud_api' : parsed.md === 'coexistence' ? 'coexistence' : undefined,
       returnUrl: safeRet,
+      returnOrigin: safeReturnOrigin,
       nextPath: safeNext,
     };
   } catch {
@@ -123,13 +153,13 @@ export interface MetaActivationSnapshot {
 }
 
 /**
- * Allow only trusted first-party `/whatsapp-connect` URLs for Meta `dialog/oauth` token exchange.
+ * Allow only trusted first-party Meta callback URLs for Meta `dialog/oauth` token exchange.
  */
 export function validateWhatsappRedirectUri(rawUri?: string | null): string | null {
   if (!rawUri || typeof rawUri !== 'string') return null;
   try {
     const parsed = new URL(rawUri.trim());
-    if (parsed.pathname !== '/whatsapp-connect') return null;
+    if (!VALID_WHATSAPP_REDIRECT_PATHS.has(parsed.pathname)) return null;
     const host = parsed.hostname.toLowerCase();
     const isLocalHost = host === 'localhost' || host === '127.0.0.1';
     if (parsed.protocol === 'https:' && ALLOWED_REDIRECT_HOSTS.has(host)) {

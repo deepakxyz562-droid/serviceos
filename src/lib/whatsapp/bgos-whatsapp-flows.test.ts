@@ -1077,4 +1077,131 @@ describe('BGOS WhatsApp AI, Lead Welcome & Brochure Campaign Flows', () => {
       },
     });
   });
+
+  it('forwards Meta dialog/oauth callback via /api/oauth/facebook/callback back to /whatsapp-connect with exact redirectUri for +91 8210883772', async () => {
+    const { GET: fbCallbackGet } = await import('@/app/api/oauth/facebook/callback/route');
+    const { POST: embeddedPost } = await import('@/app/api/whatsapp/embedded-signup/route');
+    const { encodeWhatsappOAuthState } = await import('@/lib/whatsapp/activation');
+
+    const prevEnv = { ...process.env };
+    process.env.META_APP_ID = '2180370786060435';
+    process.env.META_APP_SECRET = 'meta_secret_cb_1';
+    process.env.WHATSAPP_APP_SECRET = 'meta_secret_cb_1';
+
+    try {
+      const encodedState = encodeWhatsappOAuthState({
+        nonce: 'nonce_8210883772',
+        mobile: true,
+        mode: 'coexistence',
+        returnUrl: 'bgos://gbp-callback',
+        returnOrigin: 'https://bgos.site',
+        nextPath: '/integrations',
+      });
+
+      const cbRes = await fbCallbackGet(
+        new Request(
+          `https://fieseros.com/api/oauth/facebook/callback?code=wa_code_8210&state=${encodeURIComponent(encodedState)}`,
+          {
+            headers: {
+              'x-forwarded-proto': 'https',
+              'x-forwarded-host': 'bgos.site',
+            },
+          },
+        ) as any,
+      );
+
+      expect(cbRes.status).toBe(307);
+      const location = new URL(cbRes.headers.get('location') || '');
+      expect(location.origin).toBe('https://bgos.site');
+      expect(location.pathname).toBe('/whatsapp-connect');
+      expect(location.searchParams.get('code')).toBe('wa_code_8210');
+      expect(location.searchParams.get('state')).toBe(encodedState);
+      expect(location.searchParams.get('redirectUri')).toBe(
+        'https://bgos.site/api/oauth/facebook/callback',
+      );
+
+      // Verify embedded-signup exchanges code using the forwarded callback redirectUri for +91 8210883772
+      mockGetAuthUser.mockResolvedValue({ id: 'u_8210', tenantId: 'ten_8210', role: 'owner' });
+      const capturedBodies: string[] = [];
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any, init?: RequestInit) => {
+        const target = String(url);
+        if (target.includes('/oauth/access_token')) {
+          capturedBodies.push(String(init?.body || ''));
+          return new Response(JSON.stringify({ access_token: 'EAA_8210_TOK' }), { status: 200 });
+        }
+        if (target.includes('/debug_token')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                granular_scopes: [
+                  { scope: 'whatsapp_business_management', target_ids: ['waba_empty', 'waba_8210'] },
+                ],
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        if (target.includes('/waba_empty/phone_numbers')) {
+          return new Response(JSON.stringify({ data: [] }), { status: 200 });
+        }
+        if (target.includes('/waba_8210/phone_numbers')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: 'pn_8210883772',
+                  display_phone_number: '+91 82108 83772',
+                  verified_name: 'Siftly',
+                  status: 'CONNECTED',
+                  code_verification_status: 'VERIFIED',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (target.includes('/subscribed_apps') || target.includes('/smb_app_data')) {
+          return new Response(JSON.stringify({ success: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      });
+
+      mockDb.communicationProvider.findFirst.mockResolvedValueOnce(null);
+      mockDb.communicationProvider.create.mockResolvedValueOnce({ id: 'prov_8210' });
+
+      try {
+        const signupRes = await embeddedPost(
+          new Request('https://bgos.site/api/whatsapp/embedded-signup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              code: 'wa_code_8210',
+              state: encodedState,
+              redirectUri: location.searchParams.get('redirectUri'),
+              isCoexistence: true,
+              featureType: 'whatsapp_business_app_onboarding',
+            }),
+          }) as any,
+        );
+        const signupJson = await signupRes.json();
+        expect(signupRes.status).toBe(200);
+        expect(signupJson).toMatchObject({
+          success: true,
+          wabaId: 'waba_8210',
+          phoneNumberId: 'pn_8210883772',
+          displayPhoneNumber: '+91 82108 83772',
+          activationStatus: 'active',
+          pendingActivation: false,
+          webhookSubscribed: true,
+        });
+        expect(capturedBodies[0]).toContain(
+          `redirect_uri=${encodeURIComponent('https://bgos.site/api/oauth/facebook/callback')}`,
+        );
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    } finally {
+      process.env = prevEnv;
+    }
+  });
 });

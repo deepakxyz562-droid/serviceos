@@ -335,6 +335,7 @@ export function WhatsAppEmbeddedSignupButton({
         mobile: isMobileClient,
         mode,
         returnUrl: oauthReturnUrl || undefined,
+        returnOrigin: window.location.origin,
         nextPath: oauthNextPath || undefined,
       });
 

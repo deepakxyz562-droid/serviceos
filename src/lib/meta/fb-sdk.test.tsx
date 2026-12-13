@@ -165,7 +165,7 @@ describe('Meta Facebook JS SDK callback validation', () => {
       expect(assignMock).toHaveBeenCalledTimes(1);
       const navUrl = new URL(String(assignMock.mock.calls[0][0]));
       expect(navUrl.origin + navUrl.pathname).toBe('https://www.facebook.com/v21.0/dialog/oauth');
-      expect(navUrl.searchParams.get('redirect_uri')).toBe('https://bgos.site/whatsapp-connect');
+      expect(navUrl.searchParams.get('redirect_uri')).toBe('https://bgos.site/api/oauth/facebook/callback');
       expect(navUrl.searchParams.get('config_id')).toBe('1726144922272991');
       expect(navUrl.searchParams.get('response_type')).toBe('code');
       expect(JSON.parse(navUrl.searchParams.get('extras') || '{}')).toMatchObject({
@@ -180,7 +180,7 @@ describe('Meta Facebook JS SDK callback validation', () => {
       });
       const stored = JSON.parse(sessionStorage.getItem(WA_OAUTH_PENDING_STORAGE_KEY) || '{}');
       expect(stored.state).toBe(navUrl.searchParams.get('state'));
-      expect(stored.redirectUri).toBe('https://bgos.site/whatsapp-connect');
+      expect(stored.redirectUri).toBe('https://bgos.site/api/oauth/facebook/callback');
     } finally {
       Object.defineProperty(window, 'location', {
         configurable: true,
