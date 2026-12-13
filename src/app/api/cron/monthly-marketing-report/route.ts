@@ -8,6 +8,7 @@ import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { fetchGoogleBusinessPerformanceMetrics, listGoogleBusinessMedia } from '@/lib/social/adapters/googlebusiness';
 import { getOrGenerateAiBusinessProfile } from '@/lib/gbp/ai-business-profiler';
 import { isDeliverableEmail } from '@/lib/emails/bgos/templates';
+import { isEmailSuppressed } from '@/lib/emails/bgos/sender';
 
 export const dynamic = 'force-dynamic';
 
@@ -114,7 +115,13 @@ export async function POST(request: NextRequest) {
         ownerUser?.email,
       ].filter((e): e is string => Boolean(e) && typeof e === 'string');
 
-      const recipientEmail = candidateEmails.find((e) => isDeliverableEmail(e)) || null;
+      let recipientEmail: string | null = null;
+      for (const candidate of candidateEmails) {
+        if (!isDeliverableEmail(candidate)) continue;
+        if (await isEmailSuppressed(candidate, tenant.id)) continue;
+        recipientEmail = candidate;
+        break;
+      }
       const recipientPhone = ownerUser?.phone || tenant.phone || tenant.brandProfile?.contactPhone;
       const address = googlePlace?.address || meta.address || parsedSettings.address || tenant.brandProfile?.location || tenant.city || '';
       const settingsCategory = String(parsedSettings.locationCategory || parsedSettings.activeGbpCategory || '').trim();
@@ -383,6 +390,7 @@ export async function POST(request: NextRequest) {
             ],
             tenantId: tenant.id,
             usageType: 'transactional',
+            skipIfSuppressed: true,
           });
           emailSuccess = emailRes.success;
         } catch (e) {

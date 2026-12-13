@@ -233,6 +233,7 @@ export async function POST(request: NextRequest) {
                 html,
                 text,
                 usageType: 'transactional',
+                skipIfSuppressed: true,
               }),
             ),
           );

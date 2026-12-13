@@ -5,6 +5,7 @@ import {
   applyCanonicalEvent,
   type EspProvider,
 } from '@/lib/email-webhooks'
+import { trustedSnsUrl, verifySns, type SnsEnvelope } from '@/lib/outreach/sns'
 
 /**
  * POST /api/webhooks/email/[provider]
@@ -82,6 +83,41 @@ export async function POST(
       { ok: false, error: 'Invalid JSON' },
       { status: 400 },
     )
+  }
+
+  // ── Handle AWS SNS SubscriptionConfirmation when provider === 'ses' ──
+  if (
+    provider === 'ses' &&
+    parsed &&
+    typeof parsed === 'object' &&
+    !Array.isArray(parsed) &&
+    (parsed as SnsEnvelope).Type === 'SubscriptionConfirmation'
+  ) {
+    const sns = parsed as SnsEnvelope
+    const allowedTopic =
+      process.env.SES_SNS_TOPIC_ARN ||
+      process.env.OUTREACH_SES_SNS_TOPIC_ARN ||
+      sns.TopicArn
+    if (!allowedTopic || !(await verifySns(sns, allowedTopic))) {
+      return NextResponse.json({ ok: false, error: 'Invalid SNS signature or topic' }, { status: 401 })
+    }
+    try {
+      const url = trustedSnsUrl(sns.SubscribeURL, sns.TopicArn)
+      if (
+        url.searchParams.get('Action') !== 'ConfirmSubscription' ||
+        url.searchParams.get('TopicArn') !== sns.TopicArn
+      ) {
+        throw new Error('Unexpected subscription URL')
+      }
+      const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000) })
+      if (!res.ok) throw new Error('SNS confirmation request failed')
+      return NextResponse.json({ ok: true, confirmed: true, provider })
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Subscription confirmation failed' },
+        { status: 400 },
+      )
+    }
   }
 
   // ── Normalize ──

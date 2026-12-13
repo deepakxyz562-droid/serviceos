@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySns, trustedSnsUrl, type SnsEnvelope } from '@/lib/outreach/sns';
 import { applyOutreachSesEvent } from '@/lib/outreach/events';
+import { normalizeEspEvents, applyCanonicalEvent } from '@/lib/email-webhooks';
 export const runtime = 'nodejs';
 export async function POST(request: NextRequest) {
   const raw = await request.text();
@@ -17,7 +18,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ confirmed: true });
     }
     if (message.Type !== 'Notification') return NextResponse.json({ skipped: true });
-    return NextResponse.json(await applyOutreachSesEvent(JSON.parse(message.Message)));
+    const inner = JSON.parse(message.Message);
+    const outreachResult = await applyOutreachSesEvent(inner);
+    if (outreachResult && 'skipped' in outreachResult && outreachResult.skipped) {
+      // Non-outreach emails sent via the same SES identity (e.g. BGOS daily
+      // checklists, monthly/weekly digests, campaigns) share this SNS topic.
+      // Route unmatched bounce/complaint/delivery notifications to the general
+      // webhook processor so dead email addresses are automatically suppressed.
+      const events = normalizeEspEvents('ses', message);
+      let applied = 0;
+      for (const ev of events) {
+        if (ev.type === 'bounce' || ev.type === 'complaint' || ev.type === 'delivered') {
+          await applyCanonicalEvent(ev, 'ses');
+          applied++;
+        }
+      }
+      if (applied > 0) return NextResponse.json({ applied, fallback: 'email_webhooks' });
+    }
+    return NextResponse.json(outreachResult);
   } catch (error) {
     console.error('[outreach/ses-event] Could not apply event', error);
     // SNS must retry database failures; application is idempotent.

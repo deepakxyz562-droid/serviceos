@@ -306,7 +306,7 @@ export function buildClaimUrl(token: string): string {
 export async function suppressEmail(opts: {
   email: string;
   tenantId?: string | null;
-  reason: 'hard_bounce' | 'complaint' | 'manual';
+  reason: 'hard_bounce' | 'soft_bounce' | 'complaint' | 'manual';
   source: string;
   provider?: string;
   metadata?: Record<string, unknown>;

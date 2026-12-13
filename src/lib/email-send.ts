@@ -60,8 +60,29 @@ export interface SendEmailOptions {
   skipTenantQuota?: boolean
   /** Override base URL for unsubscribe / tracking links (e.g. https://bgos.site). */
   trackingBaseUrl?: string
+  /** Block sending before SMTP if the recipient already has an active EmailSuppression row. */
+  skipIfSuppressed?: boolean
   /** Attachments for sending documents/PDFs (nodemailer format) */
   attachments?: Array<{ filename: string; content?: any; path?: string; contentType?: string }>
+}
+
+/**
+ * Returns true when an SMTP/transport failure indicates a permanent recipient
+ * or domain bounce (e.g. `550 5.1.1 User unknown`), rather than an auth (`535`)
+ * or temporary (`4xx`) infrastructure error.
+ */
+export function isPermanentSmtpBounceError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '')
+  if (!msg) return false
+  // Ignore sender auth/connection errors even if they mention 5xx codes
+  if (/535|Username and Password not accepted|Invalid login|Authentication required|connect ECONNREFUSED|ETIMEDOUT/i.test(msg)) {
+    return false
+  }
+  return (
+    /\b5\.(1\.(1|2)|2\.1)\b/.test(msg) ||
+    /\b55[0134]\b/.test(msg) ||
+    /user unknown|unknown user|no such user|does not exist|invalid recipient|recipient address rejected|mailbox unavailable|mailbox not found|account has been disabled|domain not found|bad destination mailbox/i.test(msg)
+  )
 }
 
 export interface SendEmailResult {
@@ -519,6 +540,26 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
     return { success: false, error: 'to and subject are required' }
   }
 
+  // ── Bounce / Complaint Suppression Gate ─────────────────────────────────
+  if (options.skipIfSuppressed || usageType === 'marketing') {
+    try {
+      const normalizedEmail = to.trim().toLowerCase()
+      const hit = await db.emailSuppression?.findFirst?.({
+        where: { email: normalizedEmail, resolvedAt: null },
+        select: { id: true, reason: true },
+      })
+      if (hit) {
+        return {
+          success: false,
+          error: `EMAIL_SUPPRESSED (${hit.reason || 'suppressed'}): ${normalizedEmail}`,
+          providerUsed: 'none',
+        }
+      }
+    } catch {
+      /* non-fatal lookup fallback */
+    }
+  }
+
   // ── Operational email quota gate ────────────────────────────────────────
   if (tenantId && usageType !== 'marketing' && !skipTenantQuota) {
     try {
@@ -710,9 +751,12 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
       } catch { /* ignore usage tracking errors */ }
     }
 
+    const sesMsgMatch = /^250\s+Ok\s+(\S+)/i.exec(String((info as { response?: string }).response || ''))
+    const resolvedMessageId = sesMsgMatch?.[1] || info.messageId
+
     return {
       success: true,
-      messageId: info.messageId,
+      messageId: resolvedMessageId,
       providerUsed: source,
     }
   } catch (err) {
@@ -731,6 +775,28 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
     }
 
     const errMsg = err instanceof Error ? err.message : String(err)
+
+    // Auto-suppress permanent SMTP bounce errors immediately (e.g. 550 5.1.1)
+    if (isPermanentSmtpBounceError(err)) {
+      try {
+        const { suppressEmail } = await import('@/lib/outreach')
+        await suppressEmail({
+          email: to.trim().toLowerCase(),
+          tenantId: tenantId || null,
+          reason: 'hard_bounce',
+          source: 'smtp_bounce',
+          provider: source,
+          metadata: {
+            error: errMsg,
+            subject,
+            recipientSource: recipientSource || null,
+          },
+        })
+        console.warn(`[Email] Auto-suppressed ${to} after permanent SMTP bounce: ${errMsg}`)
+      } catch (supErr) {
+        console.warn('[Email] Failed to auto-suppress SMTP bounce:', supErr)
+      }
+    }
 
     // Marketing sends must surface real errors, never simulate
     if (usageType === 'marketing') {

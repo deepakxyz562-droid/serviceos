@@ -434,6 +434,7 @@ export async function sendBgosWelcomeEmail(params: {
     tenantId: params.tenantId || undefined,
     campaignId: 'bgos_welcome',
     recipientSource: 'bgos_user',
+    skipIfSuppressed: true,
   });
 
   await logBgosEmailDispatch({
@@ -506,6 +507,7 @@ export async function dispatchBgosEmail(params: {
     tenantId: params.tenantId,
     campaignId: params.campaignKey || params.emailKey,
     recipientSource: 'bgos_user',
+    skipIfSuppressed: isMarketingChannel,
   });
 
   await logBgosEmailDispatch({
@@ -541,8 +543,28 @@ export async function sendBgosDailyActionChecklistEmail(params: {
   posterImageUrl?: string;
   todayTasksCount?: number;
 }): Promise<BgosSendOutcome> {
-  if (isSyntheticPlaceholderEmail(params.to)) {
+  const email = (params.to || '').trim();
+  if (!isDeliverableEmail(email)) {
     return { sent: false, skipped: true, reason: 'undeliverable_email' };
+  }
+  if (await isEmailSuppressed(email, params.tenantId)) {
+    return { sent: false, skipped: true, reason: 'email_suppressed' };
+  }
+  if (params.tenantId) {
+    try {
+      const tenant = await db.tenant.findUnique({
+        where: { id: params.tenantId },
+        select: { settingsJson: true },
+      });
+      if (tenant) {
+        const prefs = parseBgosEmailPrefs(tenant.settingsJson);
+        if (!prefs.productNudges) {
+          return { sent: false, skipped: true, reason: 'unsubscribed' };
+        }
+      }
+    } catch {
+      /* non-fatal */
+    }
   }
   const baseUrl = resolveBgosBaseUrl(params.appUrl);
   const rendered = renderBgosDailyActionChecklistEmail({
@@ -556,7 +578,7 @@ export async function sendBgosDailyActionChecklistEmail(params: {
   });
 
   const res = await sendEmail({
-    to: params.to.trim(),
+    to: email,
     fromName: 'BGOS Growth Team',
     subject: rendered.subject,
     html: rendered.html,
@@ -565,13 +587,14 @@ export async function sendBgosDailyActionChecklistEmail(params: {
     platformMarketing: true,
     tenantId: params.tenantId || undefined,
     skipTenantQuota: true,
+    skipIfSuppressed: true,
     trackingBaseUrl: baseUrl || DEFAULT_BGOS_URL,
     recipientSource: 'bgos_daily_checklist',
   });
 
   await logBgosEmailDispatch({
     tenantId: params.tenantId,
-    recipient: params.to,
+    recipient: email,
     recipientName: params.businessName,
     subject: rendered.subject,
     emailKey: 'bgos_daily_action_checklist',

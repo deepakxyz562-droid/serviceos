@@ -794,28 +794,41 @@ export async function runBgosDailyPushBatch(
           tenantRecipientsNotified++;
 
           // Dispatch the 3-Minute Growth Checklist Email (once per tenant per day)
-          const recipientEmail = (user.email || tenant.email || '').trim();
-          if (!emailSentForTenant && recipientEmail && !recipientEmail.endsWith('@placeholder.internal') && !recipientEmail.endsWith('@example.com')) {
+          // Only pick deliverable, non-suppressed addresses so bounced mailboxes stop getting daily emails.
+          if (!emailSentForTenant) {
             try {
-              const { sendBgosDailyActionChecklistEmail } = await import('@/lib/emails/bgos/sender');
-              let posterImageUrl: string | undefined;
-              try {
-                const mediaUrls = JSON.parse(lastPost?.mediaUrls || '[]');
-                if (Array.isArray(mediaUrls) && mediaUrls[0]) posterImageUrl = mediaUrls[0];
-              } catch {}
+              const { sendBgosDailyActionChecklistEmail, isEmailSuppressed } = await import('@/lib/emails/bgos/sender');
+              const { isDeliverableEmail } = await import('@/lib/emails/bgos/templates');
+              const candidates = [user.email, tenant.email]
+                .map((e) => (typeof e === 'string' ? e.trim() : ''))
+                .filter((e, idx, arr) => Boolean(e) && arr.indexOf(e) === idx);
+              let recipientEmail = '';
+              for (const candidate of candidates) {
+                if (!isDeliverableEmail(candidate)) continue;
+                if (await isEmailSuppressed(candidate, tenant.id)) continue;
+                recipientEmail = candidate;
+                break;
+              }
+              if (recipientEmail) {
+                let posterImageUrl: string | undefined;
+                try {
+                  const mediaUrls = JSON.parse(lastPost?.mediaUrls || '[]');
+                  if (Array.isArray(mediaUrls) && mediaUrls[0]) posterImageUrl = mediaUrls[0];
+                } catch {}
 
-              const emailRes = await sendBgosDailyActionChecklistEmail({
-                to: recipientEmail,
-                businessName,
-                tenantId: tenant.id,
-                unrepliedReviewsCount: unrepliedCount,
-                daysSinceLastPhoto,
-                posterHeadline: copy.title,
-                posterImageUrl,
-                todayTasksCount: 4,
-              });
-              if (emailRes.sent) {
-                emailSentForTenant = true;
+                const emailRes = await sendBgosDailyActionChecklistEmail({
+                  to: recipientEmail,
+                  businessName,
+                  tenantId: tenant.id,
+                  unrepliedReviewsCount: unrepliedCount,
+                  daysSinceLastPhoto,
+                  posterHeadline: copy.title,
+                  posterImageUrl,
+                  todayTasksCount: 4,
+                });
+                if (emailRes.sent) {
+                  emailSentForTenant = true;
+                }
               }
             } catch (emailErr) {
               console.warn('[bgos-daily-push] Checklist email dispatch notice:', emailErr);
