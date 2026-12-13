@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Screen, ErrorNotice, Loading } from '../src/components/ui';
 import { useResource } from '../src/hooks/use-resource';
@@ -296,6 +297,7 @@ function IntegrationsScreen() {
 
   const reconcileWhatsAppReturnFromBrowser = async () => {
     setWaConnecting(false);
+    if (handledWaRouteParamRef.current) return;
     const fresh = await refreshWhatsAppConfigNow();
     if (fresh?.isConfigured) {
       Alert.alert('WhatsApp Connected', 'Your WhatsApp Business account is now active and connected!');
@@ -329,6 +331,7 @@ function IntegrationsScreen() {
     waAwaitingSafariReturnRef.current = false;
     waWentBackgroundRef.current = false;
     setWaConnecting(false);
+    void WebBrowser.dismissBrowser().catch(() => {});
 
     if (waParam === 'pending') {
       setWaOptimisticPending(true);
@@ -362,6 +365,7 @@ function IntegrationsScreen() {
 
   const handleEmbeddedWhatsAppConnect = async (allowPendingResume = false) => {
     if (waConnecting || (waPending && !allowPendingResume)) return;
+    handledWaRouteParamRef.current = null;
     setWaModalOpen(false);
     setWaConnecting(true);
     let launchedExternal = false;

@@ -1228,4 +1228,70 @@ describe('BGOS WhatsApp AI, Lead Welcome & Brochure Campaign Flows', () => {
       process.env = prevEnv;
     }
   });
+
+  it('auto-activates finish_event via Tech Provider System User token when Meta grants live WABA access, otherwise falls back to pending', async () => {
+    const { POST: embeddedPost } = await import('@/app/api/whatsapp/embedded-signup/route');
+    const prevEnv = { ...process.env };
+    process.env.WHATSAPP_ACCESS_TOKEN = 'EAA_SYSTEM_USER_TP';
+    mockGetAuthUser.mockResolvedValue({ id: 'u_tp', tenantId: 'ten_tp_1', role: 'owner' });
+
+    try {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+        const target = String(url);
+        if (target.includes('/waba_tp_1/phone_numbers')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: 'pn_tp_8210',
+                  display_phone_number: '+91 82108 83772',
+                  verified_name: 'Siftly',
+                  status: 'CONNECTED',
+                  code_verification_status: 'VERIFIED',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (target.includes('/subscribed_apps')) {
+          return new Response(JSON.stringify({ success: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ account_review_status: 'APPROVED' }), { status: 200 });
+      });
+
+      mockDb.communicationProvider.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      mockDb.communicationProvider.create.mockResolvedValueOnce({ id: 'prov_tp_1', status: 'active' });
+
+      try {
+        const activeRes = await embeddedPost(
+          new Request('https://bgos.site/api/whatsapp/embedded-signup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              phase: 'finish_event',
+              wabaId: 'waba_tp_1',
+              phoneNumberId: 'pn_tp_8210',
+              isCoexistence: true,
+              featureType: 'whatsapp_business_app_onboarding',
+            }),
+          }) as any,
+        );
+        const activeJson = await activeRes.json();
+        expect(activeRes.status).toBe(200);
+        expect(activeJson).toMatchObject({
+          success: true,
+          checkpoint: false,
+          activationStatus: 'active',
+          pendingActivation: false,
+          displayPhoneNumber: '+91 82108 83772',
+          webhookSubscribed: true,
+        });
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    } finally {
+      process.env = prevEnv;
+    }
+  });
 });

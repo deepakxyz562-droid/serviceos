@@ -41,7 +41,7 @@ export async function connectSocialPlatform(
   const targetUrl =
     platform === 'whatsapp'
       ? `${WEB_URL}/whatsapp-connect?product=bgos&client=mobile` +
-        `&redirect=1&autoLaunch=1` +
+        `&sdk=1` +
         `&returnUrl=${encodeURIComponent(returnUrl)}` +
         `&next=${encodeURIComponent(options?.next || '/integrations')}` +
         authQuery
@@ -56,6 +56,21 @@ export async function connectSocialPlatform(
           authQuery;
 
   try {
+    // WhatsApp Embedded Signup relies on Facebook JS SDK (`FB.login`) popup + `window.opener`
+    // `WA_EMBEDDED_SIGNUP` postMessage (Meta's "Continue to feature setup" leaves redirect URLs).
+    // `openBrowserAsync` (SFSafariViewController / Chrome Custom Tabs) stays inside the app, shares
+    // Safari Facebook login cookies, and keeps `/whatsapp-connect?sdk=1` alive as `window.opener`.
+    if (platform === 'whatsapp') {
+      const browserRes = await WebBrowser.openBrowserAsync(targetUrl, {
+        presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
+        enableBarCollapsing: true,
+      });
+      if (browserRes.type === 'cancel' || browserRes.type === 'dismiss') {
+        return { status: 'cancelled' };
+      }
+      return {};
+    }
+
     const result = await WebBrowser.openAuthSessionAsync(targetUrl, returnUrl);
     if (result.type === 'cancel' || result.type === 'dismiss') {
       return { status: 'cancelled' };

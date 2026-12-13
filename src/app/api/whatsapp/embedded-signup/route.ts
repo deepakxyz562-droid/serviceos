@@ -193,6 +193,116 @@ export async function POST(request: NextRequest) {
         } catch {}
       }
 
+      // Fast-path: if Meta already granted our Tech Provider System User token access to this
+      // WABA + phone number, verify live activation and subscribe webhooks immediately without
+      // leaving the user stuck on pending finalization.
+      const platformAccessToken = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+      if (platformAccessToken && checkpointWabaId && checkpointPhoneNumberId) {
+        try {
+          const liveSnap = await fetchMetaAccountActivationSnapshot({
+            wabaId: checkpointWabaId,
+            phoneNumberId: checkpointPhoneNumberId,
+            accessToken: platformAccessToken,
+            apiBase: META_GRAPH_API,
+          });
+          if (
+            liveSnap.activationStatus === 'active' &&
+            liveSnap.displayPhoneNumber &&
+            liveSnap.phoneNumberId
+          ) {
+            const subRes = await subscribeWabaToAppWebhooks({
+              wabaId: liveSnap.wabaId || checkpointWabaId,
+              accessToken: platformAccessToken,
+              apiBase: META_GRAPH_API,
+            });
+            const activeCfgJson = JSON.stringify({
+              ...prevCfg,
+              accessToken: platformAccessToken,
+              phoneNumberId: liveSnap.phoneNumberId,
+              wabaId: liveSnap.wabaId || checkpointWabaId,
+              displayPhoneNumber: liveSnap.displayPhoneNumber,
+              verifiedName: liveSnap.verifiedName || '',
+              nameStatus: liveSnap.nameStatus || '',
+              messagingLimitTier: liveSnap.messagingLimitTier || '',
+              qualityRating: liveSnap.qualityRating || '',
+              phoneStatus: liveSnap.phoneStatus || 'CONNECTED',
+              codeVerificationStatus: liveSnap.codeVerificationStatus || 'VERIFIED',
+              accountReviewStatus: liveSnap.accountReviewStatus || 'APPROVED',
+              activationStatus: 'active',
+              coexistenceMode: isCoexistence,
+              webhookSubscribed: subRes.subscribed,
+              ...(subRes.error ? { webhookError: subRes.error } : {}),
+              apiVersion: 'v21.0',
+              source: isCoexistence
+                ? 'embedded_signup_coexistence_tp'
+                : 'embedded_signup_tp',
+              connectedAt: new Date().toISOString(),
+              connectedBy: authUser.id,
+            });
+
+            await upsertTenantWhatsAppProvider({
+              tenantId: authUser.tenantId,
+              name: isCoexistence
+                ? 'WhatsApp Business App (Coexistence)'
+                : 'WhatsApp Business (Embedded Signup)',
+              configJson: activeCfgJson,
+              status: 'active',
+              sendingEnabled: true,
+            });
+            await db.tenant
+              .update({
+                where: { id: authUser.tenantId },
+                data: {
+                  whatsappConfigJson: activeCfgJson,
+                  whatsappPhone: liveSnap.displayPhoneNumber,
+                },
+              })
+              .catch(() => {});
+
+            const latestSub = await (db as any).subscription
+              ?.findFirst?.({
+                where: { tenantId: authUser.tenantId },
+                orderBy: { createdAt: 'desc' },
+                select: { id: true, ownWhatsappConnected: true },
+              })
+              ?.catch?.(() => null);
+            if (latestSub && !latestSub.ownWhatsappConnected) {
+              await (db as any).subscription
+                ?.update?.({
+                  where: { id: latestSub.id },
+                  data: { ownWhatsappConnected: true },
+                })
+                ?.catch?.(() => {});
+            }
+
+            const identitySync = await syncTenantWhatsAppIdentity({
+              tenantId: authUser.tenantId,
+              phone: liveSnap.displayPhoneNumber,
+              syncChatbot: true,
+              syncGoogleBusiness: true,
+            }).catch(() => null);
+
+            return NextResponse.json({
+              success: true,
+              checkpoint: false,
+              phase,
+              wabaId: liveSnap.wabaId || checkpointWabaId,
+              phoneNumberId: liveSnap.phoneNumberId,
+              displayPhoneNumber: liveSnap.displayPhoneNumber,
+              verifiedName: liveSnap.verifiedName || '',
+              activationStatus: 'active',
+              pendingActivation: false,
+              coexistenceMode: isCoexistence,
+              webhookSubscribed: subRes.subscribed,
+              chatbotEnsured: Boolean(identitySync?.chatbotEnsured),
+              googleMapsSynced: Boolean(identitySync?.syncedToGoogle),
+            });
+          }
+        } catch {
+          // Fall through cleanly to pending checkpoint below
+        }
+      }
+
       const checkpointSource =
         phase === 'manual_pending'
           ? isCoexistence

@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { colors } from '../src/components/ui';
 
 export default function GbpCallbackScreen() {
@@ -20,6 +21,7 @@ export default function GbpCallbackScreen() {
       typeof params.next === 'string' && params.next.startsWith('/') ? params.next : null;
 
     if (whatsappParam || requestedNext === '/integrations') {
+      void WebBrowser.dismissBrowser().catch(() => {});
       const query = new URLSearchParams();
       if (whatsappParam) query.set('whatsapp', whatsappParam);
       if (errorParam) query.set('error', errorParam);

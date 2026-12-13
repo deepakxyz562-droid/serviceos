@@ -139,7 +139,9 @@ function WhatsAppConnectContent() {
       ? storedFlowCtx?.nextPath || decodedOAuthState?.nextPath
       : '') ||
     '/integrations';
-  const preferRedirectFlow = searchParams.get('redirect') === '1' || isMobileClient;
+  const preferRedirectFlow =
+    searchParams.get('sdk') !== '1' &&
+    (searchParams.get('redirect') === '1' || isMobileClient);
 
   const handoffTokenRef = useRef<string | null>(null);
   const [handoffToken, setHandoffToken] = useState<string | null>(null);
@@ -833,11 +835,11 @@ function WhatsAppConnectContent() {
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11.5px] text-slate-600 leading-relaxed">
               {preferRedirectFlow && !useSdkFallback ? (
                 <>
-                  <strong className="text-slate-800">Final Meta step:</strong> After linking WhatsApp in Meta, tap <em>Continue to feature setup</em> (skip <em>Add payment method</em> — inbound AI chat is free) so Meta returns you straight to BGOS automatically.
+                  <strong className="text-slate-800">Final Meta step:</strong> After linking WhatsApp in Meta, wait for the automatic return — if Meta opens <em>Continue to feature setup</em> instead, switch to the JS SDK popup below.
                 </>
               ) : (
                 <>
-                  <strong className="text-slate-800">Just 1 popup step:</strong> After connecting WhatsApp in the Facebook popup, tap <em>Continue to feature setup</em> (skip <em>Add payment method</em> — inbound AI chat is free) so confirmation finishes cleanly and returns you to BGOS.
+                  <strong className="text-slate-800">Important Final Step:</strong> Once Meta shows <em>&ldquo;Your account is connected&rdquo;</em>, tap <strong>✕ (Close)</strong> on the Meta popup window (<strong>do not</strong> tap <em>Continue to feature setup</em>, which opens WhatsApp Manager) so Meta returns your token to BGOS immediately.
                 </>
               )}
             </div>
