@@ -23,6 +23,8 @@ vi.mock('@/lib/bgos-entitlement', () => ({
 }));
 
 import { scanPlacesGridFallback } from '@/lib/gbp/keyword-planner-free';
+import { analyzeSixtyPlusGap } from '@/lib/gbp/grid-diagnostics';
+import { isDeepMapsScraperAvailable } from '@/lib/gbp/maps-deep-rank';
 import { GET, POST } from '@/app/api/gbp/rankings/route';
 
 describe('Geo-Grid pin accuracy, 60-competitor retention & providerCost persistence', () => {
@@ -192,5 +194,32 @@ describe('Geo-Grid pin accuracy, 60-competitor retention & providerCost persiste
         }),
       }),
     );
+  });
+
+  it('explains category mismatch and authority gap when a 60+ profile has mismatched Google types & low rating', () => {
+    const diag = analyzeSixtyPlusGap({
+      keyword: 'top rated Software company near me',
+      selfPrimaryType: 'Travel agency',
+      selfTypes: ['travel_agency', 'university', 'point_of_interest'],
+      selfRating: 3.0,
+      selfReviewCount: 4,
+      competitors: [
+        { name: 'Kala Softech Pvt. Ltd.', category: 'Software company', rating: 4.9, reviewCount: 912 },
+        { name: 'Devkant infotech', category: 'Software company', rating: 4.9, reviewCount: 193 },
+        { name: 'CMSH Technology', category: 'Software company', rating: 4.9, reviewCount: 109 },
+      ],
+    });
+
+    expect(diag.categoryMismatch).toBe(true);
+    expect(diag.topCompetitorPrimaryType).toBe('Software company');
+    expect(diag.top3AvgRating).toBe(4.9);
+    expect(diag.reasons[0]).toContain('Category mismatch');
+    expect(diag.reasons[1]).toContain('Authority gap');
+  });
+
+  it('does not falsely report deep scraper availability when configured Chromium path does not exist', () => {
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH = '/nonexistent/path/chromium';
+    expect(isDeepMapsScraperAvailable()).toBe(false);
+    delete process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
   });
 });

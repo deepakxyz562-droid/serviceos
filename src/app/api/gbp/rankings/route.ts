@@ -25,6 +25,8 @@ import {
   scanPlacesGridFallback,
   scanTargetKeywordsBatch,
 } from '@/lib/gbp/keyword-planner-free';
+import { isDeepMapsScraperAvailable } from '@/lib/gbp/maps-deep-rank';
+import { analyzeSixtyPlusGap, type GeoGridPlaceDiagnostics } from '@/lib/gbp/grid-diagnostics';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -162,6 +164,8 @@ export async function GET(request: NextRequest) {
       logo: true,
       address: true,
       industry: true,
+      rating: true,
+      reviewCount: true,
       city: true,
       country: true,
       website: true,
@@ -222,6 +226,7 @@ export async function GET(request: NextRequest) {
   const storedGridModeMap = new Map<string, string>();
   const storedGridLocal1kmMap = new Map<string, number | null>();
   const storedGridDeepRankMap = new Map<string, { deepCenterRank: number | null; deepTotalScanned: number | null }>();
+  const storedGridDiagnosticsMap = new Map<string, GeoGridPlaceDiagnostics | null>();
   for (const s of storedGridScans) {
     if (s?.id && s?.providerMode) storedGridModeMap.set(s.id, s.providerMode);
     if (s?.id && s?.local1kmRank !== undefined) storedGridLocal1kmMap.set(s.id, s.local1kmRank ?? null);
@@ -230,6 +235,9 @@ export async function GET(request: NextRequest) {
         deepCenterRank: s.deepCenterRank ?? null,
         deepTotalScanned: s.deepTotalScanned ?? null,
       });
+    }
+    if (s?.id && s?.placeDiagnostics) {
+      storedGridDiagnosticsMap.set(s.id, s.placeDiagnostics as GeoGridPlaceDiagnostics);
     }
   }
 
@@ -265,6 +273,7 @@ export async function GET(request: NextRequest) {
             local1kmRank: storedGridLocal1kmMap.get(r.id) ?? null,
             deepCenterRank: storedGridDeepRankMap.get(r.id)?.deepCenterRank ?? null,
             deepTotalScanned: storedGridDeepRankMap.get(r.id)?.deepTotalScanned ?? null,
+            placeDiagnostics: storedGridDiagnosticsMap.get(r.id) ?? null,
             providerMode: storedGridModeMap.get(r.id) || 'places_area_grid',
           };
         })
@@ -296,8 +305,23 @@ export async function GET(request: NextRequest) {
   const targetPlaceId = geoDefaults.placeId || tenant.googlePlaceId || null;
   const targetBusinessName =
     tenant.brandProfile?.businessName || stored?.activeGbpTitle || tenant.name || '';
+  const selfMetaForDiag = {
+    selfPrimaryType: stored?.activeGbpCategory || tenant.brandProfile?.industry || tenant.industry || null,
+    selfRating:
+      typeof stored?.activeGbpRating === 'number' && stored.activeGbpRating > 0
+        ? stored.activeGbpRating
+        : typeof (tenant as any).rating === 'number' && (tenant as any).rating > 0
+          ? (tenant as any).rating
+          : null,
+    selfReviewCount:
+      typeof stored?.activeGbpReviewCount === 'number'
+        ? stored.activeGbpReviewCount
+        : typeof (tenant as any).reviewCount === 'number'
+          ? (tenant as any).reviewCount
+          : null,
+  };
   const enrichedGridScans = gridScans.slice(0, 15).map((scan: any) =>
-    enrichGridScan(scan, targetPlaceId, targetBusinessName),
+    enrichGridScan(scan, targetPlaceId, targetBusinessName, selfMetaForDiag),
   );
   const organicScans = dbOrganicScans.length > 0 ? dbOrganicScans : storedOrganicScans;
 
@@ -435,6 +459,7 @@ export async function GET(request: NextRequest) {
           : null,
         avgRank: typeof latestGrid.avgRank === 'number' && latestGrid.avgRank > 0 && latestGrid.avgRank <= 60 ? latestGrid.avgRank : null,
         top3Pct: typeof latestGrid.top3Pct === 'number' ? latestGrid.top3Pct : 0,
+        placeDiagnostics: latestGrid.placeDiagnostics ?? null,
         gridSize,
         radiusKm: latestGrid.radiusKm || 3,
         centerLat: typeof latestGrid.centerLat === 'number' ? latestGrid.centerLat : geoDefaults.centerLat,
@@ -613,6 +638,7 @@ export async function GET(request: NextRequest) {
     dataForSeoConfigured: false,
     placesConfigured,
     geminiConfigured,
+    deepScanAvailable: isDeepMapsScraperAvailable(),
     hasGoogleConnection: Boolean(googleAccount),
     nativeDiscovery,
     inTop3PackPct: summary.totalKeywords
@@ -638,7 +664,16 @@ export async function GET(request: NextRequest) {
   });
 }
 
-function enrichGridScan(scan: any, targetPlaceId?: string | null, targetBusinessName?: string | null) {
+function enrichGridScan(
+  scan: any,
+  targetPlaceId?: string | null,
+  targetBusinessName?: string | null,
+  selfMeta?: {
+    selfPrimaryType?: string | null;
+    selfRating?: number | null;
+    selfReviewCount?: number | null;
+  },
+) {
   const pts = Array.isArray(scan?.points) ? scan.points : [];
   if (pts.length === 0) {
     return {
@@ -802,6 +837,17 @@ function enrichGridScan(scan: any, targetPlaceId?: string | null, targetBusiness
         ? ('MEDIUM' as const)
         : ('LOW' as const);
 
+  const fallbackDiag =
+    normalizedAvgRank == null && !scan.placeDiagnostics && competitors.length > 0
+      ? analyzeSixtyPlusGap({
+          keyword: String(scan.keyword || ''),
+          selfPrimaryType: selfMeta?.selfPrimaryType,
+          selfRating: selfMeta?.selfRating,
+          selfReviewCount: selfMeta?.selfReviewCount,
+          competitors,
+        })
+      : null;
+
   return {
     ...scan,
     avgRank: normalizedAvgRank,
@@ -812,6 +858,7 @@ function enrichGridScan(scan: any, targetPlaceId?: string | null, targetBusiness
     areaDifficulty,
     totalCompetitorsCount: sortedComps.length,
     competitors,
+    placeDiagnostics: scan.placeDiagnostics ?? fallbackDiag ?? null,
   };
 }
 

@@ -1,3 +1,5 @@
+import type { GeoGridPlaceDiagnostics } from '@/lib/gbp/grid-diagnostics';
+
 export interface RankScan {
   id: string;
   date: string;
@@ -49,6 +51,7 @@ export interface MapsGridScanResult {
   local1kmRank?: number | null;
   deepCenterRank?: number | null;
   deepTotalScanned?: number | null;
+  placeDiagnostics?: GeoGridPlaceDiagnostics | null;
 }
 
 export interface OrganicSerpScanResult {

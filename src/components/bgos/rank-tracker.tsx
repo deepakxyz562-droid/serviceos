@@ -618,7 +618,9 @@ export function RankTracker() {
 
             {data?.configured && data?.placesConfigured && (
               <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                Powered by Google Places Geo-Grid (top 60 Maps listings per pin + center-pin deep scan).
+                {(data as any)?.deepScanAvailable
+                  ? 'Powered by Google Places Geo-Grid (top 60 Maps listings per pin + center-pin deep scan).'
+                  : 'Powered by Google Places Geo-Grid (top 60 Maps listings per pin; listings past #60 show 60+ with gap diagnostics).'}
               </p>
             )}
             {data && !data.configured && (

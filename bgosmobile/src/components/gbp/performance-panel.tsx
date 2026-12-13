@@ -44,6 +44,10 @@ interface GeoGridData {
   radiusKm?: number;
   centerLat?: number | null;
   centerLng?: number | null;
+  placeDiagnostics?: {
+    reasons?: string[];
+    categoryMismatch?: boolean;
+  } | null;
   points: GeoGridPointItem[];
 }
 
@@ -1192,6 +1196,37 @@ export function PerformancePanel({
           onPressEmpty={() => void runQuickGridScan()}
           scanningEmpty={scanningGrid}
         />
+
+        {geoGridData.avgRank == null &&
+        geoGridData.placeDiagnostics?.reasons &&
+        geoGridData.placeDiagnostics.reasons.length > 0 ? (
+          <View
+            style={{
+              backgroundColor: '#FFFBEB',
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: '#FDE68A',
+              padding: 12,
+              gap: 4,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: '#92400E' }}>
+                Why you rank 60+ here
+              </Text>
+              <Pressable onPress={() => router.push('/manage-profile')}>
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#2563EB' }}>
+                  Fix Profile →
+                </Text>
+              </Pressable>
+            </View>
+            {geoGridData.placeDiagnostics.reasons.map((r, i) => (
+              <Text key={i} style={{ fontSize: 11.5, color: '#78350F', lineHeight: 16 }}>
+                • {r}
+              </Text>
+            ))}
+          </View>
+        ) : null}
       </View>
 
       {/* ════════════════════════════════════════════════════════════════════════

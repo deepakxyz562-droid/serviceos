@@ -8,18 +8,38 @@ function loadPlaywrightDynamic(): { chromium: any } | null {
   try {
     // Dynamic runtime require prevents Next.js/Webpack from bundling dev/server Chromium binaries.
     const runtimeRequire = eval('require') as NodeRequire;
-    try {
-      const pw = runtimeRequire('playwright');
-      if (pw?.chromium) return pw;
-    } catch {
-      // fallback to @playwright/test if installed
+    for (const modName of ['playwright', 'playwright-core', '@playwright/test']) {
+      try {
+        const pw = runtimeRequire(modName);
+        if (pw?.chromium) return pw;
+      } catch {
+        // try next package
+      }
     }
-    const pwt = runtimeRequire('@playwright/test');
-    if (pwt?.chromium) return pwt;
   } catch {
     return null;
   }
   return null;
+}
+
+export function isDeepMapsScraperAvailable(): boolean {
+  if (process.env.DISABLE_DEEP_MAPS_SCRAPER === '1' || process.env.VERCEL === '1') {
+    return false;
+  }
+  const pw = loadPlaywrightDynamic();
+  if (!pw?.chromium) return false;
+  try {
+    const fs = eval('require')('node:fs') as typeof import('node:fs');
+    const configured = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+    if (configured) return fs.existsSync(configured);
+    const execPath = typeof pw.chromium.executablePath === 'function' ? pw.chromium.executablePath() : '';
+    if (execPath && fs.existsSync(execPath)) return true;
+    return ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].some((p) =>
+      fs.existsSync(p),
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -59,7 +79,9 @@ export async function findDeepGoogleMapsCenterRank(params: {
 
   let browser: any = null;
   try {
+    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
     browser = await pw.chromium.launch({
+      ...(executablePath ? { executablePath } : {}),
       headless: true,
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
     });

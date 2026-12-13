@@ -63,6 +63,14 @@ RUN bun run build
 # -----------------------------------------------------------------------------
 FROM node:20-bookworm-slim AS runner
 WORKDIR /app
+
+# Opt-in headless Chromium for >#60 center-pin Maps deep scans (disabled by default to keep image compact)
+ARG INSTALL_CHROMIUM=false
+RUN if [ "$INSTALL_CHROMIUM" = "true" ]; then \
+      apt-get update -y && apt-get install -y --no-install-recommends chromium && \
+      rm -rf /var/lib/apt/lists/*; \
+    fi
+ENV PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 RUN apt-get update -y && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production

@@ -12,6 +12,7 @@ import {
 import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { safeParseJsonObject } from '@/lib/gbp/seo-context';
 import { findDeepGoogleMapsCenterRank } from '@/lib/gbp/maps-deep-rank';
+import { fetchPlaceDiagnosticsForGrid, type GeoGridPlaceDiagnostics } from '@/lib/gbp/grid-diagnostics';
 
 export interface KeywordWinnabilityItem {
   keyword: string;
@@ -650,6 +651,7 @@ export async function scanPlacesGridFallback(params: {
   let local1kmRank: number | null | undefined = undefined;
   let deepCenterRank: number | null | undefined = undefined;
   let deepTotalScanned: number | null | undefined = undefined;
+  let placeDiagnostics: GeoGridPlaceDiagnostics | null | undefined = undefined;
   if (avgRank === null) {
     try {
       const localList = await searchPlacesForKeyword({
@@ -678,26 +680,36 @@ export async function scanPlacesGridFallback(params: {
       local1kmRank = null;
     }
 
-    if (params.businessName?.trim()) {
-      const deep = await findDeepGoogleMapsCenterRank({
-        keyword,
-        businessName: params.businessName,
-        placeId: normalizedTargetPlaceId,
-        centerLat: params.centerLat,
-        centerLng: params.centerLng,
-        maxResults: 250,
-        timeoutMs: 18000,
-        isMatch: (cand) =>
-          matchesGooglePlaceListing(cand, {
-            placeId: normalizedTargetPlaceId,
+    const centerComps = points.find((pt) => pt.topCompetitors?.length)?.topCompetitors || [];
+    const [deep, diag] = await Promise.all([
+      params.businessName?.trim()
+        ? findDeepGoogleMapsCenterRank({
+            keyword,
             businessName: params.businessName,
-          }),
-      }).catch(() => ({ rank: null, totalScanned: 0, source: 'error' as const }));
-      if (deep.source === 'playwright_maps') {
-        deepCenterRank = deep.rank;
-        deepTotalScanned = deep.totalScanned;
-      }
+            placeId: normalizedTargetPlaceId,
+            centerLat: params.centerLat,
+            centerLng: params.centerLng,
+            maxResults: 250,
+            timeoutMs: 18000,
+            isMatch: (cand) =>
+              matchesGooglePlaceListing(cand, {
+                placeId: normalizedTargetPlaceId,
+                businessName: params.businessName,
+              }),
+          }).catch(() => ({ rank: null, totalScanned: 0, source: 'error' as const }))
+        : Promise.resolve({ rank: null, totalScanned: 0, source: 'unavailable' as const }),
+      fetchPlaceDiagnosticsForGrid({
+        apiKey,
+        placeId: normalizedTargetPlaceId,
+        keyword,
+        competitors: centerComps,
+      }).catch(() => null),
+    ]);
+    if (deep.source === 'playwright_maps') {
+      deepCenterRank = deep.rank;
+      deepTotalScanned = deep.totalScanned;
     }
+    placeDiagnostics = diag;
   }
 
   return {
@@ -716,6 +728,7 @@ export async function scanPlacesGridFallback(params: {
     local1kmRank,
     deepCenterRank,
     deepTotalScanned,
+    placeDiagnostics,
     providerMode: 'places_area_grid',
   };
 }

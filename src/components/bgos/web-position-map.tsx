@@ -39,6 +39,18 @@ export interface WebGridCompetitor {
   avgPinRank?: number | null;
 }
 
+export interface WebGridPlaceDiagnostics {
+  selfPrimaryType?: string | null;
+  selfTypes?: string[];
+  selfRating?: number | null;
+  selfReviewCount?: number | null;
+  topCompetitorPrimaryType?: string | null;
+  top3AvgRating?: number | null;
+  top3AvgReviews?: number | null;
+  categoryMismatch?: boolean;
+  reasons: string[];
+}
+
 export interface WebGridScan {
   id: string;
   date: string;
@@ -52,6 +64,7 @@ export interface WebGridScan {
   local1kmRank?: number | null;
   deepCenterRank?: number | null;
   deepTotalScanned?: number | null;
+  placeDiagnostics?: WebGridPlaceDiagnostics | null;
   top3Pct: number;
   rankedPoints?: number;
   totalPoints?: number;
@@ -284,12 +297,22 @@ export function WebPositionMap({
     let cancelled = false;
     let mapInstance: import('leaflet').Map | null = null;
     let resizeObserver: ResizeObserver | null = null;
+    let invalidateTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const isMapAlive = (
+      map: import('leaflet').Map | null,
+      container: HTMLElement | null,
+    ): map is import('leaflet').Map => {
+      if (cancelled || !map || !container || !container.isConnected) return false;
+      const internal = map as unknown as { _mapPane?: unknown; _loaded?: boolean };
+      return Boolean(internal._mapPane && internal._loaded);
+    };
 
     (async () => {
       const L = (await import('leaflet')).default;
-      if (cancelled || !mapContainerRef.current) return;
+      const container = mapContainerRef.current as (HTMLDivElement & { _leaflet_id?: number }) | null;
+      if (cancelled || !container || !container.isConnected) return;
 
-      const container = mapContainerRef.current as HTMLDivElement & { _leaflet_id?: number };
       if (container._leaflet_id) {
         container.innerHTML = '';
         delete container._leaflet_id;
@@ -299,6 +322,9 @@ export function WebPositionMap({
         zoomControl: true,
         attributionControl: true,
         scrollWheelZoom: true,
+        zoomAnimation: false,
+        fadeAnimation: false,
+        markerZoomAnimation: false,
         zoomSnap: 0.25,
         zoomDelta: 0.5,
       }).setView([centerLat, centerLng], 13);
@@ -309,19 +335,26 @@ export function WebPositionMap({
       });
       let esriFallbackAdded = false;
       osmTiles.on('tileerror', () => {
-        if (esriFallbackAdded || !mapInstance) return;
+        if (esriFallbackAdded || !isMapAlive(mapInstance, container)) return;
         esriFallbackAdded = true;
-        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-          maxZoom: 18,
-          attribution: '&copy; Esri',
-        }).addTo(mapInstance);
+        try {
+          L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 18,
+            attribution: '&copy; Esri',
+          }).addTo(mapInstance);
+        } catch {
+          // ignore if map disposed during async tile callback
+        }
       });
       osmTiles.addTo(mapInstance);
 
       if (typeof ResizeObserver !== 'undefined') {
         resizeObserver = new ResizeObserver(() => {
-          if (!cancelled && mapInstance) {
-            mapInstance.invalidateSize();
+          if (!isMapAlive(mapInstance, container)) return;
+          try {
+            mapInstance.invalidateSize({ animate: false });
+          } catch {
+            // guard Leaflet _leaflet_pos race during unmount
           }
         });
         resizeObserver.observe(container);
@@ -402,8 +435,12 @@ export function WebPositionMap({
             .addTo(mapInstance);
         }
 
-        if (bounds.isValid()) {
-          mapInstance.fitBounds(bounds, { padding: [48, 48], maxZoom: 15 });
+        if (bounds.isValid() && isMapAlive(mapInstance, container)) {
+          try {
+            mapInstance.fitBounds(bounds, { padding: [48, 48], maxZoom: 15, animate: false });
+          } catch {
+            // guard Leaflet pane transform during teardown
+          }
         }
       } else {
         const icon = L.divIcon({
@@ -420,28 +457,40 @@ export function WebPositionMap({
         L.marker([centerLat, centerLng], { icon }).addTo(mapInstance);
       }
 
-      setTimeout(() => {
-        if (!cancelled && mapInstance) {
-          mapInstance.invalidateSize();
+      invalidateTimer = setTimeout(() => {
+        if (!isMapAlive(mapInstance, container)) return;
+        try {
+          mapInstance.invalidateSize({ animate: false });
           if (activeScan && activeScan.points.length > 0 && bounds.isValid()) {
-            mapInstance.fitBounds(bounds, { padding: [48, 48], maxZoom: 15 });
+            mapInstance.fitBounds(bounds, { padding: [48, 48], maxZoom: 15, animate: false });
           }
+        } catch {
+          // ignore if container disposed
         }
       }, 150);
     })();
 
     return () => {
       cancelled = true;
+      if (invalidateTimer) {
+        clearTimeout(invalidateTimer);
+        invalidateTimer = null;
+      }
       if (resizeObserver) {
         resizeObserver.disconnect();
         resizeObserver = null;
       }
       if (mapInstance) {
-        mapInstance.remove();
+        try {
+          mapInstance.stop();
+          mapInstance.remove();
+        } catch {
+          // ignore if already removed
+        }
         mapInstance = null;
       }
     };
-  }, [activeScan, centerLat, centerLng, businessSummary?.name, selectedCompetitor]);
+  }, [activeScan, centerLat, centerLng, businessSummary?.name, selectedCompetitor, resolvePinRankForView]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 rounded-xl border bg-card overflow-hidden shadow-sm">
@@ -568,21 +617,37 @@ export function WebPositionMap({
                 <p className="text-[11px] text-muted-foreground truncate">{selectedCompetitor.address}</p>
               ) : (
                 activeScan && (
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {normalizedAvg == null ? (
-                      activeScan.deepCenterRank != null
-                        ? `Center Maps rank #${activeScan.deepCenterRank}${activeScan.deepTotalScanned ? ` (of ${activeScan.deepTotalScanned} scanned)` : ''}`
-                        : activeScan.local1kmRank != null
-                          ? `Outside top 60 citywide · #${activeScan.local1kmRank} within 1 km`
-                          : totalCompCount > 0
-                            ? `Outside top 60${activeScan.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
-                            : 'Outside top 60'
-                    ) : rankedPts > 0 && rankedPts < totalPts && bestPinRank != null ? (
-                      `Best pin #${bestPinRank} (${rankedPts}/${totalPts} pins in Top 60; unranked pins weighted at 61)`
-                    ) : (
-                      `Ranked #${Math.round(normalizedAvg)} avg across ${rankedPts}/${totalPts} grid pins`
-                    )}
-                  </p>
+                  <>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      {normalizedAvg == null ? (
+                        activeScan.deepCenterRank != null
+                          ? `Center Maps rank #${activeScan.deepCenterRank}${activeScan.deepTotalScanned ? ` (of ${activeScan.deepTotalScanned} scanned)` : ''}`
+                          : activeScan.local1kmRank != null
+                            ? `Outside top 60 citywide · #${activeScan.local1kmRank} within 1 km`
+                            : totalCompCount > 0
+                              ? `Outside top 60${activeScan.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
+                              : 'Outside top 60'
+                      ) : rankedPts > 0 && rankedPts < totalPts && bestPinRank != null ? (
+                        `Best pin #${bestPinRank} (${rankedPts}/${totalPts} pins in Top 60; unranked pins weighted at 61)`
+                      ) : (
+                        `Ranked #${Math.round(normalizedAvg)} avg across ${rankedPts}/${totalPts} grid pins`
+                      )}
+                    </p>
+                    {normalizedAvg == null &&
+                      activeScan.deepCenterRank == null &&
+                      activeScan.placeDiagnostics &&
+                      Array.isArray(activeScan.placeDiagnostics.reasons) &&
+                      activeScan.placeDiagnostics.reasons.length > 0 && (
+                        <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/80 dark:border-amber-900/50 dark:bg-amber-950/30 p-2 space-y-1 text-[10.5px] text-amber-900 dark:text-amber-200">
+                          <p className="font-bold">Why 60+?</p>
+                          {activeScan.placeDiagnostics.reasons.map((reason, rIdx) => (
+                            <p key={rIdx} className="leading-snug">
+                              • {reason}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                  </>
                 )
               )}
             </div>
