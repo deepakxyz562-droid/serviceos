@@ -41,6 +41,7 @@ export async function connectSocialPlatform(
   const targetUrl =
     platform === 'whatsapp'
       ? `${WEB_URL}/whatsapp-connect?product=bgos&client=mobile` +
+        `&redirect=1&autoLaunch=1` +
         `&returnUrl=${encodeURIComponent(returnUrl)}` +
         `&next=${encodeURIComponent(options?.next || '/integrations')}` +
         authQuery
@@ -53,20 +54,6 @@ export async function connectSocialPlatform(
           `${options?.reputationScopes ? '&reputationScopes=1' : ''}` +
           `&returnUrl=${encodeURIComponent(returnUrl)}` +
           authQuery;
-
-  // WhatsApp Embedded Signup relies on Facebook JS SDK (`FB.login`) popups (`window.open` +
-  // `window.opener` `WA_EMBEDDED_SIGNUP` postMessage). iOS ASWebAuthenticationSession is a
-  // single-tab modal that unloads the opener page, so launch WhatsApp in the system browser
-  // (Real Safari / Chrome Custom Tab) and return via `bgos://gbp-callback`.
-  if (platform === 'whatsapp') {
-    try {
-      await Linking.openURL(targetUrl);
-      return { status: 'launched_external', url: targetUrl };
-    } catch {
-      Alert.alert('Connection Link', `Please open ${targetUrl} in Safari to authorize.`);
-      return { error: 'Could not open Safari' };
-    }
-  }
 
   try {
     const result = await WebBrowser.openAuthSessionAsync(targetUrl, returnUrl);

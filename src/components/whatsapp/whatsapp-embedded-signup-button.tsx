@@ -41,6 +41,8 @@ interface WhatsAppEmbeddedSignupButtonProps {
   authToken?: string;
   /** Prefer full-tab Meta dialog/oauth redirect instead of JS popup (recommended on mobile WebViews) */
   preferRedirectFlow?: boolean;
+  /** Automatically launch dialog/oauth redirect once Meta config is ready (used by mobile in-app auth sheet) */
+  autoStartRedirect?: boolean;
   /** Explicit redirect_uri for dialog/oauth redirect mode */
   redirectUri?: string;
   /** Mobile return metadata encoded into OAuth state for redirect survival */
@@ -72,6 +74,7 @@ export function WhatsAppEmbeddedSignupButton({
   handoffTicket,
   authToken,
   preferRedirectFlow = false,
+  autoStartRedirect = false,
   redirectUri: redirectUriProp,
   isMobileClient = false,
   oauthReturnUrl,
@@ -99,6 +102,7 @@ export function WhatsAppEmbeddedSignupButton({
   }>({});
   const checkpointPromiseRef = useRef<Promise<boolean> | null>(null);
   const checkpointSavedRef = useRef<boolean>(false);
+  const autoStartedRef = useRef<boolean>(false);
 
   const buildRequestHeaders = useCallback(
     (extra?: Record<string, string>) =>
@@ -135,12 +139,12 @@ export function WhatsAppEmbeddedSignupButton({
         }
       }
       resolvedIdsRef.current = { appId, configId: cfgId };
-      if (appId && typeof window !== 'undefined') {
+      if (appId && typeof window !== 'undefined' && !preferRedirectFlow) {
         await loadFBSDK(appId).catch(() => {});
       }
     }
     void warmSdk();
-  }, [metaAppIdProp, configIdProp, buildRequestHeaders]);
+  }, [metaAppIdProp, configIdProp, buildRequestHeaders, preferRedirectFlow]);
 
   useEffect(() => {
     const onWindowMessage = (event: MessageEvent) => {
@@ -372,6 +376,39 @@ export function WhatsAppEmbeddedSignupButton({
       redirectUriProp,
     ],
   );
+
+  useEffect(() => {
+    if (!autoStartRedirect || !preferRedirectFlow || autoStartedRef.current || loading || disabledProp) {
+      return;
+    }
+    const currentAppId =
+      metaAppIdProp ||
+      resolvedIdsRef.current.appId ||
+      process.env.NEXT_PUBLIC_META_APP_ID ||
+      process.env.NEXT_PUBLIC_FACEBOOK_APP_ID ||
+      '';
+    const currentConfigId =
+      configIdProp ||
+      resolvedIdsRef.current.configId ||
+      process.env.NEXT_PUBLIC_WHATSAPP_EMBEDDED_CONFIG_ID ||
+      DEFAULT_TECH_PROVIDER_CONFIG_ID;
+    if (!currentAppId) {
+      return;
+    }
+    autoStartedRef.current = true;
+    setLoading(true);
+    onSubmittingChange?.(true);
+    launchRedirectOAuthFlow(currentAppId, currentConfigId);
+  }, [
+    autoStartRedirect,
+    configIdProp,
+    disabledProp,
+    launchRedirectOAuthFlow,
+    loading,
+    metaAppIdProp,
+    onSubmittingChange,
+    preferRedirectFlow,
+  ]);
 
   // Keep click handler synchronous when FB SDK is already loaded so iOS Safari / ASWebAuthenticationSession
   // allows the Meta popup directly inside the tap gesture.
