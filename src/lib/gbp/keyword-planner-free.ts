@@ -592,7 +592,7 @@ export async function scanPlacesGridFallback(params: {
   const radiusKm = Math.min(25, Math.max(0.5, Number(params.radiusKm) || 3));
   const coords = buildGeoGridCoordinates(params.centerLat, params.centerLng, gridSize, radiusKm, 15);
   const keyword = params.keyword.trim();
-  const pinRadiusMeters = Math.max(4500, Math.round(radiusKm * 1500));
+  const pinRadiusMeters = Math.max(1500, Math.round(radiusKm * 750));
   const points: GeoGridPointResult[] = [];
 
   const BATCH_SIZE = 5;
@@ -691,8 +691,9 @@ export async function scanPlacesGridFallback(params: {
     }
 
     const centerComps = points.find((pt) => pt.topCompetitors?.length)?.topCompetitors || [];
+    const runDeepScraper = process.env.ENABLE_DEEP_MAPS_SCRAPER === '1';
     const [deep, diag] = await Promise.all([
-      params.businessName?.trim()
+      runDeepScraper && params.businessName?.trim()
         ? findDeepGoogleMapsCenterRank({
             keyword,
             businessName: params.businessName,

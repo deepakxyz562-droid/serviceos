@@ -3,6 +3,7 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, Text, TextInput, Vie
 import { MaterialIcons } from '@expo/vector-icons';
 import { Card, colors, ui } from '../ui';
 import { GeoGridMap, type GeoGridPointItem } from './geo-grid-map';
+import { apiRequest } from '../../lib/api';
 
 export interface RankingsResponse {
   configured?: boolean;
@@ -86,6 +87,7 @@ export interface RankingsResponse {
       avgPinRank?: number | null;
     }>;
     providerMode?: string;
+    hydrated?: boolean;
     points: GeoGridPointItem[];
   }>;
   organicScans?: Array<{
@@ -134,7 +136,12 @@ export function SeoGridTab({
   onSaveGeoConfig: (placeId: string, lat: number, lng: number) => Promise<void>;
   onGoToAudit: () => void;
 }) {
-  const scans = useMemo(() => data?.gridScans || [], [data?.gridScans]);
+  const rawScans = useMemo(() => data?.gridScans || [], [data?.gridScans]);
+  const [hydratedById, setHydratedById] = useState<Record<string, NonNullable<RankingsResponse['gridScans']>[number]>>({});
+  const scans = useMemo(
+    () => rawScans.map((s) => hydratedById[s.id] || s),
+    [rawScans, hydratedById],
+  );
   const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
   const [selectedCompKey, setSelectedCompKey] = useState<string | null>(null);
   const [showAllComps, setShowAllComps] = useState(false);
@@ -163,6 +170,21 @@ export function SeoGridTab({
     () => scans.find((s) => s.id === selectedScanId) || scans[0] || null,
     [scans, selectedScanId],
   );
+
+  async function selectOrHydrateScan(scanId: string) {
+    setSelectedScanId(scanId);
+    const existing = scans.find((s) => s.id === scanId);
+    if (!existing || existing.hydrated !== false) return;
+    try {
+      const res = await apiRequest<RankingsResponse>(`/api/gbp/rankings?scanId=${encodeURIComponent(scanId)}`);
+      const hydrated = (res?.gridScans || []).find((s) => s.id === scanId);
+      if (hydrated) {
+        setHydratedById((prev) => ({ ...prev, [scanId]: hydrated }));
+      }
+    } catch {
+      // keep lightweight scan visible
+    }
+  }
 
   useEffect(() => {
     setSelectedCompKey(null);
@@ -657,7 +679,7 @@ export function SeoGridTab({
                       disabled={scanningGrid}
                       onPress={() => {
                         if (entry.hasGridScan && entry.scanId) {
-                          setSelectedScanId(entry.scanId);
+                          void selectOrHydrateScan(entry.scanId);
                         } else {
                           onRunGridScan(entry.keyword);
                         }
@@ -785,7 +807,7 @@ export function SeoGridTab({
                 <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10, backgroundColor: colors.background }]}>
                   <Pressable
                     disabled={!hasOlder}
-                    onPress={() => hasOlder && setSelectedScanId(histList[activeIdx + 1].id)}
+                    onPress={() => hasOlder && void selectOrHydrateScan(histList[activeIdx + 1].id)}
                     style={{ opacity: hasOlder ? 1 : 0.3, padding: 4 }}
                   >
                     <MaterialIcons name="chevron-left" size={20} color={colors.ink} />
@@ -795,7 +817,7 @@ export function SeoGridTab({
                   </Text>
                   <Pressable
                     disabled={!hasNewer}
-                    onPress={() => hasNewer && setSelectedScanId(histList[activeIdx - 1].id)}
+                    onPress={() => hasNewer && void selectOrHydrateScan(histList[activeIdx - 1].id)}
                     style={{ opacity: hasNewer ? 1 : 0.3, padding: 4 }}
                   >
                     <MaterialIcons name="chevron-right" size={20} color={colors.ink} />
@@ -861,38 +883,11 @@ export function SeoGridTab({
                   </Text>
                 </View>
 
-                {!selectedCompetitor && cleanAvg == null && (
+                {!selectedCompetitor && cleanAvg == null && activeGrid.deepCenterRank != null && (
                   <View style={{ gap: 6 }}>
                     <Text style={{ fontSize: 11, color: colors.muted }}>
-                      {activeGrid.deepCenterRank != null
-                        ? `Center Maps rank #${activeGrid.deepCenterRank}${activeGrid.deepTotalScanned ? ` (of ${activeGrid.deepTotalScanned} scanned)` : ''}`
-                        : activeGrid.local1kmRank != null
-                          ? `Outside top 60 citywide · #${activeGrid.local1kmRank} within 1 km`
-                          : totalCompCount > 0
-                            ? `Outside top 60${activeGrid.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
-                            : 'Outside top 60'}
+                      {`Center Maps rank #${activeGrid.deepCenterRank}${activeGrid.deepTotalScanned ? ` (of ${activeGrid.deepTotalScanned} scanned)` : ''}`}
                     </Text>
-                    {activeGrid.deepCenterRank == null &&
-                    activeGrid.placeDiagnostics?.reasons &&
-                    activeGrid.placeDiagnostics.reasons.length > 0 ? (
-                      <View
-                        style={{
-                          backgroundColor: '#FFFBEB',
-                          borderRadius: 8,
-                          borderWidth: 1,
-                          borderColor: '#FDE68A',
-                          padding: 8,
-                          gap: 3,
-                        }}
-                      >
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#92400E' }}>Why 60+?</Text>
-                        {activeGrid.placeDiagnostics.reasons.map((r, rIdx) => (
-                          <Text key={rIdx} style={{ fontSize: 10.5, color: '#78350F', lineHeight: 15 }}>
-                            • {r}
-                          </Text>
-                        ))}
-                      </View>
-                    ) : null}
                   </View>
                 )}
 

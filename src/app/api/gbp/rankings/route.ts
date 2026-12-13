@@ -154,6 +154,16 @@ export async function GET(request: NextRequest) {
   const user = await getAuthUser(request);
   if (!user?.tenantId) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
 
+  const scanIdParam = request.nextUrl?.searchParams?.get('scanId')?.trim() || '';
+  const isTestEnv = Boolean(process.env.VITEST || process.env.NODE_ENV === 'test');
+  const rankingsCacheKey = `gbp_rankings:${user.tenantId}:${scanIdParam || 'latest'}`;
+  if (!isTestEnv) {
+    const cached = cache.get<Record<string, unknown>>(rankingsCacheKey);
+    if (cached) {
+      return NextResponse.json(cached);
+    }
+  }
+
   const tenant = await db.tenant.findUnique({
     where: { id: user.tenantId },
     select: {
@@ -325,8 +335,19 @@ export async function GET(request: NextRequest) {
           ? (tenant as any).reviewCount
           : null,
   };
-  const enrichedGridScans = gridScans.slice(0, 15).map((scan: any) =>
-    enrichGridScan(scan, targetPlaceId, targetBusinessName, selfMetaForDiag),
+  const recentGridScans = gridScans.slice(0, 15);
+  const requestedScanIdx = scanIdParam
+    ? recentGridScans.findIndex((s: any) => s?.id === scanIdParam)
+    : 0;
+  const activeDetailIdx = requestedScanIdx >= 0 ? requestedScanIdx : 0;
+  const enrichedGridScans = recentGridScans.map((scan: any, idx: number) =>
+    enrichGridScan(
+      scan,
+      targetPlaceId,
+      targetBusinessName,
+      selfMetaForDiag,
+      idx === activeDetailIdx,
+    ),
   );
   const organicScans = dbOrganicScans.length > 0 ? dbOrganicScans : storedOrganicScans;
 
@@ -450,7 +471,7 @@ export async function GET(request: NextRequest) {
   }
   const rawKeywords = Array.from(measuredKeywordMap.values()).slice(0, 10);
 
-  const latestGrid = enrichedGridScans[0] || null;
+  const latestGrid = enrichedGridScans[activeDetailIdx] || enrichedGridScans[0] || null;
   const gridSize: 3 | 5 = latestGrid?.gridSize === 5 ? 5 : 3;
   const centerIdx = Math.floor(gridSize / 2);
 
@@ -669,7 +690,7 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({
+  const responsePayload = {
     success: true,
     ...summary,
     cityName: tenant.city,
@@ -702,7 +723,13 @@ export async function GET(request: NextRequest) {
     geoGrid,
     gridScans: enrichedGridScans,
     organicScans: organicScans.slice(0, 15),
-  });
+  };
+
+  if (!isTestEnv) {
+    cache.set(rankingsCacheKey, responsePayload, 30_000);
+  }
+
+  return NextResponse.json(responsePayload);
 }
 
 function enrichGridScan(
@@ -714,6 +741,7 @@ function enrichGridScan(
     selfRating?: number | null;
     selfReviewCount?: number | null;
   },
+  includeDetails = true,
 ) {
   const pts = Array.isArray(scan?.points) ? scan.points : [];
   if (pts.length === 0) {
@@ -841,7 +869,10 @@ function enrichGridScan(
   const normalizedPoints = pts.map((pt: any) => ({
     ...pt,
     rank: typeof pt.rank === 'number' && pt.rank > 0 && pt.rank <= 60 ? pt.rank : null,
-    topCompetitors: Array.isArray(pt.topCompetitors) ? pt.topCompetitors.slice(0, 60) : undefined,
+    topCompetitors:
+      includeDetails && Array.isArray(pt.topCompetitors)
+        ? pt.topCompetitors.slice(0, 60)
+        : undefined,
   }));
 
   const normalizedAvgRank = computeGridAvgRank(normalizedPoints.map((pt: any) => pt.rank));
@@ -857,7 +888,7 @@ function enrichGridScan(
       return (b.rating ?? 0) - (a.rating ?? 0);
     });
 
-  const competitors = sortedComps.slice(0, 100).map((c, idx) => ({
+  const allMappedComps = sortedComps.slice(0, 100).map((c, idx) => ({
     rank: idx + 1,
     placeId: c.placeId,
     name: c.name,
@@ -869,24 +900,24 @@ function enrichGridScan(
     avgPinRank: c.pinRankCount > 0 ? Number((c.pinRankSum / c.pinRankCount).toFixed(1)) : null,
   }));
 
-  const rated = competitors.filter((c) => c.rating != null);
+  const rated = allMappedComps.filter((c) => c.rating != null);
   const avgCompRating = rated.length > 0 ? rated.reduce((s, c) => s + (c.rating || 0), 0) / rated.length : 0;
   const areaDifficulty =
-    competitors.length >= 6 && avgCompRating >= 4.6
+    allMappedComps.length >= 6 && avgCompRating >= 4.6
       ? ('HIGH' as const)
-      : competitors.length >= 3 && avgCompRating >= 4.2
+      : allMappedComps.length >= 3 && avgCompRating >= 4.2
         ? ('MEDIUM' as const)
         : ('LOW' as const);
 
   const fallbackDiag =
-    normalizedAvgRank == null && !scan.placeDiagnostics && competitors.length > 0
+    includeDetails && normalizedAvgRank == null && !scan.placeDiagnostics && allMappedComps.length > 0
       ? analyzeSixtyPlusGap({
           keyword: String(scan.keyword || ''),
           selfPrimaryType: selfMeta?.selfPrimaryType,
           selfConfiguredCategory: selfMeta?.selfPrimaryType,
           selfRating: selfMeta?.selfRating,
           selfReviewCount: selfMeta?.selfReviewCount,
-          competitors,
+          competitors: allMappedComps,
         })
       : null;
 
@@ -899,8 +930,9 @@ function enrichGridScan(
     visibilityPct,
     areaDifficulty,
     totalCompetitorsCount: sortedComps.length,
-    competitors,
-    placeDiagnostics: scan.placeDiagnostics ?? fallbackDiag ?? null,
+    competitors: includeDetails ? allMappedComps : [],
+    hydrated: includeDetails,
+    placeDiagnostics: includeDetails ? (scan.placeDiagnostics ?? fallbackDiag ?? null) : null,
   };
 }
 
@@ -981,6 +1013,7 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await request.json().catch(() => ({}));
+  const invalidateRankings = () => cache.invalidateByPrefix(`gbp_rankings:${user.tenantId}:`);
 
   // 1. Native Google Business Profile discovery & search keywords scan (Free, $0)
   if (body?.provider === 'google_native' || body?.mode === 'native' || body?.refreshNative) {
@@ -1049,6 +1082,8 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      invalidateRankings();
+
       return NextResponse.json({
         success: true,
         message: 'Google Maps search visibility & keywords refreshed from Google Business Profile.',
@@ -1091,6 +1126,7 @@ export async function POST(request: NextRequest) {
         }),
       } as any,
     });
+    invalidateRankings();
     return NextResponse.json({
       success: true,
       placeId: cleanPlaceId,
@@ -1111,6 +1147,7 @@ export async function POST(request: NextRequest) {
         maxAgeMs: body?.force ? 0 : 10 * 60 * 1000,
         keywords: Array.isArray(body?.keywords) ? body.keywords : undefined,
       });
+      invalidateRankings();
       return NextResponse.json({
         success: true,
         ...result,
@@ -1293,6 +1330,7 @@ export async function POST(request: NextRequest) {
       });
 
       cache.invalidateByPrefix(`report_4tier:${user.tenantId}:`);
+      invalidateRankings();
 
       return NextResponse.json({
         success: true,
@@ -1463,6 +1501,8 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      invalidateRankings();
+
       return NextResponse.json({
         success: true,
         scans: results,
@@ -1493,6 +1533,7 @@ export async function POST(request: NextRequest) {
       maxAgeMs: 0,
       keywords: searchKeywords,
     });
+    invalidateRankings();
     return NextResponse.json({
       success: true,
       message: 'Measured Google Maps positions saved via Google Places API',

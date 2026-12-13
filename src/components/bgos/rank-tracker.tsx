@@ -110,12 +110,14 @@ export function RankTracker() {
   const [location, setLocation] = useState('');
 
   // Geo-Grid form state
+  const [loading, setLoading] = useState(true);
   const [gridKeyword, setGridKeyword] = useState('');
   const [gridSize, setGridSize] = useState<3 | 5>(3);
   const [radiusKm, setRadiusKm] = useState<number>(3);
   const [gridBusy, setGridBusy] = useState(false);
   const [scanningKeyword, setScanningKeyword] = useState<string | null>(null);
   const [selectedGridId, setSelectedGridId] = useState<string | null>(null);
+  const [hydratingScanId, setHydratingScanId] = useState<string | null>(null);
 
   // Pin / Coordinate editor state
   const [showLocationEditor, setShowLocationEditor] = useState(false);
@@ -128,9 +130,10 @@ export function RankTracker() {
   const [organicKeywordsInput, setOrganicKeywordsInput] = useState('');
   const [organicBusy, setOrganicBusy] = useState(false);
 
-  async function load() {
+  async function load(scanId?: string) {
     try {
-      const r = await authFetch('/api/gbp/rankings');
+      const qs = scanId ? `?scanId=${encodeURIComponent(scanId)}` : '';
+      const r = await authFetch(`/api/gbp/rankings${qs}`);
       const j = (await r.json()) as Result & { error?: string };
       if (!r.ok) throw new Error(j.error || 'Could not load rankings');
       setData(j);
@@ -157,6 +160,35 @@ export function RankTracker() {
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load rankings');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function hydrateScanIfNeeded(scanId: string) {
+    const matched = (data?.gridScans || []).find((s) => s.id === scanId) as
+      | (WebGridScan & { hydrated?: boolean })
+      | undefined;
+    if (!matched || matched.hydrated !== false) return;
+    setHydratingScanId(scanId);
+    try {
+      const r = await authFetch(`/api/gbp/rankings?scanId=${encodeURIComponent(scanId)}`);
+      if (!r.ok) return;
+      const j = (await r.json()) as Result;
+      const hydrated = (j.gridScans || []).find((s) => s.id === scanId);
+      if (!hydrated) return;
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              gridScans: (prev.gridScans || []).map((s) => (s.id === scanId ? hydrated : s)),
+            }
+          : j,
+      );
+    } catch {
+      // keep lightweight scan visible
+    } finally {
+      setHydratingScanId((prev) => (prev === scanId ? null : prev));
     }
   }
 
@@ -544,19 +576,26 @@ export function RankTracker() {
 
       {/* ── MAPS GEO-GRID HEATMAP (3x3 / 5x5) ── */}
       {activeTab === 'geo-grid' && (
+        loading && !data ? (
+          <div className="rounded-xl border bg-card p-6 space-y-4 animate-pulse">
+            <div className="h-5 w-56 rounded bg-muted" />
+            <div className="grid gap-3 sm:grid-cols-12">
+              <div className="sm:col-span-5 h-9 rounded-lg bg-muted" />
+              <div className="sm:col-span-2 h-9 rounded-lg bg-muted" />
+              <div className="sm:col-span-2 h-9 rounded-lg bg-muted" />
+              <div className="sm:col-span-3 h-9 rounded-lg bg-muted" />
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2">
+              <div className="lg:col-span-4 h-[420px] rounded-xl bg-muted/60" />
+              <div className="lg:col-span-8 h-[420px] rounded-xl bg-muted/60" />
+            </div>
+          </div>
+        ) : (
         <div className="space-y-4">
           <div className="rounded-xl border bg-card p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="text-base font-bold text-foreground">Google Maps Geo-Grid Heatmap</h3>
-                <p className="text-xs text-muted-foreground">
-                  Measures your exact Google Maps pack position across 9 (3x3) or 25 (5x5) neighborhood GPS points around your business.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 text-[11px]">
-                <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-emerald-500" /> #1–3</span>
-                <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-amber-400" /> #4–10</span>
-                <span className="inline-flex items-center gap-1"><span className="size-2.5 rounded-full bg-rose-700" /> #11–60 / 60+</span>
               </div>
             </div>
 
@@ -688,6 +727,7 @@ export function RankTracker() {
             trackedKeywordsWithRanks={data?.trackedKeywordsWithRanks}
             businessSummary={data?.businessSummary}
             scanningKeyword={scanningKeyword}
+            hydratingScan={hydratingScanId === activeGridScan?.id}
             fallbackCenter={{
               lat: data?.autoDefaults?.centerLat ?? null,
               lng: data?.autoDefaults?.centerLng ?? null,
@@ -696,10 +736,12 @@ export function RankTracker() {
               setSelectedGridId(id);
               const matched = (data?.gridScans || []).find((s) => s.id === id);
               if (matched?.keyword) setGridKeyword(matched.keyword);
+              void hydrateScanIfNeeded(id);
             }}
             onScanKeyword={(kw) => void runGeoGridScan(kw)}
           />
         </div>
+        )
       )}
 
       {/* ── GOOGLE ORGANIC WEB SERP & AI OVERVIEWS ── */}

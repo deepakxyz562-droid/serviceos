@@ -74,6 +74,7 @@ export interface WebGridScan {
   totalCompetitorsCount?: number;
   competitors?: WebGridCompetitor[];
   providerMode?: string;
+  hydrated?: boolean;
   points: WebGridPoint[];
 }
 
@@ -140,6 +141,7 @@ export function WebPositionMap({
   trackedKeywordsWithRanks,
   businessSummary,
   scanningKeyword,
+  hydratingScan,
   onScanKeyword,
   fallbackCenter,
 }: {
@@ -149,6 +151,7 @@ export function WebPositionMap({
   trackedKeywordsWithRanks?: WebTrackedKeywordRank[];
   businessSummary?: WebBusinessSummary | null;
   scanningKeyword?: string | null;
+  hydratingScan?: boolean;
   onScanKeyword?: (keyword: string) => void;
   fallbackCenter?: { lat?: number | null; lng?: number | null } | null;
 }) {
@@ -636,49 +639,14 @@ export function WebPositionMap({
               {selectedCompetitor?.address ? (
                 <p className="text-[11px] text-muted-foreground truncate">{selectedCompetitor.address}</p>
               ) : (
-                activeScan && (
-                  <>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      {normalizedAvg == null ? (
-                        activeScan.deepCenterRank != null
-                          ? `Center Maps rank #${activeScan.deepCenterRank}${activeScan.deepTotalScanned ? ` (of ${activeScan.deepTotalScanned} scanned)` : ''}`
-                          : activeScan.local1kmRank != null
-                            ? `Outside top 60 citywide · #${activeScan.local1kmRank} within 1 km`
-                            : totalCompCount > 0
-                              ? `Outside top 60${activeScan.local1kmRank === null ? ' (even within 1 km)' : ''} · behind ${totalCompCount} listings`
-                              : 'Outside top 60'
-                      ) : rankedPts > 0 && rankedPts < totalPts && bestPinRank != null ? (
-                        `${activeScan.deepCenterRank != null ? `Center pin #${activeScan.deepCenterRank} · ` : ''}Best pin #${bestPinRank} (${rankedPts}/${totalPts} pins in Top 60; unranked pins weighted at 61)`
-                      ) : (
-                        `${activeScan.deepCenterRank != null ? `Center pin #${activeScan.deepCenterRank} · ` : ''}Ranked #${Math.round(normalizedAvg)} avg across ${rankedPts}/${totalPts} grid pins`
-                      )}
-                    </p>
-                    {activeScan.deepCenterRank == null && activeScan.deepScanStatus && activeScan.deepScanStatus !== 'unavailable' && (
-                      <p className="text-[10.5px] text-muted-foreground mt-0.5">
-                        {activeScan.deepScanStatus === 'playwright_maps'
-                          ? `Deep scan checked top ${activeScan.deepTotalScanned || 250} Maps listings — outside #${activeScan.deepTotalScanned || 250}.`
-                          : activeScan.deepScanStatus === 'blocked'
-                            ? 'Deep >#60 lookup was blocked by Google on the server IP.'
-                            : activeScan.deepScanStatus === 'timeout'
-                              ? `Deep >#60 check reached ${activeScan.deepTotalScanned || 0} listings before timeout — click Refresh to retry.`
-                              : null}
-                      </p>
-                    )}
-                    {normalizedAvg == null &&
-                      activeScan.deepCenterRank == null &&
-                      activeScan.placeDiagnostics &&
-                      Array.isArray(activeScan.placeDiagnostics.reasons) &&
-                      activeScan.placeDiagnostics.reasons.length > 0 && (
-                        <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/80 dark:border-amber-900/50 dark:bg-amber-950/30 p-2 space-y-1 text-[10.5px] text-amber-900 dark:text-amber-200">
-                          <p className="font-bold">Why 60+?</p>
-                          {activeScan.placeDiagnostics.reasons.map((reason, rIdx) => (
-                            <p key={rIdx} className="leading-snug">
-                              • {reason}
-                            </p>
-                          ))}
-                        </div>
-                      )}
-                  </>
+                activeScan && (normalizedAvg != null || activeScan.deepCenterRank != null) && (
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    {normalizedAvg == null
+                      ? `Center Maps rank #${activeScan.deepCenterRank}${activeScan.deepTotalScanned ? ` (of ${activeScan.deepTotalScanned} scanned)` : ''}`
+                      : rankedPts > 0 && rankedPts < totalPts && bestPinRank != null
+                        ? `${activeScan.deepCenterRank != null ? `Center pin #${activeScan.deepCenterRank} · ` : ''}Best pin #${bestPinRank} (${rankedPts}/${totalPts} pins in Top 60; unranked pins weighted at 61)`
+                        : `${activeScan.deepCenterRank != null ? `Center pin #${activeScan.deepCenterRank} · ` : ''}Ranked #${Math.round(normalizedAvg)} avg across ${rankedPts}/${totalPts} grid pins`}
+                  </p>
                 )
               )}
             </div>
@@ -747,6 +715,11 @@ export function WebPositionMap({
           {!activeScan ? (
             <p className="text-xs text-muted-foreground">
               Click any keyword pill above or tap Run Geo-Grid Scan to map local rank and competitors.
+            </p>
+          ) : hydratingScan && competitors.length === 0 ? (
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <Loader2 className="size-3 animate-spin" />
+              Loading competitors…
             </p>
           ) : competitors.length === 0 ? (
             <p className="text-xs text-muted-foreground">

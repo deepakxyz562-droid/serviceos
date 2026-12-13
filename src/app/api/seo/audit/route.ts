@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { cache } from '@/lib/cache';
 import { getAuthUser } from '@/lib/auth';
 import { requireBgosEntitled } from '@/lib/bgos-entitlement';
 import { db } from '@/lib/db';
@@ -14,6 +15,15 @@ export async function GET(request: NextRequest) {
     const user = await getAuthUser(request);
     if (!user?.tenantId) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
+    const isTestEnv = Boolean(process.env.VITEST || process.env.NODE_ENV === 'test');
+    const cacheKey = `seo_audit:${user.tenantId}`;
+    if (!isTestEnv) {
+      const cached = cache.get<Record<string, unknown>>(cacheKey);
+      if (cached) {
+        return NextResponse.json(cached);
+      }
     }
 
     const [{ snapshot, tasks }, tenant, customDomains, gbpAudit] = await Promise.all([
@@ -59,14 +69,18 @@ export async function GET(request: NextRequest) {
         : null,
     });
 
-    return NextResponse.json({
+    const payload = {
       success: true,
       snapshot,
       tasks,
       presence,
       gbpScore: gbpAudit?.score ?? null,
       suspensionShield: gbpAudit?.suspensionShield ?? null,
-    });
+    };
+    if (!isTestEnv) {
+      cache.set(cacheKey, payload, 60_000);
+    }
+    return NextResponse.json(payload);
   } catch (error) {
     console.error('[api/seo/audit] GET failed:', error instanceof Error ? error.message : error);
     return NextResponse.json(
@@ -87,6 +101,7 @@ export async function POST(request: NextRequest) {
     if (!gate.ok) return gate.response;
 
     const report = await computeWebsiteAndAiAudit(user.tenantId);
+    cache.delete(`seo_audit:${user.tenantId}`);
     return NextResponse.json({ success: true, report });
   } catch (error) {
     console.error('[api/seo/audit] POST failed:', error instanceof Error ? error.message : error);

@@ -477,4 +477,92 @@ describe('BGOS Geo-Grid top-60 viewport ranking & Localo parity', () => {
       deepCenterRank: 230,
     });
   });
+
+  it('hydrates full competitors only for the active scan and hydrates older scans on ?scanId=', async () => {
+    mockGetAuthUser.mockResolvedValue({ id: 'u1', tenantId: 't1' });
+    mockDb.tenant.findUnique.mockResolvedValue({
+      id: 't1',
+      name: 'Siftly',
+      slug: 'siftly',
+      publicSlug: 'siftly',
+      logo: null,
+      address: 'Patna',
+      industry: 'Software company',
+      city: 'Patna',
+      country: 'IN',
+      website: 'https://siftly.in',
+      publicProfileEnabled: true,
+      claimed: true,
+      latitude: 25.6074468,
+      longitude: 85.0737097,
+      googlePlaceId: 'ChIJ_target_biz',
+      settingsJson: JSON.stringify({}),
+      brandProfile: { businessName: 'Siftly', industry: 'Software company', location: 'Patna' },
+    });
+    const makePoints = (prefix: string) =>
+      JSON.stringify([
+        {
+          row: 1,
+          col: 1,
+          lat: 25.6074,
+          lng: 85.0737,
+          rank: 12,
+          topCompetitors: Array.from({ length: 5 }, (_, i) => ({
+            rank: i + 1,
+            placeId: `ChIJ_${prefix}_${i}`,
+            name: `${prefix} Comp ${i + 1}`,
+            rating: 4.8,
+          })),
+        },
+      ]);
+    mockDb.rankGridScan.findMany.mockResolvedValue([
+      {
+        id: 'scan_latest',
+        scanType: 'maps_grid',
+        keyword: 'Latest KW',
+        placeId: 'ChIJ_target_biz',
+        gridSize: 3,
+        radiusKm: 3,
+        centerLat: 25.6074468,
+        centerLng: 85.0737097,
+        avgRank: 12,
+        top3Pct: 0,
+        createdAt: new Date('2026-12-13T08:00:00Z'),
+        pointsJson: makePoints('latest'),
+      },
+      {
+        id: 'scan_older',
+        scanType: 'maps_grid',
+        keyword: 'Older KW',
+        placeId: 'ChIJ_target_biz',
+        gridSize: 3,
+        radiusKm: 3,
+        centerLat: 25.6074468,
+        centerLng: 85.0737097,
+        avgRank: 12,
+        top3Pct: 0,
+        createdAt: new Date('2026-12-12T08:00:00Z'),
+        pointsJson: makePoints('older'),
+      },
+    ]);
+    mockDb.trackedKeyword.findMany.mockResolvedValue([]);
+
+    const defaultRes = await GET(new NextRequest('http://localhost/api/gbp/rankings'));
+    const defaultJson = await defaultRes.json();
+    expect(defaultRes.status).toBe(200);
+    expect(defaultJson.gridScans[0].hydrated).toBe(true);
+    expect(defaultJson.gridScans[0].competitors).toHaveLength(5);
+    expect(defaultJson.gridScans[0].points[0].topCompetitors).toHaveLength(5);
+    expect(defaultJson.gridScans[1].hydrated).toBe(false);
+    expect(defaultJson.gridScans[1].competitors).toEqual([]);
+    expect(defaultJson.gridScans[1].points[0].topCompetitors).toBeUndefined();
+
+    const olderRes = await GET(new NextRequest('http://localhost/api/gbp/rankings?scanId=scan_older'));
+    const olderJson = await olderRes.json();
+    expect(olderRes.status).toBe(200);
+    expect(olderJson.gridScans[0].hydrated).toBe(false);
+    expect(olderJson.gridScans[1].hydrated).toBe(true);
+    expect(olderJson.gridScans[1].competitors).toHaveLength(5);
+    expect(olderJson.gridScans[1].points[0].topCompetitors[0].name).toBe('older Comp 1');
+  });
 });

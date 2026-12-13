@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { cache } from '@/lib/cache';
 import { getAuthUser } from '@/lib/auth';
 import { requireBgosEntitled } from '@/lib/bgos-entitlement';
 import { db } from '@/lib/db';
@@ -64,6 +65,7 @@ export async function POST(request: NextRequest) {
       });
 
       const audit = await computeWebsiteAndAiAudit(user.tenantId).catch(() => null);
+      cache.delete(`seo_audit:${user.tenantId}`);
       return NextResponse.json({ success: true, result, audit });
     }
 
@@ -92,6 +94,7 @@ export async function POST(request: NextRequest) {
       } catch {}
 
       const audit = await computeWebsiteAndAiAudit(user.tenantId).catch(() => null);
+      cache.delete(`seo_audit:${user.tenantId}`);
       return NextResponse.json({ success: true, message: res.message, audit });
     }
 
@@ -119,6 +122,7 @@ export async function POST(request: NextRequest) {
         }
       } catch {}
 
+      cache.delete(`seo_audit:${user.tenantId}`);
       return NextResponse.json({ success: true });
     }
 
