@@ -335,6 +335,7 @@ export async function POST(request: NextRequest) {
       wabaId: sessionWabaId,
       phoneNumberId: sessionPhoneNumberId,
       selectionToken,
+      preferredPhone,
       isCoexistence: rawIsCoexistence,
       featureType,
       ticket,
@@ -346,6 +347,7 @@ export async function POST(request: NextRequest) {
       wabaId?: string;
       phoneNumberId?: string;
       selectionToken?: string;
+      preferredPhone?: string;
       isCoexistence?: boolean;
       featureType?: string;
       ticket?: string;
@@ -753,6 +755,7 @@ export async function POST(request: NextRequest) {
             } catch {}
           }
           const tenantTargets = [
+            extractLast10Digits(preferredPhone),
             extractLast10Digits(tenantRow?.whatsappPhone),
             extractLast10Digits(settingsWaPhone),
             extractLast10Digits(tenantRow?.phone),

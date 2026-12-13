@@ -149,6 +149,7 @@ function WhatsAppConnectContent() {
   const preferRedirectFlow =
     searchParams.get('sdk') !== '1' &&
     (searchParams.get('redirect') === '1' || isMobileClient);
+  const preferredPhone = searchParams.get('phone') || '';
   const redirectFlowVariant: 'oauth' | 'embedded' =
     searchParams.get('flow') === 'embedded'
       ? 'embedded'
@@ -157,6 +158,7 @@ function WhatsAppConnectContent() {
         : 'embedded';
 
   const handoffTokenRef = useRef<string | null>(null);
+  const authenticatedRef = useRef<boolean>(false);
   const [handoffToken, setHandoffToken] = useState<string | null>(null);
   const [authState, setAuthState] = useState<AuthGateState>('checking');
   const [ticketExpired, setTicketExpired] = useState(false);
@@ -361,7 +363,12 @@ function WhatsAppConnectContent() {
     let cancelled = false;
 
     async function verifySessionAndLoadConfig() {
-      setAuthState((prev) => (prev === 'authenticated' ? prev : 'checking'));
+      // Prevent URL ticket cleanup (`replaceState`) from re-running auth or flashing Sign In Required
+      // once the mobile handoff session is already authenticated.
+      if (authenticatedRef.current && !oauthCode && !oauthError) {
+        return;
+      }
+      setAuthState((prev) => (prev === 'authenticated' || authenticatedRef.current ? 'authenticated' : 'checking'));
       setTicketExpired(false);
 
       if (!preferRedirectFlow && typeof window !== 'undefined') {
@@ -408,11 +415,6 @@ function WhatsAppConnectContent() {
               sessionStorage.setItem(WA_HANDOFF_TOKEN_STORAGE_KEY, exchange.token);
             } catch {}
           }
-          if (typeof window !== 'undefined') {
-            const cleanUrl = new URL(window.location.href);
-            cleanUrl.searchParams.delete('ticket');
-            window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search);
-          }
         }
       }
 
@@ -431,7 +433,9 @@ function WhatsAppConnectContent() {
         }
 
         if (!authenticatedUser?.id || !authenticatedUser?.tenantId) {
-          setAuthState('unauthenticated');
+          if (!authenticatedRef.current && !handoffTokenRef.current) {
+            setAuthState('unauthenticated');
+          }
           return;
         }
         if (authenticatedUser.role === 'customer') {
@@ -439,7 +443,16 @@ function WhatsAppConnectContent() {
           return;
         }
 
+        authenticatedRef.current = true;
         setAuthState('authenticated');
+
+        if (ticket && typeof window !== 'undefined') {
+          const cleanUrl = new URL(window.location.href);
+          if (cleanUrl.searchParams.has('ticket')) {
+            cleanUrl.searchParams.delete('ticket');
+            window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search);
+          }
+        }
 
         if (oauthError) {
           setErrorMsg(oauthErrorDesc || 'WhatsApp authorization was cancelled or declined in Meta.');
@@ -489,6 +502,7 @@ function WhatsAppConnectContent() {
                   code: oauthCode,
                   state: oauthState || undefined,
                   redirectUri: oauthRedirectUriParam || pendingMeta?.redirectUri || fallbackRedirectUri,
+                  preferredPhone: preferredPhone || undefined,
                   isCoexistence: chosenMode === 'coexistence',
                   featureType:
                     chosenMode === 'coexistence'
@@ -560,7 +574,9 @@ function WhatsAppConnectContent() {
           }
         }
       } catch {
-        if (!cancelled) setAuthState('unauthenticated');
+        if (!cancelled && !authenticatedRef.current && !handoffTokenRef.current) {
+          setAuthState('unauthenticated');
+        }
       }
     }
 
@@ -579,6 +595,7 @@ function WhatsAppConnectContent() {
     oauthRedirectUriParam,
     oauthState,
     preferRedirectFlow,
+    preferredPhone,
     ticket,
   ]);
 
@@ -673,13 +690,15 @@ function WhatsAppConnectContent() {
           </div>
         </div>
 
-        {authState === 'checking' || submittingCode ? (
+        {authState === 'checking' || submittingCode || (preferRedirectFlow && connectingInProgress) ? (
           <div className="py-10 flex flex-col items-center justify-center gap-3 text-center">
             <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
             <p className="text-sm font-semibold text-slate-800">
               {submittingCode
                 ? 'Submitting & activating your WhatsApp account…'
-                : 'Verifying your BGOS session…'}
+                : connectingInProgress
+                  ? 'Opening Meta Authorization…'
+                  : 'Verifying your BGOS session…'}
             </p>
             {submittingCode ? (
               <p className="text-xs text-slate-500 max-w-xs">

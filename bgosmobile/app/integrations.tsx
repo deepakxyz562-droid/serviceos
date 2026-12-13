@@ -188,6 +188,9 @@ function IntegrationsScreen() {
   const [waConnecting, setWaConnecting] = useState(false);
   const [waCheckingActivation, setWaCheckingActivation] = useState(false);
   const [waOptimisticPending, setWaOptimisticPending] = useState(false);
+  const [editingWaChatPhone, setEditingWaChatPhone] = useState(false);
+  const [waChatPhoneDraft, setWaChatPhoneDraft] = useState('');
+  const [savingWaChatPhone, setSavingWaChatPhone] = useState(false);
   const waAwaitingSafariReturnRef = React.useRef(false);
   const waWentBackgroundRef = React.useRef(false);
   const handledWaRouteParamRef = React.useRef<string | null>(null);
@@ -239,6 +242,39 @@ function IntegrationsScreen() {
       Alert.alert('Reset Failed', e?.message || 'Could not reset pending WhatsApp state.');
     } finally {
       setWaCheckingActivation(false);
+    }
+  };
+
+  const handleSaveTargetWhatsAppNumber = async () => {
+    const trimmed = waChatPhoneDraft.trim();
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length < 8) {
+      Alert.alert('Valid Number Required', 'Enter your WhatsApp Business number with country code, e.g. +91 8210883772.');
+      return;
+    }
+    setSavingWaChatPhone(true);
+    try {
+      await apiRequest('/api/gbp/growth-actions', {
+        method: 'POST',
+        body: {
+          action: 'update_whatsapp_chat',
+          phone: trimmed,
+        },
+      });
+      if (waPending) {
+        await apiRequest('/api/whatsapp/config?scope=pending', { method: 'DELETE' }).catch(() => {});
+        setWaOptimisticPending(false);
+      }
+      setEditingWaChatPhone(false);
+      await refreshWhatsAppConfigNow();
+      Alert.alert(
+        'WhatsApp Number Updated',
+        `Saved ${trimmed} for Google Maps & BGOS. Now tap Connect WhatsApp (2-Min OTP/QR) below to link it with Meta.`,
+      );
+    } catch (e: any) {
+      Alert.alert('Update Failed', e?.message || 'Could not update WhatsApp number.');
+    } finally {
+      setSavingWaChatPhone(false);
     }
   };
 
@@ -652,12 +688,12 @@ function IntegrationsScreen() {
                     </Text>
                     <Text style={{ fontSize: 11.5, color: '#B45309', lineHeight: 16 }}>
                       {waNeedsFinalization
-                        ? 'Meta closed before completing token verification, so BGOS cannot check or activate your number yet. Tap Finish Meta Connection below, or link your approved number via Manual Setup.'
+                        ? 'Meta closed before completing token verification, so BGOS cannot check or activate your number yet. Tap Finish Meta Connection below, or Reset / New Number to connect a different number.'
                         : waConfig.data?.displayPhoneNumber
                           ? `${waConfig.data.displayPhoneNumber} has been submitted and is waiting for Meta review/activation (up to 24 hours).`
-                          : 'Your WhatsApp Business account has been submitted to Meta for review & activation (up to 24 hours).'}
+                          : 'Your previous WhatsApp submission is still paused in Pending. Tap Reset / New Number below to connect a new number like +91 8210883772.'}
                       {waConfig.data?.chatLinkOnlyPhone
-                        ? ` (Google Maps chat link currently uses ${waConfig.data.chatLinkOnlyPhone}.)`
+                        ? ` (Click-to-Chat Link only: ${waConfig.data.chatLinkOnlyPhone} — not connected to Meta AI yet.)`
                         : ''}
                     </Text>
                   </View>
@@ -734,15 +770,65 @@ function IntegrationsScreen() {
                       borderColor: '#FDE68A',
                       borderRadius: 10,
                       padding: 10,
-                      gap: 4,
+                      gap: 6,
                     }}
                   >
-                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#92400E' }}>
-                      Chat Link Saved ({waConfig.data.chatLinkOnlyPhone}) · AI Auto-Reply Not Linked
-                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#92400E', flex: 1 }}>
+                        Click-to-Chat Only ({waConfig.data.chatLinkOnlyPhone}) · Meta AI Not Linked
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setWaChatPhoneDraft(waConfig.data?.chatLinkOnlyPhone || '');
+                          setEditingWaChatPhone((prev) => !prev);
+                        }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#1D4ED8' }}>
+                          {editingWaChatPhone ? 'Cancel' : 'Change Number'}
+                        </Text>
+                      </Pressable>
+                    </View>
                     <Text style={{ fontSize: 11, color: '#B45309', lineHeight: 15 }}>
-                      This number is currently used only for Google Maps click-to-chat links. Tap Connect WhatsApp below to enable 24/7 Meta AI replies on this number.
+                      This is only your Google Maps chat link (not connected to Meta yet). You can change it above or connect your Meta WhatsApp number (e.g. +91 8210883772) below.
                     </Text>
+                    {editingWaChatPhone ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
+                        <TextInput
+                          value={waChatPhoneDraft}
+                          onChangeText={setWaChatPhoneDraft}
+                          placeholder="+91 8210883772"
+                          keyboardType="phone-pad"
+                          style={{
+                            flex: 1,
+                            backgroundColor: '#FFFFFF',
+                            borderWidth: 1,
+                            borderColor: '#D97706',
+                            borderRadius: 8,
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                            fontSize: 13,
+                            color: '#0F172A',
+                          }}
+                        />
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={savingWaChatPhone}
+                          onPress={() => void handleSaveTargetWhatsAppNumber()}
+                          style={{
+                            backgroundColor: '#059669',
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            borderRadius: 8,
+                            opacity: savingWaChatPhone ? 0.6 : 1,
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFFFFF' }}>
+                            {savingWaChatPhone ? 'Saving…' : 'Save'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
                   </View>
                 ) : null}
 
