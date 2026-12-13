@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Share, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, Share, Switch, Text, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Action, Card, Empty, Field, colors, ui } from '../ui';
@@ -21,6 +21,8 @@ interface CompetitorItem {
   rankSource?: 'places_live' | 'geo_grid_avg' | 'outside_top_20' | 'pending';
   liveMapsRank?: number | null;
   geoGridAvgRank?: number | null;
+  address?: string | null;
+  mapsUrl?: string | null;
   primaryCategoryLabel?: string | null;
   secondaryCategories?: string[];
   attributesList?: string[];
@@ -52,21 +54,87 @@ interface GeoGridData {
 }
 
 /**
- * 6-Month Line/Spline Chart matching Screenshot 4
+ * 6-Month Interactive Trend Line Chart (real connecting segments + tappable points)
  */
 function SixMonthTrendLineChart({
   months = ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'],
   data = [0, 0, 0, 0, 0, 0],
-  height = 110,
+  metricLabel = 'Views',
+  height = 116,
 }: {
   months?: string[];
   data?: number[];
+  metricLabel?: string;
   height?: number;
 }) {
-  const maxVal = Math.max(...data, 2);
+  const safeData = data.length > 0 ? data : [0, 0, 0, 0, 0, 0];
+  const [selectedIdx, setSelectedIdx] = useState<number>(Math.max(0, safeData.length - 1));
+  const [plotWidth, setPlotWidth] = useState<number>(0);
+
+  useEffect(() => {
+    setSelectedIdx((prev) => (prev >= 0 && prev < safeData.length ? prev : Math.max(0, safeData.length - 1)));
+  }, [safeData.length, metricLabel]);
+
+  const maxVal = Math.max(...safeData, 2);
+  const activeIdx = Math.min(Math.max(0, selectedIdx), Math.max(0, safeData.length - 1));
+  const activeVal = safeData[activeIdx] ?? 0;
+  const activeMonth = months[activeIdx] || '';
+  const prevVal = activeIdx > 0 ? safeData[activeIdx - 1] : null;
+  const momDeltaPct =
+    prevVal != null && prevVal > 0 ? Math.round(((activeVal - prevVal) / prevVal) * 100) : null;
+
+  const plotHeight = height - 8;
+  const usableHeight = Math.max(24, plotHeight - 16);
+
+  const coords = useMemo(() => {
+    const count = safeData.length;
+    if (plotWidth <= 0 || count === 0) return [];
+    const colWidth = plotWidth / count;
+    return safeData.map((val, idx) => {
+      const cx = colWidth * idx + colWidth / 2;
+      const ratio = maxVal > 0 ? Math.max(0, Math.min(1, val / maxVal)) : 0;
+      const cy = 8 + (1 - ratio) * usableHeight;
+      return { cx, cy, val };
+    });
+  }, [plotWidth, safeData, maxVal, usableHeight]);
 
   return (
     <View style={{ gap: 8, paddingVertical: 4 }}>
+      {/* Tapped / Active Month Callout Banner */}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          backgroundColor: '#F8FAFC',
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: '#E2E8F0',
+          paddingHorizontal: 10,
+          paddingVertical: 7,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#2563EB' }} />
+          <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A' }}>
+            {activeMonth ? `${activeMonth}: ` : ''}
+            {activeVal.toLocaleString()} {metricLabel}
+          </Text>
+          {momDeltaPct !== null ? (
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '700',
+                color: momDeltaPct >= 0 ? '#16A34A' : '#DC2626',
+              }}
+            >
+              ({momDeltaPct >= 0 ? `+${momDeltaPct}%` : `${momDeltaPct}%`} vs {months[activeIdx - 1]})
+            </Text>
+          ) : null}
+        </View>
+        <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Tap a point</Text>
+      </View>
+
       <View style={{ height, justifyContent: 'space-between', position: 'relative' }}>
         {/* Subtle grid guidelines */}
         {[maxVal, Math.round(maxVal * 0.5), 0].map((tickVal, idx) => (
@@ -78,63 +146,120 @@ function SixMonthTrendLineChart({
           </View>
         ))}
 
-        {/* Data curve nodes & baseline */}
+        {/* Interactive Plot Area */}
         <View
+          onLayout={(e) => setPlotWidth(e.nativeEvent.layout.width)}
           style={{
             position: 'absolute',
             left: 30,
-            right: 12,
-            bottom: 4,
+            right: 8,
             top: 4,
-            flexDirection: 'row',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
+            bottom: 4,
           }}
         >
-          {/* Continuous baseline connecting stroke */}
-          <View
-            style={{
-              position: 'absolute',
-              left: 4,
-              right: 4,
-              bottom: 4,
-              height: 2,
-              backgroundColor: '#3B82F6',
-            }}
-          />
-
-          {data.map((val, idx) => {
-            const h = Math.max(4, (val / maxVal) * (height - 20));
-            return (
-              <View key={idx} style={{ alignItems: 'center', zIndex: 2, height: '100%', justifyContent: 'flex-end' }}>
+          {/* Real point-to-point connecting segments */}
+          {coords.length >= 2 &&
+            coords.slice(0, -1).map((p1, idx) => {
+              const p2 = coords[idx + 1];
+              const dx = p2.cx - p1.cx;
+              const dy = p2.cy - p1.cy;
+              const length = Math.hypot(dx, dy);
+              const angle = Math.atan2(dy, dx);
+              const midX = (p1.cx + p2.cx) / 2;
+              const midY = (p1.cy + p2.cy) / 2;
+              return (
                 <View
+                  key={`seg-${idx}`}
+                  pointerEvents="none"
                   style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: 4,
-                    backgroundColor: '#2563EB',
-                    borderWidth: 2,
-                    borderColor: '#FFFFFF',
-                    marginBottom: h - 4,
-                    shadowColor: '#2563EB',
-                    shadowOffset: { width: 0, height: 1 },
-                    shadowOpacity: 0.3,
-                    shadowRadius: 1,
+                    position: 'absolute',
+                    left: midX - length / 2,
+                    top: midY - 1.25,
+                    width: length,
+                    height: 2.5,
+                    backgroundColor: '#3B82F6',
+                    borderRadius: 2,
+                    transform: [{ rotate: `${angle}rad` }],
                   }}
                 />
-              </View>
-            );
-          })}
+              );
+            })}
+
+          {/* Tappable monthly columns & data dots */}
+          <View style={{ flex: 1, flexDirection: 'row' }}>
+            {safeData.map((val, idx) => {
+              const pt = coords[idx];
+              const isSelected = idx === activeIdx;
+              const ratio = maxVal > 0 ? Math.max(0, Math.min(1, val / maxVal)) : 0;
+              const fallbackTop = 8 + (1 - ratio) * usableHeight;
+              const dotTop = pt ? pt.cy : fallbackTop;
+
+              return (
+                <Pressable
+                  key={`pt-${idx}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${months[idx] || `Month ${idx + 1}`}: ${val} ${metricLabel}`}
+                  onPress={() => setSelectedIdx(idx)}
+                  style={{ flex: 1, height: '100%', alignItems: 'center' }}
+                >
+                  {isSelected ? (
+                    <View
+                      pointerEvents="none"
+                      style={{
+                        position: 'absolute',
+                        top: 4,
+                        bottom: 4,
+                        width: 2,
+                        backgroundColor: 'rgba(37, 99, 235, 0.16)',
+                      }}
+                    />
+                  ) : null}
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: dotTop - (isSelected ? 7 : 5),
+                      width: isSelected ? 14 : 10,
+                      height: isSelected ? 14 : 10,
+                      borderRadius: 7,
+                      backgroundColor: isSelected ? '#1D4ED8' : '#2563EB',
+                      borderWidth: isSelected ? 2.5 : 2,
+                      borderColor: '#FFFFFF',
+                      shadowColor: '#2563EB',
+                      shadowOffset: { width: 0, height: 1 },
+                      shadowOpacity: isSelected ? 0.5 : 0.3,
+                      shadowRadius: isSelected ? 3 : 1,
+                    }}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
       </View>
 
-      {/* Month Labels */}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingLeft: 30, paddingRight: 12 }}>
-        {months.map((m, idx) => (
-          <Text key={idx} style={{ fontSize: 11, fontWeight: '600', color: '#64748B' }}>
-            {m}
-          </Text>
-        ))}
+      {/* Tappable Month Labels */}
+      <View style={{ flexDirection: 'row', paddingLeft: 30, paddingRight: 8 }}>
+        {months.map((m, idx) => {
+          const isSelected = idx === activeIdx;
+          return (
+            <Pressable
+              key={idx}
+              accessibilityRole="button"
+              onPress={() => setSelectedIdx(idx)}
+              style={{ flex: 1, alignItems: 'center', paddingVertical: 2 }}
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: isSelected ? '800' : '600',
+                  color: isSelected ? '#1D4ED8' : '#64748B',
+                }}
+              >
+                {m}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -293,6 +418,8 @@ export function PerformancePanel({
 
   // Expand toggles + active Geo-Grid scan keyword
   const [showAllCompetitors, setShowAllCompetitors] = useState(false);
+  const [showCompetitorHelp, setShowCompetitorHelp] = useState(false);
+  const [expandedCompetitorId, setExpandedCompetitorId] = useState<string | null>(null);
   const [showAllKeywords, setShowAllKeywords] = useState(false);
   const [selectedGridKeyword, setSelectedGridKeyword] = useState<string | null>(null);
   const [scanningGrid, setScanningGrid] = useState(false);
@@ -704,7 +831,11 @@ export function PerformancePanel({
           </View>
 
           {/* Line Chart */}
-          <SixMonthTrendLineChart months={sixMonths} data={active6MonthData} />
+          <SixMonthTrendLineChart
+            months={sixMonths}
+            data={active6MonthData}
+            metricLabel={trendTab === 'views' ? 'Views' : trendTab === 'calls' ? 'Calls' : 'Directions'}
+          />
         </View>
 
         {/* 2 Bottom Rating & Reviews Cards with honest % delta */}
@@ -814,7 +945,22 @@ export function PerformancePanel({
             ) : null}
           </View>
           {selfCompEntry ? (
-            <View style={{ backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE', paddingHorizontal: 9, paddingVertical: 3, borderRadius: 12 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Explain how Competitor Ahead Rank works"
+              onPress={() => setShowCompetitorHelp((prev) => !prev)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                backgroundColor: '#EFF6FF',
+                borderWidth: 1,
+                borderColor: '#BFDBFE',
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: 12,
+              }}
+            >
               <Text style={{ fontSize: 11, fontWeight: '800', color: '#1D4ED8' }}>
                 {(() => {
                   const src = selfCompEntry.rankSource || competitorsRes.data?.rankMeta?.selfRankSource;
@@ -841,9 +987,21 @@ export function PerformancePanel({
                   return 'Rank: Pending Scan';
                 })()}
               </Text>
-            </View>
+              <MaterialIcons name="help-outline" size={13} color="#1D4ED8" />
+            </Pressable>
           ) : null}
         </View>
+
+        {showCompetitorHelp ? (
+          <View style={{ backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, padding: 11, gap: 4 }}>
+            <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A' }}>
+              Why lower-review businesses can outrank you here
+            </Text>
+            <Text style={{ fontSize: 11.5, color: '#475569', lineHeight: 16 }}>
+              This table reflects Google’s live results around the city search center ({competitorsRes.data?.rankMeta?.searchQuery || 'primary category'}). Google weighs proximity to the search pin and exact primary category match (e.g. Educational Institution vs Education Centre) heavily — not review count alone. Targeted Keywords below show multi-pin neighborhood averages.
+            </Text>
+          </View>
+        ) : null}
 
         <View style={{ backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', overflow: 'hidden' }}>
           {/* Table Header */}
@@ -863,17 +1021,26 @@ export function PerformancePanel({
           ) : (
             displayedCompetitors.map((comp, idx) => {
               const isSelf = Boolean(comp.isSelf);
+              const rowKey = String(comp.id || idx);
+              const isExpanded = expandedCompetitorId === rowKey;
               const rawRank = comp.mapsRank ?? comp.rank;
               const rankNum = rawRank != null && Number.isFinite(Number(rawRank)) ? Number(rawRank) : null;
               const isPinnedSelfAfterGap = isSelf && !showAllCompetitors && selfCompIndex >= 3;
+              const topAheadCats = competitorsList
+                .filter((c) => !c.isSelf && c.primaryCategoryLabel)
+                .slice(0, 3)
+                .map((c) => String(c.primaryCategoryLabel));
+              const dominantTopCat = topAheadCats[0] || null;
+              const hasCatGap = Boolean(
+                isSelf &&
+                  dominantTopCat &&
+                  comp.primaryCategoryLabel &&
+                  dominantTopCat.toLowerCase() !== comp.primaryCategoryLabel.toLowerCase(),
+              );
               return (
                 <View
-                  key={comp.id || idx}
+                  key={rowKey}
                   style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    paddingHorizontal: 16,
-                    paddingVertical: 14,
                     backgroundColor: isSelf ? '#EFF6FF' : '#FFFFFF',
                     borderTopWidth: isPinnedSelfAfterGap ? 1.5 : 0,
                     borderTopColor: isPinnedSelfAfterGap ? '#93C5FD' : 'transparent',
@@ -881,78 +1048,151 @@ export function PerformancePanel({
                     borderBottomColor: isSelf ? '#DBEAFE' : '#F1F5F9',
                   }}
                 >
-                  {/* Business Name, YOU Badge, Categories & Star Rating */}
-                  <View style={{ flex: 1, gap: 3, paddingRight: 8 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={{ fontSize: 14, fontWeight: '700', color: isSelf ? '#1E3A8A' : '#0F172A', flexShrink: 1 }} numberOfLines={1}>
-                        {comp.name}
-                      </Text>
-                      {isSelf ? (
-                        <View style={{ backgroundColor: '#2563EB', paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6 }}>
-                          <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#FFFFFF' }}>YOU</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                        <MaterialIcons name="star" size={13} color="#F59E0B" />
-                        <Text style={{ fontSize: 12, fontWeight: '600', color: '#64748B' }}>
-                          {comp.rating != null && comp.rating > 0 ? comp.rating.toFixed(1) : 'No rating'}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: isExpanded }}
+                    onPress={() => setExpandedCompetitorId(isExpanded ? null : rowKey)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingHorizontal: 16,
+                      paddingVertical: 14,
+                    }}
+                  >
+                    {/* Business Name, YOU Badge, Categories & Star Rating */}
+                    <View style={{ flex: 1, gap: 3, paddingRight: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '700', color: isSelf ? '#1E3A8A' : '#0F172A', flexShrink: 1 }} numberOfLines={1}>
+                          {comp.name}
                         </Text>
+                        {isSelf ? (
+                          <View style={{ backgroundColor: '#2563EB', paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6 }}>
+                            <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#FFFFFF' }}>YOU</Text>
+                          </View>
+                        ) : null}
                       </View>
-                      {comp.primaryCategoryLabel ? (
-                        <Text style={{ fontSize: 11, color: '#64748B', flex: 1 }} numberOfLines={1}>
-                          · {comp.primaryCategoryLabel}
-                          {(comp.secondaryCategories?.length || 0) > 0 ? ` (+${comp.secondaryCategories!.length})` : ''}
-                        </Text>
-                      ) : null}
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                          <MaterialIcons name="star" size={13} color="#F59E0B" />
+                          <Text style={{ fontSize: 12, fontWeight: '600', color: '#64748B' }}>
+                            {comp.rating != null && comp.rating > 0 ? comp.rating.toFixed(1) : 'No rating'}
+                          </Text>
+                        </View>
+                        {!isSelf && comp.distanceKm != null ? (
+                          <Text style={{ fontSize: 11, color: '#64748B' }}>
+                            · {comp.distanceKm} km
+                          </Text>
+                        ) : null}
+                        {comp.primaryCategoryLabel ? (
+                          <Text style={{ fontSize: 11, color: '#64748B', flex: 1 }} numberOfLines={1}>
+                            · {comp.primaryCategoryLabel}
+                            {(comp.secondaryCategories?.length || 0) > 0 ? ` (+${comp.secondaryCategories!.length})` : ''}
+                          </Text>
+                        ) : null}
+                      </View>
                     </View>
-                  </View>
 
-                  {/* Overall Reviews */}
-                  <View style={{ width: 80, alignItems: 'center' }}>
-                    <Text style={{ fontSize: 14, fontWeight: '700', color: isSelf ? '#1D4ED8' : '#059669' }}>
-                      {comp.reviewCount != null ? comp.reviewCount : 'N/A'}
-                    </Text>
-                  </View>
+                    {/* Overall Reviews */}
+                    <View style={{ width: 76, alignItems: 'center' }}>
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: isSelf ? '#1D4ED8' : '#059669' }}>
+                        {comp.reviewCount != null ? comp.reviewCount : 'N/A'}
+                      </Text>
+                    </View>
 
-                  {/* Rank */}
-                  <View style={{ width: 56, alignItems: 'flex-end' }}>
-                    <View
-                      style={{
-                        backgroundColor: isSelf
-                          ? '#2563EB'
-                          : rankNum != null && rankNum <= 3
-                            ? '#DCFCE7'
-                            : '#F1F5F9',
-                        paddingHorizontal: 8,
-                        paddingVertical: 3,
-                        borderRadius: 8,
-                      }}
-                    >
-                      <Text
+                    {/* Rank + Chevron */}
+                    <View style={{ width: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2 }}>
+                      <View
                         style={{
-                          fontSize: 12.5,
-                          fontWeight: '800',
-                          color: isSelf
-                            ? '#FFFFFF'
+                          backgroundColor: isSelf
+                            ? '#2563EB'
                             : rankNum != null && rankNum <= 3
-                              ? '#15803D'
-                              : '#0F172A',
+                              ? '#DCFCE7'
+                              : '#F1F5F9',
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 8,
                         }}
                       >
-                        {isSelf && comp.rankSource === 'geo_grid_avg' && rankNum != null && rankNum > 20
-                          ? `20+`
-                          : rankNum != null && rankNum > 0 && rankNum <= 60
-                            ? `#${Math.round(rankNum)}`
-                            : rankNum != null && rankNum > 60
-                              ? '60+'
-                              : isSelf && comp.selfRankOutOfTop20
-                                ? '20+'
-                                : '—'}
-                      </Text>
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: '800',
+                            color: isSelf
+                              ? '#FFFFFF'
+                              : rankNum != null && rankNum <= 3
+                                ? '#15803D'
+                                : '#0F172A',
+                          }}
+                        >
+                          {isSelf && comp.rankSource === 'geo_grid_avg' && rankNum != null && rankNum > 20
+                            ? '20+'
+                            : rankNum != null && rankNum > 0 && rankNum <= 60
+                              ? `#${Math.round(rankNum)}`
+                              : rankNum != null && rankNum > 60
+                                ? '60+'
+                                : isSelf && comp.selfRankOutOfTop20
+                                  ? '20+'
+                                  : '—'}
+                        </Text>
+                      </View>
+                      <MaterialIcons
+                        name={isExpanded ? 'expand-less' : 'expand-more'}
+                        size={16}
+                        color={isSelf ? '#1D4ED8' : '#64748B'}
+                      />
                     </View>
-                  </View>
+                  </Pressable>
+
+                  {isExpanded ? (
+                    <View
+                      style={{
+                        marginHorizontal: 14,
+                        marginBottom: 12,
+                        padding: 10,
+                        borderRadius: 10,
+                        backgroundColor: isSelf ? '#FFFFFF' : '#F8FAFC',
+                        borderWidth: 1,
+                        borderColor: isSelf ? '#BFDBFE' : '#E2E8F0',
+                        gap: 5,
+                      }}
+                    >
+                      {isSelf ? (
+                        <Text style={{ fontSize: 11.5, color: '#334155', lineHeight: 16 }}>
+                          {hasCatGap
+                            ? `Top-ranked competitors use "${dominantTopCat}" as their primary Google category vs your "${comp.primaryCategoryLabel}". Adding matching categories & proximity keywords helps convert your ${comp.reviewCount ?? 0} reviews into Top-3 placement.`
+                            : `Google ranks this list by proximity to the area center + category relevance + reviews (${comp.reviewCount ?? 0} reviews at ${comp.rating?.toFixed(1) ?? '—'}★).`}
+                        </Text>
+                      ) : (
+                        <>
+                          {comp.primaryCategoryLabel ? (
+                            <Text style={{ fontSize: 11.5, color: '#334155' }}>
+                              Category: {comp.primaryCategoryLabel}
+                              {comp.distanceKm != null ? ` · ${comp.distanceKm} km from you` : ''}
+                            </Text>
+                          ) : null}
+                          {comp.address ? (
+                            <Text style={{ fontSize: 11, color: '#64748B' }}>{comp.address}</Text>
+                          ) : null}
+                        </>
+                      )}
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 2 }}>
+                        {isSelf ? (
+                          <Pressable onPress={() => router.push('/manage-profile')}>
+                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#2563EB' }}>
+                              Optimize Category &amp; Profile →
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                        {comp.mapsUrl ? (
+                          <Pressable onPress={() => void Linking.openURL(comp.mapsUrl!)}>
+                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#059669' }}>
+                              View on Google Maps ↗
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
               );
             })
@@ -997,10 +1237,17 @@ export function PerformancePanel({
             }
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}
           >
-            <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>
-              Rank for Targeted Keywords
-            </Text>
-            <MaterialIcons name="info-outline" size={17} color="#64748B" />
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>
+                  Rank for Targeted Keywords
+                </Text>
+                <MaterialIcons name="info-outline" size={17} color="#64748B" />
+              </View>
+              <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 1 }}>
+                Multi-pin neighborhood average across your city
+              </Text>
+            </View>
           </Pressable>
           <Pressable
             accessibilityRole="button"
