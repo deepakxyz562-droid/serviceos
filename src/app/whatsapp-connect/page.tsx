@@ -151,18 +151,14 @@ function WhatsAppConnectContent() {
     (searchParams.get('redirect') === '1' || isMobileClient);
   const preferredPhone = searchParams.get('phone') || '';
   const redirectFlowVariant: 'oauth' | 'embedded' =
-    searchParams.get('flow') === 'embedded'
-      ? 'embedded'
-      : searchParams.get('flow') === 'oauth' || isMobileClient
-        ? 'oauth'
-        : 'embedded';
+    searchParams.get('flow') === 'oauth' ? 'oauth' : 'embedded';
 
   const handoffTokenRef = useRef<string | null>(null);
   const authenticatedRef = useRef<boolean>(false);
   const [handoffToken, setHandoffToken] = useState<string | null>(null);
   const [authState, setAuthState] = useState<AuthGateState>('checking');
   const [ticketExpired, setTicketExpired] = useState(false);
-  const [mode, setMode] = useState<'coexistence' | 'cloud_api'>('coexistence');
+  const [mode, setMode] = useState<'coexistence' | 'cloud_api'>('cloud_api');
   const [showPersonalGuide, setShowPersonalGuide] = useState(false);
   const [submittingCode, setSubmittingCode] = useState(false);
   const [connectingInProgress, setConnectingInProgress] = useState(false);
@@ -489,7 +485,7 @@ function WhatsAppConnectContent() {
               }
 
               const chosenMode =
-                pendingMeta?.mode || decodedOAuthState?.mode || 'coexistence';
+                pendingMeta?.mode || decodedOAuthState?.mode || 'cloud_api';
               const fallbackRedirectUri = resolveWhatsappRedirectUri(
                 typeof window !== 'undefined' ? window.location.origin : null,
               );
@@ -907,6 +903,29 @@ function WhatsAppConnectContent() {
                 Choose Setup Mode
               </p>
 
+              <button
+                type="button"
+                onClick={() => setMode('cloud_api')}
+                className={`w-full text-left rounded-xl border p-3.5 transition ${
+                  mode === 'cloud_api'
+                    ? 'border-emerald-600 bg-emerald-50/70'
+                    : 'border-slate-200 bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                    Quick Connect (Cloud API · Recommended)
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                    Instant AI Agent
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 mt-1">
+                  Create or link a WhatsApp Business Account in 60 seconds and activate your AI Chatbot immediately (250–1,000 free monthly chats without waiting).
+                </p>
+              </button>
+
               <div
                 className={`w-full text-left rounded-xl border p-3.5 transition ${
                   mode === 'coexistence'
@@ -921,15 +940,15 @@ function WhatsAppConnectContent() {
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                      <Smartphone className="w-4 h-4 text-emerald-700" />
+                      <Smartphone className="w-4 h-4 text-slate-700" />
                       Keep My WhatsApp Business App
                     </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                      Recommended
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                      QR Coexistence
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1">
-                    Link your existing number running on the free <strong>WhatsApp Business</strong> app via QR / OTP. Keep replying on your phone while BGOS AI handles leads &amp; bookings.
+                    Link an existing number running on the mobile <strong>WhatsApp Business</strong> app via QR / OTP so phone chats and BGOS AI run together.
                   </p>
                 </button>
 
@@ -983,24 +1002,6 @@ function WhatsAppConnectContent() {
                   ) : null}
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setMode('cloud_api')}
-                className={`w-full text-left rounded-xl border p-3.5 transition ${
-                  mode === 'cloud_api'
-                    ? 'border-emerald-600 bg-emerald-50/70'
-                    : 'border-slate-200 bg-white'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <ShieldCheck className="w-4 h-4 text-slate-700" />
-                  Connect Dedicated API Number
-                </div>
-                <p className="text-xs text-slate-600 mt-1">
-                  Only for a brand-new or spare phone number. Registering an active mobile WhatsApp number here will log out your phone app.
-                </p>
-              </button>
             </div>
 
             {errorMsg ? (

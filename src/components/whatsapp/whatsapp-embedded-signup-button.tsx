@@ -84,7 +84,7 @@ export function WhatsAppEmbeddedSignupButton({
   oauthNextPath,
   onSubmittingChange,
   disabled: disabledProp = false,
-  mode = 'coexistence',
+  mode = 'cloud_api',
 }: WhatsAppEmbeddedSignupButtonProps) {
   const [loading, setLoading] = useState(false);
   const resolvedIdsRef = useRef<{ appId: string; configId: string }>({
@@ -178,29 +178,9 @@ export function WhatsAppEmbeddedSignupButton({
             phoneNumberId,
             isCoexistence,
           };
-
-          if ((wabaId || phoneNumberId) && !checkpointPromiseRef.current) {
-            checkpointPromiseRef.current = fetch('/api/whatsapp/embedded-signup', {
-              method: 'POST',
-              headers: buildRequestHeaders({ 'Content-Type': 'application/json' }),
-              credentials: 'include',
-              body: JSON.stringify({
-                phase: 'finish_event',
-                wabaId,
-                phoneNumberId,
-                isCoexistence,
-                featureType: isCoexistence ? 'whatsapp_business_app_onboarding' : undefined,
-                ticket: handoffTicket || undefined,
-              }),
-            })
-              .then(async (res) => {
-                const payload = await res.json().catch(() => ({}));
-                const ok = Boolean(res.ok && payload?.success);
-                if (ok) checkpointSavedRef.current = true;
-                return ok;
-              })
-              .catch(() => false);
-          }
+          // Do not prematurely persist a tokenless pending row while FB.login
+          // is still returning its auth code; otherwise cancelled/redirecting
+          // popups can trap the tenant in a pending finalization state.
         }
       } catch {
         // Ignore unrelated postMessage frames
@@ -261,18 +241,51 @@ export function WhatsAppEmbeddedSignupButton({
             toast.error(msg);
             onError?.(msg);
           }
-        } else if (checkpointSavedRef.current) {
+        } else if (
+          checkpointSavedRef.current ||
+          sessionInfoRef.current.wabaId ||
+          sessionInfoRef.current.phoneNumberId
+        ) {
           // Meta fired WA_EMBEDDED_SIGNUP FINISH before the user closed the final screen early
+          const finWabaId = sessionInfoRef.current.wabaId || '';
+          const finPhoneId = sessionInfoRef.current.phoneNumberId || '';
+          const finCoex = sessionInfoRef.current.isCoexistence ?? mode === 'coexistence';
+          if (!checkpointSavedRef.current) {
+            try {
+              const chkRes = await fetch('/api/whatsapp/embedded-signup', {
+                method: 'POST',
+                headers: buildRequestHeaders({ 'Content-Type': 'application/json' }),
+                credentials: 'include',
+                body: JSON.stringify({
+                  phase: 'finish_event',
+                  wabaId: finWabaId || undefined,
+                  phoneNumberId: finPhoneId || undefined,
+                  isCoexistence: finCoex,
+                  featureType: finCoex ? 'whatsapp_business_app_onboarding' : undefined,
+                  ticket: handoffTicket || undefined,
+                }),
+              });
+              const chkJson = await chkRes.json().catch(() => ({}));
+              if (chkRes.ok && chkJson?.success && !chkJson.pendingActivation && chkJson.activationStatus === 'active') {
+                toast.success('WhatsApp connected successfully!');
+                onSuccess?.(chkJson.phoneNumberId || finPhoneId, chkJson.wabaId || finWabaId, {
+                  displayPhoneNumber: chkJson.displayPhoneNumber,
+                  coexistenceMode: Boolean(chkJson.coexistenceMode),
+                  pendingActivation: false,
+                  activationStatus: 'active',
+                });
+                return;
+              }
+            } catch {
+              // Fall through to pending notification
+            }
+          }
           toast.success('Submitted to Meta — waiting for WhatsApp activation.');
-          onSuccess?.(
-            sessionInfoRef.current.phoneNumberId || '',
-            sessionInfoRef.current.wabaId || '',
-            {
-              coexistenceMode: sessionInfoRef.current.isCoexistence ?? mode === 'coexistence',
-              pendingActivation: true,
-              activationStatus: 'pending',
-            },
-          );
+          onSuccess?.(finPhoneId, finWabaId, {
+            coexistenceMode: finCoex,
+            pendingActivation: true,
+            activationStatus: 'pending',
+          });
         } else if (response.status === 'cancelled') {
           const msg = 'WhatsApp connection cancelled';
           toast.info(msg);
@@ -361,7 +374,7 @@ export function WhatsAppEmbeddedSignupButton({
         // Ignore storage errors; host-only session cookies still persist across redirect
       }
 
-      const oauthUrl = new URL('https://www.facebook.com/v21.0/dialog/oauth');
+      const oauthUrl = new URL('https://www.facebook.com/v22.0/dialog/oauth');
       oauthUrl.searchParams.set('client_id', resolvedAppId);
       oauthUrl.searchParams.set('redirect_uri', targetRedirectUri);
       oauthUrl.searchParams.set('response_type', 'code');

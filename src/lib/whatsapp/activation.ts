@@ -1,4 +1,4 @@
-const DEFAULT_GRAPH_API = 'https://graph.facebook.com/v21.0';
+const DEFAULT_GRAPH_API = 'https://graph.facebook.com/v22.0';
 
 const ALLOWED_REDIRECT_HOSTS = new Set([
   'bgos.site',
@@ -186,6 +186,8 @@ export function determineWhatsAppActivation(params: {
   phoneStatus?: string | null;
   codeVerificationStatus?: string | null;
   accountReviewStatus?: string | null;
+  mode?: 'cloud_api' | 'coexistence';
+  registrationSucceeded?: boolean;
 }): WhatsAppActivationState {
   if (!params.phoneNumberId?.trim()) return 'pending';
 
@@ -193,7 +195,21 @@ export function determineWhatsAppActivation(params: {
   const cvStatus = (params.codeVerificationStatus || '').trim().toUpperCase();
   const reviewStatus = (params.accountReviewStatus || '').trim().toUpperCase();
 
-  if (['PENDING', 'UNVERIFIED', 'DISCONNECTED', 'DELETED', 'MIGRATED'].includes(pStatus)) {
+  if (['DISCONNECTED', 'DELETED', 'MIGRATED'].includes(pStatus)) {
+    return 'pending';
+  }
+
+  // Cloud API quick-connect (like Jotform) can receive & reply on Meta's free
+  // tier (250-1,000 service messages/mo) immediately once registered or granted
+  // by Embedded Signup, even while business verification (`accountReviewStatus`)
+  // or payment method is still pending.
+  if (params.mode === 'cloud_api') {
+    if (params.registrationSucceeded) return 'active';
+    if (pStatus === 'UNVERIFIED' && cvStatus !== 'VERIFIED') return 'pending';
+    return 'active';
+  }
+
+  if (['PENDING', 'UNVERIFIED'].includes(pStatus)) {
     return 'pending';
   }
   if (pStatus !== 'CONNECTED' && ['NOT_VERIFIED', 'UNVERIFIED', 'EXPIRED'].includes(cvStatus)) {
@@ -214,6 +230,8 @@ export async function fetchMetaAccountActivationSnapshot(params: {
   phoneNumberId?: string | null;
   accessToken: string;
   apiBase?: string;
+  mode?: 'cloud_api' | 'coexistence';
+  registrationSucceeded?: boolean;
 }): Promise<MetaActivationSnapshot> {
   const apiBase = params.apiBase || DEFAULT_GRAPH_API;
   let wabaId = params.wabaId?.trim() || null;
@@ -287,6 +305,8 @@ export async function fetchMetaAccountActivationSnapshot(params: {
     phoneStatus,
     codeVerificationStatus,
     accountReviewStatus,
+    mode: params.mode,
+    registrationSucceeded: params.registrationSucceeded,
   });
 
   return {
@@ -333,6 +353,7 @@ export async function fetchMetaWabaPhoneCandidates(params: {
   wabaIds: string[];
   accessToken: string;
   apiBase?: string;
+  mode?: 'cloud_api' | 'coexistence';
 }): Promise<MetaWabaPhoneCandidate[]> {
   const apiBase = params.apiBase || DEFAULT_GRAPH_API;
   const uniqueWabaIds = Array.from(
@@ -392,6 +413,7 @@ export async function fetchMetaWabaPhoneCandidates(params: {
                 phoneStatus,
                 codeVerificationStatus,
                 accountReviewStatus,
+                mode: params.mode,
               }),
             };
           });

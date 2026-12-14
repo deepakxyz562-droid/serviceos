@@ -83,6 +83,7 @@ export async function GET(request: NextRequest) {
         wabaId: pendingProv.wabaId,
         phoneNumberId: pendingProv.phoneNumberId,
         accessToken: pendingProv.accessToken!,
+        mode: pendingProv.coexistenceMode ? 'coexistence' : 'cloud_api',
       });
       if (snapshot.activationStatus === 'active' && snapshot.phoneNumberId) {
         let prevCfg: Record<string, any> = {};

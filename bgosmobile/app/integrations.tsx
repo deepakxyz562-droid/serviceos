@@ -14,7 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Screen, ErrorNotice, Loading } from '../src/components/ui';
@@ -156,6 +156,7 @@ const SUPPORTED_CHANNELS: ChannelDef[] = [
 ];
 
 function IntegrationsScreen() {
+  const router = useRouter();
   const routeParams = useLocalSearchParams<{ whatsapp?: string }>();
   const accountsRes = useResource<{ data: Account[] }>('/api/social/accounts?includeInactive=true');
   const waConfig = useResource<WhatsAppConfig>('/api/whatsapp/config', 0, true, 0);
@@ -873,6 +874,14 @@ function IntegrationsScreen() {
                         </>
                       ) : isWa ? (
                         <>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => router.push('/whatsapp-agent')}
+                            style={[styles.settingsBtn, { backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' }]}
+                          >
+                            <MaterialIcons name="smart-toy" size={16} color="#047857" />
+                            <Text style={[styles.settingsBtnText, { color: '#047857' }]}>WhatsApp Agent</Text>
+                          </Pressable>
                           {waConfig.data?.qrCodeDataUrl ? (
                             <Pressable
                               accessibilityRole="button"
@@ -1041,7 +1050,7 @@ function IntegrationsScreen() {
                           {isWa
                             ? waConnecting
                               ? 'Connecting…'
-                              : 'Connect WhatsApp (2-Min OTP/QR)'
+                              : 'Quick Connect WhatsApp (~60s)'
                             : `Connect ${ch.name.split(' ')[0]}`}
                         </Text>
                       </Pressable>
@@ -1109,10 +1118,10 @@ function IntegrationsScreen() {
               }}
             >
               <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A' }}>
-                Just 1 step — no Meta portal tasks needed
+                Just 1 step — instant AI Agent activation
               </Text>
               <Text style={{ fontSize: 11.5, color: '#475569', lineHeight: 16 }}>
-                Once you finish the 2-minute Facebook popup, WhatsApp AI replies and customer bookings start working inside BGOS right away. If Meta shows a &quot;3 of 8 tasks&quot; page on business.facebook.com, you can ignore it — billing in Meta is only needed later if you run paid outbound broadcasts.
+                Once you finish the Facebook &amp; WhatsApp quick setup (~60 sec), WhatsApp AI replies and customer bookings start working inside BGOS right away (250–1,000 free monthly service chats). If Meta shows a checklist or payment prompt later, you can skip it unless sending paid outbound broadcasts.
               </Text>
             </View>
 

@@ -111,10 +111,10 @@ function AutomationsScreen() {
         {[
           {
             title: '1. WhatsApp Business Number',
-            sub: whatsappConnected ? 'Connected & ready to answer customers 24/7' : 'Connect in 2 min to enable AI Chat & Campaigns',
+            sub: whatsappConnected ? 'Connected & ready — tap to manage WhatsApp Agent' : 'Quick connect in ~60 sec to enable AI Chat & Campaigns',
             done: whatsappConnected,
-            route: '/integrations',
-            cta: whatsappConnected ? 'Manage' : 'Connect →',
+            route: '/whatsapp-agent',
+            cta: whatsappConnected ? 'Agent →' : 'Connect →',
           },
           {
             title: '2. AI Chat, Follow-Ups & Reminders',

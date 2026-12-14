@@ -164,7 +164,7 @@ describe('Meta Facebook JS SDK callback validation', () => {
 
       expect(assignMock).toHaveBeenCalledTimes(1);
       const navUrl = new URL(String(assignMock.mock.calls[0][0]));
-      expect(navUrl.origin + navUrl.pathname).toBe('https://www.facebook.com/v21.0/dialog/oauth');
+      expect(navUrl.origin + navUrl.pathname).toBe('https://www.facebook.com/v22.0/dialog/oauth');
       expect(navUrl.searchParams.get('redirect_uri')).toBe('https://bgos.site/api/oauth/facebook/callback');
       expect(navUrl.searchParams.get('config_id')).toBe('1726144922272991');
       expect(navUrl.searchParams.get('response_type')).toBe('code');
@@ -292,7 +292,7 @@ describe('Meta Facebook JS SDK callback validation', () => {
 
       expect(assignMock).toHaveBeenCalledTimes(1);
       const navUrl = new URL(String(assignMock.mock.calls[0][0]));
-      expect(navUrl.origin + navUrl.pathname).toBe('https://www.facebook.com/v21.0/dialog/oauth');
+      expect(navUrl.origin + navUrl.pathname).toBe('https://www.facebook.com/v22.0/dialog/oauth');
       expect(navUrl.searchParams.get('redirect_uri')).toBe(
         'https://fieseros.com/api/oauth/facebook/callback',
       );

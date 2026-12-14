@@ -1,0 +1,857 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Bot,
+  ChevronRight,
+  Code2,
+  Copy,
+  ExternalLink,
+  Info,
+  Link2,
+  Loader2,
+  MessageCircle,
+  MessageSquare,
+  MoreVertical,
+  Pause,
+  Play,
+  QrCode,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  Smartphone,
+  Unlink,
+  UserCircle2,
+  UserCog,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { authFetch } from '@/lib/client-auth';
+import { Switch } from '@/components/ui/switch';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { WhatsAppEmbeddedSignupButton } from './whatsapp-embedded-signup-button';
+
+export interface WhatsAppAgentSummaryPayload {
+  connected: boolean;
+  pendingActivation: boolean;
+  paused: boolean;
+  displayPhoneNumber: string | null;
+  verifiedName: string | null;
+  coexistenceMode: boolean;
+  messagingLimitTier: string | null;
+  waMeUrl: string | null;
+  qrCodeDataUrl: string | null;
+  abilities: {
+    automatedMessageEnabled: boolean;
+    mode: 'ai' | 'scripted';
+    scriptedMessage: string;
+    respectBusinessHours: boolean;
+  };
+  agent: {
+    id: string | null;
+    slug: string;
+    name: string;
+    embedScript: string;
+    embedIframe: string;
+    hostedChatUrl: string;
+  };
+  summary: {
+    contactsEngaged: number;
+    messagesSent: number;
+    messagesDelivered: number;
+    messagesRead: number;
+    messageReadRate: number;
+  };
+}
+
+interface WhatsAppAgentPanelProps {
+  onOpenConversations?: () => void;
+  onOpenKnowledgeBase?: () => void;
+  onOpenPersona?: () => void;
+}
+
+export function WhatsAppAgentPanel({
+  onOpenConversations,
+  onOpenKnowledgeBase,
+  onOpenPersona,
+}: WhatsAppAgentPanelProps) {
+  const [data, setData] = useState<WhatsAppAgentSummaryPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [savingToggle, setSavingToggle] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [setupMode, setSetupMode] = useState<'cloud_api' | 'coexistence'>('cloud_api');
+
+  const [abilitiesModalOpen, setAbilitiesModalOpen] = useState(false);
+  const [embedModalOpen, setEmbedModalOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [disconnectConfirmOpen, setDisconnectConfirmOpen] = useState(false);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+
+  const [draftMode, setDraftMode] = useState<'ai' | 'scripted'>('ai');
+  const [draftScriptedMsg, setDraftScriptedMsg] = useState('');
+  const [draftRespectHours, setDraftRespectHours] = useState(false);
+
+  const [manualPhone, setManualPhone] = useState('');
+  const [manualPhoneId, setManualPhoneId] = useState('');
+  const [manualWabaId, setManualWabaId] = useState('');
+  const [manualToken, setManualToken] = useState('');
+  const [savingManual, setSavingManual] = useState(false);
+
+  const loadSummary = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const res = await authFetch('/api/whatsapp/agent-summary', { cache: 'no-store' });
+      if (res.ok) {
+        const json = (await res.json()) as WhatsAppAgentSummaryPayload;
+        setData(json);
+        setDraftMode(json.abilities.mode);
+        setDraftScriptedMsg(json.abilities.scriptedMessage);
+        setDraftRespectHours(json.abilities.respectBusinessHours);
+      }
+    } catch {
+      if (!silent) toast.error('Could not load WhatsApp Agent status.');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSummary();
+  }, [loadSummary]);
+
+  const handleToggleAutomatedMessage = async (nextEnabled: boolean) => {
+    setSavingToggle(true);
+    try {
+      const res = await authFetch('/api/whatsapp/agent-summary', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ automatedMessageEnabled: nextEnabled }),
+      });
+      if (!res.ok) throw new Error('Failed to update');
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              paused: !nextEnabled,
+              abilities: { ...prev.abilities, automatedMessageEnabled: nextEnabled },
+            }
+          : prev,
+      );
+      toast.success(nextEnabled ? 'WhatsApp AI Agent resumed.' : 'WhatsApp AI Agent paused.');
+    } catch {
+      toast.error('Failed to update WhatsApp Agent state.');
+    } finally {
+      setSavingToggle(false);
+    }
+  };
+
+  const handleSaveAbilities = async () => {
+    setSavingToggle(true);
+    try {
+      const res = await authFetch('/api/whatsapp/agent-summary', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: draftMode,
+          scriptedMessage: draftScriptedMsg,
+          respectBusinessHours: draftRespectHours,
+        }),
+      });
+      if (!res.ok) throw new Error('Save failed');
+      await loadSummary(true);
+      setAbilitiesModalOpen(false);
+      toast.success('Automated message settings saved.');
+    } catch {
+      toast.error('Could not save automated message settings.');
+    } finally {
+      setSavingToggle(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    setDisconnecting(true);
+    try {
+      const res = await authFetch('/api/whatsapp/config?scope=all', { method: 'DELETE' });
+      if (!res.ok) throw new Error('Disconnect failed');
+      setDisconnectConfirmOpen(false);
+      toast.success('WhatsApp Business number disconnected.');
+      await loadSummary(true);
+    } catch {
+      toast.error('Could not disconnect WhatsApp number.');
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
+  const handleSaveManual = async () => {
+    if (!manualPhoneId.trim() || !manualToken.trim()) {
+      toast.error('Phone Number ID and Meta Access Token are required.');
+      return;
+    }
+    setSavingManual(true);
+    try {
+      const res = await authFetch('/api/whatsapp/manual-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: manualPhone.trim(),
+          phoneNumberId: manualPhoneId.trim(),
+          wabaId: manualWabaId.trim(),
+          accessToken: manualToken.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Could not save WhatsApp credentials');
+      }
+      setManualModalOpen(false);
+      toast.success('WhatsApp Cloud API connected!');
+      await loadSummary(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Manual setup failed.');
+    } finally {
+      setSavingManual(false);
+    }
+  };
+
+  const copyText = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`${label} copied.`);
+    } catch {
+      toast.error('Copy failed.');
+    }
+  };
+
+  const isActive = Boolean(data?.connected && !data?.paused);
+
+  return (
+    <div className="space-y-4">
+      {/* Header matching Jotform WhatsApp Agent layout */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white shadow-xs">
+            <MessageCircle className="size-5 fill-current" />
+          </div>
+          <div>
+            <h3 className="text-sm font-extrabold tracking-wide text-slate-900 dark:text-slate-100 uppercase">
+              WHATSAPP AGENT
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Enable your AI Agent to respond to messages sent to your WhatsApp account
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadSummary()}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 transition"
+        >
+          <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
+        </button>
+      </div>
+
+      {loading && !data ? (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 flex items-center justify-center gap-2 text-xs text-slate-500">
+          <Loader2 className="size-4 animate-spin text-emerald-600" />
+          Loading WhatsApp Agent…
+        </div>
+      ) : !data?.connected ? (
+        /* Quick Connect Onboarding State */
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xs space-y-4">
+          <div className="space-y-1">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              Connect Your WhatsApp Business Number
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Connect via Meta in ~60 seconds. Inbound customer chats and AI replies activate right away on Meta&apos;s free tier (250–1,000 service conversations/month).
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSetupMode('cloud_api')}
+              className={`rounded-xl border p-3 text-left transition ${
+                setupMode === 'cloud_api'
+                  ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/30'
+                  : 'border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <ShieldCheck className="size-4 text-emerald-600" />
+                  Quick Connect (Cloud API)
+                </span>
+                <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
+                  Recommended
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Fastest 1-minute setup with instant chatbot activation &amp; shareable wa.me link.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSetupMode('coexistence')}
+              className={`rounded-xl border p-3 text-left transition ${
+                setupMode === 'coexistence'
+                  ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/30'
+                  : 'border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <Smartphone className="size-4 text-slate-600" />
+                  Keep Mobile App (Coexistence)
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Scan QR to link an existing phone WhatsApp Business app alongside BGOS AI.
+              </p>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <WhatsAppEmbeddedSignupButton
+              label="Connect WhatsApp with Meta"
+              mode={setupMode}
+              onSuccess={() => {
+                void loadSummary(true);
+              }}
+              className="bg-[#009F50] hover:bg-[#008A45] text-white font-semibold rounded-xl"
+            />
+            <button
+              type="button"
+              onClick={() => setManualModalOpen(true)}
+              className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
+            >
+              Advanced: Enter Manual Cloud API Tokens
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3.5">
+          {/* Card 1: Connected Business Number + Overflow Menu */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Connected Business Number
+                </h4>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    isActive
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                  }`}
+                >
+                  {isActive ? 'Live' : 'Paused'}
+                </span>
+              </div>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="WhatsApp agent options"
+                    className="inline-flex size-8 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <MoreVertical className="size-4" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem
+                    disabled={savingToggle}
+                    onClick={() => void handleToggleAutomatedMessage(Boolean(data.paused))}
+                  >
+                    {data.paused ? <Play className="size-4 mr-2" /> : <Pause className="size-4 mr-2" />}
+                    {data.paused ? 'Resume Agent' : 'Pause'}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      if (onOpenKnowledgeBase) onOpenKnowledgeBase();
+                      else toast.info('Open AI Assistant → Knowledge Base to train answers.');
+                    }}
+                  >
+                    <MessageSquare className="size-4 mr-2" />
+                    Knowledge Base
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      if (onOpenPersona) onOpenPersona();
+                      else toast.info('Open AI Assistant → Persona to customize tone & greeting.');
+                    }}
+                  >
+                    <UserCog className="size-4 mr-2" />
+                    Agent Persona
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-rose-600 focus:text-rose-600"
+                    onClick={() => setDisconnectConfirmOpen(true)}
+                  >
+                    <Unlink className="size-4 mr-2" />
+                    Disconnect Business Number
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3.5 py-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                  <UserCircle2 className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {data.displayPhoneNumber || 'Connected WhatsApp Number'}
+                  </p>
+                  {data.verifiedName ? (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {data.verifiedName}
+                      {data.coexistenceMode ? ' · App Coexistence' : ' · Cloud API'}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              {data.qrCodeDataUrl ? (
+                <button
+                  type="button"
+                  onClick={() => setQrModalOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                >
+                  <QrCode className="size-3.5" />
+                  QR
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Card 2: Agent Abilities */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-3">
+            <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+              Agent Abilities
+            </h4>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  <Bot className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      Automated Message
+                    </span>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                        data.abilities.automatedMessageEnabled
+                          ? 'bg-[#6CC24A] text-white'
+                          : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {data.abilities.automatedMessageEnabled ? 'Active' : 'Paused'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Send automated messages when you receive a message ({data.abilities.mode === 'ai' ? 'AI Replies' : 'Custom Greeting'})
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  aria-label="Configure automated message"
+                  onClick={() => setAbilitiesModalOpen(true)}
+                  className="inline-flex size-8 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <Settings className="size-4" />
+                </button>
+                <Switch
+                  checked={data.abilities.automatedMessageEnabled}
+                  disabled={savingToggle}
+                  onCheckedChange={(checked) => void handleToggleAutomatedMessage(checked)}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Card 3: Share Agent + Embed Agent */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-4">
+            <div className="space-y-2.5">
+              <div>
+                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Share Agent
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Share your agent via WhatsApp link
+                </p>
+              </div>
+              {data.waMeUrl ? (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <div className="flex-1 flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-3 py-2 min-w-0">
+                    <Link2 className="size-4 shrink-0 text-slate-400" />
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                      {data.waMeUrl}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(data.waMeUrl!, 'WhatsApp link')}
+                    className="inline-flex items-center justify-center rounded-xl bg-[#6CC24A] hover:bg-[#5eb03e] px-4 py-2 text-xs font-extrabold tracking-wide text-white uppercase shrink-0 shadow-2xs transition"
+                  >
+                    COPY LINK
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">WhatsApp link will appear once your number is synced.</p>
+              )}
+            </div>
+
+            <div className="border-t border-slate-100 dark:border-slate-800 pt-3 flex items-center justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Embed Agent
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Embed WhatsApp Agent in your website
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Open embed agent snippet"
+                onClick={() => setEmbedModalOpen(true)}
+                className="inline-flex size-8 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 transition"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Card 4: Agent Summary + View Conversations */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                Agent Summary
+              </h4>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenConversations) onOpenConversations();
+                  else toast.info('Open Inbox to view live WhatsApp conversations.');
+                }}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+              >
+                View Conversations
+                <ExternalLink className="size-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="flex items-center gap-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 p-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-700 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  {data.summary.contactsEngaged}
+                </div>
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  Contacts Engaged
+                  <span title="Unique WhatsApp contacts that have started a conversation with your agent.">
+                    <Info className="size-3.5 text-blue-500" />
+                  </span>
+                </span>
+              </div>
+
+              <div className="flex items-center gap-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 p-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-700 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  {data.summary.messagesSent}
+                </div>
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Messages Sent
+                </span>
+              </div>
+
+              <div className="flex items-center gap-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 p-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-700 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  {data.summary.messagesDelivered}
+                </div>
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Messages Delivered
+                </span>
+              </div>
+
+              <div className="flex items-center gap-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 p-3">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-700 text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                  {data.summary.messageReadRate}%
+                </div>
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Message Read Rate
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Automated Message Settings Modal */}
+      <Dialog open={abilitiesModalOpen} onOpenChange={setAbilitiesModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Automated Message Settings</DialogTitle>
+            <DialogDescription>
+              Choose how your WhatsApp Agent responds to incoming customer messages.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
+                Reply Mode
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDraftMode('ai')}
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                    draftMode === 'ai'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                      : 'border-slate-200 text-slate-600'
+                  }`}
+                >
+                  AI Knowledge Replies
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDraftMode('scripted')}
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                    draftMode === 'scripted'
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                      : 'border-slate-200 text-slate-600'
+                  }`}
+                >
+                  Fixed Welcome Message
+                </button>
+              </div>
+            </div>
+
+            {draftMode === 'scripted' ? (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
+                  Automated Reply Message
+                </label>
+                <textarea
+                  rows={3}
+                  value={draftScriptedMsg}
+                  onChange={(e) => setDraftScriptedMsg(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs"
+                />
+              </div>
+            ) : null}
+
+            <label className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                Respect Business Hours
+              </span>
+              <Switch checked={draftRespectHours} onCheckedChange={setDraftRespectHours} />
+            </label>
+          </div>
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setAbilitiesModalOpen(false)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={savingToggle}
+              onClick={() => void handleSaveAbilities()}
+              className="rounded-xl bg-[#009F50] px-4 py-2 text-xs font-semibold text-white hover:bg-[#008A45]"
+            >
+              Save Changes
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Embed Agent Modal */}
+      <Dialog open={embedModalOpen} onOpenChange={setEmbedModalOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Code2 className="size-4 text-emerald-600" />
+              Embed WhatsApp Agent in Website
+            </DialogTitle>
+            <DialogDescription>
+              Paste this script before &lt;/body&gt; on your website to launch your AI chat &amp; WhatsApp widget.
+            </DialogDescription>
+          </DialogHeader>
+          {data?.agent ? (
+            <div className="space-y-3 py-1">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700">Script Tag (Recommended)</span>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(data.agent.embedScript, 'Embed script')}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
+                  >
+                    <Copy className="size-3.5" /> Copy
+                  </button>
+                </div>
+                <pre className="rounded-xl bg-slate-900 text-slate-100 p-3 text-[11px] overflow-x-auto">
+                  {data.agent.embedScript}
+                </pre>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700">Direct Chat URL</span>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(data.agent.hostedChatUrl, 'Chat URL')}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:underline"
+                  >
+                    <Copy className="size-3.5" /> Copy
+                  </button>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 truncate">
+                  {data.agent.hostedChatUrl}
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* QR Standee Modal */}
+      <Dialog open={qrModalOpen} onOpenChange={setQrModalOpen}>
+        <DialogContent className="sm:max-w-xs text-center">
+          <DialogHeader>
+            <DialogTitle>WhatsApp Agent QR</DialogTitle>
+            <DialogDescription>
+              Customers scan this to chat directly with your WhatsApp AI Agent.
+            </DialogDescription>
+          </DialogHeader>
+          {data?.qrCodeDataUrl ? (
+            <div className="flex flex-col items-center gap-3 py-2">
+              <img
+                src={data.qrCodeDataUrl}
+                alt="WhatsApp Agent QR Code"
+                className="size-52 rounded-xl border border-slate-200 p-2 bg-white"
+              />
+              {data.waMeUrl ? (
+                <button
+                  type="button"
+                  onClick={() => void copyText(data.waMeUrl!, 'WhatsApp link')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#009F50] px-4 py-2 text-xs font-bold text-white"
+                >
+                  <Copy className="size-3.5" /> Copy WhatsApp Link
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* Disconnect Confirmation */}
+      <Dialog open={disconnectConfirmOpen} onOpenChange={setDisconnectConfirmOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Disconnect Business Number?</DialogTitle>
+            <DialogDescription>
+              Your AI Agent will stop responding on {data?.displayPhoneNumber || 'this number'} until you reconnect a WhatsApp Business number.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setDisconnectConfirmOpen(false)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={disconnecting}
+              onClick={() => void handleDisconnect()}
+              className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+            >
+              {disconnecting ? 'Disconnecting…' : 'Disconnect'}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Manual Cloud API Tokens Modal */}
+      <Dialog open={manualModalOpen} onOpenChange={setManualModalOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Manual WhatsApp Cloud API Setup</DialogTitle>
+            <DialogDescription>
+              Paste your Meta Phone Number ID and Permanent System User Access Token.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <input
+              placeholder="Display Phone Number (e.g. +91 82108 83772)"
+              value={manualPhone}
+              onChange={(e) => setManualPhone(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+            />
+            <input
+              placeholder="Phone Number ID"
+              value={manualPhoneId}
+              onChange={(e) => setManualPhoneId(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+            />
+            <input
+              placeholder="WABA ID (optional)"
+              value={manualWabaId}
+              onChange={(e) => setManualWabaId(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+            />
+            <input
+              placeholder="Permanent Meta Access Token"
+              type="password"
+              value={manualToken}
+              onChange={(e) => setManualToken(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+            />
+          </div>
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setManualModalOpen(false)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={savingManual}
+              onClick={() => void handleSaveManual()}
+              className="rounded-xl bg-[#009F50] px-4 py-2 text-xs font-semibold text-white hover:bg-[#008A45]"
+            >
+              {savingManual ? 'Connecting…' : 'Connect'}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

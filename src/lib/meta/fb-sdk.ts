@@ -32,7 +32,7 @@ function initFbSdk(fb: FbSdkGlobal, appId: string) {
     appId,
     cookie: true,
     xfbml: true,
-    version: 'v21.0',
+    version: 'v22.0',
   });
 }
 

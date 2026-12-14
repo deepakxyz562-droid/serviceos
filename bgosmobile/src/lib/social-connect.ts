@@ -41,7 +41,7 @@ export async function connectSocialPlatform(
   const targetUrl =
     platform === 'whatsapp'
       ? `${WEB_URL}/whatsapp-connect?product=bgos&client=mobile` +
-        `&flow=oauth&redirect=1&autoLaunch=1` +
+        `&flow=embedded&redirect=1&autoLaunch=1` +
         `&returnUrl=${encodeURIComponent(returnUrl)}` +
         `&next=${encodeURIComponent(options?.next || '/integrations')}` +
         authQuery

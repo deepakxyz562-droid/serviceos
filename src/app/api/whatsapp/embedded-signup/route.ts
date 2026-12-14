@@ -22,7 +22,7 @@ import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
  * and BGOS Mobile short-lived handoff tickets.
  */
 
-const META_GRAPH_API = 'https://graph.facebook.com/v21.0';
+const META_GRAPH_API = 'https://graph.facebook.com/v22.0';
 
 /**
  * Trigger best-effort Meta Coexistence initial sync for recent chats and contacts.
@@ -185,12 +185,12 @@ async function finalizeActivatedWhatsAppConnection(params: {
 
   let updatedSnapshot = snapshot;
   let coexistenceSyncRequested = false;
+  let registrationSucceeded = false;
   const currentPhoneStatus = String(updatedSnapshot.phoneStatus || '').toUpperCase();
   if (
     phoneNumberId &&
     !isCoexistence &&
-    updatedSnapshot.activationStatus !== 'active' &&
-    currentPhoneStatus !== 'CONNECTED'
+    (updatedSnapshot.activationStatus !== 'active' || currentPhoneStatus !== 'CONNECTED')
   ) {
     try {
       const regRes = await fetch(`${META_GRAPH_API}/${phoneNumberId}/register`, {
@@ -204,12 +204,15 @@ async function finalizeActivatedWhatsAppConnection(params: {
           pin: '000000',
         }),
       });
-      if (regRes.ok && updatedSnapshot.activationStatus !== 'active') {
+      registrationSucceeded = regRes.ok;
+      if (regRes.ok) {
         updatedSnapshot = await fetchMetaAccountActivationSnapshot({
           wabaId,
           phoneNumberId,
           accessToken,
           apiBase: META_GRAPH_API,
+          mode: 'cloud_api',
+          registrationSucceeded: true,
         });
       }
     } catch (err) {
@@ -220,6 +223,18 @@ async function finalizeActivatedWhatsAppConnection(params: {
       phoneNumberId,
       accessToken,
     );
+  }
+  if (!isCoexistence && !registrationSucceeded && updatedSnapshot.activationStatus !== 'active') {
+    updatedSnapshot = {
+      ...updatedSnapshot,
+      activationStatus:
+        updatedSnapshot.phoneNumberId &&
+        !['DISCONNECTED', 'DELETED', 'MIGRATED'].includes(
+          String(updatedSnapshot.phoneStatus || '').trim().toUpperCase(),
+        )
+          ? 'active'
+          : updatedSnapshot.activationStatus,
+    };
   }
 
   const resolvedWabaId = updatedSnapshot.wabaId || wabaId || '';
@@ -248,7 +263,7 @@ async function finalizeActivatedWhatsAppConnection(params: {
     coexistenceMode: isCoexistence,
     webhookSubscribed,
     ...(webhookError ? { webhookError } : {}),
-    apiVersion: 'v21.0',
+    apiVersion: 'v22.0',
     source:
       sourceOverride ||
       (isCoexistence ? 'embedded_signup_coexistence' : 'embedded_signup'),
@@ -507,7 +522,7 @@ export async function POST(request: NextRequest) {
               coexistenceMode: isCoexistence,
               webhookSubscribed: subRes.subscribed,
               ...(subRes.error ? { webhookError: subRes.error } : {}),
-              apiVersion: 'v21.0',
+              apiVersion: 'v22.0',
               source: isCoexistence
                 ? 'embedded_signup_coexistence_tp'
                 : 'embedded_signup_tp',
@@ -594,7 +609,7 @@ export async function POST(request: NextRequest) {
         wabaId: checkpointWabaId || prevCfg.wabaId || '',
         activationStatus: 'pending',
         coexistenceMode: isCoexistence,
-        apiVersion: 'v21.0',
+        apiVersion: 'v22.0',
         source: checkpointSource,
         submittedAt: prevCfg.submittedAt || new Date().toISOString(),
         connectedBy: authUser.id,
@@ -731,6 +746,7 @@ export async function POST(request: NextRequest) {
         wabaIds: candidateWabaIds,
         accessToken: longLivedToken,
         apiBase: META_GRAPH_API,
+        mode: isCoexistence ? 'coexistence' : 'cloud_api',
       });
 
       if (candidates.length > 0) {
@@ -826,6 +842,7 @@ export async function POST(request: NextRequest) {
       phoneNumberId,
       accessToken: longLivedToken,
       apiBase: META_GRAPH_API,
+      mode: isCoexistence ? 'coexistence' : 'cloud_api',
     });
     wabaId = snapshot.wabaId || wabaId;
     phoneNumberId = snapshot.phoneNumberId || phoneNumberId;

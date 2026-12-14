@@ -253,6 +253,38 @@ async function handleMessageStatus(status: Record<string, unknown>) {
     const { handleWhatsAppCampaignStatusWebhook } = await import('@/lib/whatsapp/campaign-engine');
     await handleWhatsAppCampaignStatusWebhook(status).catch(() => false);
 
+    // Sync delivery & read receipts into InboxMessage so Agent Summary metrics
+    // (Messages Delivered, Message Read Rate) reflect real Meta webhook updates.
+    const inboxStatusMap: Record<string, string> = {
+      sent: 'sent',
+      delivered: 'delivered',
+      read: 'read',
+      failed: 'failed',
+    };
+    const nextInboxStatus = inboxStatusMap[messageStatus];
+    if (nextInboxStatus && messageId && typeof (db as any).inboxMessage?.findFirst === 'function') {
+      const existingInbox = await db.inboxMessage
+        .findFirst({
+          where: { externalId: messageId },
+          select: { id: true, status: true },
+        })
+        .catch(() => null);
+      if (existingInbox?.id) {
+        const rank: Record<string, number> = { pending: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
+        const shouldAdvance =
+          nextInboxStatus === 'failed' ||
+          (rank[nextInboxStatus] ?? 0) > (rank[existingInbox.status] ?? 0);
+        if (shouldAdvance) {
+          await db.inboxMessage
+            .update({
+              where: { id: existingInbox.id },
+              data: { status: nextInboxStatus },
+            })
+            .catch(() => {});
+        }
+      }
+    }
+
     // Find the job associated with this message
     const job = await db.job.findFirst({
       where: { whatsappMessageId: messageId },
@@ -1120,7 +1152,20 @@ async function handlePlainTextInbound(
         settingsJson: tenantLocaleRow?.settingsJson,
       }).timeZone;
 
-      if (!convRecord?.aiPaused) {
+      let parsedAgentSettings: Record<string, any> = {};
+      try {
+        parsedAgentSettings = tenantLocaleRow?.settingsJson
+          ? (JSON.parse(tenantLocaleRow.settingsJson) as Record<string, any>)
+          : {};
+      } catch {
+        parsedAgentSettings = {};
+      }
+      const waAutoPrefs = parsedAgentSettings?.omnichannelAutoReply?.whatsapp;
+      const isGlobalWaAgentPaused =
+        waAutoPrefs?.enabled === false ||
+        (waAutoPrefs?.enabled === undefined && parsedAgentSettings?.autoReplyOffline?.enabled === false);
+
+      if (!convRecord?.aiPaused && !isGlobalWaAgentPaused) {
         let activeAgent = await db.formAgent.findFirst({
           where: { tenantId, status: 'active' },
           orderBy: { updatedAt: 'desc' },
@@ -1275,21 +1320,28 @@ async function handlePlainTextInbound(
             }).catch(() => null);
           }
 
-          const aiResult = await callAI({
-            messages: [
-              { role: 'system', content: systemPrompt },
-              ...conversationHistory,
-            ],
-            temperature: 0.7,
-            maxTokens: 350,
-            usageContext: {
-              tenantId,
-              feature: 'whatsapp_agent_chatbot',
-            },
-          }).catch((err) => {
-            console.error('[WhatsApp Callback] FormAgent callAI error:', err);
-            return null;
-          });
+          const useScriptedGreeting =
+            waAutoPrefs?.mode === 'scripted' &&
+            typeof waAutoPrefs?.scriptedMessage === 'string' &&
+            waAutoPrefs.scriptedMessage.trim().length > 0;
+
+          const aiResult = useScriptedGreeting
+            ? { content: waAutoPrefs.scriptedMessage.trim() }
+            : await callAI({
+                messages: [
+                  { role: 'system', content: systemPrompt },
+                  ...conversationHistory,
+                ],
+                temperature: 0.7,
+                maxTokens: 350,
+                usageContext: {
+                  tenantId,
+                  feature: 'whatsapp_agent_chatbot',
+                },
+              }).catch((err) => {
+                console.error('[WhatsApp Callback] FormAgent callAI error:', err);
+                return null;
+              });
 
           const replyText =
             aiResult?.content?.trim() ||
