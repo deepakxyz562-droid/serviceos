@@ -67,6 +67,58 @@ export function buildWhatsAppChatLink(
 }
 
 /**
+ * Synchronize `FormAgent.configJson.channels.whatsapp` and `navigation.whatsappEnabled`
+ * so the AI Assistant studio and Publish cards reflect real WhatsApp connection state.
+ */
+export async function syncFormAgentsWhatsAppChannel(
+  tenantId: string,
+  phone: string | null,
+  enabled: boolean,
+): Promise<void> {
+  try {
+    const agents = await db.formAgent.findMany({
+      where: { tenantId },
+      select: { id: true, configJson: true },
+    });
+    for (const agent of agents) {
+      let cfg: Record<string, any> = {};
+      try {
+        cfg = agent.configJson ? (JSON.parse(agent.configJson) as Record<string, any>) : {};
+      } catch {
+        cfg = {};
+      }
+      const nextChannels = {
+        ...(cfg.channels && typeof cfg.channels === 'object' ? cfg.channels : {}),
+        whatsapp: {
+          ...(cfg.channels?.whatsapp && typeof cfg.channels.whatsapp === 'object' ? cfg.channels.whatsapp : {}),
+          paired: enabled,
+          enabled,
+          phoneNumber: enabled ? (phone || cfg.channels?.whatsapp?.phoneNumber || '') : '',
+        },
+      };
+      const nextNavigation = {
+        ...(cfg.navigation && typeof cfg.navigation === 'object' ? cfg.navigation : {}),
+        whatsappEnabled: enabled,
+      };
+      await db.formAgent
+        .update({
+          where: { id: agent.id },
+          data: {
+            configJson: JSON.stringify({
+              ...cfg,
+              channels: nextChannels,
+              navigation: nextNavigation,
+            }),
+          },
+        })
+        .catch(() => {});
+    }
+  } catch (err) {
+    console.warn('[WhatsApp Identity Sync] FormAgent channel sync notice:', err);
+  }
+}
+
+/**
  * Synchronizes the tenant's connected WhatsApp Business number across:
  *   1. Tenant.whatsappPhone + settingsJson (bookingPageConfig, whatsappChatLink, googlePlaceActions)
  *   2. Active AI Chatbot (`FormAgent`) via `ensureAndSyncBusinessChatbot`
@@ -155,6 +207,9 @@ export async function syncTenantWhatsAppIdentity(
     } catch (botErr) {
       console.warn('[WhatsApp Identity Sync] Chatbot ensure notice:', botErr);
     }
+  }
+  if (phone) {
+    await syncFormAgentsWhatsAppChannel(tenantId, phone, true);
   }
 
   let syncedToGoogle = false;

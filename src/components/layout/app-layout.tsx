@@ -673,6 +673,7 @@ export function AppLayout({ onLogout }: AppLayoutProps) {
       if (viewId === 'socialMedia') return <BgosSocialMarketing isDemo={isDemo} initialCampaigns={isDemo ? undefined : []} />;
       if (viewId === 'businessPage') return <BgosBusinessPageStudio />;
       if (viewId === 'billing') return <BgosSettings initialTab="billing" />;
+      if (viewId === 'integrations') return <BgosSettings initialTab="integrations" />;
       if (viewId === 'settings') return <BgosSettings />;
       if (viewId === 'contacts') {
         const ContactsComp = viewComponents.contacts;

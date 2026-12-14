@@ -519,6 +519,16 @@ export function AgentPublishTab({
                     via {wa.providerName}
                   </div>
                 )}
+                {onOpenWhatsAppModal ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={onOpenWhatsAppModal}
+                    className="text-[11px] h-6 px-2 mt-1 border-slate-200 text-slate-700 hover:bg-slate-50"
+                  >
+                    Manage / Disconnect
+                  </Button>
+                ) : null}
               </div>
             ) : (
               <div className="space-y-1.5">

@@ -348,6 +348,20 @@ export function WhatsAppView() {
     }
   }, []);
 
+  const handleDisconnectWhatsApp = async () => {
+    try {
+      const res = await fetch('/api/whatsapp/config?scope=all', {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error('Disconnect failed');
+      toast.success('WhatsApp number disconnected.');
+      await fetchWhatsAppStatus(false);
+    } catch {
+      toast.error('Could not disconnect WhatsApp number.');
+    }
+  };
+
   // Auto-refresh every 30s
   useEffect(() => {
     const interval = setInterval(() => {
@@ -614,9 +628,19 @@ export function WhatsAppView() {
                 Your Meta WhatsApp connection has been submitted and is activating. Connecting is disabled to avoid duplicate submissions; once Meta finishes activation, this flips to Connected automatically.
               </p>
             </div>
-            <Button variant="outline" size="sm" onClick={() => void fetchWhatsAppStatus(true)}>
-              <RefreshCw className="size-3.5 mr-1.5" /> Check Status
-            </Button>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button variant="outline" size="sm" onClick={() => void fetchWhatsAppStatus(true)}>
+                <RefreshCw className="size-3.5 mr-1.5" /> Check Status
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-rose-200 text-rose-600 hover:bg-rose-50"
+                onClick={() => void handleDisconnectWhatsApp()}
+              >
+                Disconnect
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -655,9 +679,19 @@ export function WhatsAppView() {
                 Connected{waStatus.phoneNumber ? ` (${waStatus.phoneNumber})` : ''}
               </span>
             </div>
-            <Button variant="outline" size="sm" onClick={() => void fetchWhatsAppStatus(true)}>
-              <RefreshCw className="size-3.5 mr-1.5" /> Refresh status
-            </Button>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button variant="outline" size="sm" onClick={() => void fetchWhatsAppStatus(true)}>
+                <RefreshCw className="size-3.5 mr-1.5" /> Refresh status
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-rose-200 text-rose-600 hover:bg-rose-50"
+                onClick={() => void handleDisconnectWhatsApp()}
+              >
+                Disconnect
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}

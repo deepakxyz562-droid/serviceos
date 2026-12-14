@@ -12,7 +12,7 @@ import {
   validateWhatsappRedirectUri,
 } from '@/lib/whatsapp/activation';
 import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
-import { syncTenantWhatsAppIdentity } from '@/lib/whatsapp/identity-sync';
+import { syncFormAgentsWhatsAppChannel, syncTenantWhatsAppIdentity } from '@/lib/whatsapp/identity-sync';
 
 function maskString(value: string): string {
   if (!value || value.length <= 4) return value ? '****' : '';
@@ -502,6 +502,7 @@ export async function DELETE(request: NextRequest) {
           data: { whatsappConfigJson: null },
         })
         .catch(() => {});
+      await syncFormAgentsWhatsAppChannel(caller.tenantId, null, false).catch(() => {});
     }
   } catch (err) {
     console.warn('[DELETE /api/whatsapp/config] cleanup warning:', err);

@@ -315,20 +315,15 @@ export function WhatsAppEmbeddedSignupButton({
           const reported = signupErrorRef.current;
           if (reported?.message || reported?.errorId) {
             const msg = [
-              reported.message || 'Meta WhatsApp onboarding could not complete that phone number.',
+              reported.message || 'Meta could not connect that WhatsApp number.',
               reported.errorId ? `(#${reported.errorId})` : '',
             ]
               .filter(Boolean)
               .join(' ');
             toast.error(msg);
             onError?.(msg);
-          } else if (reported?.currentStep) {
-            const msg = `Meta setup closed at step "${reported.currentStep}". If Meta rejected your existing number (#3441067 / #3441072), pick "Use a virtual number" inside Meta or disconnect it from any other provider first.`;
-            toast.info(msg);
-            onError?.(msg);
           } else {
-            const msg =
-              'WhatsApp setup did not finish in Meta. If Meta showed a number restriction (#3441067 / #3441072), try Meta’s free Virtual Number or Link Existing WABA.';
+            const msg = 'WhatsApp connection cancelled.';
             toast.info(msg);
             onError?.(msg);
           }

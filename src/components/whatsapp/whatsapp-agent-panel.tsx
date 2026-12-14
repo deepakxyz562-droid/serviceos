@@ -320,7 +320,7 @@ export function WhatsAppAgentPanel({
               Connect Your WhatsApp Business Number
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Connect in ~60 seconds like Jotform. Inside Meta, select a <strong>free Meta Virtual Number</strong> (recommended — works immediately) or a phone number not linked to another provider.
+              Connect in ~60 seconds. Select a free Meta Virtual Number or any Business number to activate 24/7 AI replies.
             </p>
           </div>
 
@@ -329,17 +329,17 @@ export function WhatsAppAgentPanel({
               <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                 <ShieldCheck className="size-4 text-emerald-600" />
                 {setupMode === 'coexistence'
-                  ? 'Phone WhatsApp Business App (Coexistence Mode)'
-                  : 'Virtual / New Cloud Number (Cloud API)'}
+                  ? 'WhatsApp Business App (Coexistence)'
+                  : 'Quick Connect (Virtual / Cloud Number)'}
               </span>
               <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
-                {setupMode === 'coexistence' ? 'Requires Unlinked Phone App' : 'Recommended'}
+                {setupMode === 'coexistence' ? 'App Link' : 'Recommended'}
               </span>
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
               {setupMode === 'coexistence'
-                ? 'Sends Meta business_app_onboarding. Only use if your Meta portfolio is unassigned and FieserOS Coexistence is approved; otherwise use Virtual / Cloud Number.'
-                : 'Works right away without affecting your personal WhatsApp or another tool. Choose "Use a virtual number" inside Meta if your SIM is already registered elsewhere.'}
+                ? 'Links your existing WhatsApp Business mobile app alongside BGOS.'
+                : 'Choose a free Virtual Number in Meta or connect an unlinked business number.'}
             </p>
             <button
               type="button"
@@ -347,22 +347,19 @@ export function WhatsAppAgentPanel({
               className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 underline"
             >
               {setupMode === 'coexistence'
-                ? 'Switch back to Virtual / New Cloud Number (Recommended)'
-                : 'Need WhatsApp Business App Coexistence mode instead?'}
+                ? 'Switch to Quick Connect (Recommended)'
+                : 'Use WhatsApp Business App Coexistence instead'}
             </button>
           </div>
 
-          {connectError ? (
-            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+          {connectError && !/^WhatsApp connection cancelled\.?$/i.test(connectError) ? (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-1">
               <p className="font-semibold">{connectError}</p>
-              <div className="text-[11px] text-amber-800 dark:text-amber-300 space-y-1 leading-relaxed">
-                <p>
-                  <strong>Seeing Meta #3441067 (&ldquo;portfolio you don&apos;t manage&rdquo;)?</strong> Your phone number is currently connected inside another tool&apos;s WhatsApp Business Account (such as Jotform or another Business Portfolio).
+              {/(3441067|3441072|portfolio|business app)/i.test(connectError) ? (
+                <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                  That number is already linked elsewhere — disconnect it there first, pick Meta&apos;s free Virtual Number, or click Link Existing Meta WABA.
                 </p>
-                <p>
-                  <strong>How to resolve:</strong> (1) Open that tool → <em>Disconnect Business Number</em> to release your number first, <strong>or</strong> (2) click <strong>Connect WhatsApp with Meta</strong> above in Cloud API mode and tap <strong>Use a virtual number</strong> inside Meta (60 seconds), <strong>or</strong> (3) tap <strong>Link Existing Meta WABA</strong> if your own Meta Business Suite holds the WABA.
-                </p>
-              </div>
+              ) : null}
             </div>
           ) : null}
 

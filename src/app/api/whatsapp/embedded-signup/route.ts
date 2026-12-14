@@ -25,6 +25,12 @@ import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
 
 const META_GRAPH_API = 'https://graph.facebook.com/v22.0';
 
+function metaTimeoutSignal(ms = 6000): AbortSignal | undefined {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
+
 /**
  * Trigger best-effort Meta Coexistence initial sync for recent chats and contacts.
  */
@@ -171,59 +177,74 @@ async function finalizeActivatedWhatsAppConnection(params: {
 
   let webhookSubscribed = false;
   let webhookError: string | null = null;
-  if (wabaId) {
-    const subRes = await subscribeWabaToAppWebhooks({
-      wabaId,
-      accessToken,
-      apiBase: META_GRAPH_API,
-    });
-    webhookSubscribed = subRes.subscribed;
-    webhookError = subRes.error;
-    if (!subRes.subscribed) {
-      console.warn('[whatsapp/embedded-signup] Failed to subscribe WABA:', subRes.error);
-    }
-  }
-
   let updatedSnapshot = snapshot;
   let coexistenceSyncRequested = false;
   let registrationSucceeded = false;
   const currentPhoneStatus = String(updatedSnapshot.phoneStatus || '').toUpperCase();
-  if (
+  const shouldRegisterCloudPhone = Boolean(
     phoneNumberId &&
     !isCoexistence &&
-    (updatedSnapshot.activationStatus !== 'active' || currentPhoneStatus !== 'CONNECTED')
-  ) {
-    try {
-      const regRes = await fetch(`${META_GRAPH_API}/${phoneNumberId}/register`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          pin: '000000',
-        }),
-      });
-      registrationSucceeded = regRes.ok;
-      if (regRes.ok) {
-        updatedSnapshot = await fetchMetaAccountActivationSnapshot({
+    (updatedSnapshot.activationStatus !== 'active' || currentPhoneStatus !== 'CONNECTED'),
+  );
+
+  // Run WABA webhook subscription + Cloud API /register (or Coexistence sync) in parallel for fast activation.
+  const [subRes, regOrSyncRes] = await Promise.all([
+    wabaId
+      ? subscribeWabaToAppWebhooks({
           wabaId,
-          phoneNumberId,
           accessToken,
           apiBase: META_GRAPH_API,
-          mode: 'cloud_api',
-          registrationSucceeded: true,
-        });
-      }
-    } catch (err) {
-      console.warn('[whatsapp/embedded-signup] Phone registration notice:', err);
+        }).catch(() => ({ subscribed: false, error: 'Webhook subscription timeout' }))
+      : Promise.resolve({ subscribed: false, error: null as string | null }),
+    shouldRegisterCloudPhone && phoneNumberId
+      ? fetch(`${META_GRAPH_API}/${phoneNumberId}/register`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            pin: '000000',
+          }),
+          signal: metaTimeoutSignal(),
+        })
+          .then((r) => ({ type: 'register' as const, ok: r.ok }))
+          .catch((err) => {
+            console.warn('[whatsapp/embedded-signup] Phone registration notice:', err);
+            return { type: 'register' as const, ok: false };
+          })
+      : phoneNumberId && isCoexistence
+        ? triggerCoexistenceInitialSync(phoneNumberId, accessToken)
+            .then((synced) => ({ type: 'coex' as const, ok: synced }))
+            .catch(() => ({ type: 'coex' as const, ok: false }))
+        : Promise.resolve(null),
+  ]);
+
+  webhookSubscribed = subRes.subscribed;
+  webhookError = subRes.error;
+  if (wabaId && !subRes.subscribed) {
+    console.warn('[whatsapp/embedded-signup] Failed to subscribe WABA:', subRes.error);
+  }
+  if (regOrSyncRes?.type === 'register' && regOrSyncRes.ok) {
+    registrationSucceeded = true;
+    updatedSnapshot = {
+      ...updatedSnapshot,
+      activationStatus: 'active',
+      phoneStatus: updatedSnapshot.phoneStatus || 'CONNECTED',
+    };
+    if (!updatedSnapshot.displayPhoneNumber) {
+      updatedSnapshot = await fetchMetaAccountActivationSnapshot({
+        wabaId,
+        phoneNumberId,
+        accessToken,
+        apiBase: META_GRAPH_API,
+        mode: 'cloud_api',
+        registrationSucceeded: true,
+      });
     }
-  } else if (phoneNumberId && isCoexistence) {
-    coexistenceSyncRequested = await triggerCoexistenceInitialSync(
-      phoneNumberId,
-      accessToken,
-    );
+  } else if (regOrSyncRes?.type === 'coex') {
+    coexistenceSyncRequested = regOrSyncRes.ok;
   }
   if (!isCoexistence && !registrationSucceeded && updatedSnapshot.activationStatus !== 'active') {
     updatedSnapshot = {
@@ -311,18 +332,24 @@ async function finalizeActivatedWhatsAppConnection(params: {
     }
   }
 
-  const identitySync = await syncTenantWhatsAppIdentity({
+  // Run heavy Chatbot KB & Google Business Profile sync in the background so Meta OAuth
+  // returns immediately after saving the tenant's WhatsApp credentials in DB.
+  void syncTenantWhatsAppIdentity({
     tenantId,
     phone: displayPhoneNumber,
     syncChatbot: true,
     syncGoogleBusiness: Boolean(displayPhoneNumber && activationStatus === 'active'),
-  }).catch(() => null);
+  }).catch((err) => {
+    console.warn('[whatsapp/embedded-signup] Background identity sync notice:', err);
+  });
 
+  const cleanPhone = (displayPhoneNumber || '').trim();
+  const digitsOnly = cleanPhone.replace(/\D/g, '');
   return {
     success: true,
     wabaId: resolvedWabaId,
     phoneNumberId: resolvedPhoneId,
-    displayPhoneNumber: displayPhoneNumber || identitySync?.phone || '',
+    displayPhoneNumber: cleanPhone,
     verifiedName: verifiedName || '',
     messagingLimitTier: messagingLimitTier || '',
     activationStatus,
@@ -334,9 +361,9 @@ async function finalizeActivatedWhatsAppConnection(params: {
     coexistenceSyncRequested,
     webhookSubscribed,
     webhookError,
-    chatbotEnsured: Boolean(identitySync?.chatbotEnsured),
-    googleMapsSynced: Boolean(identitySync?.syncedToGoogle),
-    whatsappUrl: identitySync?.whatsappUrl || '',
+    chatbotEnsured: true,
+    googleMapsSynced: false,
+    whatsappUrl: digitsOnly ? `https://wa.me/${digitsOnly}` : '',
   };
 }
 
@@ -568,12 +595,12 @@ export async function POST(request: NextRequest) {
                 ?.catch?.(() => {});
             }
 
-            const identitySync = await syncTenantWhatsAppIdentity({
+            void syncTenantWhatsAppIdentity({
               tenantId: authUser.tenantId,
               phone: liveSnap.displayPhoneNumber,
               syncChatbot: true,
               syncGoogleBusiness: true,
-            }).catch(() => null);
+            }).catch(() => {});
 
             return NextResponse.json({
               success: true,
@@ -587,8 +614,8 @@ export async function POST(request: NextRequest) {
               pendingActivation: false,
               coexistenceMode: isCoexistence,
               webhookSubscribed: subRes.subscribed,
-              chatbotEnsured: Boolean(identitySync?.chatbotEnsured),
-              googleMapsSynced: Boolean(identitySync?.syncedToGoogle),
+              chatbotEnsured: true,
+              googleMapsSynced: false,
             });
           }
         } catch {
@@ -669,6 +696,7 @@ export async function POST(request: NextRequest) {
         redirect_uri: validatedRedirectUri || '',
         code,
       }),
+      signal: metaTimeoutSignal(8000),
     });
 
     if (!tokenRes.ok) {
@@ -702,10 +730,11 @@ export async function POST(request: NextRequest) {
         client_secret: appSecret,
         fb_exchange_token: shortLivedToken,
       }),
-    });
+      signal: metaTimeoutSignal(6000),
+    }).catch(() => null);
 
     let longLivedToken = shortLivedToken;
-    if (longLivedRes.ok) {
+    if (longLivedRes?.ok) {
       const longLivedData = await longLivedRes.json();
       longLivedToken = longLivedData.access_token || shortLivedToken;
     }
@@ -718,8 +747,9 @@ export async function POST(request: NextRequest) {
     if (!wabaId) {
       const wabaRes = await fetch(`${META_GRAPH_API}/debug_token?input_token=${longLivedToken}`, {
         headers: { Authorization: `Bearer ${appId}|${appSecret}` },
-      });
-      if (wabaRes.ok) {
+        signal: metaTimeoutSignal(6000),
+      }).catch(() => null);
+      if (wabaRes?.ok) {
         const debugData = await wabaRes.json();
         const scopesList: any[] = Array.isArray(debugData.data?.granular_scopes)
           ? debugData.data.granular_scopes

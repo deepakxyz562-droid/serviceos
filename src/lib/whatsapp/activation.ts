@@ -1,4 +1,11 @@
 const DEFAULT_GRAPH_API = 'https://graph.facebook.com/v22.0';
+const META_FETCH_TIMEOUT_MS = 6000;
+
+function timeoutSignal(ms = META_FETCH_TIMEOUT_MS): AbortSignal | undefined {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
 
 const ALLOWED_REDIRECT_HOSTS = new Set([
   'bgos.site',
@@ -300,9 +307,11 @@ export async function fetchMetaAccountActivationSnapshot(params: {
       const [wabaRes, phoneRes] = await Promise.all([
         fetch(
           `${apiBase}/${wabaId}?fields=id,account_review_status&access_token=${encodeURIComponent(params.accessToken)}`,
+          { signal: timeoutSignal() },
         ).catch(() => null),
         fetch(
           `${apiBase}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,name_status,code_verification_status,quality_rating,messaging_limit_tier,status&access_token=${encodeURIComponent(params.accessToken)}`,
+          { signal: timeoutSignal() },
         ).catch(() => null),
       ]);
 
@@ -334,6 +343,7 @@ export async function fetchMetaAccountActivationSnapshot(params: {
     try {
       const singleRes = await fetch(
         `${apiBase}/${phoneNumberId}?fields=id,display_phone_number,verified_name,name_status,code_verification_status,quality_rating,messaging_limit_tier,status&access_token=${encodeURIComponent(params.accessToken)}`,
+        { signal: timeoutSignal() },
       ).catch(() => null);
       if (singleRes?.ok) {
         const matched = await singleRes.json().catch(() => ({}));
@@ -420,9 +430,11 @@ export async function fetchMetaWabaPhoneCandidates(params: {
         const [wabaRes, phoneRes] = await Promise.all([
           fetch(
             `${apiBase}/${wabaId}?fields=id,name,account_review_status&access_token=${encodeURIComponent(params.accessToken)}`,
+            { signal: timeoutSignal() },
           ).catch(() => null),
           fetch(
             `${apiBase}/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,name_status,code_verification_status,quality_rating,messaging_limit_tier,status&access_token=${encodeURIComponent(params.accessToken)}`,
+            { signal: timeoutSignal() },
           ).catch(() => null),
         ]);
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -27,6 +27,7 @@ import {
   Loader2,
   FileText,
   Copy,
+  Unlink,
 } from 'lucide-react';
 import { FormAgentData } from '@/features/forms/types/agent-types';
 import { toast } from 'sonner';
@@ -398,6 +399,64 @@ export function WhatsAppConnectModal({
   const [wabaId, setWabaId] = useState('');
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
+  const [statusLoading, setStatusLoading] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [waState, setWaState] = useState<{
+    connected: boolean;
+    pending: boolean;
+    displayPhoneNumber: string | null;
+    verifiedName: string | null;
+  }>({ connected: false, pending: false, displayPhoneNumber: null, verifiedName: null });
+
+  const loadWaStatus = useCallback(async () => {
+    setStatusLoading(true);
+    try {
+      const res = await fetch('/api/whatsapp/config?lite=1', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => null);
+      if (!json) return;
+      const isLive = Boolean(json.isConfigured && json.source === 'tenant-own');
+      const isPending = Boolean(!isLive && (json.pendingActivation || json.mode === 'pending_activation'));
+      setWaState({
+        connected: isLive,
+        pending: isPending,
+        displayPhoneNumber: json.displayPhoneNumber || null,
+        verifiedName: json.verifiedName || null,
+      });
+    } catch {
+      // non-fatal
+    } finally {
+      setStatusLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setConnectError(null);
+      void loadWaStatus();
+    }
+  }, [open, loadWaStatus]);
+
+  const handleDisconnect = async () => {
+    setDisconnecting(true);
+    try {
+      const res = await fetch('/api/whatsapp/config?scope=all', {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error('Disconnect failed');
+      toast.success('Business number disconnected.');
+      setWaState({ connected: false, pending: false, displayPhoneNumber: null, verifiedName: null });
+      onConnected?.();
+    } catch {
+      toast.error('Could not disconnect number. Please try again.');
+    } finally {
+      setDisconnecting(false);
+    }
+  };
 
   // Manual mode: POST the collected tokens to the backend which creates a
   // tenant-owned CommunicationProvider row (isPlatform: false). This is the
@@ -455,83 +514,123 @@ export function WhatsAppConnectModal({
         </DialogHeader>
 
         <div className="space-y-4 pt-3">
-          {/* Hero Banner */}
-          <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 space-y-1.5">
-            <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-              Bring WhatsApp chats into your inbox
-            </span>
-            <p className="text-[11px] text-emerald-700 dark:text-emerald-400 leading-relaxed">
-              Connect your Meta WhatsApp Business Account (WABA). {agent.name} will automatically respond to customer inquiries, book appointments, and capture leads.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setMode('embedded')}
-              className={cn(
-                'flex-1 py-1 rounded-md transition-all text-center',
-                mode === 'embedded' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs' : 'text-slate-500'
-              )}
-            >
-              1-Click Meta Login
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('manual')}
-              className={cn(
-                'flex-1 py-1 rounded-md transition-all text-center',
-                mode === 'manual' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs' : 'text-slate-500'
-              )}
-            >
-              Manual API Tokens
-            </button>
-          </div>
-
-          {mode === 'embedded' ? (
-            <div className="space-y-3 pt-2">
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                Click below to connect via Meta in ~60 seconds. Inside Meta, choose <strong>Use a virtual number</strong> for instant AI setup or select a number not already tied to another portfolio.
-              </p>
-              {connectError ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900 space-y-1">
-                  <p className="font-semibold">{connectError}</p>
-                  <p className="text-amber-800">
-                    If Meta shows <strong>#3441067</strong> (&ldquo;portfolio you don&apos;t manage&rdquo;), disconnect that number from any other provider (e.g. Jotform) first, use Meta&apos;s free Virtual Number, or click <strong>Link Existing Meta WABA</strong> below.
-                  </p>
-                </div>
-              ) : null}
-              <div className="space-y-2">
-                <WhatsAppEmbeddedSignupButton
-                  label="Connect with Meta"
-                  mode="cloud_api"
-                  className="w-full h-10 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md gap-2"
-                  onSuccess={() => {
-                    setConnectError(null);
-                    onConnected?.();
-                    onOpenChange(false);
-                  }}
-                  onError={(msg) => setConnectError(msg)}
-                />
-                <WhatsAppEmbeddedSignupButton
-                  label="Link Existing Meta WABA (1-Tap)"
-                  mode="cloud_api"
-                  preferRedirectFlow={true}
-                  redirectFlowVariant="oauth"
-                  oauthNextPath="/app?product=bgos&view=settings&tab=integrations"
-                  className="w-full h-9 text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-50"
-                  onSuccess={() => {
-                    setConnectError(null);
-                    onConnected?.();
-                    onOpenChange(false);
-                  }}
-                  onError={(msg) => setConnectError(msg)}
-                />
-              </div>
-              <p className="text-[10px] text-slate-400 leading-relaxed">
-                Already connected in BGOS? Visit Settings → Integrations → WhatsApp Agent to copy your share link or Disconnect Business Number.
-              </p>
+          {statusLoading ? (
+            <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
+              <Loader2 className="size-4 animate-spin text-emerald-600" />
+              Checking WhatsApp status…
             </div>
+          ) : waState.connected || waState.pending ? (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    {waState.connected ? 'Connected Business Number' : 'Pending Business Number'}
+                  </span>
+                  <Badge
+                    className={
+                      waState.connected
+                        ? 'bg-emerald-100 text-emerald-700 border-emerald-200 text-[10px]'
+                        : 'bg-amber-100 text-amber-800 border-amber-200 text-[10px]'
+                    }
+                  >
+                    {waState.connected ? 'Live' : 'Pending'}
+                  </Badge>
+                </div>
+                <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2.5">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    {waState.displayPhoneNumber || 'Connected WhatsApp Number'}
+                  </p>
+                  {waState.verifiedName ? (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{waState.verifiedName}</p>
+                  ) : null}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {waState.connected
+                    ? `${agent.name} replies automatically on this number.`
+                    : 'This setup is incomplete. Disconnect to connect a different number.'}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={disconnecting}
+                onClick={handleDisconnect}
+                className="w-full h-9 text-xs font-semibold border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 gap-1.5"
+              >
+                {disconnecting ? <Loader2 className="size-3.5 animate-spin" /> : <Unlink className="size-3.5" />}
+                {disconnecting ? 'Disconnecting…' : 'Disconnect Business Number'}
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setMode('embedded')}
+                  className={cn(
+                    'flex-1 py-1 rounded-md transition-all text-center',
+                    mode === 'embedded' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs' : 'text-slate-500'
+                  )}
+                >
+                  1-Click Meta Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('manual')}
+                  className={cn(
+                    'flex-1 py-1 rounded-md transition-all text-center',
+                    mode === 'manual' ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs' : 'text-slate-500'
+                  )}
+                >
+                  Manual API Tokens
+                </button>
+              </div>
+
+              {mode === 'embedded' ? (
+                <div className="space-y-3 pt-1">
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    Connect your WhatsApp Business number via Meta so {agent.name} can reply automatically 24/7.
+                  </p>
+                  {connectError ? (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900 space-y-1">
+                      <p className="font-semibold">{connectError}</p>
+                      {/(3441067|3441072|portfolio|business app)/i.test(connectError) ? (
+                        <p className="text-amber-800">
+                          Disconnect the number from any previous provider first, pick Meta&apos;s free Virtual Number, or click Link Existing Meta WABA below.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="space-y-2">
+                    <WhatsAppEmbeddedSignupButton
+                      label="Connect with Meta"
+                      mode="cloud_api"
+                      className="w-full h-10 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md gap-2"
+                      onSuccess={() => {
+                        setConnectError(null);
+                        void loadWaStatus();
+                        onConnected?.();
+                        onOpenChange(false);
+                      }}
+                      onError={(msg) => setConnectError(msg)}
+                    />
+                    <WhatsAppEmbeddedSignupButton
+                      label="Link Existing Meta WABA (1-Tap)"
+                      mode="cloud_api"
+                      preferRedirectFlow={true}
+                      redirectFlowVariant="oauth"
+                      oauthNextPath="/app?product=bgos&view=settings&tab=integrations"
+                      className="w-full h-9 text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-50"
+                      onSuccess={() => {
+                        setConnectError(null);
+                        void loadWaStatus();
+                        onConnected?.();
+                        onOpenChange(false);
+                      }}
+                      onError={(msg) => setConnectError(msg)}
+                    />
+                  </div>
+                </div>
           ) : (
             <div className="space-y-3 pt-1">
               <div className="space-y-1">
@@ -596,6 +695,8 @@ export function WhatsAppConnectModal({
                 {connecting ? <><Loader2 className="size-3.5 mr-1 animate-spin" /> Saving…</> : 'Save & Connect WhatsApp'}
               </Button>
             </div>
+              )}
+            </>
           )}
         </div>
       </DialogContent>

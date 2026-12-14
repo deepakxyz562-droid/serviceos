@@ -166,6 +166,7 @@ function WhatsAppConnectContent() {
   const [connectingInProgress, setConnectingInProgress] = useState(false);
   const [checkingActivation, setCheckingActivation] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [slowSubmitNotice, setSlowSubmitNotice] = useState(false);
   const [allowReconnectOverride, setAllowReconnectOverride] = useState(false);
   const [useOAuthExistingFlow, setUseOAuthExistingFlow] = useState(false);
   const [useSdkFallback, setUseSdkFallback] = useState(searchParams.get('sdk') === '1');
@@ -622,6 +623,15 @@ function WhatsAppConnectContent() {
     ticket,
   ]);
 
+  useEffect(() => {
+    if (!submittingCode && !connectingInProgress) {
+      setSlowSubmitNotice(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowSubmitNotice(true), 8000);
+    return () => clearTimeout(timer);
+  }, [connectingInProgress, submittingCode]);
+
   // Auto-poll Meta activation while waiting screen is open (only when Meta credentials/IDs exist)
   useEffect(() => {
     if (
@@ -708,7 +718,7 @@ function WhatsAppConnectContent() {
           <div>
             <h1 className="text-lg font-bold text-slate-900">Connect WhatsApp Business</h1>
             <p className="text-xs text-slate-500">
-              Official Meta Embedded Signup · 2-Minute OTP or QR Verification
+              Link your WhatsApp Business number with BGOS
             </p>
           </div>
         </div>
@@ -718,15 +728,32 @@ function WhatsAppConnectContent() {
             <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
             <p className="text-sm font-semibold text-slate-800">
               {submittingCode
-                ? 'Submitting & activating your WhatsApp account…'
+                ? 'Connecting WhatsApp…'
                 : connectingInProgress
                   ? 'Opening Meta Authorization…'
-                  : 'Verifying your BGOS session…'}
+                  : 'Verifying your session…'}
             </p>
-            {submittingCode ? (
-              <p className="text-xs text-slate-500 max-w-xs">
-                Please wait a moment while we link your number with Meta. Do not tap back or resubmit.
-              </p>
+            {slowSubmitNotice ? (
+              <div className="pt-2 flex flex-col items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubmittingCode(false);
+                    setConnectingInProgress(false);
+                    setAllowReconnectOverride(true);
+                  }}
+                  className="text-xs font-semibold text-slate-600 underline hover:text-slate-900"
+                >
+                  Cancel &amp; Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDisconnectNumber()}
+                  className="text-xs font-semibold text-rose-600 underline hover:text-rose-700"
+                >
+                  Disconnect Saved Number
+                </button>
+              </div>
             ) : null}
           </div>
         ) : authState !== 'authenticated' ? (
@@ -1029,12 +1056,10 @@ function WhatsAppConnectContent() {
             {errorMsg ? (
               <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700 space-y-1.5">
                 <p>{errorMsg}</p>
-                {/(personal|messenger|ineligible|coexist|register|linked|app|3441072|3441107|cancelled)/i.test(errorMsg) ? (
-                  <div className="text-[11px] text-red-800 space-y-1">
-                    <p>
-                      <strong>Meta #3441072 / Business App notice:</strong> If Meta says your number is already on the WhatsApp Business app, tap <strong>Use a virtual number</strong> inside Meta for instant free setup, use a spare SIM not on WhatsApp, or switch to <strong>Link Existing Meta WABA</strong> below.
-                    </p>
-                  </div>
+                {/(3441067|3441072|3441107|portfolio|business app)/i.test(errorMsg) ? (
+                  <p className="text-[11px] text-red-800">
+                    That number is already linked elsewhere — disconnect it there first, pick Meta&apos;s free Virtual Number, or click Link Existing Meta WABA below.
+                  </p>
                 ) : null}
               </div>
             ) : null}
@@ -1042,11 +1067,11 @@ function WhatsAppConnectContent() {
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11.5px] text-slate-600 leading-relaxed">
               {useOAuthExistingFlow || (preferRedirectFlow && !useSdkFallback && redirectFlowVariant === 'oauth') ? (
                 <>
-                  <strong className="text-slate-800">Link Already-Connected Meta WABA:</strong> Pick the existing WhatsApp Business Account &amp; number inside Meta — works immediately without re-registering your phone.
+                  <strong className="text-slate-800">Link Existing Meta WABA:</strong> Select your approved WhatsApp Business account in Meta to connect right away.
                 </>
               ) : (
                 <>
-                  <strong className="text-slate-800">Fastest 60-Second Tip:</strong> In Meta, pick a spare number or tap <strong>Use a virtual number</strong> (free from Meta) for instant AI chat. Numbers active on the mobile WhatsApp Business App trigger Meta <code>#3441072</code> unless linked via existing WABA.
+                  <strong className="text-slate-800">Quick Setup:</strong> Choose a free Meta Virtual Number or any unlinked Business number inside Meta.
                 </>
               )}
             </div>
