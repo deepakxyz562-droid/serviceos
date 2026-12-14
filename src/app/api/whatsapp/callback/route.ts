@@ -162,6 +162,10 @@ export async function POST(request: NextRequest) {
           console.log('[WhatsApp Callback] smb_app_state_sync received');
         }
 
+        if (change.field === 'messaging_handovers' && value) {
+          await handleMessagingHandoverEvent(value);
+        }
+
         if (
           (change.field === 'account_update' ||
             change.field === 'account_review_update' ||
@@ -188,6 +192,44 @@ export async function POST(request: NextRequest) {
     console.error('WhatsApp webhook callback error:', message);
     // Still return 200 to prevent WhatsApp from retrying
     return NextResponse.json({ success: true, warning: message });
+  }
+}
+
+async function handleMessagingHandoverEvent(value: Record<string, unknown>) {
+  try {
+    const phoneNumberId = String(
+      (value.metadata as { phone_number_id?: string } | undefined)?.phone_number_id || '',
+    ).trim();
+    const controlPassed = value.control_passed as
+      | { metadata?: string; over?: { phone_number?: string } }
+      | undefined;
+    const controlTaken = value.control_taken as
+      | { metadata?: string; over?: { phone_number?: string } }
+      | undefined;
+    console.log(
+      '[WhatsApp Callback] messaging_handovers event received:',
+      JSON.stringify({ phoneNumberId, hasPassed: Boolean(controlPassed), hasTaken: Boolean(controlTaken) }),
+    );
+    if (!phoneNumberId) return;
+    const tenantId = await resolveTenantIdByPhoneNumberId(phoneNumberId, false);
+    if (!tenantId) return;
+    const customerPhone = controlPassed?.over?.phone_number || controlTaken?.over?.phone_number || '';
+    if (customerPhone) {
+      await db.timelineEvent
+        .create({
+          data: {
+            tenantId,
+            customerId: customerPhone,
+            eventType: 'whatsapp_handover',
+            title: controlPassed ? 'WhatsApp thread control passed' : 'WhatsApp thread control updated',
+            description: JSON.stringify(value).slice(0, 300),
+            actorType: 'system',
+          },
+        })
+        .catch(() => {});
+    }
+  } catch (err) {
+    console.warn('[WhatsApp Callback] messaging_handovers notice:', err);
   }
 }
 

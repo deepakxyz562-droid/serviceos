@@ -447,11 +447,31 @@ export async function POST(request: NextRequest) {
       accessToken: config.accessToken,
     });
 
+    const latestFailedOutbound = await db.inboxMessage
+      .findFirst({
+        where: { tenantId, channel: 'whatsapp', direction: 'outbound', status: 'failed' },
+        orderBy: { createdAt: 'desc' },
+        select: { metadataJson: true },
+      })
+      .catch(() => null);
+    let routingBlocked131070 = false;
+    if (latestFailedOutbound?.metadataJson) {
+      try {
+        const parsedMeta =
+          typeof latestFailedOutbound.metadataJson === 'string'
+            ? JSON.parse(latestFailedOutbound.metadataJson)
+            : latestFailedOutbound.metadataJson;
+        const deliveryError = String((parsedMeta as Record<string, unknown>)?.deliveryError || '');
+        routingBlocked131070 = deliveryError.includes('131070') || /thread owner/i.test(deliveryError);
+      } catch {}
+    }
+
     return NextResponse.json({
       success: true,
       registered: regRes.ok,
       webhookSubscribed: subRes.subscribed,
       webhookError: subRes.error,
+      routingBlocked131070,
       metaHealth,
     });
   } catch (err) {

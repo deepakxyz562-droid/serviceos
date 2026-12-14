@@ -240,7 +240,13 @@ export function WhatsAppAgentPanel({
       if (!res.ok || !json?.success) {
         throw new Error(json?.error || 'Could not re-verify WhatsApp number');
       }
-      toast.success('WhatsApp registration & webhooks verified with Meta!');
+      if (json.routingBlocked131070) {
+        toast.warning(
+          'Meta Conversation Routing (#131070): another app holds Primary Receiver for this number. Set FieserOS as Primary Receiver in Meta Business Suite.',
+        );
+      } else {
+        toast.success('WhatsApp registration & webhooks verified with Meta!');
+      }
       await loadSummary(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Meta verification failed.');

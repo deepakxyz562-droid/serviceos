@@ -48,6 +48,9 @@ const {
     customer: {
       findFirst: vi.fn().mockResolvedValue(null),
     },
+    timelineEvent: {
+      create: vi.fn().mockResolvedValue({}),
+    },
   },
   mockGetAuthUser: vi.fn(),
   mockCallAI: vi.fn(),
@@ -794,6 +797,118 @@ describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
     expect(panelSrc).toContain('Successfully Connected');
     expect(panelSrc).not.toContain('Meta WABA Block');
     expect(panelSrc).not.toContain('Meta Action Needed');
+  });
+
+  it('surfaces #131070 Conversation Routing ownership errors clearly and records messaging_handovers webhooks', async () => {
+    const prevEnv = { ...process.env };
+    process.env.WHATSAPP_APP_SECRET = 'cb_secret_handover';
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 131070,
+            message: '(#131070) Message failed to send because another app is controlling this thread now',
+          },
+        }),
+        { status: 400 },
+      );
+    });
+
+    try {
+      // 1. Real whatsapp-send surfaces actionable Primary Receiver guidance on #131070
+      const realSend = await vi.importActual<typeof import('@/lib/whatsapp-send')>('@/lib/whatsapp-send');
+      mockDb.communicationProvider.findFirst.mockResolvedValue({
+        id: 'prov_send_131070',
+        tenantId: 'ten_1',
+        name: 'WA Cloud',
+        type: 'whatsapp',
+        status: 'active',
+        sendingEnabled: true,
+        isPlatform: false,
+        configJson: JSON.stringify({
+          accessToken: 'EAA_131070',
+          phoneNumberId: 'pn_131070',
+        }),
+        credential: null,
+      });
+
+      const sendRes = await realSend.sendWhatsAppMessage({
+        tenantId: 'ten_1',
+        to: '+14155550100',
+        message: 'Hello',
+      });
+      expect(sendRes.success).toBe(false);
+      expect(sendRes.error).toContain('#131070');
+      expect(sendRes.error).toContain('Primary Receiver');
+
+      // 2. messaging_handovers webhook records handover event
+      mockDb.communicationProvider.findMany.mockResolvedValueOnce([
+        {
+          id: 'prov_1',
+          tenantId: 'ten_1',
+          status: 'active',
+          sendingEnabled: true,
+          configJson: JSON.stringify({ phoneNumberId: 'pn_131070' }),
+        },
+      ]);
+      const handoverBody = JSON.stringify({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            id: 'waba_1',
+            changes: [
+              {
+                field: 'messaging_handovers',
+                value: {
+                  metadata: { phone_number_id: 'pn_131070' },
+                  control_passed: { over: { phone_number: '15551234567' }, metadata: 'handover' },
+                },
+              },
+            ],
+          },
+        ],
+      });
+      const handoverSig =
+        'sha256=' + crypto.createHmac('sha256', 'cb_secret_handover').update(handoverBody).digest('hex');
+
+      const handoverRes = await postWhatsappCallback(
+        new Request('https://bgos.site/api/whatsapp/callback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-hub-signature-256': handoverSig },
+          body: handoverBody,
+        }) as any,
+      );
+      expect(handoverRes.status).toBe(200);
+      expect(mockDb.timelineEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            tenantId: 'ten_1',
+            eventType: 'whatsapp_handover',
+          }),
+        }),
+      );
+
+      // 3. POST /api/whatsapp/agent-summary reports routingBlocked131070 from failed outbound history
+      mockDb.inboxMessage.findFirst.mockResolvedValueOnce({
+        metadataJson: JSON.stringify({
+          deliveryError: 'Another app owns WhatsApp Conversation Routing (#131070)',
+        }),
+      });
+      const verifyRes = await postAgentSummary(
+        new Request('https://bgos.site/api/whatsapp/agent-summary', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'verify_register' }),
+        }) as any,
+      );
+      const verifyJson = await verifyRes.json();
+      expect(verifyRes.status).toBe(200);
+      expect(verifyJson.routingBlocked131070).toBe(true);
+    } finally {
+      fetchSpy.mockRestore();
+      process.env = prevEnv;
+    }
   });
 
   it('launches WhatsApp Embedded Signup via /api/whatsapp/mobile-launch with flow=embedded fallback from BGOS Mobile', () => {

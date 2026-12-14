@@ -560,14 +560,16 @@ export async function sendWhatsAppMessage(options: SendWhatsAppOptions): Promise
       body: JSON.stringify(payload),
     })
 
-    const responseData = await response.json()
+    const responseData = await response.json().catch(() => ({}))
 
     if (!response.ok) {
       const errorCode = responseData?.error?.code
       let errorMessage = responseData?.error?.message || `WhatsApp API error: ${response.status}`
       const errorDetails = JSON.stringify(responseData?.error || {})
 
-      if (errorCode === 131030) {
+      if (errorCode === 131070) {
+        errorMessage = `Another app owns WhatsApp Conversation Routing for this number (#131070). Set FieserOS as Primary Receiver in Meta Business Manager → WhatsApp Accounts → Conversation Routing.`
+      } else if (errorCode === 131030) {
         errorMessage = `Recipient "${recipientPhone}" not in allowed list. Add as test contact in Meta Business Suite, or use a template message.`
       } else if (errorCode === 131047) {
         errorMessage = `Outside 24-hour customer care window for "${recipientPhone}". An approved Meta template is required.`
