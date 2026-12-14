@@ -249,8 +249,8 @@ export default function ToolsScreen() {
           <Text style={ui.heading}>Online Presence &amp; AI</Text>
         </View>
         <MenuRow
-          title="Manage Google Profile"
-          detail="GBP info, services, hours & Brand Brain"
+          title="Business Profile"
+          detail="Google profile, services, hours & Brand"
           icon="storefront"
           onPress={() => router.push('/manage-profile')}
         />

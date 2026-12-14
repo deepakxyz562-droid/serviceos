@@ -14,7 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { Screen, Card, Action, Badge, BottomSheetModal, colors, ui } from '../src/components/ui';
@@ -27,6 +27,7 @@ import { MediaMetadataSheet } from '../src/components/gbp/media-metadata-sheet';
 import { MediaPreviewModal, isVideoMediaAsset } from '../src/components/gbp/media-preview-modal';
 import { PendingUpdateBanner } from '../src/components/gbp/pending-update-banner';
 import { ProfileProtectionCard } from '../src/components/gbp/profile-protection-card';
+import { BrandSettingsPanel } from '../src/components/profile/brand-settings-panel';
 import { BookingLinkModal } from '../src/components/gbp/booking-link-modal';
 import { WhatsAppNumberField } from '../src/components/whatsapp-number-field';
 import { resolvePhotoUrl } from '../src/lib/constants';
@@ -193,6 +194,16 @@ export default function ManageGoogleProfileScreen() {
   // Support BGOS Branding Toggle
   const [supportBranding, setSupportBranding] = useState<boolean>(true);
   const [updatingBranding, setUpdatingBranding] = useState(false);
+
+  // Top-level Segmented Tab: Google Profile vs Brand Settings
+  const { tab: paramTab } = useLocalSearchParams<{ tab?: string }>();
+  const [topTab, setTopTab] = useState<'profile' | 'brand'>(
+    paramTab === 'brand' ? 'brand' : 'profile',
+  );
+  useEffect(() => {
+    if (paramTab === 'brand') setTopTab('brand');
+    else if (paramTab === 'profile') setTopTab('profile');
+  }, [paramTab]);
 
   // 6-Tab Business Information Hub State
   const [infoTab, setInfoTab] = useState<'about' | 'services' | 'contact' | 'location' | 'hours' | 'more'>('about');
@@ -774,8 +785,8 @@ export default function ManageGoogleProfileScreen() {
 
   return (
     <Screen
-      title="Manage Google Profile"
-      subtitle={`${phone.replace(/\s+/g, '')} • Google Verified • v2.86`}
+      title="Business Profile"
+      subtitle={`${phone.replace(/\s+/g, '')} • Google Profile & Brand`}
       showBack
       onBack={() => router.back()}
       onRefresh={() => {
@@ -784,10 +795,42 @@ export default function ManageGoogleProfileScreen() {
         photosRes.refresh();
       }}
     >
+      {/* ── Top-Level Segmented Bar: Profile | Brand ── */}
+      <View style={styles.topTabTrack}>
+        {(
+          [
+            { key: 'profile', label: 'Profile', icon: 'storefront' },
+            { key: 'brand', label: 'Brand', icon: 'palette' },
+          ] as const
+        ).map((item) => {
+          const active = topTab === item.key;
+          return (
+            <Pressable
+              key={item.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => setTopTab(item.key)}
+              style={[styles.topTabPill, active && styles.topTabPillActive]}
+            >
+              <MaterialIcons
+                name={item.icon}
+                size={16}
+                color={active ? colors.brand : '#64748B'}
+              />
+              <Text style={[styles.topTabLabel, active && styles.topTabLabelActive]}>
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       <ScrollView
         contentContainerStyle={{ paddingBottom: 40, gap: 16 }}
         showsVerticalScrollIndicator={false}
       >
+        {topTab === 'profile' ? (
+          <>
         <PendingUpdateBanner
           pending={place?.pendingGoogleUpdate}
           onRefresh={async () => {
@@ -873,45 +916,6 @@ export default function ManageGoogleProfileScreen() {
         </Card>
 
         <ProfileProtectionCard onChanged={() => void placeRes.refresh()} />
-
-        {/* ── Brand Brain & AI Tone (Consolidated inside Manage Profile) ── */}
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/preferences')}
-          style={({ pressed }) => ({
-            backgroundColor: pressed ? '#F8FAFC' : '#FFFFFF',
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: '#E2E8F0',
-            paddingHorizontal: 14,
-            paddingVertical: 12,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-          })}
-        >
-          <View
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 10,
-              backgroundColor: '#F3E8FF',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <MaterialIcons name="psychology" size={20} color="#9333EA" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A' }}>
-              Brand Brain &amp; AI Tone
-            </Text>
-            <Text style={{ fontSize: 11.5, color: '#64748B' }}>
-              Products, business story, brand colors &amp; AI reply voice
-            </Text>
-          </View>
-          <MaterialIcons name="chevron-right" size={20} color="#94A3B8" />
-        </Pressable>
 
         {/* ── 2. Business Information 6-Tab Segmented Hub ── */}
         <View style={{ gap: 10 }}>
@@ -1930,6 +1934,10 @@ export default function ManageGoogleProfileScreen() {
             </View>
           </Card>
         </View>
+          </>
+        ) : (
+          <BrandSettingsPanel onSaved={() => void placeRes.refresh()} />
+        )}
       </ScrollView>
 
       {/* ── Modal: AI Rewrite Description ───────────────────── */}
@@ -2940,5 +2948,36 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#EEF2F6',
+  },
+  topTabTrack: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 4,
+    gap: 4,
+    marginBottom: 12,
+  },
+  topTabPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: 9,
+  },
+  topTabPillActive: {
+    backgroundColor: '#E8F8EF',
+  },
+  topTabLabel: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  topTabLabelActive: {
+    color: colors.brand,
+    fontWeight: '800',
   },
 });

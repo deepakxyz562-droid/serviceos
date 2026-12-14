@@ -1071,9 +1071,9 @@ export default function SelectProfileScreen() {
             </Text>
           </View>
 
-          {/* Quick Access to Brand Brain */}
+          {/* Quick Access to Business Profile & Brand */}
           <Pressable
-            onPress={() => router.push('/preferences')}
+            onPress={() => router.push('/manage-profile?tab=brand')}
             style={{
               marginTop: 6,
               backgroundColor: '#F8FAFC',
@@ -1090,7 +1090,7 @@ export default function SelectProfileScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <MaterialIcons name="tune" size={18} color={colors.brand} />
               <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.ink }}>
-                Edit Brand Brain & Preferences
+                Edit Business Profile &amp; Brand
               </Text>
             </View>
             <MaterialIcons name="chevron-right" size={18} color={colors.muted} />

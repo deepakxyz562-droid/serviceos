@@ -219,8 +219,8 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
               />
               <DrawerItem
                 icon="storefront"
-                title="Manage Profile"
-                subtitle="GBP info, hours, photos & Brand Brain"
+                title="Business Profile"
+                subtitle="Google profile, hours, photos & Brand"
                 onPress={() => navigate('/manage-profile')}
               />
               <DrawerItem
