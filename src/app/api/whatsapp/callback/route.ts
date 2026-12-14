@@ -16,7 +16,10 @@ import {
 } from '@/lib/scheduling/chat-booking-helper';
 import { checkAvailability } from '@/lib/scheduling/ai-tools';
 import { getLocalDateParts, resolveTenantLocale } from '@/lib/locale-timezone';
-import { resolveTenantIdByPhoneNumberId } from '@/lib/whatsapp/webhook-routing';
+import {
+  resolveTenantIdByPhoneNumberId,
+  subscribeWabaToAppWebhooks,
+} from '@/lib/whatsapp/webhook-routing';
 import { ensureAndSyncBusinessChatbot } from '@/lib/bgos-business-chatbot';
 import { getBgosPublicBusinessProfileUncached } from '@/lib/bgos-public-business';
 import { notifyNewConversationByEmail } from '@/lib/emails/bgos/conversation-alert';
@@ -237,6 +240,27 @@ async function handleAccountLifecycleUpdate(
         ...(shouldActivate ? { status: 'active', sendingEnabled: true } : {}),
       },
     });
+
+    // Re-claim Cloud API routing (/register + /subscribed_apps) when Meta notifies
+    // of account updates or partner disconnections so webhooks & replies keep flowing.
+    if (cfg.accessToken && cfg.phoneNumberId && !cfg.coexistenceMode) {
+      await Promise.all([
+        fetch(`https://graph.facebook.com/v22.0/${encodeURIComponent(String(cfg.phoneNumberId))}/register`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${String(cfg.accessToken)}`,
+          },
+          body: JSON.stringify({ messaging_product: 'whatsapp', pin: '000000' }),
+          signal: AbortSignal.timeout(5000),
+        }).catch(() => null),
+        subscribeWabaToAppWebhooks({
+          wabaId: String(cfg.wabaId || wabaEntryId),
+          accessToken: String(cfg.accessToken),
+          apiBase: 'https://graph.facebook.com/v22.0',
+        }).catch(() => null),
+      ]);
+    }
   } catch (err) {
     console.warn('[WhatsApp Callback] account lifecycle update notice:', err);
   }
@@ -378,10 +402,10 @@ async function handleIncomingMessage(
           return;
         }
         await handlePlainTextInbound(message, value);
+      } else if (messageType && !['reaction', 'system', 'unsupported'].includes(messageType)) {
+        await handlePlainTextInbound(message, value);
       } else {
-        // Other non-text, non-interactive types (image, audio, location,
-        // document, etc.) — log and ignore. Auto-reply only fires on text.
-        console.log('[WhatsApp Callback] Non-text non-interactive message received, ignoring');
+        console.log(`[WhatsApp Callback] Ignoring ${messageType || 'unknown'} webhook item`);
       }
       return;
     }
@@ -833,6 +857,35 @@ async function handleCoexistenceHistorySync(value?: Record<string, unknown>) {
   }
 }
 
+function extractInboundMessageText(message: Record<string, unknown>): {
+  textBody: string;
+  messageType: string;
+} {
+  const messageType = String((message as { type?: string }).type || 'text').toLowerCase();
+  const rawText = ((message as { text?: { body?: string } }).text?.body || '').toString().trim();
+  if (rawText) return { textBody: rawText, messageType };
+
+  const mediaObj = (message[messageType] || {}) as { caption?: string; filename?: string };
+  const caption = typeof mediaObj?.caption === 'string' ? mediaObj.caption.trim() : '';
+  if (caption) return { textBody: caption, messageType };
+
+  const fallbackMap: Record<string, string> = {
+    image: '[Customer sent an image on WhatsApp]',
+    audio: '[Customer sent a voice message on WhatsApp]',
+    video: '[Customer sent a video on WhatsApp]',
+    document: mediaObj?.filename
+      ? `[Customer sent document: ${mediaObj.filename}]`
+      : '[Customer sent a document on WhatsApp]',
+    sticker: '[Customer sent a sticker on WhatsApp]',
+    location: '[Customer shared a location on WhatsApp]',
+    contacts: '[Customer shared a contact card on WhatsApp]',
+  };
+  return {
+    textBody: fallbackMap[messageType] || '',
+    messageType,
+  };
+}
+
 async function handlePlainTextInbound(
   message: Record<string, unknown>,
   value?: Record<string, unknown>,
@@ -841,8 +894,7 @@ async function handlePlainTextInbound(
     const from = (message as { from?: string }).from || '';
     const messageId = (message as { id?: string }).id || '';
     const timestamp = (message as { timestamp?: string }).timestamp;
-    const textBody =
-      ((message as { text?: { body?: string } }).text?.body || '').toString();
+    const { textBody, messageType } = extractInboundMessageText(message);
     const waContacts = (value as { contacts?: Array<{ wa_id?: string; profile?: { name?: string } }> })?.contacts;
     const contactProfileName =
       waContacts?.find((c) => !c.wa_id || c.wa_id === from)?.profile?.name?.trim() || undefined;
@@ -975,7 +1027,7 @@ async function handlePlainTextInbound(
           senderId: from,
           senderName: contactProfileName || from,
           content: textBody,
-          messageType: 'text',
+          messageType,
           externalId: messageId || undefined,
           metadataJson: {
             whatsappMessageId: messageId,

@@ -674,6 +674,128 @@ describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
     }
   });
 
+  it('re-claims /register + /subscribed_apps on account_update webhook, handles media inbound, and keeps panel free of billing clutter', async () => {
+    const prevEnv = { ...process.env };
+    process.env.WHATSAPP_APP_SECRET = 'cb_secret_2';
+
+    const calledUrls: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      calledUrls.push(String(url));
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    });
+
+    try {
+      mockDb.communicationProvider.findFirst.mockResolvedValueOnce({
+        id: 'prov_lifecycle_1',
+        tenantId: 'ten_1',
+        type: 'whatsapp',
+        status: 'active',
+        sendingEnabled: true,
+        isPlatform: false,
+        configJson: JSON.stringify({
+          accessToken: 'EAA_LC_1',
+          phoneNumberId: 'pn_lc_1',
+          wabaId: 'waba_lc_1',
+          coexistenceMode: false,
+        }),
+      });
+
+      const lifecycleBody = JSON.stringify({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            id: 'waba_lc_1',
+            changes: [{ field: 'account_update', value: { event: 'VERIFIED_ACCOUNT' } }],
+          },
+        ],
+      });
+      const lifecycleSig =
+        'sha256=' + crypto.createHmac('sha256', 'cb_secret_2').update(lifecycleBody).digest('hex');
+
+      const lcRes = await postWhatsappCallback(
+        new Request('https://bgos.site/api/whatsapp/callback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-hub-signature-256': lifecycleSig },
+          body: lifecycleBody,
+        }) as any,
+      );
+      expect(lcRes.status).toBe(200);
+      expect(calledUrls.some((u) => u.includes('/pn_lc_1/register'))).toBe(true);
+      expect(calledUrls.some((u) => u.includes('/waba_lc_1/subscribed_apps'))).toBe(true);
+
+      // Inbound image message with no text body is captured rather than ignored
+      mockDb.communicationProvider.findMany.mockResolvedValueOnce([
+        {
+          id: 'prov_1',
+          tenantId: 'ten_1',
+          status: 'active',
+          sendingEnabled: true,
+          configJson: JSON.stringify({ phoneNumberId: 'pn_1' }),
+        },
+      ]);
+      mockDb.tenant.findUnique.mockResolvedValueOnce({
+        country: 'US',
+        settingsJson: JSON.stringify({ omnichannelAutoReply: { whatsapp: { enabled: false } } }),
+      });
+
+      const mediaBody = JSON.stringify({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            id: 'waba_1',
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  metadata: { phone_number_id: 'pn_1' },
+                  contacts: [{ wa_id: '15551234567', profile: { name: 'Visitor' } }],
+                  messages: [
+                    {
+                      id: 'wamid_img_1',
+                      from: '15551234567',
+                      timestamp: '1765600100',
+                      type: 'image',
+                      image: { id: 'img_1', mime_type: 'image/jpeg' },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+      const mediaSig =
+        'sha256=' + crypto.createHmac('sha256', 'cb_secret_2').update(mediaBody).digest('hex');
+
+      const mediaRes = await postWhatsappCallback(
+        new Request('https://bgos.site/api/whatsapp/callback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-hub-signature-256': mediaSig },
+          body: mediaBody,
+        }) as any,
+      );
+      expect(mediaRes.status).toBe(200);
+      expect(mockDb.conversation.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            lastMessageBody: '[Customer sent an image on WhatsApp]',
+          }),
+        }),
+      );
+    } finally {
+      fetchSpy.mockRestore();
+      process.env = prevEnv;
+    }
+
+    const panelSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/whatsapp/whatsapp-agent-panel.tsx'),
+      'utf8',
+    );
+    expect(panelSrc).toContain('Successfully Connected');
+    expect(panelSrc).not.toContain('Meta WABA Block');
+    expect(panelSrc).not.toContain('Meta Action Needed');
+  });
+
   it('launches WhatsApp Embedded Signup via /api/whatsapp/mobile-launch with flow=embedded fallback from BGOS Mobile', () => {
     const mobileConnectSrc = fs.readFileSync(
       path.join(process.cwd(), 'bgosmobile/src/lib/social-connect.ts'),

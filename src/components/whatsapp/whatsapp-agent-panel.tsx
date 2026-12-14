@@ -19,7 +19,6 @@ import {
   QrCode,
   RefreshCw,
   Settings,
-  ShieldAlert,
   ShieldCheck,
   Unlink,
   UserCircle2,
@@ -139,7 +138,6 @@ export function WhatsAppAgentPanel({
   const [otpSent, setOtpSent] = useState(false);
   const [requestingOtp, setRequestingOtp] = useState(false);
   const [verifyingOtp, setVerifyingOtp] = useState(false);
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
 
   const loadSummary = useCallback(async (silent = false, notifyParent = false) => {
     if (!silent) setLoading(true);
@@ -242,14 +240,7 @@ export function WhatsAppAgentPanel({
       if (!res.ok || !json?.success) {
         throw new Error(json?.error || 'Could not re-verify WhatsApp number');
       }
-      setShowDiagnostics(true);
-      if (json.metaHealth?.wabaBlocked) {
-        toast.warning(
-          `Registered number with Meta, but Meta WABA still reports billing/verification block (#${json.metaHealth.billingErrorCode || 141006}).`,
-        );
-      } else {
-        toast.success('WhatsApp registration & webhooks verified with Meta!');
-      }
+      toast.success('WhatsApp registration & webhooks verified with Meta!');
       await loadSummary(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Meta verification failed.');
@@ -349,11 +340,6 @@ export function WhatsAppAgentPanel({
   };
 
   const isActive = Boolean(data?.connected && !data?.paused);
-  const hasMetaBillingBlock = Boolean(
-    data?.connected &&
-      data?.metaHealth &&
-      (data.metaHealth.wabaBlocked || data.metaHealth.canSendMessage === 'BLOCKED'),
-  );
 
   const renderOtpVerificationBox = (promptText?: string) => (
     <div className="rounded-lg border border-amber-200 bg-white dark:bg-slate-900 p-3 space-y-2.5 text-[11px]">
@@ -649,10 +635,6 @@ export function WhatsAppAgentPanel({
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 shrink-0">
                   OTP Required
                 </span>
-              ) : hasMetaBillingBlock ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 shrink-0">
-                  Meta Action Needed
-                </span>
               ) : isActive ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#D9F99D] px-2.5 py-0.5 text-[10px] font-bold text-[#365314] shrink-0">
                   <Check className="size-3 stroke-[2.5]" />
@@ -668,47 +650,6 @@ export function WhatsAppAgentPanel({
             {data.needsOtpVerification
               ? renderOtpVerificationBox('Complete 6-digit OTP verification in Meta to receive & send WhatsApp chats:')
               : null}
-
-            {(hasMetaBillingBlock || showDiagnostics) && data.metaHealth ? (
-              <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/90 dark:bg-amber-950/30 p-2.5 text-[11px] text-amber-900 dark:text-amber-200 space-y-2">
-                {hasMetaBillingBlock ? (
-                  <div className="flex items-start gap-1.5">
-                    <ShieldAlert className="size-3.5 text-amber-600 shrink-0 mt-0.5" />
-                    <p className="leading-snug">
-                      <span className="font-bold">
-                        Meta WABA Block{data.metaHealth.billingErrorCode ? ` (#${data.metaHealth.billingErrorCode})` : ''}:
-                      </span>{' '}
-                      {data.metaHealth.billingErrorMessage ||
-                        'Meta reports a payment method or verification restriction on this WABA.'}
-                    </p>
-                  </div>
-                ) : null}
-                <div className="grid grid-cols-2 gap-1 text-[10px] pl-1 text-slate-700 dark:text-slate-300">
-                  <span>{data.metaHealth.otpVerified ? '✓ OTP Verified' : '✗ OTP Pending'}</span>
-                  <span>{data.metaHealth.phoneStatus === 'CONNECTED' ? '✓ Number Connected' : '✗ Number Pending'}</span>
-                  <span>{data.metaHealth.wabaSubscribed !== false && data.metaHealth.webhookConfigured ? '✓ Webhook Active' : '✗ Webhook Inactive'}</span>
-                  <span>{data.metaHealth.wabaBlocked ? '✗ Billing Blocked' : '✓ Meta Healthy'}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 pl-1">
-                  <button
-                    type="button"
-                    disabled={verifyingMeta}
-                    onClick={() => void handleVerifyMetaConnection()}
-                    className="font-bold text-amber-800 dark:text-amber-200 underline hover:no-underline"
-                  >
-                    {verifyingMeta ? 'Verifying…' : 'Re-verify Registration'}
-                  </button>
-                  <a
-                    href="https://business.facebook.com/billing_hub/accounts"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-bold text-blue-700 dark:text-blue-300 underline hover:no-underline"
-                  >
-                    Meta Billing Settings <ExternalLink className="size-3" />
-                  </a>
-                </div>
-              </div>
-            ) : null}
           </div>
 
           {/* Card 2: Agent Abilities */}
