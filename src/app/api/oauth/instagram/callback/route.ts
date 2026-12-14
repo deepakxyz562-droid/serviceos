@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { encryptToken } from '@/lib/social/crypto';
 import { logActivity } from '@/lib/activity-log';
+import { resolveMetaPublishingCallbackUrl } from '@/lib/oauth/meta-redirect';
 
 /**
  * GET /api/oauth/instagram/callback
@@ -163,9 +164,13 @@ export async function GET(request: NextRequest) {
     process.env.NEXT_PUBLIC_APP_URL ||
     process.env.APP_URL ||
     getAppUrlFromRequest(request);
-  const redirectUri = state.redirectUri || (cred?.redirectUri
-    ? cred.redirectUri
-    : `${appUrl}/api/oauth/instagram/callback`);
+  const redirectUri =
+    state.redirectUri ||
+    resolveMetaPublishingCallbackUrl({
+      expectedCallbackPath: '/api/oauth/instagram/callback',
+      credRedirectUri: cred?.redirectUri,
+      fallbackAppUrl: appUrl,
+    });
 
   // ── 5. Exchange auth code for a user access token ──────────────────────
   //

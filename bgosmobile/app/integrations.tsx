@@ -17,7 +17,8 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Screen, ErrorNotice, Loading } from '../src/components/ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Screen, ErrorNotice, Loading, colors } from '../src/components/ui';
 import { useResource } from '../src/hooks/use-resource';
 import { apiRequest } from '../src/lib/api';
 import { connectSocialPlatform, type SocialConnectPlatform } from '../src/lib/social-connect';
@@ -93,6 +94,16 @@ const SUPPORTED_CHANNELS: ChannelDef[] = [
     oauthPath: '/api/oauth/googlebusiness',
   },
   {
+    key: 'whatsapp',
+    name: 'WhatsApp Agent',
+    badge: 'AI Auto-Replies & Booking',
+    icon: 'chat',
+    iconColor: '#16A34A',
+    iconBg: '#DCFCE7',
+    desc: 'Enable your AI Agent to respond to WhatsApp messages, share booking links, and answer FAQs 24/7.',
+    oauthPath: '/api/whatsapp/manual-config',
+  },
+  {
     key: 'facebook',
     name: 'Facebook Pages',
     badge: 'Official Page & Feed',
@@ -135,7 +146,7 @@ const SUPPORTED_CHANNELS: ChannelDef[] = [
   {
     key: 'pinterest',
     name: 'Pinterest Boards',
-    badge: 'Coming Soon · Visual Pins',
+    badge: 'Visual Pins · Coming Soon',
     icon: 'push-pin',
     iconColor: '#E60023',
     iconBg: '#FEE2E2',
@@ -143,20 +154,11 @@ const SUPPORTED_CHANNELS: ChannelDef[] = [
     oauthPath: '/api/oauth/pinterest',
     comingSoon: true,
   },
-  {
-    key: 'whatsapp',
-    name: 'WhatsApp Agent',
-    badge: 'AI Auto-Replies, Links & Booking',
-    icon: 'chat',
-    iconColor: '#25D366',
-    iconBg: '#DCFCE7',
-    desc: 'Enable your AI Agent to respond to WhatsApp messages, share booking links, and answer FAQs 24/7.',
-    oauthPath: '/api/whatsapp/manual-config',
-  },
 ];
 
 function IntegrationsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const routeParams = useLocalSearchParams<{ whatsapp?: string }>();
   const accountsRes = useResource<{ data: Account[] }>('/api/social/accounts?includeInactive=true');
   const waConfig = useResource<WhatsAppConfig>('/api/whatsapp/config', 0, true, 0);
@@ -172,6 +174,12 @@ function IntegrationsScreen() {
     return SUPPORTED_CHANNELS.filter((ch) => ch.key !== 'whatsapp' || isBusinessUser);
   }, [isBusinessUser]);
 
+  const connectableChannels = React.useMemo(() => {
+    return supportedChannels.filter((ch) => !ch.comingSoon);
+  }, [supportedChannels]);
+
+  const [filterTab, setFilterTab] = useState<'all' | 'connected' | 'available'>('all');
+  const [manageChannelKey, setManageChannelKey] = useState<string | null>(null);
   const [disconnectingAccount, setDisconnectingAccount] = useState<Account | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -231,13 +239,40 @@ function IntegrationsScreen() {
       waConfig.data?.activationStatus === 'pending'),
   );
   const waNeedsFinalization = Boolean(waPending && waConfig.data?.needsTokenFinalization);
-  const totalConnected = activeAccounts.length + (waActive ? 1 : 0);
+
+  const totalConnected = React.useMemo(() => {
+    return connectableChannels.filter((ch) => {
+      if (ch.key === 'whatsapp') return waActive;
+      return activeAccounts.some((a) => a.platform === ch.key);
+    }).length;
+  }, [connectableChannels, activeAccounts, waActive]);
+
+  const connectionPct = connectableChannels.length > 0
+    ? Math.min(100, Math.round((totalConnected / connectableChannels.length) * 100))
+    : 0;
+
+  const visibleChannels = React.useMemo(() => {
+    return supportedChannels.filter((ch) => {
+      const isConnected = ch.key === 'whatsapp'
+        ? waActive
+        : activeAccounts.some((a) => a.platform === ch.key);
+      if (filterTab === 'connected') return isConnected;
+      if (filterTab === 'available') return !isConnected && !ch.comingSoon;
+      return true;
+    });
+  }, [supportedChannels, activeAccounts, waActive, filterTab]);
+
+  const managedChannel = supportedChannels.find((c) => c.key === manageChannelKey) || null;
+  const managedAccount = managedChannel && managedChannel.key !== 'whatsapp'
+    ? activeAccounts.find((a) => a.platform === managedChannel.key) || null
+    : null;
 
   const handleResetPendingWhatsApp = async () => {
     setWaCheckingActivation(true);
     try {
       await apiRequest('/api/whatsapp/config?scope=pending', { method: 'DELETE' });
       setWaOptimisticPending(false);
+      setManageChannelKey(null);
       await refreshWhatsAppConfigNow();
     } catch (e: any) {
       Alert.alert('Reset Failed', e?.message || 'Could not reset pending WhatsApp state.');
@@ -261,6 +296,7 @@ function IntegrationsScreen() {
               try {
                 await apiRequest('/api/whatsapp/config?scope=all', { method: 'DELETE' });
                 setWaOptimisticPending(false);
+                setManageChannelKey(null);
                 await refreshWhatsAppConfigNow();
               } catch (e: any) {
                 Alert.alert('Disconnect Failed', e?.message || 'Could not disconnect WhatsApp number.');
@@ -298,7 +334,7 @@ function IntegrationsScreen() {
       await refreshWhatsAppConfigNow();
       Alert.alert(
         'WhatsApp Number Updated',
-        `Saved ${trimmed} for Google Maps & BGOS. Now tap Connect WhatsApp (2-Min OTP/QR) below to link it with Meta.`,
+        `Saved ${trimmed} for Google Maps & BGOS. Now tap Connect WhatsApp to link it with Meta.`,
       );
     } catch (e: any) {
       Alert.alert('Update Failed', e?.message || 'Could not update WhatsApp number.');
@@ -317,11 +353,11 @@ function IntegrationsScreen() {
         } else if (latest?.needsTokenFinalization) {
           Alert.alert(
             'Waiting for Meta Confirmation',
-            'Your WhatsApp onboarding is paused because the Meta window was closed before returning the final confirmation token. You can keep waiting or tap Finish Meta Handoff to complete the return step.',
+            'Your WhatsApp onboarding paused before returning the final confirmation token. Tap Finish Connection to complete setup.',
             [
               { text: 'Keep Waiting', style: 'cancel' },
               {
-                text: 'Finish Meta Handoff',
+                text: 'Finish Connection',
                 onPress: () => void handleEmbeddedWhatsAppConnect(true),
               },
             ],
@@ -329,7 +365,7 @@ function IntegrationsScreen() {
         } else {
           Alert.alert(
             'Still Waiting for Activation',
-            'Your submission is still being reviewed/activated by Meta (up to 24 hours). We will switch this card to Connected automatically once ready.',
+            'Your submission is still being reviewed by Meta (up to 24 hours). This card will switch to Connected automatically.',
           );
         }
       }
@@ -373,7 +409,7 @@ function IntegrationsScreen() {
     if (fresh?.needsTokenFinalization) {
       Alert.alert(
         'Finish Meta Connection',
-        'Meta returned before sending your WhatsApp access token. Tap Finish Meta Connection or enter your Cloud API tokens manually.',
+        'Meta returned before sending your WhatsApp access token. Tap Finish Connection or use Manual API Tokens.',
       );
       return;
     }
@@ -388,7 +424,7 @@ function IntegrationsScreen() {
     }
     Alert.alert(
       'Connection Not Completed',
-      'Meta login was closed before completing setup. Tap Connect WhatsApp to try again, or use Advanced Manual Tokens if your number is already approved in Meta Business Suite.',
+      'Meta setup closed before finishing. Tap Connect to try again, or use Manual API Tokens.',
     );
   };
 
@@ -406,7 +442,7 @@ function IntegrationsScreen() {
       void refreshWhatsAppConfigNow(true);
       Alert.alert(
         'Submitted — Waiting for Meta',
-        'Your WhatsApp Business account has been submitted to Meta for review & activation (up to 24h). Connect WhatsApp is paused until Meta completes activation.',
+        'Your WhatsApp Business account has been submitted to Meta for review & activation (up to 24h).',
       );
     } else if (waParam === 'connected') {
       setWaOptimisticPending(false);
@@ -454,7 +490,7 @@ function IntegrationsScreen() {
         setWaOptimisticPending(true);
         Alert.alert(
           'Submitted — Waiting for Meta',
-          'Your WhatsApp Business account has been submitted to Meta for review & activation (up to 24h). Connect WhatsApp is paused until Meta completes activation.',
+          'Your WhatsApp Business account has been submitted to Meta for review & activation (up to 24h).',
         );
       } else if (outcome.status === 'connected') {
         setWaOptimisticPending(false);
@@ -568,7 +604,6 @@ function IntegrationsScreen() {
     }
   };
 
-  // Connect Channel via Meta Embedded Signup (WhatsApp) or shared OAuth launcher
   const handleConnect = async (channel: ChannelDef, options?: { reputationScopes?: boolean }) => {
     if (channel.key === 'whatsapp') {
       await handleEmbeddedWhatsAppConnect();
@@ -589,7 +624,6 @@ function IntegrationsScreen() {
     }
   };
 
-  // Disconnect Channel
   const handleConfirmDisconnect = async () => {
     if (!disconnectingAccount) return;
     setActionLoading(true);
@@ -598,6 +632,7 @@ function IntegrationsScreen() {
         method: 'DELETE',
       });
       await accountsRes.refresh();
+      setManageChannelKey(null);
       Alert.alert('Channel Disconnected', `Successfully disconnected ${disconnectingAccount.accountName}.`);
       setDisconnectingAccount(null);
     } catch (e: any) {
@@ -610,457 +645,523 @@ function IntegrationsScreen() {
   return (
     <Screen
       title="Channels &amp; Integrations"
-      subtitle="Connect marketing channels &amp; customer communication engines."
+      subtitle="Connect marketing &amp; AI messaging channels."
       showBack={true}
       onRefresh={refreshAll}
     >
       <ErrorNotice message={accountsRes.error || waConfig.error} retry={refreshAll} />
 
-      {/* ── Top Summary Header Card ── */}
+      {/* ── Clean Light Summary Card ── */}
       <View style={styles.summaryCard}>
         <View style={styles.summaryRow}>
-          <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flex: 1, gap: 2 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <View style={styles.livePulseDot} />
               <Text style={styles.summaryTitle}>
-                {totalConnected} of {supportedChannels.length} Channels Connected
+                {totalConnected} of {connectableChannels.length} Channels Active
               </Text>
             </View>
             <Text style={styles.summarySubtitle}>
-              Multi-channel auto-publishing &amp; review automation active
+              Auto-publishing, review sync &amp; AI replies
             </Text>
           </View>
           <View style={styles.summaryProgressBadge}>
-            <Text style={styles.summaryProgressText}>
-              {Math.round((totalConnected / Math.max(1, supportedChannels.length)) * 100)}%
-            </Text>
+            <Text style={styles.summaryProgressText}>{connectionPct}%</Text>
           </View>
         </View>
 
-        {/* Progress Fill Bar */}
         <View style={styles.progressBarBg}>
           <View
             style={[
               styles.progressBarFill,
-              { width: `${Math.max(10, (totalConnected / Math.max(1, supportedChannels.length)) * 100)}%` },
+              { width: `${connectionPct}%` },
             ]}
           />
         </View>
       </View>
 
-      {/* ── Channel Cards List ── */}
+      {/* ── Jotform-Style Filter Segmented Pills ── */}
+      <View style={styles.filterTrack}>
+        {(
+          [
+            { key: 'all', label: `All (${supportedChannels.length})` },
+            { key: 'connected', label: `Connected (${totalConnected})` },
+            { key: 'available', label: `Available (${Math.max(0, connectableChannels.length - totalConnected)})` },
+          ] as const
+        ).map((tab) => {
+          const active = filterTab === tab.key;
+          return (
+            <Pressable
+              key={tab.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => setFilterTab(tab.key)}
+              style={[styles.filterPillBtn, active && styles.filterPillBtnActive]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[styles.filterPillText, active && styles.filterPillTextActive]}
+              >
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* ── Compact Jotform-Style Channel List ── */}
       {accountsRes.loading && !accountsRes.data ? (
         <Loading />
       ) : (
-        <View style={styles.channelsList}>
-          {supportedChannels.map((ch) => {
+        <View style={styles.listCard}>
+          {visibleChannels.map((ch, idx) => {
             const isWa = ch.key === 'whatsapp';
             const matchedAccount = isWa ? null : activeAccounts.find((a) => a.platform === ch.key);
             const isConnected = isWa ? waActive : Boolean(matchedAccount);
             const isPendingWa = isWa && waPending;
+            const isLast = idx === visibleChannels.length - 1;
+
+            let subtitleText = ch.badge;
+            if (matchedAccount) {
+              subtitleText = matchedAccount.accountName;
+            } else if (isWa && waActive) {
+              subtitleText = waConfig.data?.displayPhoneNumber
+                ? `${waConfig.data.verifiedName ? `${waConfig.data.verifiedName} · ` : ''}${waConfig.data.displayPhoneNumber}`
+                : 'Connected · Cloud Gateway';
+            } else if (isPendingWa) {
+              subtitleText = waNeedsFinalization ? 'Action needed to finish Meta link' : 'Waiting for Meta activation';
+            }
+
+            const hasWaNotice =
+              isWa &&
+              waActive &&
+              (waConfig.data?.webhookSubscribed === false || Boolean(waConfig.data?.lastOutboundError));
 
             return (
-              <View key={ch.key} style={styles.channelCard}>
-                {/* Channel Header Row */}
-                <View style={styles.channelHeaderRow}>
+              <View
+                key={ch.key}
+                style={[styles.rowWrap, isLast && { borderBottomWidth: 0 }]}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    if (ch.comingSoon) {
+                      Alert.alert(
+                        'Coming Soon',
+                        'Pinterest Board auto-publishing is coming soon so you can pin your posters and designs automatically.',
+                      );
+                      return;
+                    }
+                    if (isConnected || isPendingWa || (isWa && waConfig.data?.chatLinkOnlyPhone)) {
+                      setManageChannelKey(ch.key);
+                      return;
+                    }
+                    void handleConnect(ch);
+                  }}
+                  style={({ pressed }) => [
+                    styles.channelRow,
+                    pressed && { backgroundColor: '#F8FAFC' },
+                  ]}
+                >
                   <View style={[styles.channelIconTile, { backgroundColor: ch.iconBg }]}>
-                    <MaterialIcons name={ch.icon} size={22} color={ch.iconColor} />
+                    <MaterialIcons name={ch.icon} size={21} color={ch.iconColor} />
                   </View>
 
                   <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <Text style={styles.channelName} numberOfLines={2}>
-                        {ch.name}
-                      </Text>
-                      {ch.comingSoon ? (
-                        <View style={[styles.notConnectedBadge, { backgroundColor: '#F3E8FF' }]}>
-                          <Text style={[styles.notConnectedBadgeText, { color: '#7E22CE', fontWeight: '800' }]}>Coming Soon</Text>
-                        </View>
-                      ) : isConnected ? (
-                        <View style={styles.connectedBadge}>
-                          <View style={styles.greenDot} />
-                          <Text style={styles.connectedBadgeText}>Connected</Text>
-                        </View>
-                      ) : isPendingWa ? (
-                        <View style={[styles.connectedBadge, { backgroundColor: '#FEF3C7' }]}>
-                          <View style={[styles.greenDot, { backgroundColor: '#D97706' }]} />
-                          <Text style={[styles.connectedBadgeText, { color: '#92400E' }]}>
-                            {waNeedsFinalization ? 'Setup Incomplete' : 'Waiting for Meta'}
-                          </Text>
-                        </View>
-                      ) : (
-                        <View style={styles.notConnectedBadge}>
-                          <Text style={styles.notConnectedBadgeText}>Not Connected</Text>
-                        </View>
-                      )}
+                    <Text style={styles.channelName} numberOfLines={1}>
+                      {ch.name}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.channelSub,
+                        isConnected && { color: '#0F172A', fontWeight: '600' },
+                        isPendingWa && { color: '#B45309', fontWeight: '600' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {subtitleText}
+                    </Text>
+                  </View>
+
+                  {/* Right Status / Action Pill */}
+                  {ch.comingSoon ? (
+                    <View style={styles.soonPill}>
+                      <Text style={styles.soonPillText}>Soon</Text>
                     </View>
-                    <Text style={styles.channelBadgeText}>{ch.badge}</Text>
-                  </View>
-                </View>
-
-                {/* Capability Description */}
-                <Text style={styles.channelDesc}>{ch.desc}</Text>
-
-                {isPendingWa ? (
-                  <View
-                    style={{
-                      backgroundColor: '#FFFBEB',
-                      borderWidth: 1,
-                      borderColor: '#FDE68A',
-                      borderRadius: 10,
-                      padding: 10,
-                      gap: 4,
-                    }}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#92400E' }}>
-                      {waNeedsFinalization
-                        ? 'Finish WhatsApp Connection'
-                        : 'Setup Pending Verification'}
-                    </Text>
-                    <Text style={{ fontSize: 11.5, color: '#B45309', lineHeight: 16 }}>
-                      {waNeedsFinalization
-                        ? 'Meta closed before completing setup. Tap Finish Connection to link a Meta Virtual / spare number (or existing WABA), or Disconnect to clear.'
-                        : waConfig.data?.displayPhoneNumber
-                          ? `${waConfig.data.displayPhoneNumber} is awaiting Meta webhook verification. Tap Sync Status or Disconnect to use a different number.`
-                          : 'Your previous setup is incomplete. Tap Disconnect to reset and connect a fresh number.'}
-                    </Text>
-                  </View>
-                ) : null}
-
-                {/* Account details if connected */}
-                {matchedAccount ? (
-                  <View style={styles.accountInfoRow}>
-                    <MaterialIcons name="account-circle" size={15} color="#64748B" />
-                    <Text style={styles.accountNameText} numberOfLines={1}>
-                      Account: {matchedAccount.accountName}
-                    </Text>
-                  </View>
-                ) : isWa && waActive ? (
-                  <View style={{ gap: 6 }}>
-                    <View style={styles.accountInfoRow}>
-                      <MaterialIcons name="verified" size={15} color="#059669" />
-                      <Text style={styles.accountNameText} numberOfLines={1}>
-                        {waConfig.data?.displayPhoneNumber
-                          ? `${waConfig.data.verifiedName ? `${waConfig.data.verifiedName} · ` : ''}${waConfig.data.displayPhoneNumber}`
-                          : waConfig.data?.source === 'platform'
-                            ? 'Managed via BGOS Cloud Gateway'
-                            : `Phone ID: ${waConfig.data?.phoneNumberId || 'Verified'}`}
-                      </Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                      <View style={styles.connectedBadge}>
-                        <Text style={styles.connectedBadgeText}>
-                          {formatMetaTierLabel(waConfig.data?.messagingLimitTier)}
-                        </Text>
+                  ) : isConnected ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <View style={styles.connectedPill}>
+                        <View style={styles.greenDot} />
+                        <Text style={styles.connectedPillText}>Connected</Text>
                       </View>
-                      {waConfig.data?.coexistenceMode ? (
-                        <View style={[styles.connectedBadge, { backgroundColor: '#EFF6FF' }]}>
-                          <Text style={[styles.connectedBadgeText, { color: '#1D4ED8' }]}>
-                            App Coexistence
-                          </Text>
-                        </View>
-                      ) : null}
-                      {waConfig.data?.googleMapsWhatsappSynced ? (
-                        <View style={[styles.connectedBadge, { backgroundColor: '#DCFCE7' }]}>
-                          <Text style={[styles.connectedBadgeText, { color: '#15803D' }]}>
-                            Google Maps Linked
-                          </Text>
-                        </View>
-                      ) : null}
+                      <MaterialIcons name="chevron-right" size={18} color="#94A3B8" />
                     </View>
-                    {waConfig.data?.webhookSubscribed === false || waConfig.data?.lastOutboundError ? (
-                      <View
-                        style={{
-                          backgroundColor: '#FEF2F2',
-                          borderWidth: 1,
-                          borderColor: '#FECACA',
-                          borderRadius: 10,
-                          padding: 9,
-                          gap: 2,
-                        }}
-                      >
-                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#991B1B' }}>
-                          WhatsApp AI Delivery Notice
-                        </Text>
-                        <Text style={{ fontSize: 11, color: '#B91C1C', lineHeight: 15 }}>
-                          {waConfig.data?.webhookError ||
-                            waConfig.data?.lastOutboundError ||
-                            'Meta webhook is not subscribed yet — tap Sync to retry webhook subscription.'}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                ) : isWa && !waPending && waConfig.data?.chatLinkOnlyPhone ? (
-                  <View
-                    style={{
-                      backgroundColor: '#FFFBEB',
-                      borderWidth: 1,
-                      borderColor: '#FDE68A',
-                      borderRadius: 10,
-                      padding: 10,
-                      gap: 6,
-                    }}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#92400E', flex: 1 }}>
-                        Click-to-Chat Only ({waConfig.data.chatLinkOnlyPhone}) · Meta AI Not Linked
-                      </Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => {
-                          setWaChatPhoneDraft(waConfig.data?.chatLinkOnlyPhone || '');
-                          setEditingWaChatPhone((prev) => !prev);
-                        }}
-                      >
-                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#1D4ED8' }}>
-                          {editingWaChatPhone ? 'Cancel' : 'Change Number'}
-                        </Text>
-                      </Pressable>
-                    </View>
-                    <Text style={{ fontSize: 11, color: '#B45309', lineHeight: 15 }}>
-                      This is only your Google Maps chat link (not connected to Meta yet). You can change it above or connect your Meta WhatsApp number (e.g. +91 8210883772) below.
-                    </Text>
-                    {editingWaChatPhone ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
-                        <TextInput
-                          value={waChatPhoneDraft}
-                          onChangeText={setWaChatPhoneDraft}
-                          placeholder="+91 8210883772"
-                          keyboardType="phone-pad"
-                          style={{
-                            flex: 1,
-                            backgroundColor: '#FFFFFF',
-                            borderWidth: 1,
-                            borderColor: '#D97706',
-                            borderRadius: 8,
-                            paddingHorizontal: 10,
-                            paddingVertical: 7,
-                            fontSize: 13,
-                            color: '#0F172A',
-                          }}
-                        />
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={savingWaChatPhone}
-                          onPress={() => void handleSaveTargetWhatsAppNumber()}
-                          style={{
-                            backgroundColor: '#059669',
-                            paddingHorizontal: 12,
-                            paddingVertical: 8,
-                            borderRadius: 8,
-                            opacity: savingWaChatPhone ? 0.6 : 1,
-                          }}
-                        >
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFFFFF' }}>
-                            {savingWaChatPhone ? 'Saving…' : 'Save'}
-                          </Text>
-                        </Pressable>
-                      </View>
-                    ) : null}
-                  </View>
-                ) : null}
-
-                {/* Bottom Action Row */}
-                <View style={styles.cardActionsRow}>
-                  {isConnected ? (
-                    <>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => refreshAll()}
-                        style={styles.syncBtn}
-                      >
-                        <MaterialIcons name="sync" size={16} color="#009F50" />
-                        <Text style={styles.syncBtnText}>Sync</Text>
-                      </Pressable>
-
-                      {matchedAccount ? (
-                        <>
-                          {(ch.key === 'facebook' || ch.key === 'instagram') &&
-                          !/pages_manage_engagement|pages_read_user_content|instagram_manage_comments/.test(
-                            matchedAccount.scopes || '',
-                          ) ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              onPress={() => void handleConnect(ch, { reputationScopes: true })}
-                              style={[styles.settingsBtn, { backgroundColor: '#EFF6FF' }]}
-                            >
-                              <MaterialIcons name="reviews" size={15} color="#1D4ED8" />
-                              <Text style={[styles.settingsBtnText, { color: '#1D4ED8' }]}>
-                                Enable Reviews &amp; Comments
-                              </Text>
-                            </Pressable>
-                          ) : null}
-                          <Pressable
-                            accessibilityRole="button"
-                            onPress={() => setDisconnectingAccount(matchedAccount)}
-                            style={styles.disconnectBtn}
-                          >
-                            <MaterialIcons name="link-off" size={16} color="#EF4444" />
-                            <Text style={styles.disconnectBtnText}>Disconnect</Text>
-                          </Pressable>
-                        </>
-                      ) : isWa ? (
-                        <View style={{ flex: 1, gap: 8 }}>
-                          <View style={{ flexDirection: 'row', gap: 8 }}>
-                            <Pressable
-                              accessibilityRole="button"
-                              onPress={() => router.push('/whatsapp-agent')}
-                              style={[
-                                styles.connectBtn,
-                                { flex: 1, backgroundColor: '#009F50' },
-                              ]}
-                            >
-                              <MaterialIcons name="smart-toy" size={17} color="#FFFFFF" />
-                              <Text style={styles.connectBtnText}>Open WhatsApp Agent</Text>
-                            </Pressable>
-                            <Pressable
-                              accessibilityRole="button"
-                              disabled={waCheckingActivation}
-                              onPress={handleDisconnectWhatsApp}
-                              style={[styles.disconnectBtn, { flex: 0, paddingHorizontal: 14 }]}
-                            >
-                              <MaterialIcons name="link-off" size={16} color="#EF4444" />
-                              <Text style={styles.disconnectBtnText}>Disconnect</Text>
-                            </Pressable>
-                          </View>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 2 }}>
-                            {waConfig.data?.qrCodeDataUrl ? (
-                              <Pressable onPress={() => setWaQrModalOpen(true)}>
-                                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
-                                  QR &amp; Share Link
-                                </Text>
-                              </Pressable>
-                            ) : (
-                              <View />
-                            )}
-                            <Pressable disabled={syncingGbpWa} onPress={() => void handleSyncWhatsappToGoogle()}>
-                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#1D4ED8' }}>
-                                {syncingGbpWa
-                                  ? 'Syncing Maps…'
-                                  : waConfig.data?.googleMapsWhatsappSynced
-                                    ? 'Synced to Google Maps'
-                                    : 'Add to Google Maps'}
-                              </Text>
-                            </Pressable>
-                            <Pressable onPress={() => openWhatsAppSetup(false)}>
-                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
-                                Settings
-                              </Text>
-                            </Pressable>
-                          </View>
-                        </View>
-                      ) : null}
-                    </>
                   ) : isPendingWa ? (
-                    <View style={{ flex: 1, gap: 8 }}>
-                      <View style={{ flexDirection: 'row', gap: 8 }}>
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={waConnecting || waCheckingActivation}
-                          onPress={() =>
-                            waNeedsFinalization
-                              ? void handleEmbeddedWhatsAppConnect(true)
-                              : void handleCheckWhatsAppActivation(false)
-                          }
-                          style={[
-                            styles.connectBtn,
-                            { flex: 1, opacity: waConnecting || waCheckingActivation ? 0.65 : 1 },
-                          ]}
-                        >
-                          {waConnecting || waCheckingActivation ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
-                          ) : (
-                            <MaterialIcons name={waNeedsFinalization ? 'add-link' : 'refresh'} size={17} color="#FFFFFF" />
-                          )}
-                          <Text style={styles.connectBtnText}>
-                            {waNeedsFinalization
-                              ? waConnecting
-                                ? 'Opening Meta…'
-                                : 'Finish Connection'
-                              : waCheckingActivation
-                                ? 'Checking…'
-                                : 'Sync Status'}
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={waCheckingActivation}
-                          onPress={() => void handleResetPendingWhatsApp()}
-                          style={[styles.disconnectBtn, { flex: 0, paddingHorizontal: 14 }]}
-                        >
-                          <MaterialIcons name="link-off" size={16} color="#EF4444" />
-                          <Text style={styles.disconnectBtnText}>Disconnect</Text>
-                        </Pressable>
-                      </View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 2 }}>
-                        <Pressable onPress={() => openWhatsAppSetup(true)}>
-                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
-                            Manual API Tokens
-                          </Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  ) : ch.comingSoon ? (
-                    <View style={{ flex: 1 }}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`${ch.name} Coming Soon`}
-                        onPress={() => {
-                          Alert.alert(
-                            'Coming Soon',
-                            'Pinterest Board Auto-Publishing is coming soon in Q1! You will be able to automatically pin your AI commercial posters, seasonal designs, and storefront showcases directly to Pinterest boards for long-term organic search discovery.'
-                          );
-                        }}
-                        style={[
-                          styles.connectBtn,
-                          { backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' },
-                        ]}
-                      >
-                        <MaterialIcons name="schedule" size={17} color="#64748B" />
-                        <Text style={[styles.connectBtnText, { color: '#64748B' }]}>
-                          Coming Soon · Visual Boards
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                      <View style={styles.pendingPill}>
+                        <Text style={styles.pendingPillText}>
+                          {waNeedsFinalization ? 'Resume' : 'Pending'}
                         </Text>
-                      </Pressable>
+                      </View>
+                      <MaterialIcons name="chevron-right" size={18} color="#D97706" />
                     </View>
                   ) : (
-                    <View style={{ flex: 1, gap: 6 }}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Connect ${ch.name}`}
-                        disabled={isWa && waConnecting}
-                        onPress={() => handleConnect(ch)}
-                        style={[styles.connectBtn, isWa && waConnecting ? { opacity: 0.6 } : null]}
-                      >
-                        {isWa && waConnecting ? (
-                          <ActivityIndicator size="small" color="#FFFFFF" />
-                        ) : (
-                          <MaterialIcons name="add-link" size={18} color="#FFFFFF" />
-                        )}
-                        <Text style={styles.connectBtnText}>
-                          {isWa
-                            ? waConnecting
-                              ? 'Connecting…'
-                              : 'Quick Connect WhatsApp (~60s)'
-                            : `Connect ${ch.name.split(' ')[0]}`}
-                        </Text>
-                      </Pressable>
-                      {isWa ? (
-                        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 4, paddingTop: 2 }}>
-                          <Pressable onPress={() => openWhatsAppSetup(true)}>
-                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
-                              Manual API Tokens
-                            </Text>
-                          </Pressable>
-                        </View>
-                      ) : null}
-                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={isWa && waConnecting}
+                      onPress={() => void handleConnect(ch)}
+                      style={[styles.connectSmallBtn, isWa && waConnecting && { opacity: 0.65 }]}
+                    >
+                      {isWa && waConnecting ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.connectSmallBtnText}>Connect</Text>
+                      )}
+                    </Pressable>
                   )}
-                </View>
+                </Pressable>
+
+                {/* Inline compact notice only if WhatsApp has a warning or pending state */}
+                {hasWaNotice ? (
+                  <Pressable
+                    onPress={() => setManageChannelKey('whatsapp')}
+                    style={styles.inlineAlertBar}
+                  >
+                    <MaterialIcons name="error-outline" size={14} color="#DC2626" />
+                    <Text numberOfLines={1} style={styles.inlineAlertText}>
+                      {waConfig.data?.webhookError || waConfig.data?.lastOutboundError || 'Webhook sync needed — tap to manage'}
+                    </Text>
+                  </Pressable>
+                ) : isWa && !waActive && !waPending && waConfig.data?.chatLinkOnlyPhone ? (
+                  <Pressable
+                    onPress={() => setManageChannelKey('whatsapp')}
+                    style={styles.inlineWarnBar}
+                  >
+                    <MaterialIcons name="info-outline" size={14} color="#D97706" />
+                    <Text numberOfLines={1} style={styles.inlineWarnText}>
+                      Click-to-chat only ({waConfig.data.chatLinkOnlyPhone}) · Tap to link AI or edit
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             );
           })}
         </View>
       )}
+
+      {/* ── Jotform-Style Channel Management Bottom Sheet ── */}
+      <Modal
+        visible={Boolean(managedChannel)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setManageChannelKey(null)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setManageChannelKey(null)}>
+          <Pressable
+            style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, 20) }]}
+            onPress={() => {}}
+          >
+            <View style={styles.sheetHandle} />
+
+            {managedChannel ? (() => {
+              const isWaSheet = managedChannel.key === 'whatsapp';
+              const isSheetConnected = isWaSheet ? waActive : Boolean(managedAccount);
+              const needsReputationScopes =
+                !isWaSheet &&
+                Boolean(managedAccount) &&
+                (managedChannel.key === 'facebook' || managedChannel.key === 'instagram') &&
+                !/pages_manage_engagement|pages_read_user_content|instagram_manage_comments/.test(
+                  managedAccount?.scopes || '',
+                );
+
+              return (
+                <View style={{ gap: 14 }}>
+                  {/* Header */}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <View style={[styles.channelIconTile, { backgroundColor: managedChannel.iconBg }]}>
+                      <MaterialIcons name={managedChannel.icon} size={22} color={managedChannel.iconColor} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A' }}>
+                        {managedChannel.name}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: '#64748B' }} numberOfLines={1}>
+                        {managedAccount
+                          ? managedAccount.accountName
+                          : isWaSheet && waActive
+                            ? `${waConfig.data?.verifiedName ? `${waConfig.data.verifiedName} · ` : ''}${waConfig.data?.displayPhoneNumber || 'Connected'}`
+                            : managedChannel.badge}
+                      </Text>
+                    </View>
+                    <Pressable onPress={() => setManageChannelKey(null)} hitSlop={10}>
+                      <MaterialIcons name="close" size={22} color="#64748B" />
+                    </Pressable>
+                  </View>
+
+                  <Text style={{ fontSize: 12.5, color: '#475569', lineHeight: 18 }}>
+                    {managedChannel.desc}
+                  </Text>
+
+                  {/* WhatsApp Connected Status Details */}
+                  {isWaSheet && waActive ? (
+                    <View style={styles.sheetMetaBox}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#047857' }}>
+                        {formatMetaTierLabel(waConfig.data?.messagingLimitTier)}
+                      </Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                        {waConfig.data?.coexistenceMode ? (
+                          <View style={[styles.connectedPill, { backgroundColor: '#EFF6FF' }]}>
+                            <Text style={[styles.connectedPillText, { color: '#1D4ED8' }]}>App Coexistence</Text>
+                          </View>
+                        ) : null}
+                        {waConfig.data?.googleMapsWhatsappSynced ? (
+                          <View style={styles.connectedPill}>
+                            <Text style={styles.connectedPillText}>Google Maps Linked</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      {waConfig.data?.webhookSubscribed === false || waConfig.data?.lastOutboundError ? (
+                        <Text style={{ fontSize: 11.5, color: '#B91C1C', lineHeight: 16 }}>
+                          {waConfig.data?.webhookError ||
+                            waConfig.data?.lastOutboundError ||
+                            'Meta webhook is not subscribed yet — tap Sync Now.'}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  {/* WhatsApp Pending Details */}
+                  {isWaSheet && waPending ? (
+                    <View style={[styles.sheetMetaBox, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#92400E' }}>
+                        {waNeedsFinalization ? 'Finish WhatsApp Connection' : 'Waiting for Meta Activation'}
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: '#B45309', lineHeight: 16 }}>
+                        {waNeedsFinalization
+                          ? 'Meta closed before returning the final token. Tap Finish Connection or use Manual API Tokens.'
+                          : waConfig.data?.displayPhoneNumber
+                            ? `${waConfig.data.displayPhoneNumber} is awaiting Meta webhook verification.`
+                            : 'Setup is incomplete. Tap Sync Status or Disconnect to start fresh.'}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {/* Click-to-Chat Number Editor */}
+                  {isWaSheet && !waActive && !waPending && waConfig.data?.chatLinkOnlyPhone ? (
+                    <View style={[styles.sheetMetaBox, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#92400E', flex: 1 }}>
+                          Google Maps Chat Link: {waConfig.data.chatLinkOnlyPhone}
+                        </Text>
+                        <Pressable
+                          onPress={() => {
+                            setWaChatPhoneDraft(waConfig.data?.chatLinkOnlyPhone || '');
+                            setEditingWaChatPhone((prev) => !prev);
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#1D4ED8' }}>
+                            {editingWaChatPhone ? 'Cancel' : 'Edit'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                      {editingWaChatPhone ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <TextInput
+                            value={waChatPhoneDraft}
+                            onChangeText={setWaChatPhoneDraft}
+                            placeholder="+91 8210883772"
+                            keyboardType="phone-pad"
+                            style={[styles.waInput, { flex: 1, paddingVertical: 8, backgroundColor: '#FFFFFF' }]}
+                          />
+                          <Pressable
+                            disabled={savingWaChatPhone}
+                            onPress={() => void handleSaveTargetWhatsAppNumber()}
+                            style={[styles.connectSmallBtn, { paddingVertical: 9 }]}
+                          >
+                            <Text style={styles.connectSmallBtnText}>
+                              {savingWaChatPhone ? 'Saving…' : 'Save'}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  {/* Clean Full-Width / 2-Col Action Buttons (Zero Squeezing) */}
+                  <View style={{ gap: 8 }}>
+                    {isSheetConnected && isWaSheet ? (
+                      <>
+                        <Pressable
+                          onPress={() => {
+                            setManageChannelKey(null);
+                            router.push('/whatsapp-agent');
+                          }}
+                          style={styles.sheetPrimaryBtn}
+                        >
+                          <MaterialIcons name="smart-toy" size={18} color="#FFFFFF" />
+                          <Text style={styles.sheetPrimaryBtnText}>Open WhatsApp Agent</Text>
+                        </Pressable>
+
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          <Pressable onPress={() => void refreshAll()} style={[styles.sheetSecondaryBtn, { flex: 1 }]}>
+                            <MaterialIcons name="sync" size={16} color={colors.brand} />
+                            <Text style={styles.sheetSecondaryBtnText}>Sync Now</Text>
+                          </Pressable>
+                          <Pressable
+                            disabled={syncingGbpWa}
+                            onPress={() => void handleSyncWhatsappToGoogle()}
+                            style={[styles.sheetSecondaryBtn, { flex: 1 }]}
+                          >
+                            <MaterialIcons name="storefront" size={16} color="#1D4ED8" />
+                            <Text style={[styles.sheetSecondaryBtnText, { color: '#1D4ED8' }]}>
+                              {syncingGbpWa ? 'Syncing…' : 'Google Maps Sync'}
+                            </Text>
+                          </Pressable>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          {waConfig.data?.qrCodeDataUrl ? (
+                            <Pressable
+                              onPress={() => {
+                                setManageChannelKey(null);
+                                setWaQrModalOpen(true);
+                              }}
+                              style={[styles.sheetSecondaryBtn, { flex: 1 }]}
+                            >
+                              <MaterialIcons name="qr-code-2" size={16} color="#0F172A" />
+                              <Text style={[styles.sheetSecondaryBtnText, { color: '#0F172A' }]}>QR &amp; Link</Text>
+                            </Pressable>
+                          ) : null}
+                          <Pressable
+                            onPress={() => {
+                              setManageChannelKey(null);
+                              openWhatsAppSetup(false);
+                            }}
+                            style={[styles.sheetSecondaryBtn, { flex: 1 }]}
+                          >
+                            <MaterialIcons name="settings" size={16} color="#475569" />
+                            <Text style={[styles.sheetSecondaryBtnText, { color: '#475569' }]}>API Settings</Text>
+                          </Pressable>
+                        </View>
+
+                        <Pressable
+                          disabled={waCheckingActivation}
+                          onPress={handleDisconnectWhatsApp}
+                          style={styles.sheetDangerBtn}
+                        >
+                          <MaterialIcons name="link-off" size={16} color="#DC2626" />
+                          <Text style={styles.sheetDangerBtnText}>Disconnect Number</Text>
+                        </Pressable>
+                      </>
+                    ) : isSheetConnected && managedAccount ? (
+                      <>
+                        <Pressable onPress={() => void refreshAll()} style={styles.sheetPrimaryBtn}>
+                          <MaterialIcons name="sync" size={18} color="#FFFFFF" />
+                          <Text style={styles.sheetPrimaryBtnText}>Sync Account</Text>
+                        </Pressable>
+
+                        {needsReputationScopes ? (
+                          <Pressable
+                            onPress={() => {
+                              setManageChannelKey(null);
+                              void handleConnect(managedChannel, { reputationScopes: true });
+                            }}
+                            style={[styles.sheetSecondaryBtn, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}
+                          >
+                            <MaterialIcons name="reviews" size={17} color="#1D4ED8" />
+                            <Text style={[styles.sheetSecondaryBtnText, { color: '#1D4ED8' }]}>
+                              Enable Reviews &amp; Comments
+                            </Text>
+                          </Pressable>
+                        ) : null}
+
+                        <Pressable
+                          onPress={() => {
+                            const target = managedAccount;
+                            setManageChannelKey(null);
+                            setDisconnectingAccount(target);
+                          }}
+                          style={styles.sheetDangerBtn}
+                        >
+                          <MaterialIcons name="link-off" size={16} color="#DC2626" />
+                          <Text style={styles.sheetDangerBtnText}>Disconnect Channel</Text>
+                        </Pressable>
+                      </>
+                    ) : isWaSheet && waPending ? (
+                      <>
+                        <Pressable
+                          disabled={waConnecting || waCheckingActivation}
+                          onPress={() => {
+                            setManageChannelKey(null);
+                            if (waNeedsFinalization) void handleEmbeddedWhatsAppConnect(true);
+                            else void handleCheckWhatsAppActivation(false);
+                          }}
+                          style={styles.sheetPrimaryBtn}
+                        >
+                          <MaterialIcons name={waNeedsFinalization ? 'add-link' : 'refresh'} size={18} color="#FFFFFF" />
+                          <Text style={styles.sheetPrimaryBtnText}>
+                            {waNeedsFinalization ? 'Finish Connection' : 'Sync Status'}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            setManageChannelKey(null);
+                            openWhatsAppSetup(true);
+                          }}
+                          style={styles.sheetSecondaryBtn}
+                        >
+                          <MaterialIcons name="key" size={16} color="#475569" />
+                          <Text style={[styles.sheetSecondaryBtnText, { color: '#475569' }]}>
+                            Manual API Tokens
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          disabled={waCheckingActivation}
+                          onPress={() => void handleResetPendingWhatsApp()}
+                          style={styles.sheetDangerBtn}
+                        >
+                          <MaterialIcons name="link-off" size={16} color="#DC2626" />
+                          <Text style={styles.sheetDangerBtnText}>Reset / Disconnect</Text>
+                        </Pressable>
+                      </>
+                    ) : (
+                      <>
+                        <Pressable
+                          onPress={() => {
+                            const targetCh = managedChannel;
+                            setManageChannelKey(null);
+                            void handleConnect(targetCh);
+                          }}
+                          style={styles.sheetPrimaryBtn}
+                        >
+                          <MaterialIcons name="add-link" size={18} color="#FFFFFF" />
+                          <Text style={styles.sheetPrimaryBtnText}>
+                            {isWaSheet ? 'Connect WhatsApp (~60s)' : `Connect ${managedChannel.name}`}
+                          </Text>
+                        </Pressable>
+                        {isWaSheet ? (
+                          <Pressable
+                            onPress={() => {
+                              setManageChannelKey(null);
+                              openWhatsAppSetup(true);
+                            }}
+                            style={styles.sheetSecondaryBtn}
+                          >
+                            <MaterialIcons name="key" size={16} color="#475569" />
+                            <Text style={[styles.sheetSecondaryBtnText, { color: '#475569' }]}>
+                              Manual API Tokens
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </>
+                    )}
+                  </View>
+                </View>
+              );
+            })() : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* ── WhatsApp Setup Modal (1-Tap Embedded Signup + Advanced Manual Fallback) ── */}
       <Modal
@@ -1080,7 +1181,7 @@ function IntegrationsScreen() {
               </Pressable>
             </View>
             <Text style={[styles.modalSubheading, { textAlign: 'left' }]}>
-              Keep your existing SIM / mobile number in 2 minutes: Meta Coexistence links the free WhatsApp Business app (switch from Personal WhatsApp without losing chats, or buy no new number).
+              Keep your existing SIM / mobile number in 2 minutes: Meta Coexistence links the free WhatsApp Business app without losing chats.
             </Text>
 
             <Pressable
@@ -1088,45 +1189,15 @@ function IntegrationsScreen() {
               disabled={(waPending && !waNeedsFinalization) || waConnecting}
               onPress={() => void handleEmbeddedWhatsAppConnect(waNeedsFinalization)}
               style={[
-                styles.connectBtn,
-                { flex: 0, width: '100%' },
+                styles.sheetPrimaryBtn,
                 (waPending && !waNeedsFinalization) || waConnecting ? { opacity: 0.6 } : null,
               ]}
             >
               <MaterialIcons name="verified-user" size={18} color="#FFFFFF" />
-              <Text style={styles.connectBtnText}>
+              <Text style={styles.sheetPrimaryBtnText}>
                 {waActive ? 'Reconnect / Switch Number via Meta' : 'Connect via Meta Popup (Recommended)'}
               </Text>
             </Pressable>
-
-            <View
-              style={{
-                backgroundColor: '#F8FAFC',
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: '#E2E8F0',
-                padding: 10,
-                gap: 4,
-              }}
-            >
-              <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A' }}>
-                Just 1 step — instant AI Agent activation
-              </Text>
-              <Text style={{ fontSize: 11.5, color: '#475569', lineHeight: 16 }}>
-                Once you finish the Facebook &amp; WhatsApp quick setup (~60 sec), WhatsApp AI replies and customer bookings start working inside BGOS right away (250–1,000 free monthly service chats). If Meta shows a checklist or payment prompt later, you can skip it unless sending paid outbound broadcasts.
-              </Text>
-            </View>
-
-            {waActive ? (
-              <Pressable
-                onPress={() => Linking.openURL('https://business.facebook.com/settings/security').catch(() => {})}
-                style={{ paddingVertical: 2 }}
-              >
-                <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B', textAlign: 'center' }}>
-                  Optional: Open Meta Portfolio Billing &amp; Verification (for 1,000+/day broadcasts) →
-                </Text>
-              </Pressable>
-            ) : null}
 
             <Pressable
               onPress={() => setShowManualWaFields((prev) => !prev)}
@@ -1236,7 +1307,7 @@ function IntegrationsScreen() {
           <View style={styles.modalContent}>
             <Text style={styles.modalHeading}>WhatsApp AI Chat QR</Text>
             <Text style={styles.modalSubheading}>
-              Scan with your phone to send a test message right inside BGOS, or print this QR for your counter. Customers scan to chat with your AI booking assistant on {waConfig.data?.displayPhoneNumber || 'WhatsApp'}.
+              Scan with your phone to chat with your AI booking assistant on {waConfig.data?.displayPhoneNumber || 'WhatsApp'}.
             </Text>
             {waConfig.data?.qrCodeDataUrl ? (
               <Image
@@ -1324,18 +1395,18 @@ function IntegrationsScreen() {
 
 const styles = StyleSheet.create({
   summaryCard: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 16,
     gap: 12,
-    marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: '#E2E8F0',
   },
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
   },
   livePulseDot: {
     width: 8,
@@ -1344,210 +1415,273 @@ const styles = StyleSheet.create({
     backgroundColor: '#10B981',
   },
   summaryTitle: {
-    fontSize: 14.5,
-    fontWeight: '800',
-    color: '#F8FAFC',
-    letterSpacing: -0.2,
-  },
-  summarySubtitle: {
-    fontSize: 11.5,
-    color: '#94A3B8',
-    fontWeight: '500',
-  },
-  summaryProgressBadge: {
-    backgroundColor: '#1E293B',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  summaryProgressText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#10B981',
-  },
-  progressBarBg: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#1E293B',
-    overflow: 'hidden',
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: '#10B981',
-    borderRadius: 3,
-  },
-  channelsList: {
-    gap: 12,
-    paddingBottom: 40,
-  },
-  channelCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 10,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  channelHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  channelIconTile: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  channelName: {
-    flex: 1,
-    flexShrink: 1,
-    fontSize: 14.5,
+    fontSize: 15,
     fontWeight: '800',
     color: '#0F172A',
     letterSpacing: -0.2,
   },
-  channelBadgeText: {
-    fontSize: 11,
+  summarySubtitle: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  summaryProgressBadge: {
+    backgroundColor: '#E8F8EF',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  summaryProgressText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#009F50',
+  },
+  progressBarBg: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#F1F5F9',
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: '#009F50',
+    borderRadius: 3,
+  },
+  filterTrack: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 4,
+    gap: 4,
+  },
+  filterPillBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    borderRadius: 9,
+  },
+  filterPillBtnActive: {
+    backgroundColor: '#E8F8EF',
+  },
+  filterPillText: {
+    fontSize: 12,
     fontWeight: '700',
     color: '#64748B',
   },
-  connectedBadge: {
+  filterPillTextActive: {
+    color: '#009F50',
+    fontWeight: '800',
+  },
+  listCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    marginBottom: 40,
+  },
+  rowWrap: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  channelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  channelIconTile: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
     flexShrink: 0,
+  },
+  channelName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.2,
+  },
+  channelSub: {
+    fontSize: 11.5,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  connectedPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#ECFDF5',
     paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
   },
   greenDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#16A34A',
+    backgroundColor: '#10B981',
   },
-  connectedBadgeText: {
+  connectedPillText: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#166534',
+    color: '#047857',
   },
-  notConnectedBadge: {
-    flexShrink: 0,
-    backgroundColor: '#F1F5F9',
+  pendingPill: {
+    backgroundColor: '#FEF3C7',
     paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
   },
-  notConnectedBadgeText: {
+  pendingPillText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
+    fontWeight: '800',
+    color: '#92400E',
   },
-  channelDesc: {
+  soonPill: {
+    backgroundColor: '#F3E8FF',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  soonPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#7E22CE',
+  },
+  connectSmallBtn: {
+    backgroundColor: '#009F50',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  connectSmallBtnText: {
     fontSize: 12,
-    color: '#475569',
-    lineHeight: 17,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
-  accountInfoRow: {
+  inlineAlertBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#F8FAFC',
+    marginHorizontal: 14,
+    marginBottom: 10,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
+  },
+  inlineAlertText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#991B1B',
+  },
+  inlineWarnBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginHorizontal: 14,
+    marginBottom: 10,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  inlineWarnText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  sheetCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetMetaBox: {
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-  },
-  accountNameText: {
-    fontSize: 11.5,
-    color: '#334155',
-    fontWeight: '700',
-    flex: 1,
-  },
-  cardActionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
+    borderRadius: 12,
+    padding: 12,
     gap: 8,
-    marginTop: 4,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
   },
-  connectBtn: {
-    flex: 1,
+  sheetPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#009F50',
+    borderRadius: 12,
+    height: 44,
+    paddingHorizontal: 14,
+  },
+  sheetPrimaryBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  sheetSecondaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#009F50',
-    borderRadius: 12,
-    height: 40,
-  },
-  connectBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  syncBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: '#E2E8F0',
     borderRadius: 12,
-    height: 38,
+    height: 42,
+    paddingHorizontal: 12,
   },
-  syncBtnText: {
-    color: '#009F50',
+  sheetSecondaryBtnText: {
     fontSize: 12.5,
     fontWeight: '800',
+    color: '#009F50',
   },
-  disconnectBtn: {
+  sheetDangerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 6,
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: '#FECACA',
     borderRadius: 12,
-    height: 38,
+    height: 42,
     paddingHorizontal: 14,
   },
-  disconnectBtnText: {
-    color: '#EF4444',
+  sheetDangerBtnText: {
     fontSize: 12.5,
     fontWeight: '800',
-  },
-  settingsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 12,
-    height: 38,
-    paddingHorizontal: 14,
-  },
-  settingsBtnText: {
-    color: '#475569',
-    fontSize: 12.5,
-    fontWeight: '700',
+    color: '#DC2626',
   },
   modalOverlay: {
     flex: 1,

@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import { db } from '@/lib/db';
 import { getAuthUser, verifyToken } from '@/lib/auth';
 import { verifyHandoffTicket } from '@/lib/bgos-mobile-auth';
+import { resolveMetaPublishingCallbackUrl } from '@/lib/oauth/meta-redirect';
 
 /**
  * GET /api/oauth/facebook
@@ -194,17 +195,17 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
   }
 
   // ── 3. Resolve redirect URI ────────────────────────────────────────────
-  // Prefer the redirectUri configured on the credential, otherwise derive
-  // dynamically from originHost so requests from bgos.fieseros.com or
-  // fieseros.com match their corresponding Valid OAuth Redirect URIs.
   const appUrl =
     originHost ||
     process.env.NEXT_PUBLIC_APP_URL ||
     process.env.APP_URL ||
     getAppUrlFromRequest(request);
-  const callbackUrl = cred?.redirectUri
-    ? cred.redirectUri
-    : `${appUrl}/api/oauth/facebook/callback`;
+  const callbackUrl = resolveMetaPublishingCallbackUrl({
+    expectedCallbackPath: '/api/oauth/facebook/callback',
+    credRedirectUri: cred?.redirectUri,
+    explicitOriginHost: queryOrigin,
+    fallbackAppUrl: appUrl,
+  });
 
   const returnUrl =
     searchParams.get('returnUrl') ||

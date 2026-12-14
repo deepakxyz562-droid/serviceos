@@ -1,0 +1,51 @@
+/**
+ * Resolves the Meta OAuth `redirect_uri` for Facebook Pages and Instagram Business
+ * publishing flows.
+ *
+ * Because Facebook and Instagram share a single Meta App `IntegrationCredential`
+ * row (often stored under `provider = 'facebook'`), blindly returning `cred.redirectUri`
+ * can send `/api/oauth/instagram` traffic to `/api/oauth/facebook/callback` or send a
+ * legacy domain (`fieseros.com` / `localhost`) when the request explicitly originated
+ * from `bgos.site`. This helper prevents cross-provider path and host mismatches.
+ */
+export function resolveMetaPublishingCallbackUrl(params: {
+  expectedCallbackPath: '/api/oauth/facebook/callback' | '/api/oauth/instagram/callback';
+  credRedirectUri?: string | null;
+  explicitOriginHost?: string | null;
+  fallbackAppUrl: string;
+}): string {
+  const normalizedFallback = params.fallbackAppUrl.trim().replace(/\/+$/, '');
+  const cleanExplicitOrigin = normalizeHttpOrigin(params.explicitOriginHost);
+  const targetOrigin = cleanExplicitOrigin || normalizedFallback;
+
+  const rawCredUri = params.credRedirectUri?.trim();
+  if (rawCredUri) {
+    try {
+      const parsed = new URL(rawCredUri);
+      const isHttp = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost');
+      const pathMatches = parsed.pathname.replace(/\/+$/, '') === params.expectedCallbackPath;
+      const hostMatches = !cleanExplicitOrigin || parsed.origin === cleanExplicitOrigin;
+
+      if (isHttp && pathMatches && hostMatches) {
+        return `${parsed.origin}${params.expectedCallbackPath}`;
+      }
+    } catch {
+      // Ignore malformed stored redirectUri and fall back to derived URL.
+    }
+  }
+
+  return `${targetOrigin}${params.expectedCallbackPath}`;
+}
+
+function normalizeHttpOrigin(raw?: string | null): string | null {
+  if (!raw || !raw.trim()) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost')) {
+      return parsed.origin;
+    }
+  } catch {
+    // Ignore non-URL inputs such as custom app schemes (bgos://)
+  }
+  return null;
+}
