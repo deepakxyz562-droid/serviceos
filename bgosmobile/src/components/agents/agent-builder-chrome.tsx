@@ -69,7 +69,7 @@ export function AgentBuilderBar({
         <MaterialIcons
           name={isTestActive ? 'visibility' : 'visibility-off'}
           size={15}
-          color={isTestActive ? '#FFFFFF' : '#CBD5E1'}
+          color={isTestActive ? '#FFFFFF' : '#64748B'}
         />
         <View style={[styles.eyeKnob, isTestActive ? styles.eyeKnobActive : null]} />
       </Pressable>
@@ -99,10 +99,10 @@ export function AgentDarkMenuRow({
 }) {
   const pillStyle =
     badgeTone === 'success'
-      ? { bg: 'rgba(34, 197, 94, 0.2)', text: '#86EFAC' }
+      ? { bg: '#ECFDF5', text: '#047857' }
       : badgeTone === 'info'
-        ? { bg: 'rgba(59, 130, 246, 0.25)', text: '#93C5FD' }
-        : { bg: 'rgba(148, 163, 184, 0.18)', text: '#CBD5E1' };
+        ? { bg: '#EFF6FF', text: '#1D4ED8' }
+        : { bg: '#F1F5F9', text: '#475569' };
 
   return (
     <Pressable
@@ -111,11 +111,11 @@ export function AgentDarkMenuRow({
       style={({ pressed }) => [
         styles.darkRow,
         isLast ? { borderBottomWidth: 0 } : null,
-        pressed ? { opacity: 0.78 } : null,
+        pressed ? { backgroundColor: '#F8FAFC' } : null,
       ]}
     >
       <View style={styles.darkRowIcon}>
-        <MaterialIcons name={icon} size={20} color="#E2E8F0" />
+        <MaterialIcons name={icon} size={20} color="#0F172A" />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -147,7 +147,7 @@ export function AgentSubViewHeader({
 }) {
   return (
     <Pressable accessibilityRole="button" onPress={onBack} style={styles.subViewBar}>
-      <MaterialIcons name="chevron-left" size={22} color="#FFFFFF" />
+      <MaterialIcons name="chevron-left" size={22} color="#0F172A" />
       <Text style={styles.subViewTitle}>{title}</Text>
     </Pressable>
   );
@@ -531,7 +531,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#3B2EB8',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     borderRadius: 12,
     paddingHorizontal: 8,
     paddingVertical: 5,
@@ -550,37 +552,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   builderTabBtnActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    backgroundColor: colors.brandSoft,
   },
   builderTabLabel: {
     fontSize: 12,
     fontWeight: '800',
-    color: 'rgba(255, 255, 255, 0.72)',
+    color: '#64748B',
     letterSpacing: 0.4,
   },
   builderTabLabelActive: {
-    color: '#FFFFFF',
+    color: colors.brand,
   },
   eyeSwitchPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    backgroundColor: '#F1F5F9',
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 5,
   },
   eyeSwitchPillActive: {
-    backgroundColor: '#0EA5E9',
+    backgroundColor: colors.brand,
   },
   eyeKnob: {
     width: 14,
     height: 14,
     borderRadius: 7,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#CBD5E1',
   },
   eyeKnobActive: {
-    backgroundColor: '#FEF08A',
+    backgroundColor: '#FFFFFF',
   },
   darkRow: {
     flexDirection: 'row',
@@ -589,25 +591,25 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)',
+    borderBottomColor: '#E2E8F0',
   },
   darkRowIcon: {
     width: 34,
     height: 34,
     borderRadius: 9,
-    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
   darkRowTitle: {
     fontSize: 13,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: '#0F172A',
     letterSpacing: 0.3,
   },
   darkRowSub: {
     fontSize: 11.5,
-    color: '#CBD5E1',
+    color: '#64748B',
   },
   darkRowBadge: {
     borderRadius: 999,
@@ -622,7 +624,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#272D4A',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     borderRadius: 12,
     paddingVertical: 10,
     paddingHorizontal: 12,
@@ -630,7 +634,7 @@ const styles = StyleSheet.create({
   subViewTitle: {
     fontSize: 13.5,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: '#0F172A',
     letterSpacing: 0.3,
   },
   sheetBackdrop: {

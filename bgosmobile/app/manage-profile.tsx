@@ -874,6 +874,45 @@ export default function ManageGoogleProfileScreen() {
 
         <ProfileProtectionCard onChanged={() => void placeRes.refresh()} />
 
+        {/* ── Brand Brain & AI Tone (Consolidated inside Manage Profile) ── */}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/preferences')}
+          style={({ pressed }) => ({
+            backgroundColor: pressed ? '#F8FAFC' : '#FFFFFF',
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: '#E2E8F0',
+            paddingHorizontal: 14,
+            paddingVertical: 12,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+          })}
+        >
+          <View
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 10,
+              backgroundColor: '#F3E8FF',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <MaterialIcons name="psychology" size={20} color="#9333EA" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A' }}>
+              Brand Brain &amp; AI Tone
+            </Text>
+            <Text style={{ fontSize: 11.5, color: '#64748B' }}>
+              Products, business story, brand colors &amp; AI reply voice
+            </Text>
+          </View>
+          <MaterialIcons name="chevron-right" size={20} color="#94A3B8" />
+        </Pressable>
+
         {/* ── 2. Business Information 6-Tab Segmented Hub ── */}
         <View style={{ gap: 10 }}>
           {/* Segmented Tab Headers */}

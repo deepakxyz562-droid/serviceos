@@ -250,7 +250,7 @@ export default function ToolsScreen() {
         </View>
         <MenuRow
           title="Manage Google Profile"
-          detail="Contact & Address, Services, Opening Hours & Verification"
+          detail="GBP info, services, hours & Brand Brain"
           icon="storefront"
           onPress={() => router.push('/manage-profile')}
         />
@@ -262,15 +262,9 @@ export default function ToolsScreen() {
         />
         <MenuRow
           title="AI Chatbot"
-          detail="Build, train & publish Website & WhatsApp AI"
+          detail="Build, train & connect Website & WhatsApp AI"
           icon="smart-toy"
           onPress={() => router.push('/agents')}
-        />
-        <MenuRow
-          title="WhatsApp Agent"
-          detail="Connect business number, live status & share link"
-          icon="chat"
-          onPress={() => router.push('/whatsapp-agent')}
         />
         {Boolean(data?.features?.whatsappRepeatCampaigns) ? (
           <MenuRow
@@ -297,12 +291,6 @@ export default function ToolsScreen() {
           detail="Interactions → Enquiries → Qualified Leads → Revenue"
           icon="insights"
           onPress={() => router.push('/growth-report')}
-        />
-        <MenuRow
-          title="Brand Brain & Reply Rules"
-          detail="Brand voice, salutations, response length & auto-replies"
-          icon="psychology"
-          onPress={() => router.push('/preferences')}
         />
       </Card>
 

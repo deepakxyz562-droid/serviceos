@@ -36,7 +36,7 @@ import {
 } from '../src/components/ui';
 import { useUnsavedWarning } from '../src/hooks/use-unsaved-warning';
 import { useResource } from '../src/hooks/use-resource';
-import { apiRequest } from '../src/lib/api';
+import { ApiError, apiRequest, isTransientGatewayStatus } from '../src/lib/api';
 import { getBgosWebUrl } from '../src/lib/bgos-urls';
 import { WEB_URL } from '../src/lib/constants';
 import {
@@ -494,10 +494,13 @@ function AgentsScreen() {
           error?: string | null;
           createdAt: string;
         }>;
-      }>('/api/ai/knowledge');
+      }>('/api/ai/knowledge', { retryTransient: 2 });
       setKnowledgeDocs(res?.documents || []);
     } catch (err) {
-      console.warn('[agents] Failed to load knowledge documents:', err);
+      const isTransient = err instanceof ApiError && isTransientGatewayStatus(err.statusCode);
+      if (!isTransient) {
+        console.warn('[agents] Failed to load knowledge documents:', err);
+      }
     } finally {
       setLoadingKnowledgeDocs(false);
     }
@@ -1422,9 +1425,17 @@ function AgentsScreen() {
         />
       )}
 
-      {/* ── 4. Tab: TRAIN (Clean 7-Row Dark Menu + Drilldown Views) ── */}
+      {/* ── 4. Tab: TRAIN (Clean 7-Row Light Menu + Drilldown Views) ── */}
       {tab === 'train' && trainSection === null && (
-        <View style={{ backgroundColor: '#272D4A', borderRadius: 16, overflow: 'hidden' }}>
+        <View
+          style={{
+            backgroundColor: '#FFFFFF',
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: '#E2E8F0',
+            overflow: 'hidden',
+          }}
+        >
           <AgentDarkMenuRow
             icon="badge"
             title="AI PERSONA"
@@ -2001,7 +2012,7 @@ function AgentsScreen() {
         <View style={{ gap: 12 }}>
           <AgentSubViewHeader title="Knowledge Base" onBack={() => setTrainSection(null)} />
           {/* ── Hero Card: AI Brain Status & Metrics ── */}
-          <Card style={{ backgroundColor: '#0F172A', borderColor: '#1E293B', padding: 16, gap: 14 }}>
+          <Card style={{ backgroundColor: '#FFFFFF', borderColor: '#E2E8F0', padding: 16, gap: 14 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View
@@ -2012,7 +2023,7 @@ function AgentsScreen() {
                     backgroundColor: '#10B981',
                   }}
                 />
-                <Text style={{ fontSize: 14, fontWeight: '800', color: '#FFFFFF' }}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: '#0F172A' }}>
                   AI Knowledge Brain
                 </Text>
                 <View
@@ -2020,12 +2031,12 @@ function AgentsScreen() {
                     paddingHorizontal: 7,
                     paddingVertical: 2,
                     borderRadius: 6,
-                    backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                    backgroundColor: '#ECFDF5',
                     borderWidth: 1,
-                    borderColor: 'rgba(16, 185, 129, 0.4)',
+                    borderColor: '#A7F3D0',
                   }}
                 >
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#34D399' }}>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#047857' }}>
                     24/7 Live RAG
                   </Text>
                 </View>
@@ -2043,15 +2054,15 @@ function AgentsScreen() {
                   width: 32,
                   height: 32,
                   borderRadius: 8,
-                  backgroundColor: 'rgba(255,255,255,0.08)',
+                  backgroundColor: '#F1F5F9',
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
                 {loadingKnowledgeDocs ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={colors.brand} />
                 ) : (
-                  <MaterialIcons name="refresh" size={18} color="#94A3B8" />
+                  <MaterialIcons name="refresh" size={18} color="#475569" />
                 )}
               </Pressable>
             </View>
@@ -2064,35 +2075,35 @@ function AgentsScreen() {
                 justifyContent: 'space-between',
                 paddingTop: 10,
                 borderTopWidth: 1,
-                borderTopColor: 'rgba(255,255,255,0.1)',
+                borderTopColor: '#E2E8F0',
               }}
             >
               <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ fontSize: 17, fontWeight: '800', color: '#FFFFFF' }}>
+                <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>
                   {fileDocs.length}
                 </Text>
-                <Text style={{ fontSize: 10.5, color: '#94A3B8', fontWeight: '600' }}>Documents</Text>
+                <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Documents</Text>
               </View>
-              <View style={{ width: 1, height: 22, backgroundColor: 'rgba(255,255,255,0.12)' }} />
+              <View style={{ width: 1, height: 22, backgroundColor: '#E2E8F0' }} />
               <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ fontSize: 17, fontWeight: '800', color: '#FFFFFF' }}>
+                <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>
                   {websiteDocs.length}
                 </Text>
-                <Text style={{ fontSize: 10.5, color: '#94A3B8', fontWeight: '600' }}>Web Pages</Text>
+                <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Web Pages</Text>
               </View>
-              <View style={{ width: 1, height: 22, backgroundColor: 'rgba(255,255,255,0.12)' }} />
+              <View style={{ width: 1, height: 22, backgroundColor: '#E2E8F0' }} />
               <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ fontSize: 17, fontWeight: '800', color: '#FFFFFF' }}>
+                <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>
                   {faqs.length}
                 </Text>
-                <Text style={{ fontSize: 10.5, color: '#94A3B8', fontWeight: '600' }}>Trained FAQs</Text>
+                <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Trained FAQs</Text>
               </View>
-              <View style={{ width: 1, height: 22, backgroundColor: 'rgba(255,255,255,0.12)' }} />
+              <View style={{ width: 1, height: 22, backgroundColor: '#E2E8F0' }} />
               <View style={{ alignItems: 'center', flex: 1 }}>
-                <Text style={{ fontSize: 17, fontWeight: '800', color: '#38BDF8' }}>
+                <Text style={{ fontSize: 17, fontWeight: '800', color: colors.brand }}>
                   {knowledgeDocs.reduce((acc, d) => acc + (d.chunkCount || 1), 0)}
                 </Text>
-                <Text style={{ fontSize: 10.5, color: '#94A3B8', fontWeight: '600' }}>Chunks</Text>
+                <Text style={{ fontSize: 10.5, color: '#64748B', fontWeight: '600' }}>Chunks</Text>
               </View>
             </View>
           </Card>
@@ -2983,7 +2994,16 @@ function AgentsScreen() {
 
       {/* ── 5. Tab: PUBLISH (Channel Launcher) ── */}
       {tab === 'publish' && publishSection === null && (
-        <View style={{ backgroundColor: '#272D4A', borderRadius: 16, padding: 14, gap: 12 }}>
+        <View
+          style={{
+            backgroundColor: '#FFFFFF',
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: '#E2E8F0',
+            padding: 14,
+            gap: 12,
+          }}
+        >
           <Pressable
             accessibilityRole="button"
             onPress={() => {
@@ -2995,7 +3015,7 @@ function AgentsScreen() {
               alignItems: 'center',
               justifyContent: 'center',
               gap: 8,
-              backgroundColor: '#0066CC',
+              backgroundColor: colors.brand,
               borderRadius: 10,
               paddingVertical: 12,
             }}
@@ -3231,17 +3251,19 @@ function AgentsScreen() {
             {/* Code Snippet Box */}
             <View
               style={{
-                backgroundColor: '#0F172A',
+                backgroundColor: '#F8FAFC',
+                borderWidth: 1,
+                borderColor: '#E2E8F0',
                 borderRadius: 12,
                 padding: 12,
                 gap: 6,
               }}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#94A3B8', letterSpacing: 0.5 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#64748B', letterSpacing: 0.5 }}>
                   {embedFormat === 'script' ? 'HTML SCRIPT TAG (PASTE BEFORE </BODY>)' : 'EMBED IFRAME CODE'}
                 </Text>
-                <Text style={{ fontSize: 10.5, color: '#38BDF8', fontWeight: '700' }}>
+                <Text style={{ fontSize: 10.5, color: colors.brand, fontWeight: '700' }}>
                   {embedFormat === 'script' ? 'Universal' : 'Responsive'}
                 </Text>
               </View>
@@ -3249,7 +3271,7 @@ function AgentsScreen() {
                 style={{
                   fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
                   fontSize: 11,
-                  color: '#34D399',
+                  color: '#0F172A',
                   lineHeight: 16,
                 }}
                 selectable

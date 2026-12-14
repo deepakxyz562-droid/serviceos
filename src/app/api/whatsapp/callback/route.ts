@@ -708,6 +708,13 @@ async function upsertWhatsAppInboxConversation(params: {
     return conv.conversationId;
   }
 
+  const workspaceId =
+    (
+      await db.workspace
+        ?.findFirst?.({ where: { tenantId }, orderBy: { createdAt: 'asc' }, select: { id: true } })
+        ?.catch(() => null)
+    )?.id || null;
+
   const conversationId = `conv_wa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   await db.conversation.create({
     data: {
@@ -721,6 +728,7 @@ async function upsertWhatsAppInboxConversation(params: {
       lastMessageBody: previewBody,
       lastDirection: direction,
       tenantId,
+      workspaceId,
       messagesJson: '[]',
     },
   });
@@ -980,27 +988,42 @@ async function handlePlainTextInbound(
     // ── 3. Find or create a Conversation ──────────────────────────────────
     const digitsOnly = from.replace(/\D/g, '');
     const last10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
-    const matchedCustomer = await db.customer.findFirst({
-      where: {
-        tenantId,
-        OR: [
-          { phone: from },
-          ...(digitsOnly ? [{ phone: `+${digitsOnly}` }] : []),
-          ...(last10.length >= 10 ? [{ phone: { endsWith: last10 } }] : []),
-        ],
-      },
-      select: { id: true },
-    }).catch(() => null);
+    const [matchedCustomer, resolvedWorkspace] = await Promise.all([
+      db.customer.findFirst({
+        where: {
+          tenantId,
+          OR: [
+            { phone: from },
+            ...(digitsOnly ? [{ phone: `+${digitsOnly}` }] : []),
+            ...(last10.length >= 10 ? [{ phone: { endsWith: last10 } }] : []),
+          ],
+        },
+        select: { id: true, name: true },
+      }).catch(() => null),
+      db.workspace
+        ?.findFirst?.({
+          where: { tenantId },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true },
+        })
+        ?.catch(() => null) ?? Promise.resolve(null),
+    ]);
+    const workspaceId = resolvedWorkspace?.id || null;
+    const resolvedCustomerName = contactProfileName || matchedCustomer?.name || from;
 
     let conversationId: string;
     let isNewConversation = false;
     try {
       const existingConv = await db.conversation.findFirst({
         where: {
-          customerPhone: from,
+          tenantId,
           channel: 'whatsapp',
           status: 'active',
-          tenantId,
+          OR: [
+            { customerPhone: from },
+            ...(digitsOnly ? [{ customerPhone: `+${digitsOnly}` }, { customerPhone: digitsOnly }] : []),
+            ...(last10.length >= 10 ? [{ customerPhone: { endsWith: last10 } }] : []),
+          ],
         },
         orderBy: { lastMessageAt: 'desc' },
       });
@@ -1016,6 +1039,10 @@ async function handlePlainTextInbound(
             ...(matchedCustomer?.id && !existingConv.customerId
               ? { customerId: matchedCustomer.id }
               : {}),
+            ...(!existingConv.customerName && resolvedCustomerName
+              ? { customerName: resolvedCustomerName }
+              : {}),
+            ...(!existingConv.workspaceId && workspaceId ? { workspaceId } : {}),
           },
         });
       } else {
@@ -1025,6 +1052,7 @@ async function handlePlainTextInbound(
           data: {
             conversationId,
             customerId: matchedCustomer?.id || null,
+            customerName: resolvedCustomerName,
             customerPhone: from,
             channel: 'whatsapp',
             status: 'active',
@@ -1042,6 +1070,7 @@ async function handlePlainTextInbound(
               },
             ]),
             tenantId,
+            workspaceId,
           },
         });
       }
@@ -1064,10 +1093,11 @@ async function handlePlainTextInbound(
       try {
         await createInboundMessage({
           tenantId,
+          workspaceId: workspaceId || undefined,
           conversationId,
           channel: 'whatsapp',
           senderId: from,
-          senderName: contactProfileName || from,
+          senderName: resolvedCustomerName,
           content: textBody,
           messageType,
           externalId: messageId || undefined,
@@ -1471,6 +1501,7 @@ async function handlePlainTextInbound(
               const savedMsg = await db.inboxMessage.create({
                 data: {
                   tenantId,
+                  workspaceId,
                   conversationId,
                   channel: 'whatsapp',
                   senderId: 'ai',

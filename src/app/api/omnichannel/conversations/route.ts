@@ -24,32 +24,44 @@ export async function GET(request: NextRequest) {
 
     const tenantId = resolveTenantId(authUser, searchParams.get('tenantId'))
 
-    // Build where clause
+    // Build where clause (never overwrite OR filters — collect under AND)
     const where: Record<string, unknown> = {}
+    const andConditions: Record<string, unknown>[] = []
 
-    // Scope to tenant
+    // Scope to tenant & active workspace (include legacy/webhook rows with workspaceId = null,
+    // matching canAccessConversation() so inbound WhatsApp threads appear in Unified Inbox)
     if (tenantId) {
-      where.tenantId = tenantId
-      if (authUser.workspaceId && !authUser.isSuperAdmin) where.workspaceId = authUser.workspaceId
+      andConditions.push({ tenantId })
+      if (authUser.workspaceId && !authUser.isSuperAdmin) {
+        andConditions.push({
+          OR: [{ workspaceId: authUser.workspaceId }, { workspaceId: null }],
+        })
+      }
     }
 
     // Filter by channel
     if (channel) {
-      where.channel = channel
+      andConditions.push({ channel })
     }
 
     // Filter by status
     if (status) {
-      where.status = status
+      andConditions.push({ status })
     }
 
     // Search across name and phone
     if (search) {
-      where.OR = [
-        { customerName: { contains: search } },
-        { customerPhone: { contains: search } },
-        { lastMessageBody: { contains: search } },
-      ]
+      andConditions.push({
+        OR: [
+          { customerName: { contains: search } },
+          { customerPhone: { contains: search } },
+          { lastMessageBody: { contains: search } },
+        ],
+      })
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions
     }
 
     const conversations = await db.conversation.findMany({

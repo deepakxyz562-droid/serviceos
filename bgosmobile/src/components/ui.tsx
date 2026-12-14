@@ -85,7 +85,7 @@ export function Brand({ large = false, light = false }: { large?: boolean; light
   );
 }
 
-import { useRouter, useSegments } from 'expo-router';
+import { useCanGoBack, useRouter, useSegments } from 'expo-router';
 
 export function Screen({
   title = '',
@@ -129,10 +129,11 @@ export function Screen({
   hideNavBar?: boolean;
 }) {
   const router = useRouter();
+  const routerCanGoBack = useCanGoBack();
   const segments = useSegments();
   const insets = useSafeAreaInsets();
   const [pulling, setPulling] = useState(false);
-  const canBack = showBack !== undefined ? showBack : (onBack !== undefined || (router.canGoBack?.() ?? false));
+  const canBack = showBack !== undefined ? showBack : (onBack !== undefined || routerCanGoBack);
   const isInsideTabs = segments[0] === '(tabs)';
 
   function handleBack() {

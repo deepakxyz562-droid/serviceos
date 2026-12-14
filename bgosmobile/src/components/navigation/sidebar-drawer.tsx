@@ -168,9 +168,10 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
                       <Text style={{ fontSize: 10, fontWeight: '800', color: '#4F46E5' }}>{shortId}</Text>
                     </View>
                   ) : null}
+                  <MaterialIcons name="unfold-more" size={16} color="#64748B" />
                 </View>
                 <Text style={{ fontSize: 11, color: '#64748B' }} numberOfLines={1}>
-                  {email}
+                  {email ? `${email} · Tap to switch` : 'Tap to switch profile'}
                 </Text>
               </View>
             </Pressable>
@@ -205,10 +206,10 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
               hideIfSingleWorkspace
             />
 
-            {/* GOOGLE GROWTH & BRAND BRAIN */}
+            {/* GROWTH & PROFILE */}
             <View style={{ gap: 6 }}>
               <Text style={{ fontSize: 11, fontWeight: '800', color: '#94A3B8', letterSpacing: 0.6 }}>
-                GROWTH & BRAND COCKPIT
+                GROWTH &amp; PROFILE
               </Text>
               <DrawerItem
                 icon="credit-card"
@@ -217,22 +218,10 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
                 onPress={() => navigate('/my-plan')}
               />
               <DrawerItem
-                icon="psychology"
-                title="Brand Brain"
-                subtitle="Products, tone & business story"
-                onPress={() => navigate('/preferences')}
-              />
-              <DrawerItem
                 icon="storefront"
                 title="Manage Profile"
-                subtitle="Edit GBP hours, description & photos"
+                subtitle="GBP info, hours, photos & Brand Brain"
                 onPress={() => navigate('/manage-profile')}
-              />
-              <DrawerItem
-                icon="qr-code-2"
-                title="QR Standee Studio"
-                subtitle="Printable review table-top standees"
-                onPress={() => navigate('/qr-standee')}
               />
               <DrawerItem
                 icon="picture-as-pdf"
@@ -245,19 +234,13 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
             {/* COMMUNICATIONS & SALES */}
             <View style={{ gap: 6 }}>
               <Text style={{ fontSize: 11, fontWeight: '800', color: '#94A3B8', letterSpacing: 0.6 }}>
-                COMMUNICATIONS & SALES
+                COMMUNICATIONS &amp; SALES
               </Text>
               <DrawerItem
                 icon="chat"
-                title="Unified Inbox & Chat"
-                subtitle="WhatsApp, SMS & web radar"
+                title="Conversations"
+                subtitle="WhatsApp, SMS & web customer chat"
                 onPress={() => navigate('/inbox')}
-              />
-              <DrawerItem
-                icon="grid-view"
-                title="All Operations & Tools"
-                subtitle="Complete business operations hub"
-                onPress={() => navigate('/(tabs)/tools')}
               />
               <DrawerItem
                 icon="people-outline"
@@ -282,19 +265,13 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
             {/* AI & AUTOMATION */}
             <View style={{ gap: 6 }}>
               <Text style={{ fontSize: 11, fontWeight: '800', color: '#94A3B8', letterSpacing: 0.6 }}>
-                AI & AUTOMATION
+                AI &amp; AUTOMATION
               </Text>
               <DrawerItem
                 icon="smart-toy"
                 title="AI Chatbot"
-                subtitle="Build, train & publish Website & WhatsApp AI"
+                subtitle="Build, train & connect Website & WhatsApp"
                 onPress={() => navigate('/agents')}
-              />
-              <DrawerItem
-                icon="chat-bubble-outline"
-                title="WhatsApp Agent"
-                subtitle="Connect business number, link & AI replies"
-                onPress={() => navigate('/whatsapp-agent')}
               />
               <DrawerItem
                 icon="campaign"
@@ -318,9 +295,9 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
                 </Text>
                 {data.links.profile && (
                   <DrawerItem
-                    icon="badge"
-                    title="Digital Business Card"
-                    subtitle="View, QR & contactless card"
+                    icon="qr-code-2"
+                    title="Business Card & QR"
+                    subtitle="Share card link & printable QR standee"
                     onPress={() => navigate('/qr-standee')}
                   />
                 )}
@@ -377,13 +354,6 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
                   trackColor={{ false: '#CBD5E1', true: '#4F46E5' }}
                 />
               </View>
-
-              <DrawerItem
-                icon="switch-account"
-                title="Switch Business Profile"
-                subtitle="Choose active Google listing"
-                onPress={() => navigate('/select-profile')}
-              />
             </View>
 
             {/* ACCOUNT & LOGOUT */}

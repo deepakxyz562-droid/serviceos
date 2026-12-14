@@ -1,24 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
+  KeyboardAvoidingView,
   Linking,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
+  type ScrollViewInstance,
   Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Screen,
   Card,
   Action,
-  Field,
   Empty,
   Loading,
   ErrorNotice,
@@ -26,7 +31,6 @@ import {
   colors,
   Avatar,
   Badge,
-  Chip,
 } from '../src/components/ui';
 import { useResource } from '../src/hooks/use-resource';
 import { apiRequest } from '../src/lib/api';
@@ -35,7 +39,61 @@ import { getBgosWebUrl } from '../src/lib/bgos-urls';
 import { withProtectedRoute } from '../src/components/navigation/protected-route';
 import type { BgosConversation, BgosMessage, BgosWorkspace } from '../src/types/bgos-contracts';
 
+function normalizeInboxChannel(raw?: string | null): string {
+  const ch = (raw || 'web').toLowerCase().trim();
+  if (ch === 'website' || ch === 'live_chat' || ch === 'livechat' || ch === 'chatbot') {
+    return 'web';
+  }
+  if (ch === 'call' || ch === 'voice' || ch === 'phone') {
+    return 'calls';
+  }
+  return ch || 'web';
+}
+
+function formatInboxTimestamp(raw?: string | null): string {
+  if (!raw) return '';
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const isSameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (isSameDay) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  const diffDays = Math.floor((now.getTime() - date.getTime()) / 86400000);
+  if (diffDays === 1) return 'Yesterday';
+  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function getChannelMeta(raw?: string | null): {
+  label: string;
+  color: string;
+  soft: string;
+  icon: React.ComponentProps<typeof MaterialIcons>['name'];
+} {
+  const ch = normalizeInboxChannel(raw);
+  if (ch === 'whatsapp') {
+    return { label: 'WhatsApp', color: '#16A34A', soft: '#DCFCE7', icon: 'chat' };
+  }
+  if (ch === 'instagram') {
+    return { label: 'Instagram', color: '#DB2777', soft: '#FCE7F3', icon: 'camera-alt' };
+  }
+  if (ch === 'messenger') {
+    return { label: 'Messenger', color: '#2563EB', soft: '#DBEAFE', icon: 'chat-bubble' };
+  }
+  if (ch === 'sms') {
+    return { label: 'SMS', color: '#7C3AED', soft: '#EDE9FE', icon: 'sms' };
+  }
+  if (ch === 'calls') {
+    return { label: 'Calls', color: '#D97706', soft: '#FEF3C7', icon: 'call' };
+  }
+  return { label: 'Web Chat', color: colors.brand, soft: colors.brandSoft, icon: 'language' };
+}
+
 export function InboxView({ embedded = false }: { embedded?: boolean }) {
+  const router = useRouter();
   const inbox = useResource<BgosConversation[]>('/api/omnichannel/conversations', 25000);
   const workspace = useResource<BgosWorkspace>('/api/bgos/workspace');
   const tickets = useResource<{ tickets: any[] }>('/api/support/tickets?limit=20');
@@ -55,7 +113,7 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
     channel?: string;
   }>();
   const [channelFilter, setChannelFilter] = useState(
-    paramChannel ? paramChannel.toLowerCase() : 'all',
+    paramChannel ? normalizeInboxChannel(paramChannel) : 'all',
   );
   const [search, setSearch] = useState('');
   const handledDeepLinkRef = useRef<string>('');
@@ -65,7 +123,7 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
     if (paramChannel && handledChannelRef.current !== paramChannel) {
       handledChannelRef.current = paramChannel;
       setActiveTab('inbox');
-      setChannelFilter(paramChannel.toLowerCase());
+      setChannelFilter(normalizeInboxChannel(paramChannel));
     }
   }, [paramChannel]);
 
@@ -93,7 +151,7 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
       ) {
         return true;
       }
-      const cPhone = String((c as { customerPhone?: string }).customerPhone || c.customerName || '').replace(/\D/g, '');
+      const cPhone = String(c.customerPhone || c.customerName || '').replace(/\D/g, '');
       if (phoneTail && cPhone && cPhone.slice(-10) === phoneTail) {
         return true;
       }
@@ -119,39 +177,42 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
       setSearch((paramCustomerName || paramPhone || '').trim());
     }
   }, [inbox.data, paramConvId, paramSessionId, paramPhone, paramCustomerName]);
-  const agents = useResource<{ agents: { id: string; slug?: string }[] }>('/api/forms/agents');
 
+  const agents = useResource<{ agents: { id: string; slug?: string }[] }>('/api/forms/agents');
   const rawList = inbox.data || [];
 
-  // Dynamic live channel counts
   const channelCounts = rawList.reduce((acc, c) => {
-    const ch = (c.channel || 'web').toLowerCase();
+    const ch = normalizeInboxChannel(c.channel);
     acc[ch] = (acc[ch] || 0) + 1;
     return acc;
   }, {} as Record<string, number>);
 
   const items = rawList.filter((c) => {
-    const matchesSearch = `${c.customerName || ''} ${c.lastMessage || ''}`
-      .toLowerCase()
-      .includes(search.toLowerCase());
+    const q = search.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      `${c.customerName || ''} ${c.customerPhone || ''} ${c.lastMessage || ''}`
+        .toLowerCase()
+        .includes(q);
     if (!matchesSearch) return false;
 
     if (activeTab === 'inbox') {
       if (channelFilter === 'all') return true;
       if (channelFilter === 'team') return c.aiPaused;
-      return (c.channel || '').toLowerCase() === channelFilter.toLowerCase();
+      return normalizeInboxChannel(c.channel) === channelFilter;
     }
-
 
     return true;
   });
 
-  const unreadTotal = rawList.reduce((s, c) => s + (c.unreadCount || 0), 0);
   const agent = agents.data?.agents?.[0];
   const chatLink = agent ? `${WEB_URL}/chat/${encodeURIComponent(agent.slug || agent.id)}` : null;
 
   async function shareChatLink() {
-    if (!chatLink) { Alert.alert('Chat not configured', 'Configure an assistant in BGOS web before sharing its chat link.'); return; }
+    if (!chatLink) {
+      Alert.alert('Chat not configured', 'Configure your AI Chatbot first before sharing its chat link.');
+      return;
+    }
     try {
       await Share.share({
         title: `Chat with ${workspace.data?.name || 'our team'}`,
@@ -163,86 +224,81 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
+  const filterChips = [
+    { key: 'all', label: 'All', count: rawList.length },
+    { key: 'whatsapp', label: 'WhatsApp', count: channelCounts['whatsapp'] || 0 },
+    { key: 'web', label: 'Web', count: channelCounts['web'] || 0 },
+    { key: 'instagram', label: 'Instagram', count: channelCounts['instagram'] || 0 },
+    { key: 'messenger', label: 'Messenger', count: channelCounts['messenger'] || 0 },
+    { key: 'sms', label: 'SMS', count: channelCounts['sms'] || 0 },
+    { key: 'team', label: 'Needs Human', count: rawList.filter((c) => c.aiPaused).length },
+  ].filter((ch) => ch.key === 'all' || ch.key === 'whatsapp' || ch.key === 'web' || ch.count > 0);
+
   return (
     <Screen
-      title="Unified Inbox"
-      subtitle="Omnichannel conversations, visitor radar & support tickets."
+      title="Conversations"
+      subtitle="WhatsApp, Website AI & Customer Replies"
       onRefresh={activeTab !== 'inbox' ? inbox.refresh : undefined}
       scrollable={activeTab !== 'inbox'}
       showBack={!embedded}
       hideNavBar={embedded}
       rightAction={
         <Pressable accessibilityRole="button" onPress={shareChatLink} style={styles.shareHeaderBtn}>
-          <MaterialIcons name="share" size={18} color={colors.brand} />
-          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.brand }}>Share Link</Text>
+          <MaterialIcons name="ios-share" size={16} color={colors.brand} />
+          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.brand }}>Share</Text>
         </Pressable>
       }
     >
-      {/* 3 Equal-Width Top Segment Switchers: Conversations, Engage, Tickets */}
+      {/* Clean Light Jotform-Style Top Segment Bar */}
       <View
         style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 6,
           paddingHorizontal: activeTab === 'inbox' ? 16 : 0,
-          paddingTop: activeTab === 'inbox' ? 10 : 0,
+          paddingTop: activeTab === 'inbox' ? 8 : 0,
           paddingBottom: 6,
         }}
       >
-        {(
-          [
-            { key: 'inbox', label: `Conversations (${rawList.length})` },
-            { key: 'engage', label: 'Engage' },
-            { key: 'tickets', label: 'Tickets' },
-          ] as const
-        ).map((tab) => {
-          const active = activeTab === tab.key;
-          return (
-            <Pressable
-              key={tab.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => setActiveTab(tab.key)}
-              style={{
-                flex: 1,
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingVertical: 8,
-                paddingHorizontal: 8,
-                borderRadius: 999,
-                borderWidth: 1,
-                borderColor: active ? colors.brand : colors.line,
-                backgroundColor: active ? colors.brand : colors.surface,
-              }}
-            >
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: 12,
-                  fontWeight: '700',
-                  color: active ? '#FFFFFF' : colors.muted,
-                }}
+        <View style={styles.segmentTrack}>
+          {(
+            [
+              { key: 'inbox', label: `Chats (${rawList.length})` },
+              { key: 'engage', label: 'Engage' },
+              { key: 'tickets', label: 'Tickets' },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.key;
+            return (
+              <Pressable
+                key={tab.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => setActiveTab(tab.key)}
+                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
               >
-                {tab.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+                <Text
+                  numberOfLines={1}
+                  style={[styles.segmentText, active && styles.segmentTextActive]}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       {activeTab !== 'inbox' ? <ErrorNotice message={inbox.error} retry={inbox.refresh} /> : null}
 
-      {/* CONVERSATIONS INBOX TAB (Virtualized FlatList) */}
+      {/* CONVERSATIONS INBOX TAB (Jotform Clean Flat Thread List) */}
       {activeTab === 'inbox' && (
         <FlatList
           data={items}
           keyExtractor={(c) => c.id}
-          initialNumToRender={12}
-          maxToRenderPerBatch={10}
-          windowSize={5}
+          initialNumToRender={14}
+          maxToRenderPerBatch={12}
+          windowSize={6}
           removeClippedSubviews
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ padding: 16, gap: 8, paddingBottom: 64 }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 72, gap: 10 }}
           refreshControl={
             <RefreshControl
               refreshing={inbox.loading}
@@ -251,46 +307,68 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
             />
           }
           ListHeaderComponent={
-            <View style={{ gap: 10, marginBottom: 4 }}>
+            <View style={{ gap: 10, paddingTop: 4, paddingBottom: 4 }}>
               <ErrorNotice message={inbox.error} retry={inbox.refresh} />
-              {embedded ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.muted }}>
-                    Recent customer threads
-                  </Text>
-                  <Pressable accessibilityRole="button" onPress={shareChatLink} style={styles.shareHeaderBtn}>
-                    <MaterialIcons name="share" size={15} color={colors.brand} />
-                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.brand }}>Share Chat Link</Text>
-                  </Pressable>
-                </View>
-              ) : null}
-              <Field
-                label="Search conversations"
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Search by customer name or message…"
-              />
 
-              {/* Dynamic Channel Filter Pills */}
+              {/* Compact Search Bar */}
+              <View style={styles.searchPill}>
+                <MaterialIcons name="search" size={18} color="#94A3B8" />
+                <TextInput
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Search customer, phone or message…"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.searchInput}
+                  returnKeyType="search"
+                />
+                {search.length > 0 ? (
+                  <Pressable onPress={() => setSearch('')} hitSlop={8}>
+                    <MaterialIcons name="close" size={17} color="#94A3B8" />
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {/* Channel Filter Chips */}
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={ui.row}>
-                  {[
-                    { key: 'all', label: 'All', count: rawList.length },
-                    { key: 'whatsapp', label: 'WhatsApp', count: channelCounts['whatsapp'] || 0 },
-                    { key: 'instagram', label: 'Instagram', count: channelCounts['instagram'] || 0 },
-                    { key: 'messenger', label: 'Messenger', count: channelCounts['messenger'] || 0 },
-                    { key: 'calls', label: 'Calls', count: channelCounts['calls'] || 0 },
-                    { key: 'sms', label: 'SMS', count: channelCounts['sms'] || 0 },
-                    { key: 'team', label: 'Needs Human', count: rawList.filter((c) => c.aiPaused).length },
-                  ].map((ch) => (
-                    <Chip
-                      key={ch.key}
-                      label={ch.label}
-                      count={ch.count}
-                      selected={channelFilter === ch.key}
-                      onPress={() => setChannelFilter(ch.key)}
-                    />
-                  ))}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {filterChips.map((ch) => {
+                    const selectedChip = channelFilter === ch.key;
+                    return (
+                      <Pressable
+                        key={ch.key}
+                        accessibilityRole="button"
+                        onPress={() => setChannelFilter(ch.key)}
+                        style={[
+                          styles.filterPill,
+                          selectedChip && styles.filterPillActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.filterPillText,
+                            selectedChip && styles.filterPillTextActive,
+                          ]}
+                        >
+                          {ch.label}
+                        </Text>
+                        <View
+                          style={[
+                            styles.filterCountBadge,
+                            selectedChip && { backgroundColor: 'rgba(255,255,255,0.22)' },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.filterCountText,
+                              selectedChip && { color: '#FFFFFF' },
+                            ]}
+                          >
+                            {ch.count}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
                 </View>
               </ScrollView>
             </View>
@@ -300,111 +378,156 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
               <Loading />
             ) : (
               <Empty
-                title="You're all caught up"
-                detail="No customer conversations matching this filter. New inquiries from connected channels will appear here automatically."
-                actionLabel="Share Direct Chat Link"
-                onAction={shareChatLink}
+                title={
+                  channelFilter === 'whatsapp'
+                    ? 'No WhatsApp conversations yet'
+                    : "You're all caught up"
+                }
+                detail={
+                  channelFilter === 'whatsapp'
+                    ? 'Once customers message your connected WhatsApp number, every chat and AI reply will appear right here.'
+                    : 'No customer conversations match this filter. Messages from WhatsApp and Web Chat appear here automatically.'
+                }
+                actionLabel={
+                  channelFilter === 'whatsapp' ? 'Open WhatsApp Settings' : 'Share Direct Chat Link'
+                }
+                onAction={
+                  channelFilter === 'whatsapp'
+                    ? () => router.push('/whatsapp-agent')
+                    : shareChatLink
+                }
               />
             )
           }
-          renderItem={({ item: c }) => (
-            <Card style={{ padding: 0, marginBottom: 6 }}>
+          renderItem={({ item: c }) => {
+            const meta = getChannelMeta(c.channel);
+            const hasUnread = (c.unreadCount || 0) > 0;
+            const timeLabel = formatInboxTimestamp(c.lastMessageTime) || 'Recent';
+
+            return (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Open conversation with ${c.customerName}`}
                 onPress={() => setSelected(c)}
-                style={[
-                  ui.menuRow,
-                  {
-                    paddingHorizontal: 16,
-                    borderBottomWidth: 0,
-                    backgroundColor: c.unreadCount > 0 ? '#F0FDF4' : 'transparent',
-                  },
+                style={({ pressed }) => [
+                  styles.convRowCard,
+                  hasUnread && styles.convRowUnread,
+                  pressed && { backgroundColor: '#F8FAFC' },
                 ]}
               >
                 <View style={{ position: 'relative' }}>
                   <Avatar name={c.customerName || 'Customer'} size={46} />
-                  <View
-                    style={[
-                      styles.channelBadgeSmall,
-                      {
-                        backgroundColor:
-                          (c.channel || '').toLowerCase() === 'whatsapp'
-                            ? '#25D366'
-                            : (c.channel || '').toLowerCase() === 'instagram'
-                            ? '#E1306C'
-                            : colors.brand,
-                      },
-                    ]}
-                  >
-                    <MaterialIcons
-                      name={
-                        (c.channel || '').toLowerCase() === 'whatsapp'
-                          ? 'chat'
-                          : (c.channel || '').toLowerCase() === 'instagram'
-                          ? 'camera-alt'
-                          : 'language'
-                      }
-                      size={11}
-                      color="#FFFFFF"
-                    />
+                  <View style={[styles.channelBadgeSmall, { backgroundColor: meta.color }]}>
+                    <MaterialIcons name={meta.icon} size={11} color="#FFFFFF" />
                   </View>
                 </View>
 
-                <View style={{ flex: 1 }}>
-                  <View style={[ui.row, { justifyContent: 'space-between' }]}>
-                    <Text style={ui.heading}>{c.customerName || 'Customer'}</Text>
-                    <Text style={ui.caption}>
-                      {c.lastMessageTime
-                        ? new Date(c.lastMessageTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                        : 'Recent'}
+                <View style={{ flex: 1, gap: 3 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        flex: 1,
+                        fontSize: 14.5,
+                        fontWeight: hasUnread ? '800' : '700',
+                        color: '#0F172A',
+                      }}
+                    >
+                      {c.customerName || c.customerPhone || 'Customer'}
+                    </Text>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: hasUnread ? '700' : '500',
+                        color: hasUnread ? colors.brand : '#64748B',
+                      }}
+                    >
+                      {timeLabel}
                     </Text>
                   </View>
 
                   <Text
                     numberOfLines={1}
-                    style={[
-                      ui.caption,
-                      {
-                        color: c.unreadCount > 0 ? colors.ink : colors.muted,
-                        fontWeight: c.unreadCount > 0 ? '700' : '400',
-                      },
-                    ]}
+                    style={{
+                      fontSize: 13,
+                      color: hasUnread ? '#0F172A' : '#64748B',
+                      fontWeight: hasUnread ? '600' : '400',
+                    }}
                   >
                     {c.lastMessage || 'New inquiry received'}
                   </Text>
 
-                  <View style={[ui.row, { marginTop: 4, gap: 6 }]}>
-                    <Badge label={c.channel || 'Web'} accent={(c.channel || '').toLowerCase() === 'whatsapp'} />
-                    {c.aiPaused ? <Badge label="With Team" danger /> : <Badge label="AI Active" success />}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={[styles.channelTag, { backgroundColor: meta.soft }]}>
+                        <Text style={{ fontSize: 10, fontWeight: '700', color: meta.color }}>
+                          {meta.label}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.statusTag,
+                          { backgroundColor: c.aiPaused ? '#FEF2F2' : '#ECFDF5' },
+                        ]}
+                      >
+                        <View
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: 3,
+                            backgroundColor: c.aiPaused ? '#DC2626' : '#10B981',
+                          }}
+                        />
+                        <Text
+                          style={{
+                            fontSize: 10,
+                            fontWeight: '700',
+                            color: c.aiPaused ? '#B91C1C' : '#047857',
+                          }}
+                        >
+                          {c.aiPaused ? 'With Team' : 'AI Active'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {hasUnread ? (
+                      <View style={styles.unreadCircle}>
+                        <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' }}>
+                          {c.unreadCount}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
-
-                {c.unreadCount > 0 ? (
-                  <View style={styles.unreadCircle}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>{c.unreadCount}</Text>
-                  </View>
-                ) : (
-                  <MaterialIcons name="chevron-right" size={20} color={colors.muted} />
-                )}
               </Pressable>
-            </Card>
-          )}
+            );
+          }}
         />
       )}
 
       {activeTab === 'engage' && (
         <Card>
-          <Text style={ui.heading}>Customer chat & live visitors</Text>
-          <Text style={ui.body}>Share your configured assistant chat. Live visitor monitoring is available in the web inbox.</Text>
+          <Text style={ui.heading}>Customer Chat &amp; Live Visitors</Text>
+          <Text style={ui.body}>
+            Share your AI assistant link directly with customers or monitor live website visitors on web.
+          </Text>
           <Action label="Share Chat Link" disabled={!chatLink} onPress={shareChatLink} />
-          <Action secondary label="Open Live Engage · Web" onPress={() => Linking.openURL(getBgosWebUrl('liveChat')).catch(() => Alert.alert('Unable to open browser'))} />
+          <Action
+            secondary
+            label="Open Live Engage · Web"
+            onPress={() =>
+              Linking.openURL(getBgosWebUrl('liveChat')).catch(() =>
+                Alert.alert('Unable to open browser')
+              )
+            }
+          />
         </Card>
       )}
+
       {activeTab === 'tickets' && (
         <Card>
           <View style={[ui.row, { justifyContent: 'space-between', marginBottom: 8 }]}>
-            <Text style={ui.heading}>Tickets & Support</Text>
+            <Text style={ui.heading}>Tickets &amp; Support</Text>
             <Badge label={`${tickets.data?.tickets?.length || 0} tickets`} accent />
           </View>
           {tickets.loading ? (
@@ -458,7 +581,7 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
         </Card>
       )}
 
-      {/* Chat Thread Modal with Back Button & Real AI Suggestions */}
+      {/* Full-Screen Jotform/WhatsApp-Style Thread Modal */}
       <Modal visible={!!selected} animationType="slide" onRequestClose={() => setSelected(null)}>
         {selected && (
           <Thread
@@ -494,13 +617,28 @@ function Thread({
   businessName?: string;
   close: () => void;
 }) {
-  const thread = useResource<BgosMessage[]>(`/api/omnichannel/conversations/${conversation.id}/messages`, 15000);
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const thread = useResource<BgosMessage[]>(
+    `/api/omnichannel/conversations/${conversation.id}/messages`,
+    15000,
+  );
   const [paused, setPaused] = useState(conversation.aiPaused);
-  const [mode, setMode] = useState<'reply' | 'ai_reply'>('reply');
   const [text, setText] = useState('');
   const [attachedMediaUrl, setAttachedMediaUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const meta = getChannelMeta(conversation.channel);
+
+  useEffect(() => {
+    if (thread.data?.length) {
+      setTimeout(() => {
+        scrollRef.current?.scrollToEnd({ animated: false });
+      }, 60);
+    }
+  }, [thread.data?.length]);
 
   async function takeover() {
     setBusy(true);
@@ -508,7 +646,7 @@ function Thread({
     try {
       const result = await apiRequest<{ aiPaused: boolean }>(
         `/api/omnichannel/conversations/${conversation.id}/takeover`,
-        { method: 'PATCH', body: { aiPaused: !paused } }
+        { method: 'PATCH', body: { aiPaused: !paused } },
       );
       setPaused(result.aiPaused);
     } catch (e) {
@@ -519,22 +657,23 @@ function Thread({
   }
 
   async function generateAiReply() {
-    setBusy(true);
+    setSuggesting(true);
     setError(null);
     try {
       const res = await apiRequest<{ reply: string }>('/api/forms/agents/preview/chat', {
         method: 'POST',
         body: {
-          message: `Suggest a helpful professional customer reply for ${conversation.customerName} on ${conversation.channel}. Context: ${conversation.lastMessage || 'General inquiry'}`,
+          message: `Suggest a concise, friendly WhatsApp/customer reply for ${conversation.customerName || 'customer'} on ${conversation.channel}. Last message: ${conversation.lastMessage || 'General inquiry'}`,
         },
       });
-      if (!res.reply?.trim()) throw new Error('No AI suggestion returned. Please write your reply or try again.');
+      if (!res.reply?.trim()) {
+        throw new Error('No AI suggestion returned. Please type your reply.');
+      }
       setText(res.reply);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
-      setMode('reply');
+      setSuggesting(false);
     }
   }
 
@@ -552,15 +691,16 @@ function Thread({
             content,
             ...(attachedMediaUrl ? { mediaUrl: attachedMediaUrl } : {}),
           },
-        }
+        },
       );
       setText('');
       setAttachedMediaUrl(null);
-      if (mode === 'reply') setPaused(true);
+      setPaused(true);
       if (result.delivery && !['delivered', 'in_app'].includes(result.delivery.status)) {
-        setError(result.delivery.error || result.delivery.reason || 'Saved, delivery confirmation pending.');
+        setError(result.delivery.error || result.delivery.reason || 'Saved, delivery pending.');
       }
       await thread.refresh();
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -568,38 +708,136 @@ function Thread({
     }
   }
 
-  return (
-    <Screen
-      title={conversation.customerName || 'Customer'}
-      subtitle={`${conversation.channel} · ${paused ? 'AI Paused (You are in control)' : 'AI Active'}`}
-      onRefresh={thread.refresh}
-      showBack={true}
-      onBack={close}
+  function applyQuickChip(chip: 'AI Suggest' | 'Booking Link' | 'Send Brochure' | 'Ask Date' | 'Send Quote') {
+    const name = conversation.customerName || 'there';
+    const biz = businessName || 'our team';
 
-    >
-      <View style={[ui.row, { justifyContent: 'space-between' }]}>
-        <Action label="← Back to Inbox" secondary onPress={close} />
-        <Action
-          label={paused ? 'Resume AI' : 'Take Over · Pause AI'}
+    if (chip === 'AI Suggest') {
+      void generateAiReply();
+      return;
+    }
+    if (chip === 'Send Brochure') {
+      const brochurePdf = resolveWorkspaceLink(links?.brochure);
+      const profileUrl = resolveWorkspaceLink(links?.profile) || resolveWorkspaceLink(links?.booking);
+      const targetUrl = brochurePdf || profileUrl;
+      if (!targetUrl) {
+        Alert.alert('Brochure Link Not Ready', 'Upload a Brochure PDF or publish your Business Page first.');
+        return;
+      }
+      if (brochurePdf) {
+        setAttachedMediaUrl(brochurePdf);
+        setText(`Hi ${name}! Please find ${biz}'s service brochure attached.`);
+      } else {
+        setAttachedMediaUrl(null);
+        setText(`Hi ${name}! Here is ${biz}'s brochure & pricing details: ${targetUrl}`);
+      }
+      return;
+    }
+    if (chip === 'Booking Link') {
+      setAttachedMediaUrl(null);
+      const bookingUrl = resolveWorkspaceLink(links?.booking) || resolveWorkspaceLink(links?.profile);
+      if (!bookingUrl) {
+        Alert.alert('Booking Link Not Ready', 'Set up your Website & Booking page first.');
+        return;
+      }
+      setText(`Hi ${name}! You can pick an available slot and book here: ${bookingUrl}`);
+      return;
+    }
+    setAttachedMediaUrl(null);
+    setText(
+      chip === 'Send Quote'
+        ? `Hi ${name}, could you share the service details so we can prepare a quick quote?`
+        : `Hi ${name}, what date and time would you prefer for your appointment?`,
+    );
+  }
+
+  return (
+    <View style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+      {/* Clean Sticky Chat Header */}
+      <View
+        style={[
+          styles.threadHeader,
+          { paddingTop: Math.max(insets.top, 12) + 4 },
+        ]}
+      >
+        <Pressable accessibilityRole="button" onPress={close} style={styles.threadBackBtn} hitSlop={8}>
+          <MaterialIcons name="arrow-back" size={22} color="#0F172A" />
+        </Pressable>
+
+        <View style={{ position: 'relative' }}>
+          <Avatar name={conversation.customerName || 'Customer'} size={38} />
+          <View style={[styles.channelBadgeSmall, { backgroundColor: meta.color, width: 15, height: 15, borderRadius: 8 }]}>
+            <MaterialIcons name={meta.icon} size={9} color="#FFFFFF" />
+          </View>
+        </View>
+
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>
+            {conversation.customerName || conversation.customerPhone || 'Customer'}
+          </Text>
+          <Text numberOfLines={1} style={{ fontSize: 11.5, color: '#64748B', fontWeight: '500' }}>
+            {meta.label}
+            {conversation.customerPhone ? ` · ${conversation.customerPhone}` : ''}
+          </Text>
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
           disabled={busy}
-          secondary={!paused}
           onPress={takeover}
-        />
+          style={[
+            styles.aiControlPill,
+            { backgroundColor: paused ? '#FEF2F2' : '#ECFDF5', borderColor: paused ? '#FECACA' : '#A7F3D0' },
+          ]}
+        >
+          <View
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 4,
+              backgroundColor: paused ? '#DC2626' : '#10B981',
+            }}
+          />
+          <Text style={{ fontSize: 11, fontWeight: '800', color: paused ? '#B91C1C' : '#047857' }}>
+            {paused ? 'Resume AI' : 'AI Active'}
+          </Text>
+        </Pressable>
       </View>
 
-      <ErrorNotice message={error || thread.error} retry={thread.refresh} />
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 4 : 0}
+      >
+        {error || thread.error ? (
+          <View style={{ paddingHorizontal: 14, paddingTop: 8 }}>
+            <ErrorNotice message={error || thread.error} retry={thread.refresh} />
+          </View>
+        ) : null}
 
-      {/* Message Stream */}
-      <ScrollView style={{ minHeight: 280, maxHeight: 420 }} showsVerticalScrollIndicator={false}>
-        <View style={{ gap: 10, paddingVertical: 8 }}>
-          {thread.loading ? (
+        {/* Full-Height Message Stream */}
+        <ScrollView
+          ref={scrollRef}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ padding: 14, gap: 10, paddingBottom: 18, flexGrow: 1 }}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={thread.loading}
+              onRefresh={() => void thread.refresh()}
+              tintColor={colors.brand}
+            />
+          }
+        >
+          {thread.loading && !thread.data?.length ? (
             <Loading />
           ) : !thread.data?.length ? (
-            <Empty title="No messages yet" detail="Start the conversation below." />
+            <View style={{ flex: 1, justifyContent: 'center', paddingVertical: 40 }}>
+              <Empty title="No messages yet" detail="Reply below to message this customer." />
+            </View>
           ) : (
             thread.data.map((m) => {
               const isCustomer = m.sender === 'customer';
-
               return (
                 <View
                   key={m.id}
@@ -608,131 +846,128 @@ function Thread({
                     isCustomer ? styles.customerBubble : styles.teamBubble,
                   ]}
                 >
-                  <View style={[ui.row, { justifyContent: 'space-between', marginBottom: 4 }]}>
-                    <Text style={[styles.bubbleAuthor, { color: isCustomer ? colors.brand : colors.brandSoft }]}>
-                      {isCustomer ? conversation.customerName : m.sender === 'system' ? '🤖 AI Assistant' : 'Your Team'}
-                    </Text>
-                  </View>
-                  <Text style={[styles.bubbleText, { color: isCustomer ? colors.ink : '#FFFFFF' }]}>
+                  <Text
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: '700',
+                      color: isCustomer ? meta.color : 'rgba(255,255,255,0.85)',
+                      marginBottom: 3,
+                    }}
+                  >
+                    {isCustomer
+                      ? conversation.customerName || 'Customer'
+                      : m.sender === 'system'
+                        ? 'AI Assistant'
+                        : 'Your Team'}
+                  </Text>
+                  <Text style={[styles.bubbleText, { color: isCustomer ? '#0F172A' : '#FFFFFF' }]}>
                     {m.content}
                   </Text>
-                  <Text style={[styles.bubbleTime, { color: isCustomer ? colors.muted : '#D1EAE5' }]}>
+                  <Text
+                    style={[
+                      styles.bubbleTime,
+                      { color: isCustomer ? '#94A3B8' : 'rgba(255,255,255,0.78)' },
+                    ]}
+                  >
                     {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </Text>
                 </View>
               );
             })
           )}
-        </View>
-      </ScrollView>
-      {/* Quick Action Chips (including Brochure & Booking Links) */}
-      <View style={[ui.row, { flexWrap: 'wrap', gap: 6, marginVertical: 6 }]}>
-        {(['Get Quote', 'Book Appointment', 'Ask a Question', 'Send Brochure', 'Booking Link'] as const).map((chip) => (
-          <Pressable
-            key={chip}
-            onPress={() => {
-              const name = conversation.customerName || 'there';
-              const biz = businessName || 'our team';
-              if (chip === 'Send Brochure') {
-                const brochurePdf = resolveWorkspaceLink(links?.brochure);
-                const profileUrl = resolveWorkspaceLink(links?.profile) || resolveWorkspaceLink(links?.booking);
-                const targetUrl = brochurePdf || profileUrl;
-                if (!targetUrl) {
-                  Alert.alert('Brochure Link Not Ready', 'Upload a Brochure PDF in Setup or publish your Digital Business Page first.');
-                  return;
-                }
-                if (brochurePdf) {
-                  setAttachedMediaUrl(brochurePdf);
-                  setText(`Hi ${name}! Please find ${biz}'s service brochure attached.`);
-                } else {
-                  setAttachedMediaUrl(null);
-                  setText(`Hi ${name}! Here is ${biz}'s service brochure, pricing & details: ${targetUrl}`);
-                }
-                return;
-              }
-              if (chip === 'Booking Link') {
-                setAttachedMediaUrl(null);
-                const bookingUrl = resolveWorkspaceLink(links?.booking) || resolveWorkspaceLink(links?.profile);
-                if (!bookingUrl) {
-                  Alert.alert('Booking Link Not Ready', 'Set up your Online Booking Page in Tools first.');
-                  return;
-                }
-                setText(`Hi ${name}! You can view available time slots & book instantly here: ${bookingUrl}`);
-                return;
-              }
-              setAttachedMediaUrl(null);
-              setText(
-                chip === 'Get Quote'
-                  ? 'Could you share the service you need so we can prepare a quote?'
-                  : chip === 'Book Appointment'
-                    ? 'What date and time would you prefer for your appointment?'
-                    : 'How can we help you today?',
-              );
-            }}
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-              borderRadius: 14,
-              backgroundColor: chip === 'Send Brochure' || chip === 'Booking Link' ? '#ECFDF5' : colors.soft,
-              borderWidth: 1,
-              borderColor: chip === 'Send Brochure' || chip === 'Booking Link' ? '#86EFAC' : colors.line,
-            }}
+        </ScrollView>
+
+        {/* Bottom Docked Quick Actions & Composer */}
+        <View style={[styles.composerDock, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 12, gap: 6, paddingBottom: 8 }}
           >
-            <Text style={{ fontSize: 11, fontWeight: '700', color: chip === 'Send Brochure' || chip === 'Booking Link' ? '#047857' : colors.brand }}>
-              {chip}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+            {(
+              [
+                { key: 'AI Suggest', icon: 'auto-awesome', accent: true },
+                { key: 'Booking Link', icon: 'event', accent: false },
+                { key: 'Send Brochure', icon: 'picture-as-pdf', accent: false },
+                { key: 'Ask Date', icon: 'schedule', accent: false },
+                { key: 'Send Quote', icon: 'receipt-long', accent: false },
+              ] as const
+            ).map((chip) => (
+              <Pressable
+                key={chip.key}
+                disabled={suggesting && chip.key === 'AI Suggest'}
+                onPress={() => applyQuickChip(chip.key)}
+                style={[
+                  styles.quickActionPill,
+                  chip.accent && { backgroundColor: '#F3E8FF', borderColor: '#E9D5FF' },
+                ]}
+              >
+                {suggesting && chip.key === 'AI Suggest' ? (
+                  <ActivityIndicator size="small" color="#9333EA" />
+                ) : (
+                  <MaterialIcons
+                    name={chip.icon}
+                    size={13}
+                    color={chip.accent ? '#9333EA' : colors.brand}
+                  />
+                )}
+                <Text
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: '700',
+                    color: chip.accent ? '#7E22CE' : '#0F172A',
+                  }}
+                >
+                  {chip.key}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
 
-      {attachedMediaUrl ? (
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            borderRadius: 10,
-            backgroundColor: '#EFF6FF',
-            borderWidth: 1,
-            borderColor: '#BFDBFE',
-            marginBottom: 6,
-          }}
-        >
-          <MaterialIcons name="picture-as-pdf" size={16} color="#DC2626" />
-          <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '700', color: '#1E3A8A' }} numberOfLines={1}>
-            PDF Brochure attached for WhatsApp delivery
-          </Text>
-          <Pressable onPress={() => setAttachedMediaUrl(null)} hitSlop={8}>
-            <MaterialIcons name="close" size={16} color="#64748B" />
-          </Pressable>
+          {attachedMediaUrl ? (
+            <View style={styles.attachedBanner}>
+              <MaterialIcons name="picture-as-pdf" size={16} color="#DC2626" />
+              <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '700', color: '#1E3A8A' }} numberOfLines={1}>
+                PDF Brochure attached for delivery
+              </Text>
+              <Pressable onPress={() => setAttachedMediaUrl(null)} hitSlop={8}>
+                <MaterialIcons name="close" size={16} color="#64748B" />
+              </Pressable>
+            </View>
+          ) : null}
+
+          <View style={styles.composerRow}>
+            <TextInput
+              value={text}
+              onChangeText={setText}
+              placeholder="Write a reply…"
+              placeholderTextColor="#94A3B8"
+              multiline
+              maxLength={5000}
+              style={styles.composerInput}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send Message"
+              disabled={busy || (!text.trim() && !attachedMediaUrl)}
+              onPress={send}
+              style={[
+                styles.sendCircleBtn,
+                (!text.trim() && !attachedMediaUrl) || busy
+                  ? { backgroundColor: '#CBD5E1' }
+                  : { backgroundColor: colors.brand },
+              ]}
+            >
+              {busy ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <MaterialIcons name="send" size={18} color="#FFFFFF" />
+              )}
+            </Pressable>
+          </View>
         </View>
-      ) : null}
-
-      {/* 3-Mode Action Pill Bar: Reply, AI Reply, Note */}
-      <View style={[ui.row, { justifyContent: 'space-between', backgroundColor: colors.surface, padding: 6, borderRadius: 12, borderWidth: 1, borderColor: colors.line }]}>
-        <Chip label="✍️ Reply" selected={mode === 'reply'} onPress={() => setMode('reply')} />
-        <Chip label="✨ AI Suggestion" selected={mode === 'ai_reply'} onPress={generateAiReply} />
-      </View>
-
-      {/* Composer */}
-      <Field
-        label="Message Composer"
-        multiline
-        value={text}
-        onChangeText={setText}
-        maxLength={5000}
-        placeholder="Type your message…"
-      />
-
-      <Action
-        label={busy ? 'Sending…' : attachedMediaUrl ? 'Send Message + Brochure PDF' : 'Send Message'}
-        icon="send"
-        disabled={busy || (!text.trim() && !attachedMediaUrl)}
-        onPress={send}
-      />
-    </Screen>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -748,6 +983,104 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.softHover,
   },
+  segmentTrack: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 12,
+    padding: 3,
+    gap: 4,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  segmentBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 7,
+    borderRadius: 9,
+  },
+  segmentBtnActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  segmentText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  segmentTextActive: {
+    color: colors.brand,
+  },
+  searchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 40,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13.5,
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  filterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  filterPillActive: {
+    backgroundColor: colors.brand,
+    borderColor: colors.brand,
+  },
+  filterPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  filterPillTextActive: {
+    color: '#FFFFFF',
+  },
+  filterCountBadge: {
+    backgroundColor: '#F1F5F9',
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  filterCountText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  convRowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+  },
+  convRowUnread: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#BBF7D0',
+  },
   channelBadgeSmall: {
     position: 'absolute',
     bottom: -2,
@@ -760,78 +1093,75 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
   },
+  channelTag: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  statusTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
   unreadCircle: {
-    backgroundColor: colors.danger,
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
+    backgroundColor: colors.brand,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
-  radarContainer: {
-    width: 160,
-    height: 160,
+  threadHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+  },
+  threadBackBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
-    marginVertical: 12,
+    backgroundColor: '#F8FAFC',
   },
-  radarRing: {
-    position: 'absolute',
+  aiControlPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: 999,
-    borderWidth: 2,
-    opacity: 0.35,
-  },
-  radarCenter: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: colors.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: colors.brand,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  radarBlip: {
-    position: 'absolute',
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: colors.accent,
-  },
-  callIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.soft,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderWidth: 1,
   },
   chatBubble: {
     maxWidth: '82%',
-    padding: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
     borderRadius: 16,
   },
   customerBubble: {
     alignSelf: 'flex-start',
-    backgroundColor: colors.surface,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: '#E2E8F0',
+    borderTopLeftRadius: 4,
   },
   teamBubble: {
     alignSelf: 'flex-end',
     backgroundColor: colors.brand,
-  },
-  bubbleAuthor: {
-    fontSize: 11,
-    fontWeight: '700',
+    borderTopRightRadius: 4,
   },
   bubbleText: {
-    fontSize: 14,
+    fontSize: 14.5,
     lineHeight: 20,
   },
   bubbleTime: {
@@ -839,15 +1169,61 @@ const styles = StyleSheet.create({
     marginTop: 4,
     alignSelf: 'flex-end',
   },
-  noteBubble: {
-    alignSelf: 'center',
-    width: '95%',
-    backgroundColor: colors.note,
-    borderColor: colors.noteBorder,
+  composerDock: {
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    paddingTop: 8,
+  },
+  quickActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 10,
-    marginVertical: 4,
+    borderColor: '#E2E8F0',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  attachedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginHorizontal: 12,
+    marginBottom: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  composerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 8,
+    paddingHorizontal: 12,
+  },
+  composerInput: {
+    flex: 1,
+    minHeight: 40,
+    maxHeight: 110,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    fontSize: 14,
+    color: '#0F172A',
+  },
+  sendCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
 
