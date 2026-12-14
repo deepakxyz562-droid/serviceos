@@ -180,6 +180,7 @@ async function finalizeActivatedWhatsAppConnection(params: {
   let updatedSnapshot = snapshot;
   let coexistenceSyncRequested = false;
   let registrationSucceeded = false;
+  let registerError: string | null = null;
   const currentPhoneStatus = String(updatedSnapshot.phoneStatus || '').toUpperCase();
   const shouldRegisterCloudPhone = Boolean(
     phoneNumberId &&
@@ -209,10 +210,22 @@ async function finalizeActivatedWhatsAppConnection(params: {
           }),
           signal: metaTimeoutSignal(),
         })
-          .then((r) => ({ type: 'register' as const, ok: r.ok }))
+          .then(async (r) => {
+            if (r.ok) return { type: 'register' as const, ok: true, error: null as string | null };
+            const errJson = (await r.json().catch(() => ({}))) as { error?: { message?: string } };
+            return {
+              type: 'register' as const,
+              ok: false,
+              error: errJson?.error?.message || `Meta register HTTP ${r.status}`,
+            };
+          })
           .catch((err) => {
             console.warn('[whatsapp/embedded-signup] Phone registration notice:', err);
-            return { type: 'register' as const, ok: false };
+            return {
+              type: 'register' as const,
+              ok: false,
+              error: err instanceof Error ? err.message : 'Meta registration failed',
+            };
           })
       : phoneNumberId && isCoexistence
         ? triggerCoexistenceInitialSync(phoneNumberId, accessToken)
@@ -226,14 +239,9 @@ async function finalizeActivatedWhatsAppConnection(params: {
   if (wabaId && !subRes.subscribed) {
     console.warn('[whatsapp/embedded-signup] Failed to subscribe WABA:', subRes.error);
   }
-  if (regOrSyncRes?.type === 'register' && regOrSyncRes.ok) {
-    registrationSucceeded = true;
-    updatedSnapshot = {
-      ...updatedSnapshot,
-      activationStatus: 'active',
-      phoneStatus: updatedSnapshot.phoneStatus || 'CONNECTED',
-    };
-    if (!updatedSnapshot.displayPhoneNumber) {
+  if (regOrSyncRes?.type === 'register') {
+    if (regOrSyncRes.ok) {
+      registrationSucceeded = true;
       updatedSnapshot = await fetchMetaAccountActivationSnapshot({
         wabaId,
         phoneNumberId,
@@ -242,21 +250,11 @@ async function finalizeActivatedWhatsAppConnection(params: {
         mode: 'cloud_api',
         registrationSucceeded: true,
       });
+    } else {
+      registerError = regOrSyncRes.error;
     }
   } else if (regOrSyncRes?.type === 'coex') {
     coexistenceSyncRequested = regOrSyncRes.ok;
-  }
-  if (!isCoexistence && !registrationSucceeded && updatedSnapshot.activationStatus !== 'active') {
-    updatedSnapshot = {
-      ...updatedSnapshot,
-      activationStatus:
-        updatedSnapshot.phoneNumberId &&
-        !['DISCONNECTED', 'DELETED', 'MIGRATED'].includes(
-          String(updatedSnapshot.phoneStatus || '').trim().toUpperCase(),
-        )
-          ? 'active'
-          : updatedSnapshot.activationStatus,
-    };
   }
 
   const resolvedWabaId = updatedSnapshot.wabaId || wabaId || '';
@@ -285,6 +283,8 @@ async function finalizeActivatedWhatsAppConnection(params: {
     coexistenceMode: isCoexistence,
     webhookSubscribed,
     ...(webhookError ? { webhookError } : {}),
+    ...(registerError ? { registerError } : {}),
+    registrationSucceeded,
     apiVersion: 'v22.0',
     source:
       sourceOverride ||

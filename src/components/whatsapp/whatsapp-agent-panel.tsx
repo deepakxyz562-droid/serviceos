@@ -52,6 +52,10 @@ export interface WhatsAppMetaHealthPayload {
   billingErrorMessage: string | null;
   businessVerificationRequired: boolean;
   webhookConfigured: boolean;
+  wabaSubscribed?: boolean;
+  phoneStatus?: string | null;
+  codeVerificationStatus?: string | null;
+  otpVerified?: boolean;
 }
 
 export interface WhatsAppAgentSummaryPayload {
@@ -62,6 +66,9 @@ export interface WhatsAppAgentSummaryPayload {
   verifiedName: string | null;
   coexistenceMode: boolean;
   messagingLimitTier: string | null;
+  phoneStatus?: string | null;
+  codeVerificationStatus?: string | null;
+  needsOtpVerification?: boolean;
   metaHealth?: WhatsAppMetaHealthPayload | null;
   waMeUrl: string | null;
   qrCodeDataUrl: string | null;
@@ -126,6 +133,13 @@ export function WhatsAppAgentPanel({
   const [manualWabaId, setManualWabaId] = useState('');
   const [manualToken, setManualToken] = useState('');
   const [savingManual, setSavingManual] = useState(false);
+
+  const [otpMethod, setOtpMethod] = useState<'SMS' | 'VOICE'>('SMS');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [requestingOtp, setRequestingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
 
   const loadSummary = useCallback(async (silent = false, notifyParent = false) => {
     if (!silent) setLoading(true);
@@ -228,6 +242,7 @@ export function WhatsAppAgentPanel({
       if (!res.ok || !json?.success) {
         throw new Error(json?.error || 'Could not re-verify WhatsApp number');
       }
+      setShowDiagnostics(true);
       if (json.metaHealth?.wabaBlocked) {
         toast.warning(
           `Registered number with Meta, but Meta WABA still reports billing/verification block (#${json.metaHealth.billingErrorCode || 141006}).`,
@@ -240,6 +255,56 @@ export function WhatsAppAgentPanel({
       toast.error(err instanceof Error ? err.message : 'Meta verification failed.');
     } finally {
       setVerifyingMeta(false);
+    }
+  };
+
+  const handleRequestOtp = async (method: 'SMS' | 'VOICE') => {
+    setRequestingOtp(true);
+    setOtpMethod(method);
+    try {
+      const res = await authFetch('/api/whatsapp/verify-phone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'request_code', method }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Could not send OTP code');
+      }
+      setOtpSent(true);
+      toast.success(`Verification OTP requested via ${method}. Check your phone.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'OTP request failed.');
+    } finally {
+      setRequestingOtp(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    const clean = otpCode.replace(/\D/g, '').trim();
+    if (clean.length < 4) {
+      toast.error('Enter the 6-digit verification code from WhatsApp / SMS.');
+      return;
+    }
+    setVerifyingOtp(true);
+    try {
+      const res = await authFetch('/api/whatsapp/verify-phone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify_code', code: clean }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'OTP verification failed');
+      }
+      setOtpCode('');
+      setOtpSent(false);
+      toast.success('WhatsApp number verified and activated!');
+      await loadSummary(true, true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not verify OTP code.');
+    } finally {
+      setVerifyingOtp(false);
     }
   };
 
@@ -290,6 +355,53 @@ export function WhatsAppAgentPanel({
       (data.metaHealth.wabaBlocked || data.metaHealth.canSendMessage === 'BLOCKED'),
   );
 
+  const renderOtpVerificationBox = (promptText?: string) => (
+    <div className="rounded-lg border border-amber-200 bg-white dark:bg-slate-900 p-3 space-y-2.5 text-[11px]">
+      {promptText ? <p className="font-semibold text-amber-900 dark:text-amber-200">{promptText}</p> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={requestingOtp || verifyingOtp}
+          onClick={() => void handleRequestOtp('SMS')}
+          className="inline-flex items-center gap-1 rounded-lg bg-[#009F50] hover:bg-[#008A45] px-3 py-1.5 text-[11px] font-bold text-white transition disabled:opacity-60"
+        >
+          {requestingOtp && otpMethod === 'SMS'
+            ? 'Sending SMS…'
+            : otpSent && otpMethod === 'SMS'
+              ? 'Resend SMS OTP'
+              : 'Send SMS OTP'}
+        </button>
+        <button
+          type="button"
+          disabled={requestingOtp || verifyingOtp}
+          onClick={() => void handleRequestOtp('VOICE')}
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition disabled:opacity-60"
+        >
+          {requestingOtp && otpMethod === 'VOICE' ? 'Calling…' : 'Voice Call OTP'}
+        </button>
+      </div>
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          inputMode="numeric"
+          maxLength={8}
+          placeholder="Enter 6-digit OTP"
+          value={otpCode}
+          onChange={(e) => setOtpCode(e.target.value)}
+          className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-1.5 text-xs font-mono"
+        />
+        <button
+          type="button"
+          disabled={verifyingOtp || otpCode.replace(/\D/g, '').length < 4}
+          onClick={() => void handleVerifyOtp()}
+          className="inline-flex items-center rounded-lg bg-[#1D2452] hover:bg-[#13193d] px-3.5 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+        >
+          {verifyingOtp ? 'Verifying…' : 'Verify & Activate'}
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className={compact ? 'space-y-3' : 'space-y-3.5'}>
       {/* Header matching Jotform WhatsApp Agent layout */}
@@ -326,28 +438,33 @@ export function WhatsAppAgentPanel({
           Loading WhatsApp Agent…
         </div>
       ) : !data?.connected && data?.pendingActivation ? (
-        /* Pending Setup State with direct Sync & Disconnect */
+        /* Pending Setup State with direct In-App OTP Verification, Re-link & Disconnect */
         <div className="rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h4 className="text-xs font-bold text-[#1D2452] dark:text-slate-100">
-                  WhatsApp Setup Pending
+                  {data.needsOtpVerification ? 'OTP Verification Required' : 'WhatsApp Setup Pending'}
                 </h4>
                 <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-bold">
-                  Setup Needed
+                  {data.needsOtpVerification ? 'Verify OTP' : 'Setup Needed'}
                 </span>
               </div>
               <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                {data.displayPhoneNumber
-                  ? `Number ${data.displayPhoneNumber} is awaiting Meta completion. Finish linking in Meta or disconnect to switch numbers.`
-                  : 'Previous Meta connection did not finish. Finish linking or disconnect to connect a new number.'}
+                {data.needsOtpVerification
+                  ? `Verify ${data.displayPhoneNumber || 'your WhatsApp number'} with a 6-digit Meta OTP before AI chat replies activate.`
+                  : data.displayPhoneNumber
+                    ? `Number ${data.displayPhoneNumber} is awaiting Meta completion. Finish linking in Meta or disconnect to switch numbers.`
+                    : 'Previous Meta connection did not finish. Finish linking or disconnect to connect a new number.'}
               </p>
             </div>
           </div>
+
+          {data.needsOtpVerification ? renderOtpVerificationBox() : null}
+
           <div className="flex flex-wrap items-center gap-2">
             <WhatsAppEmbeddedSignupButton
-              label="Finish Connection"
+              label={data.needsOtpVerification ? 'Re-open Meta Setup' : 'Finish Connection'}
               mode={setupMode}
               onSuccess={() => {
                 void loadSummary(true, true);
@@ -528,7 +645,15 @@ export function WhatsAppAgentPanel({
                   </p>
                 </div>
               </div>
-              {isActive ? (
+              {data.needsOtpVerification ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 shrink-0">
+                  OTP Required
+                </span>
+              ) : hasMetaBillingBlock ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 shrink-0">
+                  Meta Action Needed
+                </span>
+              ) : isActive ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#D9F99D] px-2.5 py-0.5 text-[10px] font-bold text-[#365314] shrink-0">
                   <Check className="size-3 stroke-[2.5]" />
                   Successfully Connected
@@ -540,19 +665,31 @@ export function WhatsAppAgentPanel({
               )}
             </div>
 
-            {hasMetaBillingBlock ? (
-              <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/90 dark:bg-amber-950/30 p-2.5 text-[11px] text-amber-900 dark:text-amber-200 space-y-1.5">
-                <div className="flex items-start gap-1.5">
-                  <ShieldAlert className="size-3.5 text-amber-600 shrink-0 mt-0.5" />
-                  <p className="leading-snug">
-                    <span className="font-bold">
-                      Meta WABA Notice{data.metaHealth?.billingErrorCode ? ` (#${data.metaHealth.billingErrorCode})` : ''}:
-                    </span>{' '}
-                    {data.metaHealth?.billingErrorMessage ||
-                      'Meta reports a payment method or verification restriction on this WABA.'}
-                  </p>
+            {data.needsOtpVerification
+              ? renderOtpVerificationBox('Complete 6-digit OTP verification in Meta to receive & send WhatsApp chats:')
+              : null}
+
+            {(hasMetaBillingBlock || showDiagnostics) && data.metaHealth ? (
+              <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/90 dark:bg-amber-950/30 p-2.5 text-[11px] text-amber-900 dark:text-amber-200 space-y-2">
+                {hasMetaBillingBlock ? (
+                  <div className="flex items-start gap-1.5">
+                    <ShieldAlert className="size-3.5 text-amber-600 shrink-0 mt-0.5" />
+                    <p className="leading-snug">
+                      <span className="font-bold">
+                        Meta WABA Block{data.metaHealth.billingErrorCode ? ` (#${data.metaHealth.billingErrorCode})` : ''}:
+                      </span>{' '}
+                      {data.metaHealth.billingErrorMessage ||
+                        'Meta reports a payment method or verification restriction on this WABA.'}
+                    </p>
+                  </div>
+                ) : null}
+                <div className="grid grid-cols-2 gap-1 text-[10px] pl-1 text-slate-700 dark:text-slate-300">
+                  <span>{data.metaHealth.otpVerified ? '✓ OTP Verified' : '✗ OTP Pending'}</span>
+                  <span>{data.metaHealth.phoneStatus === 'CONNECTED' ? '✓ Number Connected' : '✗ Number Pending'}</span>
+                  <span>{data.metaHealth.wabaSubscribed !== false && data.metaHealth.webhookConfigured ? '✓ Webhook Active' : '✗ Webhook Inactive'}</span>
+                  <span>{data.metaHealth.wabaBlocked ? '✗ Billing Blocked' : '✓ Meta Healthy'}</span>
                 </div>
-                <div className="flex flex-wrap items-center gap-3 pl-5">
+                <div className="flex flex-wrap items-center gap-3 pl-1">
                   <button
                     type="button"
                     disabled={verifyingMeta}

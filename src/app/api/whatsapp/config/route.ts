@@ -371,7 +371,16 @@ export async function GET(request: NextRequest) {
       nameStatus: configured ? config.nameStatus || null : null,
       messagingLimitTier: configured ? config.messagingLimitTier || null : null,
       qualityRating: configured ? config.qualityRating || null : null,
-      phoneStatus: pendingActivation ? config.pendingProvider?.phoneStatus || null : null,
+      phoneStatus: pendingActivation ? config.pendingProvider?.phoneStatus || null : configured ? 'CONNECTED' : null,
+      codeVerificationStatus: pendingActivation
+        ? config.pendingProvider?.codeVerificationStatus || null
+        : null,
+      needsOtpVerification: Boolean(
+        pendingActivation &&
+          config.pendingProvider?.accessToken &&
+          config.pendingProvider?.phoneNumberId &&
+          String(config.pendingProvider?.codeVerificationStatus || '').toUpperCase() !== 'VERIFIED',
+      ),
       accountReviewStatus: pendingActivation ? config.pendingProvider?.accountReviewStatus || null : null,
       coexistenceMode: configured
         ? Boolean(config.coexistenceMode)

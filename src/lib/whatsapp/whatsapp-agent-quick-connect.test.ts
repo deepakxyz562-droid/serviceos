@@ -91,6 +91,7 @@ import {
 } from '@/app/api/whatsapp/agent-summary/route';
 import { POST as postEmbeddedSignup } from '@/app/api/whatsapp/embedded-signup/route';
 import { POST as postWhatsappCallback } from '@/app/api/whatsapp/callback/route';
+import { POST as postVerifyPhone } from '@/app/api/whatsapp/verify-phone/route';
 
 describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
   beforeEach(() => {
@@ -111,15 +112,39 @@ describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
     });
   });
 
-  it('activates Cloud API connections immediately even while Meta account review is PENDING', () => {
+  it('keeps unverified numbers pending until OTP is verified, and activates verified Cloud API phones', () => {
+    // Unverified OTP (NOT_VERIFIED + PENDING) must NEVER falsely mark as active
     expect(
       determineWhatsAppActivation({
-        phoneNumberId: 'pn_quick_1',
+        phoneNumberId: 'pn_unverified_1',
         phoneStatus: 'PENDING',
         codeVerificationStatus: 'NOT_VERIFIED',
         accountReviewStatus: 'PENDING',
         mode: 'cloud_api',
         registrationSucceeded: true,
+      }),
+    ).toBe('pending');
+
+    // Verified OTP + /register succeeds activates even if WABA account_review_status is still PENDING
+    expect(
+      determineWhatsAppActivation({
+        phoneNumberId: 'pn_quick_1',
+        phoneStatus: 'PENDING',
+        codeVerificationStatus: 'VERIFIED',
+        accountReviewStatus: 'PENDING',
+        mode: 'cloud_api',
+        registrationSucceeded: true,
+      }),
+    ).toBe('active');
+
+    // Existing CONNECTED Cloud API numbers remain active even when Meta expires the OTP window later
+    expect(
+      determineWhatsAppActivation({
+        phoneNumberId: 'pn_live_expired',
+        phoneStatus: 'CONNECTED',
+        codeVerificationStatus: 'EXPIRED',
+        accountReviewStatus: 'APPROVED',
+        mode: 'cloud_api',
       }),
     ).toBe('active');
 
@@ -260,6 +285,12 @@ describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
           { status: 200 },
         );
       }
+      if (target.includes('/waba_live_1/subscribed_apps')) {
+        return new Response(
+          JSON.stringify({ data: [{ whatsapp_business_api_data: { id: '2180370786060435' } }] }),
+          { status: 200 },
+        );
+      }
       return new Response(JSON.stringify({ success: true }), { status: 200 });
     });
 
@@ -278,6 +309,10 @@ describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
         billingErrorMessage: 'Payment method error.',
         businessVerificationRequired: false,
         webhookConfigured: true,
+        wabaSubscribed: true,
+        phoneStatus: 'CONNECTED',
+        codeVerificationStatus: 'VERIFIED',
+        otpVerified: true,
       });
       expect(getJson.agent.embedScript).toContain('/api/public/agents/bgos-dental-ai/embed.js');
       expect(getJson.summary).toEqual({
@@ -507,6 +542,136 @@ describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
     expect(buildTabSrc).toContain('<WhatsAppAgentPanel');
     expect(buildTabSrc).not.toContain('chats in Text');
     expect(modalSrc).toContain('<WhatsAppAgentPanel');
+  });
+
+  it('keeps unverified Cloud API signup in pending state and activates via /api/whatsapp/verify-phone OTP', async () => {
+    const prevEnv = { ...process.env };
+    process.env.META_APP_ID = '2180370786060435';
+    process.env.META_APP_SECRET = 'meta_secret_otp';
+    process.env.WHATSAPP_APP_SECRET = 'meta_secret_otp';
+
+    let otpVerifiedInMeta = false;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const target = String(url);
+      if (target.includes('/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'EAA_OTP_1' }), { status: 200 });
+      }
+      if (target.includes('/waba_otp_1?fields=')) {
+        return new Response(JSON.stringify({ id: 'waba_otp_1', account_review_status: 'PENDING' }), { status: 200 });
+      }
+      if (target.includes('/waba_otp_1/phone_numbers')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'pn_otp_1',
+                display_phone_number: '+91 82108 83772',
+                verified_name: 'Siftly',
+                status: otpVerifiedInMeta ? 'CONNECTED' : 'PENDING',
+                code_verification_status: otpVerifiedInMeta ? 'VERIFIED' : 'NOT_VERIFIED',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.includes('/pn_otp_1/request_code')) {
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }
+      if (target.includes('/pn_otp_1/verify_code')) {
+        otpVerifiedInMeta = true;
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }
+      if (target.includes('/pn_otp_1/register')) {
+        if (!otpVerifiedInMeta) {
+          return new Response(JSON.stringify({ error: { message: 'Phone number OTP not verified yet' } }), { status: 400 });
+        }
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    });
+
+    try {
+      const signupRes = await postEmbeddedSignup(
+        new Request('https://bgos.site/api/whatsapp/embedded-signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: 'otp_code_flow',
+            wabaId: 'waba_otp_1',
+            phoneNumberId: 'pn_otp_1',
+            redirectUri: 'https://bgos.site/api/oauth/facebook/callback',
+            isCoexistence: false,
+          }),
+        }) as any,
+      );
+      const signupJson = await signupRes.json();
+      expect(signupRes.status).toBe(200);
+      expect(signupJson.activationStatus).toBe('pending');
+      expect(signupJson.pendingActivation).toBe(true);
+      expect(mockDb.communicationProvider.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: 'pending',
+            sendingEnabled: false,
+          }),
+        }),
+      );
+
+      // Simulate pending provider saved in DB for /api/whatsapp/verify-phone
+      mockDb.communicationProvider.findFirst.mockResolvedValue({
+        id: 'prov_otp_1',
+        tenantId: 'ten_1',
+        type: 'whatsapp',
+        status: 'pending',
+        sendingEnabled: false,
+        isPlatform: false,
+        configJson: JSON.stringify({
+          accessToken: 'EAA_OTP_1',
+          phoneNumberId: 'pn_otp_1',
+          wabaId: 'waba_otp_1',
+          displayPhoneNumber: '+91 82108 83772',
+          codeVerificationStatus: 'NOT_VERIFIED',
+          phoneStatus: 'PENDING',
+        }),
+        credential: null,
+      });
+
+      const reqOtpRes = await postVerifyPhone(
+        new Request('https://bgos.site/api/whatsapp/verify-phone', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'request_code', method: 'SMS' }),
+        }) as any,
+      );
+      const reqOtpJson = await reqOtpRes.json();
+      expect(reqOtpRes.status).toBe(200);
+      expect(reqOtpJson.otpSent).toBe(true);
+
+      const verOtpRes = await postVerifyPhone(
+        new Request('https://bgos.site/api/whatsapp/verify-phone', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'verify_code', code: '123456' }),
+        }) as any,
+      );
+      const verOtpJson = await verOtpRes.json();
+      expect(verOtpRes.status).toBe(200);
+      expect(verOtpJson.verified).toBe(true);
+      expect(verOtpJson.activationStatus).toBe('active');
+      expect(mockDb.communicationProvider.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'prov_otp_1' },
+          data: expect.objectContaining({
+            status: 'active',
+            sendingEnabled: true,
+          }),
+        }),
+      );
+    } finally {
+      fetchSpy.mockRestore();
+      process.env = prevEnv;
+    }
   });
 
   it('launches WhatsApp Embedded Signup via /api/whatsapp/mobile-launch with flow=embedded fallback from BGOS Mobile', () => {

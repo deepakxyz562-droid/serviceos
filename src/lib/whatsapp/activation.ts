@@ -256,14 +256,18 @@ export function determineWhatsAppActivation(params: {
     return 'pending';
   }
 
-  // Cloud API quick-connect (like Jotform) can receive & reply on Meta's free
-  // tier (250-1,000 service messages/mo) immediately once registered or granted
-  // by Embedded Signup, even while business verification (`accountReviewStatus`)
-  // or payment method is still pending.
+  // Cloud API numbers are active only when Meta confirms CONNECTED or OTP is verified
+  // alongside successful /register. Numbers in PENDING / NOT_VERIFIED stay pending
+  // so BGOS never shows a false "Connected" state before OTP verification.
+  // Note: Meta sets codeVerificationStatus="EXPIRED" on already-CONNECTED numbers after
+  // the OTP window passes, so EXPIRED only blocks activation when status !== "CONNECTED".
   if (params.mode === 'cloud_api') {
-    if (params.registrationSucceeded) return 'active';
-    if (pStatus === 'UNVERIFIED' && cvStatus !== 'VERIFIED') return 'pending';
-    return 'active';
+    if (pStatus === 'UNVERIFIED') return 'pending';
+    if (cvStatus === 'NOT_VERIFIED' || cvStatus === 'UNVERIFIED') return 'pending';
+    if (pStatus !== 'CONNECTED' && cvStatus === 'EXPIRED') return 'pending';
+    if (pStatus === 'CONNECTED') return 'active';
+    if (params.registrationSucceeded && cvStatus === 'VERIFIED') return 'active';
+    return 'pending';
   }
 
   if (['PENDING', 'UNVERIFIED'].includes(pStatus)) {

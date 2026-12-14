@@ -17,23 +17,39 @@ export interface WhatsAppMetaHealth {
   billingErrorMessage: string | null;
   businessVerificationRequired: boolean;
   webhookConfigured: boolean;
+  wabaSubscribed: boolean;
+  phoneStatus: string | null;
+  codeVerificationStatus: string | null;
+  otpVerified: boolean;
 }
 
 async function fetchLiveMetaHealth(params: {
   phoneNumberId?: string | null;
+  wabaId?: string | null;
   accessToken?: string | null;
 }): Promise<WhatsAppMetaHealth | null> {
   const phoneId = (params.phoneNumberId || '').trim();
+  const wabaId = (params.wabaId || '').trim();
   const token = (params.accessToken || '').trim();
   if (!phoneId || !token) return null;
 
   try {
-    const res = await fetch(
-      `${META_GRAPH_API}/${encodeURIComponent(phoneId)}?fields=status,code_verification_status,health_status,webhook_configuration&access_token=${encodeURIComponent(token)}`,
-      { signal: AbortSignal.timeout(3000), cache: 'no-store' },
-    );
+    const [res, subRes] = await Promise.all([
+      fetch(
+        `${META_GRAPH_API}/${encodeURIComponent(phoneId)}?fields=status,code_verification_status,health_status,webhook_configuration&access_token=${encodeURIComponent(token)}`,
+        { signal: AbortSignal.timeout(3000), cache: 'no-store' },
+      ),
+      wabaId
+        ? fetch(
+            `${META_GRAPH_API}/${encodeURIComponent(wabaId)}/subscribed_apps?access_token=${encodeURIComponent(token)}`,
+            { signal: AbortSignal.timeout(3000), cache: 'no-store' },
+          ).catch(() => null)
+        : Promise.resolve(null),
+    ]);
     if (!res.ok) return null;
     const data = (await res.json().catch(() => null)) as {
+      status?: string;
+      code_verification_status?: string;
       health_status?: {
         can_send_message?: string;
         entities?: Array<{
@@ -46,6 +62,9 @@ async function fetchLiveMetaHealth(params: {
     } | null;
     if (!data) return null;
 
+    const subJson = subRes?.ok ? ((await subRes.json().catch(() => null)) as { data?: unknown[] } | null) : null;
+    const wabaSubscribed = Boolean(Array.isArray(subJson?.data) && subJson!.data.length > 0);
+
     const topCanSend = String(data.health_status?.can_send_message || 'UNKNOWN').toUpperCase();
     const canSendMessage: WhatsAppMetaHealth['canSendMessage'] =
       topCanSend === 'AVAILABLE' || topCanSend === 'LIMITED' || topCanSend === 'BLOCKED'
@@ -57,6 +76,13 @@ async function fetchLiveMetaHealth(params: {
     const businessEntity = entities.find((e) => e.entity_type === 'BUSINESS');
     const billingErr = wabaEntity?.errors?.find((e) => Number(e.error_code) === 141006) || wabaEntity?.errors?.[0];
     const bizVerifErr = businessEntity?.errors?.find((e) => Number(e.error_code) === 141010);
+    const phoneStatus = data.status ? String(data.status).toUpperCase() : null;
+    const codeVerificationStatus = data.code_verification_status
+      ? String(data.code_verification_status).toUpperCase()
+      : null;
+    const otpVerified =
+      codeVerificationStatus === 'VERIFIED' ||
+      (phoneStatus === 'CONNECTED' && codeVerificationStatus === 'EXPIRED');
 
     return {
       canSendMessage,
@@ -65,6 +91,10 @@ async function fetchLiveMetaHealth(params: {
       billingErrorMessage: billingErr?.error_description || null,
       businessVerificationRequired: Boolean(bizVerifErr),
       webhookConfigured: Boolean(data.webhook_configuration?.application),
+      wabaSubscribed,
+      phoneStatus,
+      codeVerificationStatus,
+      otpVerified,
     };
   } catch {
     return null;
@@ -187,12 +217,28 @@ export async function GET(request: NextRequest) {
     );
     const pendingActivation = Boolean(!connected && config.pendingProvider);
 
-    const metaHealth = connected
-      ? await fetchLiveMetaHealth({
-          phoneNumberId: config.phoneNumberId,
-          accessToken: config.accessToken,
-        })
-      : null;
+    const metaHealth =
+      (connected || (pendingActivation && config.pendingProvider?.accessToken && config.pendingProvider?.phoneNumberId))
+        ? await fetchLiveMetaHealth({
+            phoneNumberId: connected ? config.phoneNumberId : config.pendingProvider?.phoneNumberId,
+            wabaId: connected ? config.wabaId : config.pendingProvider?.wabaId,
+            accessToken: connected ? config.accessToken : config.pendingProvider?.accessToken,
+          })
+        : null;
+
+    const livePhoneStatus =
+      metaHealth?.phoneStatus ||
+      (connected ? 'CONNECTED' : config.pendingProvider?.phoneStatus || null);
+    const liveCodeVerificationStatus =
+      metaHealth?.codeVerificationStatus ||
+      (pendingActivation ? config.pendingProvider?.codeVerificationStatus || null : null);
+    const needsOtpVerification = Boolean(
+      (pendingActivation || (connected && metaHealth && !metaHealth.otpVerified)) &&
+        (connected ? config.phoneNumberId : config.pendingProvider?.phoneNumberId) &&
+        (connected ? config.accessToken : config.pendingProvider?.accessToken) &&
+        String(liveCodeVerificationStatus || '').toUpperCase() !== 'VERIFIED' &&
+        String(livePhoneStatus || '').toUpperCase() !== 'CONNECTED',
+    );
 
     const rawPhone =
       (connected ? config.displayPhoneNumber : null) ||
@@ -236,6 +282,9 @@ export async function GET(request: NextRequest) {
         coexistenceMode: Boolean(config.coexistenceMode || config.pendingProvider?.coexistenceMode),
         messagingLimitTier: config.messagingLimitTier || null,
         metaHealth,
+        phoneStatus: livePhoneStatus,
+        codeVerificationStatus: liveCodeVerificationStatus,
+        needsOtpVerification,
         waMeUrl,
         qrCodeDataUrl,
         abilities: {
@@ -394,6 +443,7 @@ export async function POST(request: NextRequest) {
 
     const metaHealth = await fetchLiveMetaHealth({
       phoneNumberId: config.phoneNumberId,
+      wabaId: config.wabaId,
       accessToken: config.accessToken,
     });
 
