@@ -53,7 +53,7 @@ export async function connectSocialPlatform(
             method: 'POST',
             body: {
               mode: options?.whatsappMode || 'cloud_api',
-              flow: options?.whatsappFlow || 'embedded',
+              flow: 'embedded',
               returnUrl,
               nextPath: options?.next || '/whatsapp-agent',
               origin: WEB_URL,

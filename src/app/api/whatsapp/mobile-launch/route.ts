@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   };
 
   const mode = body.mode === 'coexistence' ? 'coexistence' : 'cloud_api';
-  const flow = body.flow === 'oauth' ? 'oauth' : 'embedded';
+  const flow = 'embedded' as const;
   const returnUrl =
     typeof body.returnUrl === 'string' && body.returnUrl.startsWith('bgos://')
       ? body.returnUrl

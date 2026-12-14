@@ -917,7 +917,7 @@ describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
       'utf8',
     );
     expect(mobileConnectSrc).toContain('/api/whatsapp/mobile-launch');
-    expect(mobileConnectSrc).toContain("flow: options?.whatsappFlow || 'embedded'");
-    expect(mobileConnectSrc).toContain('&redirect=1&autoLaunch=1');
+    expect(mobileConnectSrc).toContain("flow: 'embedded'");
+    expect(mobileConnectSrc).toContain('&flow=embedded&redirect=1&autoLaunch=1');
   });
 });

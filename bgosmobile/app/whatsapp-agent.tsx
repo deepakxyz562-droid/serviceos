@@ -78,7 +78,7 @@ function WhatsAppAgentScreen() {
     setAbilitiesModalOpen(true);
   };
 
-  const handleQuickConnect = async (whatsappFlow: 'embedded' | 'oauth' = 'embedded') => {
+  const handleQuickConnect = async () => {
     if (connecting) return;
     setConnecting(true);
     try {
@@ -86,7 +86,7 @@ function WhatsAppAgentScreen() {
         returnView: 'growth',
         next: '/whatsapp-agent',
         whatsappMode: 'cloud_api',
-        whatsappFlow,
+        whatsappFlow: 'embedded',
       });
       await agentRes.refresh();
       if (outcome.error) {
@@ -213,7 +213,7 @@ function WhatsAppAgentScreen() {
             <Pressable
               accessibilityRole="button"
               disabled={connecting}
-              onPress={() => void handleQuickConnect('embedded')}
+              onPress={() => void handleQuickConnect()}
               style={[styles.primaryConnectBtn, { flex: 1, opacity: connecting ? 0.65 : 1 }]}
             >
               {connecting ? (
@@ -263,7 +263,7 @@ function WhatsAppAgentScreen() {
           <Pressable
             accessibilityRole="button"
             disabled={connecting}
-            onPress={() => void handleQuickConnect('embedded')}
+            onPress={() => void handleQuickConnect()}
             style={[styles.primaryConnectBtn, connecting ? { opacity: 0.65 } : null]}
           >
             {connecting ? (

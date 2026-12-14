@@ -431,10 +431,7 @@ function IntegrationsScreen() {
     return () => sub.remove();
   }, []);
 
-  const handleEmbeddedWhatsAppConnect = async (
-    allowPendingResume = false,
-    whatsappFlow: 'embedded' | 'oauth' = 'embedded',
-  ) => {
+  const handleEmbeddedWhatsAppConnect = async (allowPendingResume = false) => {
     if (waConnecting || (waPending && !allowPendingResume)) return;
     handledWaRouteParamRef.current = null;
     setWaModalOpen(false);
@@ -445,7 +442,7 @@ function IntegrationsScreen() {
         returnView: 'growth',
         next: '/whatsapp-agent',
         whatsappMode: 'cloud_api',
-        whatsappFlow,
+        whatsappFlow: 'embedded',
       });
       if (outcome.error) {
         Alert.alert('WhatsApp Connection Notice', outcome.error);
@@ -962,7 +959,7 @@ function IntegrationsScreen() {
                           disabled={waConnecting || waCheckingActivation}
                           onPress={() =>
                             waNeedsFinalization
-                              ? void handleEmbeddedWhatsAppConnect(true, 'embedded')
+                              ? void handleEmbeddedWhatsAppConnect(true)
                               : void handleCheckWhatsAppActivation(false)
                           }
                           style={[
