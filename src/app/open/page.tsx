@@ -36,6 +36,8 @@ export default async function OpenBgosAppPage({
   const socialTab = firstParam(params.socialTab);
   const tab = firstParam(params.tab);
   const mode = firstParam(params.mode);
+  const conversationId = firstParam(params.conversationId);
+  const sessionId = firstParam(params.sessionId);
   const clickToken = firstParam(params.ct);
   const userAgent = hdrs.get('user-agent') || '';
 
@@ -67,6 +69,8 @@ export default async function OpenBgosAppPage({
     socialTab,
     tab,
     mode,
+    conversationId,
+    sessionId,
     userAgent,
   });
 

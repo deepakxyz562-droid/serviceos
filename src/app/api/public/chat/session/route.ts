@@ -27,8 +27,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { createNotification } from '@/lib/notifications'
 import { sendWebPushToUser } from '@/lib/web-push-send'
-import { sendEmail } from '@/lib/email-send'
-import { renderLiveChatNotificationEmail } from '@/lib/email-templates/live-chat-notification'
+import { notifyNewConversationByEmail } from '@/lib/emails/bgos/conversation-alert'
 
 export const runtime = 'nodejs'
 
@@ -290,38 +289,28 @@ export async function POST(req: NextRequest) {
           } catch (pushErr) {
             console.warn('[public-chat/session] push send failed:', pushErr)
           }
-
-          // Email notification (email-first path). Fire-and-forget
-          if (r.email) {
-            try {
-              const firstMessage = typeof body.firstMessage === 'string'
-                ? body.firstMessage.slice(0, 200)
-                : null
-              const dashboardUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://fieseros.com'}/?view=liveChat&session=${session.id}`
-              const { subject, html, text } = renderLiveChatNotificationEmail({
-                visitorName,
-                visitorEmail,
-                visitorPhone,
-                firstMessage,
-                tenantName: businessName,
-                sessionId: session.id,
-                dashboardUrl,
-                formName: formRecord?.name || null,
-              })
-              await sendEmail({
-                to: r.email,
-                subject,
-                html,
-                text,
-                tenantId: effectiveTenantId || undefined,
-                usageType: 'transactional',
-              })
-            } catch (emailErr) {
-              console.warn('[public-chat/session] email send failed:', emailErr)
-            }
-          }
         }),
       )
+
+      // Unified Jotform-style New Conversation email (respects opt-out + suppression + dedupe)
+      const firstMessage = typeof body.firstMessage === 'string'
+        ? body.firstMessage.slice(0, 320)
+        : null
+      await notifyNewConversationByEmail({
+        tenantId: effectiveTenantId || null,
+        workspaceId: effectiveWorkspaceId || null,
+        conversationKey: session.id,
+        channel: 'live_chat',
+        visitorName,
+        visitorEmail,
+        visitorPhone,
+        firstMessage,
+        messages: firstMessage ? [{ sender: 'visitor', text: firstMessage }] : undefined,
+        formName: formRecord?.name || null,
+        tenantName: businessName,
+      }).catch((emailErr) => {
+        console.warn('[public-chat/session] email send failed:', emailErr)
+      })
     } catch (notifErr) {
       console.warn('[public-chat/session] notification create failed:', notifErr)
     }

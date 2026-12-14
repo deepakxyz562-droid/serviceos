@@ -73,6 +73,9 @@ export function actionLabelForOpenView(view: string, socialTab: string): string 
   if (socialTab === 'ai-content' || view === 'studio' || view === 'socialMedia') {
     return 'Opening AI Creative Studio';
   }
+  if (view === 'omnichannel' || view === 'inbox' || view === 'liveChat') {
+    return 'Opening Conversations Inbox';
+  }
   if (view === 'reviews') return 'Opening Google Reviews';
   if (view === 'photos') return 'Opening Media & Photos';
   if (view === 'growthReport' || view === 'growth-report') return 'Opening Growth Report';
@@ -87,6 +90,8 @@ function buildDeepLinkQueryParams(input: {
   socialTab?: string;
   tab?: string;
   mode?: string;
+  conversationId?: string;
+  sessionId?: string;
   extra?: Record<string, string>;
 }): URLSearchParams {
   const qs = new URLSearchParams(input.extra);
@@ -94,6 +99,8 @@ function buildDeepLinkQueryParams(input: {
   if (input.socialTab) qs.set('socialTab', input.socialTab);
   if (input.tab) qs.set('tab', input.tab);
   if (input.mode) qs.set('mode', input.mode);
+  if (input.conversationId) qs.set('conversationId', input.conversationId);
+  if (input.sessionId) qs.set('sessionId', input.sessionId);
   return qs;
 }
 
@@ -158,6 +165,8 @@ export function buildBgosOpenHandoffConfig(input: {
   socialTab?: string;
   tab?: string;
   mode?: string;
+  conversationId?: string;
+  sessionId?: string;
   userAgent?: string;
   androidPlayStoreUrl?: string;
   iosAppStoreUrl?: string;
@@ -166,17 +175,28 @@ export function buildBgosOpenHandoffConfig(input: {
   const socialTab = (input.socialTab || '').trim();
   const tab = (input.tab || '').trim();
   const mode = (input.mode || '').trim();
+  const conversationId = (input.conversationId || '').trim();
+  const sessionId = (input.sessionId || '').trim();
 
   const webQs = buildDeepLinkQueryParams({
     view,
     socialTab,
     tab,
     mode,
+    conversationId,
+    sessionId,
     extra: { product: 'bgos' },
   });
   const webFallbackUrl = `/app?${webQs.toString()}`;
 
-  const query = buildDeepLinkQueryParams({ view, socialTab, tab, mode }).toString();
+  const query = buildDeepLinkQueryParams({
+    view,
+    socialTab,
+    tab,
+    mode,
+    conversationId,
+    sessionId,
+  }).toString();
   const appSchemeUrl = `bgos://open?${query}`;
 
   const playStoreUrl = buildAndroidPlayStoreUrl({

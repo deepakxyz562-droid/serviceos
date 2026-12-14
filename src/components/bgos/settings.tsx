@@ -274,6 +274,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
   const [dailyDigest, setDailyDigest] = useState(true);
   const [bgosProductNudges, setBgosProductNudges] = useState(true);
   const [bgosMarketingEmails, setBgosMarketingEmails] = useState(true);
+  const [conversationAlertsEmail, setConversationAlertsEmail] = useState(true);
   const [reviewPushAlerts, setReviewPushAlerts] = useState(true);
   const [dailyGrowthTips, setDailyGrowthTips] = useState(true);
   const [rawTypePrefs, setRawTypePrefs] = useState<Record<string, unknown>>({});
@@ -353,6 +354,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
           if (data?.bgosEmailPrefs) {
             if (typeof data.bgosEmailPrefs.productNudges === 'boolean') setBgosProductNudges(data.bgosEmailPrefs.productNudges);
             if (typeof data.bgosEmailPrefs.marketing === 'boolean') setBgosMarketingEmails(data.bgosEmailPrefs.marketing);
+            if (typeof data.bgosEmailPrefs.conversationAlerts === 'boolean') setConversationAlertsEmail(data.bgosEmailPrefs.conversationAlerts);
           }
           if (data?.automation) {
             if (typeof data.automation.autoAssignLeads === 'boolean') setAutoAssignLeads(data.automation.autoAssignLeads);
@@ -460,6 +462,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
           bgosEmailPrefs: {
             productNudges: bgosProductNudges,
             marketing: bgosMarketingEmails,
+            conversationAlerts: conversationAlertsEmail,
           },
           automation: {
             autoAssignLeads,
@@ -1693,6 +1696,20 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
                   type="checkbox"
                   checked={emailNotifications}
                   onChange={(e) => setEmailNotifications(e.target.checked)}
+                  className="size-4 accent-[#009F50]"
+                />
+              </label>
+              <label className="flex items-center justify-between rounded-xl border border-slate-200 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">New AI Conversation Email Alerts</p>
+                  <p className="text-xs text-slate-500">
+                    Receive a conversation summary email when a visitor starts a new chat on WhatsApp, Mini-Site, or AI Web Agent.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={conversationAlertsEmail}
+                  onChange={(e) => setConversationAlertsEmail(e.target.checked)}
                   className="size-4 accent-[#009F50]"
                 />
               </label>

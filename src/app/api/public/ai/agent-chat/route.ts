@@ -6,6 +6,7 @@ import { requestHumanHandoff, isEscalationIntent } from '@/lib/chat/handoff-serv
 import { createAppointmentBooking } from '@/lib/scheduling/booking-service';
 import { tryExecuteChatBooking, extractBookingIntent } from '@/lib/scheduling/chat-booking-helper';
 import { syncChatConversation } from '@/lib/chat/chat-session-sync';
+import { notifyNewConversationByEmail } from '@/lib/emails/bgos/conversation-alert';
 import { traceChatTurn } from '@/lib/ai-chat-tracer';
 import { inputGuardrail, outputGuardrail, checkTenantRateLimit, type GuardrailConfig } from '@/lib/agent-guardrails';
 import { extractConversationFields, getSessionContext, updateSessionMemory } from '@/lib/agent-memory';
@@ -920,6 +921,26 @@ DO NOT output any \`\`\`card block when the visitor is asking general questions 
       aiReply: rawReply,
       agentName: tenantName,
     });
+
+    if (syncRes.isNewSession && syncRes.sessionId && (tenantId || workspaceId)) {
+      void notifyNewConversationByEmail({
+        tenantId: tenantId || null,
+        workspaceId: workspaceId || null,
+        conversationKey: syncRes.sessionId,
+        channel: 'ai_agent',
+        visitorName: body.visitorName || null,
+        visitorEmail: body.visitorEmail || null,
+        visitorPhone: body.visitorPhone || null,
+        firstMessage: message,
+        messages: [{ sender: 'visitor', text: message }],
+        agentId: agentId || null,
+        agentName: tenantName || null,
+        formName: primaryConnectedForm?.name || null,
+        tenantName: tenantName || null,
+      }).catch((err) => {
+        console.warn('[agent-chat] New conversation email notify failed (non-fatal):', err);
+      });
+    }
 
     // ── Write per-turn trace (Phase 8: Traces) ──
     traceChatTurn({

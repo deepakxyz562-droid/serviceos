@@ -31,6 +31,7 @@ import {
 } from '@/lib/chat/handoff-service';
 import { getTenantBgosEntitlement } from '@/lib/bgos-entitlement';
 import { syncChatConversation } from '@/lib/chat/chat-session-sync';
+import { notifyNewConversationByEmail } from '@/lib/emails/bgos/conversation-alert';
 import { mirrorLiveChatMessageToInbox } from '@/lib/live-chat-bridge';
 import { notifyTenantLiveChatEscalation } from '@/lib/operator-notify';
 import { tryExecuteChatBooking } from '@/lib/scheduling/chat-booking-helper';
@@ -1243,6 +1244,28 @@ export async function answerBusinessChatbotMessage(params: {
     aiReply: replyText,
     agentName: agent.name,
   }).catch(() => ({ sessionId: sessionId || null, isNewSession: false }));
+
+  if (syncRes.isNewSession && syncRes.sessionId) {
+    void notifyNewConversationByEmail({
+      tenantId: profile.tenantId,
+      workspaceId: planInfo.workspaceId,
+      conversationKey: syncRes.sessionId,
+      channel: 'mini_site',
+      visitorName: visitor?.name || null,
+      visitorEmail: visitor?.email || null,
+      visitorPhone: visitor?.phone || null,
+      firstMessage: rawMessage,
+      messages: [{ sender: 'visitor', text: rawMessage }],
+      agentId: agent.id,
+      agentName: agent.name,
+      agentRole: agent.roleTitle || 'Website AI Assistant',
+      agentAvatarUrl: agent.avatarUrl || null,
+      accentColor: agent.brandColor || null,
+      tenantName: profile.businessName,
+    }).catch((err) => {
+      console.warn('[bgos-business-chatbot] New conversation email notify failed (non-fatal):', err);
+    });
+  }
 
   return {
     reply: replyText,

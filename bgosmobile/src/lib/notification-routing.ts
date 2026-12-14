@@ -136,6 +136,9 @@ const DEEP_LINK_VIEW_ROUTES: Record<string, string> = {
   growthreport: '/growth-report',
   'growth-report': '/growth-report',
   inbox: '/inbox',
+  omnichannel: '/inbox',
+  livechat: '/inbox',
+  conversations: '/inbox',
   leads: '/leads',
   appointments: '/appointments',
 };
@@ -221,7 +224,17 @@ export function resolveBgosDeepLink(rawUrl?: string | null): string | null {
     }
 
     if (viewRaw && DEEP_LINK_VIEW_ROUTES[viewRaw]) {
-      return DEEP_LINK_VIEW_ROUTES[viewRaw];
+      const targetPath = DEEP_LINK_VIEW_ROUTES[viewRaw];
+      if (targetPath === '/inbox') {
+        const passQs = new URLSearchParams();
+        const convId = parsed.searchParams.get('conversationId')?.trim();
+        const sessId = parsed.searchParams.get('sessionId')?.trim();
+        if (convId) passQs.set('conversationId', convId);
+        if (sessId) passQs.set('sessionId', sessId);
+        const extra = passQs.toString();
+        return extra ? `/inbox?${extra}` : '/inbox';
+      }
+      return targetPath;
     }
 
     const leaf = routeToken.replace(/^open\/?/, '').split('/').filter(Boolean).pop() || '';

@@ -22,7 +22,8 @@ export type BgosEmailKey =
   | 'bgos_promo_broadcast'
   | 'bgos_weekly_digest'
   | 'bgos_daily_action_checklist'
-  | 'bgos_gbp_update_pending';
+  | 'bgos_gbp_update_pending'
+  | 'bgos_new_conversation';
 
 export interface RenderedBgosEmail {
   subject: string;

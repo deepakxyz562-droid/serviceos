@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { getBrandContextRaw } from '@/lib/brand-context';
 import { sanitizePublicImageUrl } from '@/lib/bgos-business-sanitizers';
 import { parseBgosEmailPrefs } from '@/lib/emails/bgos/sender';
+import { parseConversationAlertPref } from '@/lib/emails/bgos/conversation-alert';
 
 /**
  * Brand Brain — Engine 4
@@ -77,6 +78,7 @@ interface BrandProfileInput {
     productNudges?: boolean;
     marketing?: boolean;
     weeklyDigest?: boolean;
+    conversationAlerts?: boolean;
   };
   // Allow caller to skip the (slow) AI summary regeneration.
   skipAiSummary?: boolean;
@@ -251,7 +253,10 @@ export async function GET(request: NextRequest) {
       brandDetails = { logoUrl: sanitizedTenantLogo };
     }
 
-    const bgosEmailPrefs = parseBgosEmailPrefs(tenant?.settingsJson);
+    const bgosEmailPrefs = {
+      ...parseBgosEmailPrefs(tenant?.settingsJson),
+      conversationAlerts: parseConversationAlertPref(tenant?.settingsJson),
+    };
 
     return NextResponse.json({
       tenantId,
@@ -497,12 +502,17 @@ export async function PUT(request: NextRequest) {
             typeof body.bgosEmailPrefs.weeklyDigest === 'boolean'
               ? body.bgosEmailPrefs.weeklyDigest
               : existingPrefs.weeklyDigest;
+          const nextConversationAlerts =
+            typeof body.bgosEmailPrefs.conversationAlerts === 'boolean'
+              ? body.bgosEmailPrefs.conversationAlerts
+              : parseConversationAlertPref(existingTenant?.settingsJson);
 
           const anyEnabled = nextProductNudges || nextMarketing || nextWeeklyDigest;
           mergedBgosEmailPrefs = {
             productNudges: nextProductNudges,
             marketing: nextMarketing,
             weeklyDigest: nextWeeklyDigest,
+            conversationAlerts: nextConversationAlerts,
             unsubscribedAt: anyEnabled
               ? null
               : existingPrefs.unsubscribedAt || new Date().toISOString(),

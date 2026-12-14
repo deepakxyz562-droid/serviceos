@@ -19,6 +19,7 @@ import { getLocalDateParts, resolveTenantLocale } from '@/lib/locale-timezone';
 import { resolveTenantIdByPhoneNumberId } from '@/lib/whatsapp/webhook-routing';
 import { ensureAndSyncBusinessChatbot } from '@/lib/bgos-business-chatbot';
 import { getBgosPublicBusinessProfileUncached } from '@/lib/bgos-public-business';
+import { notifyNewConversationByEmail } from '@/lib/emails/bgos/conversation-alert';
 import crypto from 'crypto';
 
 /**
@@ -898,6 +899,7 @@ async function handlePlainTextInbound(
     }).catch(() => null);
 
     let conversationId: string;
+    let isNewConversation = false;
     try {
       const existingConv = await db.conversation.findFirst({
         where: {
@@ -923,6 +925,7 @@ async function handlePlainTextInbound(
           },
         });
       } else {
+        isNewConversation = true;
         conversationId = `conv_wa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         await db.conversation.create({
           data: {
@@ -1003,6 +1006,20 @@ async function handlePlainTextInbound(
         } catch (fallbackErr) {
           console.warn('[WhatsApp Callback] UnifiedMessage fallback also failed (non-fatal):', fallbackErr);
         }
+      }
+
+      if (isNewConversation) {
+        void notifyNewConversationByEmail({
+          tenantId,
+          conversationKey: conversationId,
+          channel: 'whatsapp',
+          visitorName: contactProfileName || null,
+          visitorPhone: from || null,
+          firstMessage: textBody,
+          messages: [{ sender: 'visitor', text: textBody }],
+        }).catch((err) => {
+          console.warn('[WhatsApp Callback] New conversation email notify failed (non-fatal):', err);
+        });
       }
     }
 
