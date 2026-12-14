@@ -110,7 +110,7 @@ export function encodeWhatsappOAuthState(meta: WhatsappOAuthStateMeta): string {
   return `${OAUTH_STATE_PREFIX}${toBase64Url(JSON.stringify(compact))}`;
 }
 
-export const DEFAULT_WHATSAPP_TECH_PROVIDER_CONFIG_ID = '1270296718548367';
+export const DEFAULT_WHATSAPP_TECH_PROVIDER_CONFIG_ID = '1726144922272991';
 
 /**
  * Shared Meta Graph v22.0 OAuth / Embedded Signup URL builder for both

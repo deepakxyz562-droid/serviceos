@@ -313,4 +313,47 @@ describe('Meta Facebook JS SDK callback validation', () => {
       });
     }
   });
+
+  it('surfaces WA_EMBEDDED_SIGNUP ERROR events (#3441067) to onError instead of generic cancel', async () => {
+    window.FB = {
+      init: vi.fn(),
+      login: vi.fn((cb) => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: 'https://www.facebook.com',
+            data: JSON.stringify({
+              type: 'WA_EMBEDDED_SIGNUP',
+              event: 'ERROR',
+              data: {
+                error_id: '3441067',
+                error_message:
+                  "This number is already on a WhatsApp Business account in a business portfolio you don't manage.",
+                current_step: 'PHONE_NUMBER_VERIFICATION',
+              },
+            }),
+          }),
+        );
+        setTimeout(() => cb({ status: 'cancelled' }), 0);
+      }),
+    };
+
+    const onError = vi.fn();
+    render(
+      <WhatsAppEmbeddedSignupButton
+        label="Connect WhatsApp with Meta"
+        mode="cloud_api"
+        metaAppId="2180370786060435"
+        configId="1726144922272991"
+        onError={onError}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /connect whatsapp with meta/i }));
+
+    await waitFor(() => {
+      expect(onError).toHaveBeenCalledWith(
+        expect.stringContaining('#3441067'),
+      );
+    });
+  });
 });

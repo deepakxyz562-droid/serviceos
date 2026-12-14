@@ -397,6 +397,7 @@ export function WhatsAppConnectModal({
   const [accessToken, setAccessToken] = useState('');
   const [wabaId, setWabaId] = useState('');
   const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
 
   // Manual mode: POST the collected tokens to the backend which creates a
   // tenant-owned CommunicationProvider row (isPlatform: false). This is the
@@ -490,24 +491,45 @@ export function WhatsAppConnectModal({
           {mode === 'embedded' ? (
             <div className="space-y-3 pt-2">
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Click below to launch Meta&apos;s official Embedded Signup popup to link your WhatsApp Business Account.
+                Click below to connect via Meta in ~60 seconds. Inside Meta, choose <strong>Use a virtual number</strong> for instant AI setup or select a number not already tied to another portfolio.
               </p>
-              <WhatsAppEmbeddedSignupButton
-                label="Connect with Meta"
-                className="w-full h-10 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md gap-2"
-                onSuccess={() => {
-                  // The button internally POSTs to /api/whatsapp/embedded-signup
-                  // which creates a tenant-owned CommunicationProvider row.
-                  // After success, refresh the channel status so the Publish
-                  // card reads the real DB state (real phone number, provider name).
-                  onConnected?.();
-                  onOpenChange(false);
-                }}
-              />
+              {connectError ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900 space-y-1">
+                  <p className="font-semibold">{connectError}</p>
+                  <p className="text-amber-800">
+                    If Meta shows <strong>#3441067</strong> (&ldquo;portfolio you don&apos;t manage&rdquo;), disconnect that number from any other provider (e.g. Jotform) first, use Meta&apos;s free Virtual Number, or click <strong>Link Existing Meta WABA</strong> below.
+                  </p>
+                </div>
+              ) : null}
+              <div className="space-y-2">
+                <WhatsAppEmbeddedSignupButton
+                  label="Connect with Meta"
+                  mode="cloud_api"
+                  className="w-full h-10 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md gap-2"
+                  onSuccess={() => {
+                    setConnectError(null);
+                    onConnected?.();
+                    onOpenChange(false);
+                  }}
+                  onError={(msg) => setConnectError(msg)}
+                />
+                <WhatsAppEmbeddedSignupButton
+                  label="Link Existing Meta WABA (1-Tap)"
+                  mode="cloud_api"
+                  preferRedirectFlow={true}
+                  redirectFlowVariant="oauth"
+                  oauthNextPath="/app?product=bgos&view=settings&tab=integrations"
+                  className="w-full h-9 text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-50"
+                  onSuccess={() => {
+                    setConnectError(null);
+                    onConnected?.();
+                    onOpenChange(false);
+                  }}
+                  onError={(msg) => setConnectError(msg)}
+                />
+              </div>
               <p className="text-[10px] text-slate-400 leading-relaxed">
-                A Meta popup will open. You&apos;ll select your Meta Business Manager,
-                WhatsApp Business Account (WABA), and phone number. Fieseros then
-                manages your WhatsApp messaging on your behalf.
+                Already connected in BGOS? Visit Settings → Integrations → WhatsApp Agent to copy your share link or Disconnect Business Number.
               </p>
             </div>
           ) : (

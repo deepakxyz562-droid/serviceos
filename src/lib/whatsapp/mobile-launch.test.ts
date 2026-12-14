@@ -45,7 +45,7 @@ describe('WhatsApp Mobile Direct Launch & Session Continuity', () => {
     vi.clearAllMocks();
     process.env.SOCIAL_CRYPTO_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
     process.env.META_APP_ID = '2180370786060435';
-    process.env.WHATSAPP_EMBEDDED_CONFIG_ID = '1270296718548367';
+    process.env.WHATSAPP_EMBEDDED_CONFIG_ID = '1726144922272991';
     mockFindManyIntegrationCred.mockResolvedValue([]);
     mockGetRefreshSessionMetadata.mockReturnValue({ ip: '127.0.0.1' });
     mockIssueAuthTokens.mockResolvedValue({
@@ -99,7 +99,7 @@ describe('WhatsApp Mobile Direct Launch & Session Continuity', () => {
     const embeddedUrl = new URL(
       buildWhatsappDialogOAuthUrl({
         appId: '2180370786060435',
-        configId: '1270296718548367',
+        configId: '1726144922272991',
         redirectUri: 'https://bgos.site/api/oauth/facebook/callback',
         state: 'bgos1.abc',
         mode: 'cloud_api',
@@ -107,7 +107,7 @@ describe('WhatsApp Mobile Direct Launch & Session Continuity', () => {
       }),
     );
     expect(embeddedUrl.origin + embeddedUrl.pathname).toBe('https://www.facebook.com/v22.0/dialog/oauth');
-    expect(embeddedUrl.searchParams.get('config_id')).toBe('1270296718548367');
+    expect(embeddedUrl.searchParams.get('config_id')).toBe('1726144922272991');
     expect(embeddedUrl.searchParams.get('override_default_response_type')).toBe('true');
 
     const existingWabaUrl = new URL(

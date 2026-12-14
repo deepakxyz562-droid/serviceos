@@ -93,6 +93,7 @@ export function WhatsAppAgentPanel({
   const [savingToggle, setSavingToggle] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [setupMode, setSetupMode] = useState<'cloud_api' | 'coexistence'>('cloud_api');
+  const [connectError, setConnectError] = useState<string | null>(null);
 
   const [abilitiesModalOpen, setAbilitiesModalOpen] = useState(false);
   const [embedModalOpen, setEmbedModalOpen] = useState(false);
@@ -319,62 +320,61 @@ export function WhatsAppAgentPanel({
               Connect Your WhatsApp Business Number
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Connect via Meta in ~60 seconds. Use Meta&apos;s free Virtual Number (recommended if your phone runs the WhatsApp Business app, avoiding Meta #3441072) or any spare number.
+              Connect in ~60 seconds like Jotform. Inside Meta, select a <strong>free Meta Virtual Number</strong> (recommended — works immediately) or a phone number not linked to another provider.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="rounded-xl border border-emerald-600/80 bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <ShieldCheck className="size-4 text-emerald-600" />
+                {setupMode === 'coexistence'
+                  ? 'Phone WhatsApp Business App (Coexistence Mode)'
+                  : 'Virtual / New Cloud Number (Cloud API)'}
+              </span>
+              <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
+                {setupMode === 'coexistence' ? 'Requires Unlinked Phone App' : 'Recommended'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+              {setupMode === 'coexistence'
+                ? 'Sends Meta business_app_onboarding. Only use if your Meta portfolio is unassigned and FieserOS Coexistence is approved; otherwise use Virtual / Cloud Number.'
+                : 'Works right away without affecting your personal WhatsApp or another tool. Choose "Use a virtual number" inside Meta if your SIM is already registered elsewhere.'}
+            </p>
             <button
               type="button"
-              onClick={() => setSetupMode('cloud_api')}
-              className={`rounded-xl border p-3 text-left transition ${
-                setupMode === 'cloud_api'
-                  ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/30'
-                  : 'border-slate-200 dark:border-slate-700'
-              }`}
+              onClick={() => setSetupMode((m) => (m === 'cloud_api' ? 'coexistence' : 'cloud_api'))}
+              className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 underline"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                  <ShieldCheck className="size-4 text-emerald-600" />
-                  Virtual / New Cloud Number
-                </span>
-                <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
-                  Recommended
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Fastest 1-minute setup using a Meta Virtual or spare number with instant AI chatbot &amp; shareable wa.me link.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSetupMode('coexistence')}
-              className={`rounded-xl border p-3 text-left transition ${
-                setupMode === 'coexistence'
-                  ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/30'
-                  : 'border-slate-200 dark:border-slate-700'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                  <Smartphone className="size-4 text-slate-600" />
-                  Keep Mobile App (Coexistence)
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Link an existing WhatsApp Business app number (requires Meta partner Coexistence approval; use Virtual Number if #3441072 shows).
-              </p>
+              {setupMode === 'coexistence'
+                ? 'Switch back to Virtual / New Cloud Number (Recommended)'
+                : 'Need WhatsApp Business App Coexistence mode instead?'}
             </button>
           </div>
+
+          {connectError ? (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+              <p className="font-semibold">{connectError}</p>
+              <div className="text-[11px] text-amber-800 dark:text-amber-300 space-y-1 leading-relaxed">
+                <p>
+                  <strong>Seeing Meta #3441067 (&ldquo;portfolio you don&apos;t manage&rdquo;)?</strong> Your phone number is currently connected inside another tool&apos;s WhatsApp Business Account (such as Jotform or another Business Portfolio).
+                </p>
+                <p>
+                  <strong>How to resolve:</strong> (1) Open that tool → <em>Disconnect Business Number</em> to release your number first, <strong>or</strong> (2) click <strong>Connect WhatsApp with Meta</strong> above in Cloud API mode and tap <strong>Use a virtual number</strong> inside Meta (60 seconds), <strong>or</strong> (3) tap <strong>Link Existing Meta WABA</strong> if your own Meta Business Suite holds the WABA.
+                </p>
+              </div>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <WhatsAppEmbeddedSignupButton
               label="Connect WhatsApp with Meta"
               mode={setupMode}
               onSuccess={() => {
+                setConnectError(null);
                 void loadSummary(true);
               }}
+              onError={(msg) => setConnectError(msg)}
               className="bg-[#009F50] hover:bg-[#008A45] text-white font-semibold rounded-xl"
             />
             <WhatsAppEmbeddedSignupButton
@@ -382,9 +382,12 @@ export function WhatsAppAgentPanel({
               mode="cloud_api"
               preferRedirectFlow={true}
               redirectFlowVariant="oauth"
+              oauthNextPath="/app?product=bgos&view=settings&tab=integrations"
               onSuccess={() => {
+                setConnectError(null);
                 void loadSummary(true);
               }}
+              onError={(msg) => setConnectError(msg)}
               className="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-slate-800 dark:text-slate-100 font-semibold rounded-xl"
             />
             <button

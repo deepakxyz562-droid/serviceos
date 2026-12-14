@@ -104,6 +104,12 @@ export function WhatsAppEmbeddedSignupButton({
     phoneNumberId?: string;
     isCoexistence?: boolean;
   }>({});
+  const signupErrorRef = useRef<{
+    event?: string;
+    message?: string;
+    errorId?: string;
+    currentStep?: string;
+  } | null>(null);
   const checkpointPromiseRef = useRef<Promise<boolean> | null>(null);
   const checkpointSavedRef = useRef<boolean>(false);
   const autoStartedRef = useRef<boolean>(false);
@@ -179,9 +185,27 @@ export function WhatsAppEmbeddedSignupButton({
             phoneNumberId,
             isCoexistence,
           };
+          signupErrorRef.current = null;
           // Do not prematurely persist a tokenless pending row while FB.login
           // is still returning its auth code; otherwise cancelled/redirecting
           // popups can trap the tenant in a pending finalization state.
+        } else if (parsed.event === 'ERROR' || parsed.event === 'CANCEL') {
+          const errMsg =
+            typeof parsed.data?.error_message === 'string' ? parsed.data.error_message : undefined;
+          const errId =
+            typeof parsed.data?.error_id === 'string' || typeof parsed.data?.error_id === 'number'
+              ? String(parsed.data.error_id)
+              : undefined;
+          const step =
+            typeof parsed.data?.current_step === 'string' ? parsed.data.current_step : undefined;
+          if (errMsg || errId || step) {
+            signupErrorRef.current = {
+              event: parsed.event,
+              message: errMsg,
+              errorId: errId,
+              currentStep: step,
+            };
+          }
         }
       } catch {
         // Ignore unrelated postMessage frames
@@ -287,10 +311,27 @@ export function WhatsAppEmbeddedSignupButton({
             pendingActivation: true,
             activationStatus: 'pending',
           });
-        } else if (response.status === 'cancelled') {
-          const msg = 'WhatsApp connection cancelled';
-          toast.info(msg);
-          onError?.(msg);
+        } else if (response.status === 'cancelled' || !response.authResponse?.code) {
+          const reported = signupErrorRef.current;
+          if (reported?.message || reported?.errorId) {
+            const msg = [
+              reported.message || 'Meta WhatsApp onboarding could not complete that phone number.',
+              reported.errorId ? `(#${reported.errorId})` : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            toast.error(msg);
+            onError?.(msg);
+          } else if (reported?.currentStep) {
+            const msg = `Meta setup closed at step "${reported.currentStep}". If Meta rejected your existing number (#3441067 / #3441072), pick "Use a virtual number" inside Meta or disconnect it from any other provider first.`;
+            toast.info(msg);
+            onError?.(msg);
+          } else {
+            const msg =
+              'WhatsApp setup did not finish in Meta. If Meta showed a number restriction (#3441067 / #3441072), try Meta’s free Virtual Number or Link Existing WABA.';
+            toast.info(msg);
+            onError?.(msg);
+          }
         } else {
           const msg = 'Failed to connect WhatsApp. Please try again.';
           toast.error(msg);
@@ -437,6 +478,7 @@ export function WhatsAppEmbeddedSignupButton({
     setLoading(true);
     onSubmittingChange?.(true);
     sessionInfoRef.current = {};
+    signupErrorRef.current = null;
     checkpointPromiseRef.current = null;
     checkpointSavedRef.current = false;
 
