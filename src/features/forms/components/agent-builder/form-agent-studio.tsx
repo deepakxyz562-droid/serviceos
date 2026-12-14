@@ -1213,12 +1213,14 @@ export function FormAgentStudio({
           {rightDrawerOpen && (
             <aside
               className={cn(
-                'h-full min-h-0 overflow-hidden border-l border-slate-200 dark:border-slate-800 bg-slate-900 flex flex-col shrink-0 animate-in slide-in-from-right-4 duration-200',
-                selectedChannel === 'voice'
-                  ? 'w-[410px]'
+                'h-full min-h-0 overflow-hidden border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0 animate-in slide-in-from-right-4 duration-200',
+                selectedChannel === 'whatsapp' && rightDrawerMode === 'channel_settings'
+                  ? 'w-[420px] bg-[#F5F7FC] dark:bg-slate-950'
+                  : selectedChannel === 'voice'
+                  ? 'w-[410px] bg-slate-900'
                   : selectedChannel === 'phone' || selectedChannel === 'sms'
-                  ? 'w-[370px]'
-                  : 'w-80',
+                  ? 'w-[370px] bg-slate-900'
+                  : 'w-80 bg-slate-900',
               )}
             >
               <AgentBuildTab
@@ -1233,6 +1235,21 @@ export function FormAgentStudio({
                 onOpenWhatsAppModal={() => setIsWhatsAppModalOpen(true)}
                 onOpenInstagramModal={() => setIsInstagramModalOpen(true)}
                 onOpenPresentationModal={() => setIsPresentationModalOpen(true)}
+                onOpenKnowledgeBase={() => setStudioTab('knowledge')}
+                onOpenPersona={() => setStudioTab('personality')}
+                onOpenConversations={() => {
+                  useAppStore.getState().setCurrentView('omnichannel');
+                  onBack?.();
+                }}
+                onWhatsAppConnectionChange={(connected) => {
+                  setAgent((prev) => ({
+                    ...prev,
+                    channels: {
+                      ...prev.channels,
+                      whatsapp: { ...prev.channels?.whatsapp, enabled: connected, paired: connected },
+                    },
+                  }));
+                }}
               />
             </aside>
           )}
@@ -1501,25 +1518,25 @@ export function FormAgentStudio({
         }}
       />
 
-      {/* ── WHATSAPP CONNECT MODAL (Screenshot 2 + Text.com Flow) ── */}
+      {/* ── WHATSAPP CONNECT MODAL (Jotform WHATSAPP AGENT Parity) ── */}
       <WhatsAppConnectModal
         open={isWhatsAppModalOpen}
         onOpenChange={setIsWhatsAppModalOpen}
         agent={agent}
-        onConnected={() => {
-          // The real connection state is read from the DB via
-          // /api/forms/agents/[id]/channel-status on the Publish tab.
-          // The modal's Embedded Signup button already created a
-          // tenant-owned CommunicationProvider row. We just need to
-          // mark the channel as enabled locally — the Publish card
-          // will re-fetch the real status on next render.
+        onConnected={(connected = true) => {
           setAgent((prev) => ({
             ...prev,
             channels: {
               ...prev.channels,
-              whatsapp: { ...prev.channels?.whatsapp, enabled: true, paired: true },
+              whatsapp: { ...prev.channels?.whatsapp, enabled: connected, paired: connected },
             },
           }));
+        }}
+        onOpenKnowledgeBase={() => setStudioTab('knowledge')}
+        onOpenPersona={() => setStudioTab('personality')}
+        onOpenConversations={() => {
+          useAppStore.getState().setCurrentView('omnichannel');
+          onBack?.();
         }}
       />
 

@@ -4,8 +4,72 @@ import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
 import { resolveWhatsAppConfig } from '@/lib/whatsapp-config';
 import { normalizeWhatsAppDigits, resolveCountryCode } from '@/lib/bgos-business-sanitizers';
+import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
 
 export const dynamic = 'force-dynamic';
+
+const META_GRAPH_API = 'https://graph.facebook.com/v22.0';
+
+export interface WhatsAppMetaHealth {
+  canSendMessage: 'AVAILABLE' | 'LIMITED' | 'BLOCKED' | 'UNKNOWN';
+  wabaBlocked: boolean;
+  billingErrorCode: number | null;
+  billingErrorMessage: string | null;
+  businessVerificationRequired: boolean;
+  webhookConfigured: boolean;
+}
+
+async function fetchLiveMetaHealth(params: {
+  phoneNumberId?: string | null;
+  accessToken?: string | null;
+}): Promise<WhatsAppMetaHealth | null> {
+  const phoneId = (params.phoneNumberId || '').trim();
+  const token = (params.accessToken || '').trim();
+  if (!phoneId || !token) return null;
+
+  try {
+    const res = await fetch(
+      `${META_GRAPH_API}/${encodeURIComponent(phoneId)}?fields=status,code_verification_status,health_status,webhook_configuration&access_token=${encodeURIComponent(token)}`,
+      { signal: AbortSignal.timeout(3000), cache: 'no-store' },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      health_status?: {
+        can_send_message?: string;
+        entities?: Array<{
+          entity_type?: string;
+          can_send_message?: string;
+          errors?: Array<{ error_code?: number; error_description?: string }>;
+        }>;
+      };
+      webhook_configuration?: { application?: string };
+    } | null;
+    if (!data) return null;
+
+    const topCanSend = String(data.health_status?.can_send_message || 'UNKNOWN').toUpperCase();
+    const canSendMessage: WhatsAppMetaHealth['canSendMessage'] =
+      topCanSend === 'AVAILABLE' || topCanSend === 'LIMITED' || topCanSend === 'BLOCKED'
+        ? topCanSend
+        : 'UNKNOWN';
+
+    const entities = Array.isArray(data.health_status?.entities) ? data.health_status!.entities : [];
+    const wabaEntity = entities.find((e) => e.entity_type === 'WABA');
+    const businessEntity = entities.find((e) => e.entity_type === 'BUSINESS');
+    const billingErr = wabaEntity?.errors?.find((e) => Number(e.error_code) === 141006) || wabaEntity?.errors?.[0];
+    const bizVerifErr = businessEntity?.errors?.find((e) => Number(e.error_code) === 141010);
+
+    return {
+      canSendMessage,
+      wabaBlocked: String(wabaEntity?.can_send_message || '').toUpperCase() === 'BLOCKED',
+      billingErrorCode: typeof billingErr?.error_code === 'number' ? billingErr.error_code : null,
+      billingErrorMessage: billingErr?.error_description || null,
+      businessVerificationRequired: Boolean(bizVerifErr),
+      webhookConfigured: Boolean(data.webhook_configuration?.application),
+    };
+  } catch {
+    return null;
+  }
+}
 
 type AuthedCaller = { userId: string; tenantId: string };
 
@@ -62,7 +126,7 @@ export async function GET(request: NextRequest) {
           .findFirst({
             where: { tenantId, status: 'active' },
             orderBy: { createdAt: 'asc' },
-            select: { id: true, slug: true, name: true, description: true },
+            select: { id: true, slug: true, name: true },
           })
           .catch(() => null),
         db.conversation
@@ -123,6 +187,13 @@ export async function GET(request: NextRequest) {
     );
     const pendingActivation = Boolean(!connected && config.pendingProvider);
 
+    const metaHealth = connected
+      ? await fetchLiveMetaHealth({
+          phoneNumberId: config.phoneNumberId,
+          accessToken: config.accessToken,
+        })
+      : null;
+
     const rawPhone =
       (connected ? config.displayPhoneNumber : null) ||
       (pendingActivation ? config.pendingProvider?.displayPhoneNumber : null) ||
@@ -164,6 +235,7 @@ export async function GET(request: NextRequest) {
         verifiedName: config.verifiedName || config.pendingProvider?.verifiedName || tenantRow?.name || null,
         coexistenceMode: Boolean(config.coexistenceMode || config.pendingProvider?.coexistenceMode),
         messagingLimitTier: config.messagingLimitTier || null,
+        metaHealth,
         waMeUrl,
         qrCodeDataUrl,
         abilities: {
@@ -273,5 +345,67 @@ export async function PATCH(request: NextRequest) {
   } catch (err) {
     console.error('[whatsapp/agent-summary PATCH]', err);
     return NextResponse.json({ error: 'Failed to update WhatsApp agent settings' }, { status: 500 });
+  }
+}
+
+/**
+ * POST /api/whatsapp/agent-summary
+ * Re-registers Cloud API phone number and re-subscribes WABA webhooks,
+ * returning live Meta health diagnostics.
+ */
+export async function POST(request: NextRequest) {
+  const callerOrRes = await requireBusinessUser(request);
+  if (callerOrRes instanceof NextResponse) return callerOrRes;
+  const { tenantId } = callerOrRes;
+
+  try {
+    const body = (await request.json().catch(() => ({}))) as { action?: string };
+    if (body.action !== 'verify_register') {
+      return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
+    }
+
+    const config = await resolveWhatsAppConfig(tenantId);
+    if (!config.accessToken || !config.phoneNumberId || config.source !== 'tenant-own') {
+      return NextResponse.json({ error: 'No connected WhatsApp Business number found.' }, { status: 404 });
+    }
+
+    const [regRes, subRes] = await Promise.all([
+      !config.coexistenceMode
+        ? fetch(`${META_GRAPH_API}/${encodeURIComponent(config.phoneNumberId)}/register`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${config.accessToken}`,
+            },
+            body: JSON.stringify({ messaging_product: 'whatsapp', pin: '000000' }),
+            signal: AbortSignal.timeout(5000),
+          })
+            .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => ({})) }))
+            .catch((e) => ({ ok: false, body: { error: { message: String(e) } } }))
+        : Promise.resolve({ ok: true, body: { skipped: 'coexistence' } }),
+      config.wabaId
+        ? subscribeWabaToAppWebhooks({
+            wabaId: config.wabaId,
+            accessToken: config.accessToken,
+            apiBase: META_GRAPH_API,
+          })
+        : Promise.resolve({ subscribed: false, error: 'Missing WABA ID' }),
+    ]);
+
+    const metaHealth = await fetchLiveMetaHealth({
+      phoneNumberId: config.phoneNumberId,
+      accessToken: config.accessToken,
+    });
+
+    return NextResponse.json({
+      success: true,
+      registered: regRes.ok,
+      webhookSubscribed: subRes.subscribed,
+      webhookError: subRes.error,
+      metaHealth,
+    });
+  } catch (err) {
+    console.error('[whatsapp/agent-summary POST]', err);
+    return NextResponse.json({ error: 'Failed to verify WhatsApp connection with Meta' }, { status: 500 });
   }
 }

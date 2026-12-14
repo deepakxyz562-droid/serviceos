@@ -68,7 +68,7 @@ export async function resolveTenantIdByPhoneNumberId(
           configJson: { contains: cleanPhoneId },
         },
         orderBy: [{ isPlatform: 'asc' }, { isDefault: 'desc' }, { updatedAt: 'desc' }],
-        take: 10,
+        take: 500,
         select: { id: true, tenantId: true, status: true, sendingEnabled: true, configJson: true },
       });
 

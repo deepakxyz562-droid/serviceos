@@ -63,6 +63,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { COLOR_SCHEMES } from '@/lib/theme/agent-theme';
 import { useAppStore } from '@/store/app-store';
+import { WhatsAppAgentPanel } from '@/components/whatsapp/whatsapp-agent-panel';
 
 export interface VoiceCatalogItem {
   id: string;
@@ -119,6 +120,10 @@ interface AgentBuildTabProps {
   onOpenWhatsAppModal?: () => void;
   onOpenInstagramModal?: () => void;
   onOpenPresentationModal?: () => void;
+  onOpenKnowledgeBase?: () => void;
+  onOpenPersona?: () => void;
+  onOpenConversations?: () => void;
+  onWhatsAppConnectionChange?: (connected: boolean) => void;
 }
 
 export function AgentBuildTab({
@@ -133,6 +138,10 @@ export function AgentBuildTab({
   onOpenWhatsAppModal,
   onOpenInstagramModal,
   onOpenPresentationModal,
+  onOpenKnowledgeBase,
+  onOpenPersona,
+  onOpenConversations,
+  onWhatsAppConnectionChange,
 }: AgentBuildTabProps) {
   // Chatbot subtabs: 'layout' | 'welcome' | 'forms' | 'navigation' | 'greeting'
   const [chatbotSubTab, setChatbotSubTab] = useState<'layout' | 'welcome' | 'forms' | 'navigation' | 'greeting'>('layout');
@@ -1793,18 +1802,25 @@ export function AgentBuildTab({
           MODE 3: OTHER 10 CHANNEL SETTINGS DRAWERS
          ═══════════════════════════════════════════════════════════════════════ */}
       {mode === 'channel_settings' && activeChannel !== 'chatbot' && (
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          <div className="p-3.5 rounded-xl bg-slate-800 border border-slate-700 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-200 capitalize">{activeChannel} Channel</span>
-              <Badge variant="outline" className="text-[10px] text-emerald-400 border-emerald-500/30">
-                Ready to Deploy
-              </Badge>
+        <div
+          className={cn(
+            'flex-1 overflow-y-auto p-4 space-y-4',
+            activeChannel === 'whatsapp' && 'bg-[#F5F7FC] dark:bg-slate-950 text-slate-900 dark:text-slate-100',
+          )}
+        >
+          {activeChannel !== 'whatsapp' && (
+            <div className="p-3.5 rounded-xl bg-slate-800 border border-slate-700 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-200 capitalize">{activeChannel} Channel</span>
+                <Badge variant="outline" className="text-[10px] text-emerald-400 border-emerald-500/30">
+                  Ready to Deploy
+                </Badge>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Configure parameters, automated routing, webhooks, and rules for {activeChannel}.
+              </p>
             </div>
-            <p className="text-[11px] text-slate-400">
-              Configure parameters, automated routing, webhooks, and rules for {activeChannel}.
-            </p>
-          </div>
+          )}
 
           {/* Standalone Channel Settings */}
           {activeChannel === 'standalone' && (
@@ -1842,90 +1858,16 @@ export function AgentBuildTab({
           )}
 
           {/* ═══════════════════════════════════════════════════════════════════
-              WHATSAPP CHANNEL SETTINGS (Screenshot 2 & Text.com Parity)
+              WHATSAPP CHANNEL SETTINGS (Jotform WHATSAPP AGENT Sidebar Parity)
              ═══════════════════════════════════════════════════════════════════ */}
           {activeChannel === 'whatsapp' && (
-            <div className="space-y-4">
-              {/* Hero Connect Card */}
-              <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-950/60 to-slate-800 border border-emerald-800/40 space-y-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-400">
-                    <MessageCircle className="size-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold text-white">Bring WhatsApp chats into your inbox</h4>
-                    <p className="text-[11px] text-emerald-300/80">Turn WhatsApp messages into chats in Text.</p>
-                  </div>
-                </div>
-                <p className="text-[11px] text-slate-300 leading-relaxed">
-                  Connect your WhatsApp Business number to engage customers on their favorite messaging app with automated AI replies and human handoff.
-                </p>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => onOpenWhatsAppModal?.()}
-                  className="w-full text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white h-8 gap-1.5 shadow-sm"
-                >
-                  <MessageCircle className="size-3.5" /> Set up WhatsApp
-                </Button>
-              </div>
-
-              <div className="space-y-3.5">
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-300">WhatsApp Business Number</Label>
-                  <Input
-                    placeholder="+1 (555) 019-2834"
-                    value={whatsappPhone}
-                    onChange={(e) => updateWhatsappConfig({ phoneNumber: e.target.value })}
-                    className="text-xs h-8 bg-slate-800 border-slate-700 text-slate-100 font-mono"
-                  />
-                  <p className="text-[10px] text-slate-400">Enter full international format including country code</p>
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-slate-300">Default WhatsApp Greeting Message</Label>
-                  <Textarea
-                    value={agent.channels?.whatsapp?.welcomeTemplate || `Hi! I am ${agent.name}, your AI Assistant. How can I help you today?`}
-                    onChange={(e) => updateWhatsappConfig({ welcomeTemplate: e.target.value })}
-                    className="text-xs bg-slate-800 border-slate-700 text-slate-100 min-h-[60px]"
-                  />
-                </div>
-
-                {whatsappUrl && (
-                  <div className="p-3 rounded-xl bg-slate-800/70 border border-slate-700 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-emerald-400">
-                      <span>Direct WhatsApp Link</span>
-                      <a
-                        href={whatsappUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-1 hover:underline"
-                      >
-                        Test <ExternalLink className="size-3" />
-                      </a>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        readOnly
-                        value={whatsappUrl}
-                        className="text-[11px] h-7 bg-slate-900 border-slate-700 font-mono text-slate-300"
-                      />
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          navigator.clipboard.writeText(whatsappUrl);
-                          toast.success('WhatsApp link copied!');
-                        }}
-                        className="h-7 px-2 text-xs"
-                      >
-                        <Copy className="size-3" />
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+            <WhatsAppAgentPanel
+              compact
+              onConnectionChange={onWhatsAppConnectionChange}
+              onOpenKnowledgeBase={onOpenKnowledgeBase}
+              onOpenPersona={onOpenPersona}
+              onOpenConversations={onOpenConversations}
+            />
           )}
 
           {/* ═══════════════════════════════════════════════════════════════════

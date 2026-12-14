@@ -84,7 +84,11 @@ vi.mock('@/lib/bgos-public-business', () => ({
 }));
 
 import { determineWhatsAppActivation } from '@/lib/whatsapp/activation';
-import { GET as getAgentSummary, PATCH as patchAgentSummary } from '@/app/api/whatsapp/agent-summary/route';
+import {
+  GET as getAgentSummary,
+  PATCH as patchAgentSummary,
+  POST as postAgentSummary,
+} from '@/app/api/whatsapp/agent-summary/route';
 import { POST as postEmbeddedSignup } from '@/app/api/whatsapp/embedded-signup/route';
 import { POST as postWhatsappCallback } from '@/app/api/whatsapp/callback/route';
 
@@ -233,38 +237,76 @@ describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
       .mockResolvedValueOnce(32) // delivered (+ read)
       .mockResolvedValueOnce(24); // read
 
-    const getRes = await getAgentSummary(new Request('https://bgos.site/api/whatsapp/agent-summary') as any);
-    const getJson = await getRes.json();
-
-    expect(getRes.status).toBe(200);
-    expect(getJson.connected).toBe(true);
-    expect(getJson.paused).toBe(false);
-    expect(getJson.waMeUrl).toBe('https://wa.me/19843517779');
-    expect(getJson.agent.embedScript).toContain('/api/public/agents/bgos-dental-ai/embed.js');
-    expect(getJson.summary).toEqual({
-      contactsEngaged: 12,
-      messagesSent: 40,
-      messagesDelivered: 32,
-      messagesRead: 24,
-      messageReadRate: 75,
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const target = String(url);
+      if (target.includes('graph.facebook.com') && target.includes('pn_live_1')) {
+        return new Response(
+          JSON.stringify({
+            status: 'CONNECTED',
+            code_verification_status: 'VERIFIED',
+            webhook_configuration: { application: 'https://fieseros.com/api/whatsapp/callback' },
+            health_status: {
+              can_send_message: 'BLOCKED',
+              entities: [
+                {
+                  entity_type: 'WABA',
+                  id: 'waba_live_1',
+                  can_send_message: 'BLOCKED',
+                  errors: [{ error_code: 141006, error_description: 'Payment method error.' }],
+                },
+              ],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
     });
 
-    const patchRes = await patchAgentSummary(
-      new Request('https://bgos.site/api/whatsapp/agent-summary', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paused: true, mode: 'scripted', scriptedMessage: 'Paused greeting' }),
-      }) as any,
-    );
-    const patchJson = await patchRes.json();
-    expect(patchRes.status).toBe(200);
-    expect(patchJson.paused).toBe(true);
-    expect(patchJson.abilities.automatedMessageEnabled).toBe(false);
-    expect(mockDb.tenant.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'ten_1' },
-      }),
-    );
+    try {
+      const getRes = await getAgentSummary(new Request('https://bgos.site/api/whatsapp/agent-summary') as any);
+      const getJson = await getRes.json();
+
+      expect(getRes.status).toBe(200);
+      expect(getJson.connected).toBe(true);
+      expect(getJson.paused).toBe(false);
+      expect(getJson.waMeUrl).toBe('https://wa.me/19843517779');
+      expect(getJson.metaHealth).toEqual({
+        canSendMessage: 'BLOCKED',
+        wabaBlocked: true,
+        billingErrorCode: 141006,
+        billingErrorMessage: 'Payment method error.',
+        businessVerificationRequired: false,
+        webhookConfigured: true,
+      });
+      expect(getJson.agent.embedScript).toContain('/api/public/agents/bgos-dental-ai/embed.js');
+      expect(getJson.summary).toEqual({
+        contactsEngaged: 12,
+        messagesSent: 40,
+        messagesDelivered: 32,
+        messagesRead: 24,
+        messageReadRate: 75,
+      });
+
+      const patchRes = await patchAgentSummary(
+        new Request('https://bgos.site/api/whatsapp/agent-summary', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paused: true, mode: 'scripted', scriptedMessage: 'Paused greeting' }),
+        }) as any,
+      );
+      const patchJson = await patchRes.json();
+      expect(patchRes.status).toBe(200);
+      expect(patchJson.paused).toBe(true);
+      expect(patchJson.abilities.automatedMessageEnabled).toBe(false);
+      expect(mockDb.tenant.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'ten_1' },
+        }),
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('syncs Meta delivered/read statuses into InboxMessage and respects global Pause on inbound messages', async () => {
@@ -361,6 +403,110 @@ describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
     } finally {
       process.env = prevEnv;
     }
+  });
+
+  it('calls /register for CONNECTED Cloud API phones, supports POST verify_register, and uses Jotform WHATSAPP AGENT sidebar UI', async () => {
+    const prevEnv = { ...process.env };
+    process.env.META_APP_ID = '2180370786060435';
+    process.env.META_APP_SECRET = 'meta_secret_quick';
+    process.env.WHATSAPP_APP_SECRET = 'meta_secret_quick';
+
+    const calledUrls: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const target = String(url);
+      calledUrls.push(target);
+      if (target.includes('/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'EAA_CONN_1' }), { status: 200 });
+      }
+      if (target.includes('/waba_conn_1?fields=')) {
+        return new Response(JSON.stringify({ id: 'waba_conn_1', account_review_status: 'APPROVED' }), { status: 200 });
+      }
+      if (target.includes('/waba_conn_1/phone_numbers')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'pn_conn_1',
+                display_phone_number: '+1 984-351-7779',
+                verified_name: 'BGOS',
+                status: 'CONNECTED',
+                code_verification_status: 'VERIFIED',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    });
+
+    try {
+      const signupRes = await postEmbeddedSignup(
+        new Request('https://bgos.site/api/whatsapp/embedded-signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: 'conn_code_1',
+            wabaId: 'waba_conn_1',
+            phoneNumberId: 'pn_conn_1',
+            redirectUri: 'https://bgos.site/api/oauth/facebook/callback',
+            isCoexistence: false,
+          }),
+        }) as any,
+      );
+      expect(signupRes.status).toBe(200);
+      expect(calledUrls.some((u) => u.includes('/pn_conn_1/register'))).toBe(true);
+
+      mockDb.communicationProvider.findFirst.mockResolvedValueOnce({
+        id: 'prov_verify_1',
+        tenantId: 'ten_1',
+        type: 'whatsapp',
+        status: 'active',
+        sendingEnabled: true,
+        isPlatform: false,
+        configJson: JSON.stringify({
+          accessToken: 'EAA_CONN_1',
+          phoneNumberId: 'pn_conn_1',
+          wabaId: 'waba_conn_1',
+        }),
+        credential: null,
+      });
+
+      const verifyRes = await postAgentSummary(
+        new Request('https://bgos.site/api/whatsapp/agent-summary', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'verify_register' }),
+        }) as any,
+      );
+      const verifyJson = await verifyRes.json();
+      expect(verifyRes.status).toBe(200);
+      expect(verifyJson.registered).toBe(true);
+      expect(verifyJson.webhookSubscribed).toBe(true);
+    } finally {
+      fetchSpy.mockRestore();
+      process.env = prevEnv;
+    }
+
+    const panelSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/whatsapp/whatsapp-agent-panel.tsx'),
+      'utf8',
+    );
+    const buildTabSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/features/forms/components/agent-builder/agent-build-tab.tsx'),
+      'utf8',
+    );
+    const modalSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/features/forms/components/agent-builder/agent-channel-modals.tsx'),
+      'utf8',
+    );
+    expect(panelSrc).toContain('Successfully Connected');
+    expect(panelSrc).toContain('COPY LINK');
+    expect(panelSrc).toContain('View Conversations');
+    expect(panelSrc).toContain('Verify & Register Number');
+    expect(buildTabSrc).toContain('<WhatsAppAgentPanel');
+    expect(buildTabSrc).not.toContain('chats in Text');
+    expect(modalSrc).toContain('<WhatsAppAgentPanel');
   });
 
   it('launches WhatsApp Embedded Signup via /api/whatsapp/mobile-launch with flow=embedded fallback from BGOS Mobile', () => {

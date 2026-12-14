@@ -184,7 +184,7 @@ async function finalizeActivatedWhatsAppConnection(params: {
   const shouldRegisterCloudPhone = Boolean(
     phoneNumberId &&
     !isCoexistence &&
-    (updatedSnapshot.activationStatus !== 'active' || currentPhoneStatus !== 'CONNECTED'),
+    !['DISCONNECTED', 'DELETED', 'MIGRATED'].includes(currentPhoneStatus),
   );
 
   // Run WABA webhook subscription + Cloud API /register (or Coexistence sync) in parallel for fast activation.
