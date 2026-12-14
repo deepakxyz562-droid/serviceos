@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { encryptToken } from '@/lib/social/crypto';
 import { logActivity } from '@/lib/activity-log';
+import { getRefreshSessionMetadata, issueAuthTokens, setAuthCookies } from '@/lib/auth';
+import { verifyHandoffTicket } from '@/lib/bgos-mobile-auth';
 import {
   decodeWhatsappOAuthState,
   isAllowedWhatsappOrigin,
@@ -71,7 +73,28 @@ export async function GET(request: NextRequest) {
     const errorDesc = searchParams.get('error_description');
     if (errorDesc) targetUrl.searchParams.set('error_description', errorDesc);
     targetUrl.searchParams.set('redirectUri', `${callbackOrigin}/api/oauth/facebook/callback`);
-    return NextResponse.redirect(targetUrl.toString());
+    const response = NextResponse.redirect(targetUrl.toString());
+    if (waState.handoffTicket) {
+      const verified = verifyHandoffTicket(waState.handoffTicket);
+      if (verified && verified.role !== 'customer') {
+        const tokens = await issueAuthTokens(
+          {
+            id: verified.userId,
+            email: verified.email,
+            name: null,
+            role: verified.role as any,
+            tenantId: verified.tenantId,
+            workspaceId: null,
+            avatar: null,
+          },
+          getRefreshSessionMetadata(request),
+        ).catch(() => null);
+        if (tokens) {
+          setAuthCookies(response.cookies, tokens, request);
+        }
+      }
+    }
+    return response;
   }
 
   // ── 1. Handle FB-side error (user denied consent, etc.) ────────────────

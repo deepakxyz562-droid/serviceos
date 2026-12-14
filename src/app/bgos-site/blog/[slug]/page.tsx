@@ -1,6 +1,10 @@
 import { notFound } from 'next/navigation';
 import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
-import { BGOS_BLOG_ARTICLES, getBgosBlogBySlug } from '@/lib/bgos-blog';
+import {
+  BGOS_BLOG_ARTICLES,
+  getBgosBlogBySlug,
+  getBgosFeatureSeriesArticleByDay,
+} from '@/lib/bgos-blog';
 import { buildBgosPlayStoreTrialUrl } from '@/lib/bgos-landing-locale';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 
@@ -30,6 +34,11 @@ export default async function BgosBlogArticlePage({ params }: { params: Promise<
   const article = getBgosBlogBySlug(slug);
   if (!article) notFound();
 
+  const nextSeriesArticle =
+    typeof article.seriesDay === 'number'
+      ? getBgosFeatureSeriesArticleByDay(article.seriesDay + 1)
+      : undefined;
+
   const articleSchema = {
     '@context': 'https://schema.org',
     '@type': 'Article',
@@ -51,10 +60,14 @@ export default async function BgosBlogArticlePage({ params }: { params: Promise<
     >
       <article className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
         <a href="/blog" className="text-xs font-bold uppercase tracking-wide text-emerald-700 hover:underline">
-          ← All Local SEO Guides
+          ← All BGOS Guides &amp; Updates
         </a>
         <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-500">
-          <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">{article.category}</span>
+          <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800">
+            {article.seriesDay && article.seriesTotal
+              ? `Meet BGOS ${article.seriesDay}/${article.seriesTotal}`
+              : article.category}
+          </span>
           <span>{article.readTime}</span>
           <span>· {article.publishedAt}</span>
         </div>
@@ -63,6 +76,29 @@ export default async function BgosBlogArticlePage({ params }: { params: Promise<
           {article.title}
         </h1>
         <p className="mt-4 text-lg leading-relaxed text-slate-600">{article.excerpt}</p>
+
+        {article.whereToFind ? (
+          <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800">
+            <span className="font-bold text-slate-900">Where to find it: </span>
+            <span>{article.whereToFind}</span>
+          </div>
+        ) : null}
+
+        {article.whatsNewSummary && article.whatsNewSummary.length > 0 ? (
+          <div className="mt-8 rounded-2xl border border-sky-200 bg-sky-50/70 p-5">
+            <h2 className="text-sm font-extrabold uppercase tracking-wide text-sky-900">
+              In Short, What&apos;s New in BGOS
+            </h2>
+            <ul className="mt-3 space-y-2 text-sm text-slate-800">
+              {article.whatsNewSummary.map((item) => (
+                <li key={item} className="flex items-start gap-2">
+                  <span className="font-bold text-sky-700">•</span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         <div className="mt-8 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5">
           <h2 className="text-sm font-extrabold uppercase tracking-wide text-emerald-900">
@@ -78,14 +114,55 @@ export default async function BgosBlogArticlePage({ params }: { params: Promise<
           </ul>
         </div>
 
-        <div className="mt-8 space-y-6">
+        <div className="mt-8 space-y-7">
           {article.sections.map((section) => (
-            <section key={section.heading} className="space-y-2">
+            <section key={section.heading} className="space-y-2.5">
               <h2 className="text-xl font-bold text-slate-900">{section.heading}</h2>
               <p className="text-base leading-relaxed text-slate-700">{section.body}</p>
+              {section.whyWeBuiltIt ? (
+                <p className="text-sm leading-relaxed text-slate-600">
+                  <strong className="text-slate-900">Why we built it: </strong>
+                  {section.whyWeBuiltIt}
+                </p>
+              ) : null}
+              {section.whereToFind ? (
+                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                  Where to find it: {section.whereToFind}
+                </p>
+              ) : null}
             </section>
           ))}
         </div>
+
+        {article.alsoNew && article.alsoNew.length > 0 ? (
+          <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+            <h2 className="text-sm font-extrabold uppercase tracking-wide text-slate-900">
+              Also New
+            </h2>
+            <ul className="mt-3 space-y-2 text-sm text-slate-700">
+              {article.alsoNew.map((item) => (
+                <li key={item} className="flex items-start gap-2">
+                  <span className="font-bold text-emerald-700">+</span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {nextSeriesArticle ? (
+          <div className="mt-8 rounded-xl border border-emerald-200 bg-white p-4 shadow-sm">
+            <div className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+              Next in the Meet BGOS Series
+            </div>
+            <a
+              href={`/blog/${nextSeriesArticle.slug}`}
+              className="mt-1 block text-base font-bold text-slate-900 hover:text-emerald-700 hover:underline"
+            >
+              {nextSeriesArticle.title} →
+            </a>
+          </div>
+        ) : null}
 
         <div className="mt-12 rounded-2xl bg-slate-900 p-7 text-white">
           <h2 className="text-xl font-extrabold">Put This Playbook on Autopilot With BGOS</h2>

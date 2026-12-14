@@ -68,6 +68,7 @@ export interface WhatsappOAuthStateMeta {
   returnUrl?: string;
   returnOrigin?: string;
   nextPath?: string;
+  handoffTicket?: string;
 }
 
 const OAUTH_STATE_PREFIX = 'bgos1.';
@@ -105,7 +106,54 @@ export function encodeWhatsappOAuthState(meta: WhatsappOAuthStateMeta): string {
   if (meta.returnUrl) compact.r = meta.returnUrl;
   if (meta.returnOrigin) compact.ro = meta.returnOrigin;
   if (meta.nextPath) compact.nx = meta.nextPath;
+  if (meta.handoffTicket) compact.ht = meta.handoffTicket;
   return `${OAUTH_STATE_PREFIX}${toBase64Url(JSON.stringify(compact))}`;
+}
+
+export const DEFAULT_WHATSAPP_TECH_PROVIDER_CONFIG_ID = '1270296718548367';
+
+/**
+ * Shared Meta Graph v22.0 OAuth / Embedded Signup URL builder for both
+ * Web redirect flow and Mobile direct-launch flow.
+ */
+export function buildWhatsappDialogOAuthUrl(params: {
+  appId: string;
+  configId?: string | null;
+  redirectUri: string;
+  state: string;
+  mode?: 'coexistence' | 'cloud_api';
+  flow?: 'oauth' | 'embedded';
+}): string {
+  const flow = params.flow === 'oauth' ? 'oauth' : 'embedded';
+  const mode = params.mode === 'coexistence' ? 'coexistence' : 'cloud_api';
+  const oauthUrl = new URL('https://www.facebook.com/v22.0/dialog/oauth');
+  oauthUrl.searchParams.set('client_id', params.appId);
+  oauthUrl.searchParams.set('redirect_uri', params.redirectUri);
+  oauthUrl.searchParams.set('response_type', 'code');
+  oauthUrl.searchParams.set('state', params.state);
+
+  if (flow === 'oauth') {
+    oauthUrl.searchParams.set(
+      'scope',
+      'whatsapp_business_messaging,whatsapp_business_management',
+    );
+    oauthUrl.searchParams.set('auth_type', 'rerequest');
+  } else {
+    const resolvedConfig = (params.configId || DEFAULT_WHATSAPP_TECH_PROVIDER_CONFIG_ID).trim();
+    const extras: Record<string, unknown> = {
+      setup: {},
+      version: 'v4',
+      sessionInfoVersion: '3',
+    };
+    if (mode === 'coexistence') {
+      extras.featureType = 'whatsapp_business_app_onboarding';
+    }
+    oauthUrl.searchParams.set('config_id', resolvedConfig);
+    oauthUrl.searchParams.set('override_default_response_type', 'true');
+    oauthUrl.searchParams.set('extras', JSON.stringify(extras));
+  }
+
+  return oauthUrl.toString();
 }
 
 /**
@@ -125,6 +173,7 @@ export function decodeWhatsappOAuthState(rawState?: string | null): WhatsappOAut
     const safeReturnOrigin = isAllowedWhatsappOrigin(rawReturnOrigin) ? rawReturnOrigin : undefined;
     const rawNext = typeof parsed.nx === 'string' ? parsed.nx : undefined;
     const safeNext = rawNext && rawNext.startsWith('/') ? rawNext : undefined;
+    const rawHandoff = typeof parsed.ht === 'string' && parsed.ht.length <= 4096 ? parsed.ht : undefined;
     return {
       nonce: parsed.n,
       mobile: Boolean(parsed.m),
@@ -133,6 +182,7 @@ export function decodeWhatsappOAuthState(rawState?: string | null): WhatsappOAut
       returnUrl: safeRet,
       returnOrigin: safeReturnOrigin,
       nextPath: safeNext,
+      handoffTicket: rawHandoff,
     };
   } catch {
     return null;

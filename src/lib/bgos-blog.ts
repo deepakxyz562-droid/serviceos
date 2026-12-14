@@ -1,3 +1,17 @@
+export interface BgosBlogSection {
+  heading: string;
+  body: string;
+  whyWeBuiltIt?: string;
+  whereToFind?: string;
+}
+
+export interface BgosAppOpenOpts {
+  view?: string;
+  socialTab?: string;
+  tab?: string;
+  mode?: string;
+}
+
 export interface BgosBlogArticle {
   slug: string;
   category: string;
@@ -7,13 +21,437 @@ export interface BgosBlogArticle {
   excerpt: string;
   accentLabel: string;
   takeaways: string[];
-  sections: Array<{
-    heading: string;
-    body: string;
-  }>;
+  sections: BgosBlogSection[];
+  /** Present for "Meet BGOS X/N" daily feature playbook posts */
+  seriesDay?: number;
+  seriesTotal?: number;
+  whereToFind?: string;
+  ctaLabel?: string;
+  appOpenOpts?: BgosAppOpenOpts;
+  tomorrowTeaser?: string;
+  /** Present for "New in BGOS" release-digest posts */
+  isWhatsNew?: boolean;
+  whatsNewSummary?: string[];
+  alsoNew?: string[];
 }
 
+export const BGOS_FEATURE_SERIES_TOTAL = 10;
+
 export const BGOS_BLOG_ARTICLES: BgosBlogArticle[] = [
+  // ─── "New in BGOS" Product Release Digest ──────────────────────────────────
+  {
+    slug: 'new-in-bgos-december-2026-bio-card-menu-qr-review-autopilot',
+    category: "What's New",
+    readTime: '5 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'New in BGOS',
+    isWhatsNew: true,
+    title: 'New in BGOS: Custom Link-in-Bio Storefronts, AI Menu Scan & Smarter Review Autopilot',
+    excerpt:
+      'Launch a custom bgos.site/yourname Bio Card with 0% fee pay links, scan printed menus to Google in one tap, and collect reviews across Google & QR standees.',
+    whatsNewSummary: [
+      'Your bgos.site/yourname Link-in-Bio Card now supports custom wallpapers, drag-and-drop links, and 0% commission UPI & card pay links.',
+      'AI Menu Scan converts a photo of your printed menu into structured Google Food Menu sections with Veg/Non-Veg tags.',
+      'The QR Review Standee & Poster builder lets you customize brand colors, remove logo backgrounds, and route customers straight to Google reviews.',
+      '12-Second Review Autopilot now holds 1–3 star feedback for calm owner approval while auto-replying to 4–5 star reviews.',
+      'Plus faster Geo-Grid rank snapshots and 1-tap WhatsApp missed-call rescue.',
+    ],
+    takeaways: [
+      'Turn every Google Maps visitor and walk-in into a direct customer with 0% aggregator commission.',
+      'Keep your Google Business Profile, Bio Card, and printed QR standees synced from one mobile workspace.',
+      'Automate 4–5 star review replies in 12 seconds without losing human control over sensitive feedback.',
+    ],
+    sections: [
+      {
+        heading: '1. Custom Link-in-Bio Storefronts & 0% Fee Pay Links (bgos.site/yourname)',
+        body: 'Create a mobile-first business hub in minutes with custom wallpapers, drag-and-drop action buttons, App Store/WhatsApp/Instagram links, and instant UPI or card payment links with 0% BGOS commission.',
+        whyWeBuiltIt:
+          'Local businesses were paying heavy marketplace fees or juggling generic link trees that didn’t match their brand or accept direct payments.',
+        whereToFind: 'BGOS App → Booking & Bio Page → Customize Bio Card',
+      },
+      {
+        heading: '2. AI Food Menu Scan & Google Menu Sync',
+        body: 'Snap a photo of your printed menu card and BGOS extracts categories, dishes, prices, and dietary badges—ready to push straight to Google Business Profile and your Bio Card.',
+        whyWeBuiltIt:
+          'Diners search specific dishes on Google Maps, but typing 60+ items on a phone keyboard kept most restaurants from publishing structured menus.',
+        whereToFind: 'BGOS App → Food Menu Management → Scan Printed Menu',
+      },
+      {
+        heading: '3. Branded QR Review Standees & Posters',
+        body: 'Generate print-ready QR posters with your logo (including automatic background removal) and suggested service phrases so customers leave detailed, keyword-rich Google reviews.',
+        whyWeBuiltIt:
+          'Happy walk-in customers rarely search for your listing later—scanning a counter QR right after service triples review conversion.',
+        whereToFind: 'BGOS App → QR Standee & Review Poster → Customize & Export',
+      },
+      {
+        heading: '4. 12-Second Review Autopilot With Low-Star Guardrails',
+        body: '4-star and 5-star reviews receive a natural, service-specific reply in your brand voice within seconds, while 1–3 star reviews trigger a private owner alert for approval first.',
+        whyWeBuiltIt:
+          'Speed builds trust with searchers, while sensitive ratings deserve a calm, personal resolution before going public.',
+        whereToFind: 'BGOS App → Agents → Review Autopilot → Reply Settings',
+      },
+    ],
+    alsoNew: [
+      'Google Maps 3×3 & 5×5 Geo-Grid snapshots now highlight street-by-street rank changes.',
+      'Profile Protection alerts you immediately if an outside user suggests edits to your hours or business name.',
+      'WhatsApp Agent & Missed-Call Rescue templates now support instant booking-link handoff.',
+    ],
+    ctaLabel: 'Open BGOS & Try What’s New',
+    appOpenOpts: { view: 'dashboard' },
+  },
+
+  // ─── 10-Day "Meet BGOS" Feature Playbook Series ───────────────────────────
+  {
+    slug: 'meet-bgos-1-right-keywords-and-geo-grid',
+    category: 'Feature Playbook',
+    readTime: '4 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'Meet BGOS 1/10',
+    seriesDay: 1,
+    seriesTotal: BGOS_FEATURE_SERIES_TOTAL,
+    title: 'Meet BGOS 1/10: Pick the Right Keywords & Check Your Geo-Grid First',
+    excerpt:
+      'BGOS tracks your neighborhood Map Pack rankings street by street. Verify your core keywords and Geo-Grid pin before optimizing anything else.',
+    whereToFind: 'BGOS App → SEO Growth → Keyword Planner & Geo-Grid',
+    ctaLabel: 'Check Your Keywords & Geo-Grid',
+    appOpenOpts: { view: 'growth', tab: 'keywords' },
+    tomorrowTeaser: 'your Growth Audit — what to fix first on your Google profile and why.',
+    takeaways: [
+      'Single-point rank checks from your own shop always overstate visibility.',
+      'Pair your core service with your city or neighborhood (e.g., "dentist Indiranagar") for accurate tracking.',
+      'Remove off-target keywords so your Growth Audit and weekly tasks stay focused on high-intent buyers.',
+    ],
+    sections: [
+      {
+        heading: '1. Pair Service + Neighborhood',
+        body: 'Customers searching with intent include their area or rely on local GPS. Tracking "emergency plumber Austin" or "hair salon Bandra" gives you real buyer rankings instead of vanity national terms.',
+      },
+      {
+        heading: '2. Focus on What Customers Actually Book',
+        body: 'Keep 5 to 10 high-margin services in your Keyword Planner. Removing unrelated keywords prevents noisy recommendations in your Growth Report.',
+      },
+      {
+        heading: '3. Read Your 3×3 & 5×5 Geo-Grid Colors',
+        body: 'Green pins show where you already own the Top-3 Pack. Yellow and red pins reveal the exact nearby streets where competitors are taking calls—and where local posts and reviews will move the needle fastest.',
+      },
+    ],
+  },
+  {
+    slug: 'meet-bgos-2-growth-audit-and-profile-score',
+    category: 'Feature Playbook',
+    readTime: '4 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'Meet BGOS 2/10',
+    seriesDay: 2,
+    seriesTotal: BGOS_FEATURE_SERIES_TOTAL,
+    title: 'Meet BGOS 2/10: Your Growth Audit — What to Fix First and Why',
+    excerpt:
+      'See your live Google Growth Score, compare your profile against the top local competitors, and fix high-impact gaps in minutes.',
+    whereToFind: 'BGOS App → Growth Report → Run & Review Audit',
+    ctaLabel: 'Open Your Growth Audit',
+    appOpenOpts: { view: 'growth', tab: 'audit' },
+    tomorrowTeaser: '12-second AI review replies (with automatic protection on low ratings).',
+    takeaways: [
+      'Primary and secondary Google categories carry the largest relevance weight.',
+      'Complete service descriptions and business attributes close gaps against Top-3 competitors.',
+      'Fixing high-priority audit items first compounds every future post and review.',
+    ],
+    sections: [
+      {
+        heading: '1. Start With Categories & Core Business Info',
+        body: 'Your primary category tells Google what you do; secondary categories capture adjacent searches. Verify your hours, phone, and service area match your real storefront.',
+      },
+      {
+        heading: '2. Benchmark Against Local Top-3 Competitors',
+        body: 'The Growth Report compares your photo count, review velocity, and keyword coverage directly against nearby leaders so you know the exact gap to close.',
+      },
+      {
+        heading: '3. Work Top-Down Through Action Items',
+        body: 'Tackle red high-impact items first—usually missing services, thin descriptions, or unanswered reviews—before polishing lower-weight tweaks.',
+      },
+    ],
+  },
+  {
+    slug: 'meet-bgos-3-12-second-ai-review-autopilot',
+    category: 'Feature Playbook',
+    readTime: '4 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'Meet BGOS 3/10',
+    seriesDay: 3,
+    seriesTotal: BGOS_FEATURE_SERIES_TOTAL,
+    title: 'Meet BGOS 3/10: Turn On 12-Second AI Review Autopilot',
+    excerpt:
+      'Reply to 4 and 5 star Google reviews in seconds with natural, brand-specific responses—while holding 1–3 star reviews for your approval.',
+    whereToFind: 'BGOS App → Agents → Reply Settings',
+    ctaLabel: 'Configure Review Autopilot',
+    appOpenOpts: { view: 'reviews', tab: 'settings' },
+    tomorrowTeaser: 'collecting more 5-star reviews effortlessly with your QR Standee & Poster.',
+    takeaways: [
+      'Fast owner replies signal active, trustworthy service to new searchers.',
+      'BGOS references the specific service or feedback instead of generic copy-paste templates.',
+      'Approval mode on 1–3 star ratings keeps sensitive conversations in your hands.',
+    ],
+    sections: [
+      {
+        heading: '1. Set Auto-Reply for 4 & 5 Star Reviews',
+        body: 'Enable Autopilot for positive ratings so every happy customer gets a warm, contextual thank-you within seconds—even during peak business hours.',
+      },
+      {
+        heading: '2. Hold 1–3 Star Feedback for Owner Review',
+        body: 'BGOS sends you an instant notification when a low rating arrives and drafts a calm, constructive response you can edit or approve in one tap.',
+      },
+      {
+        heading: '3. Match Your Brand Voice & Language',
+        body: 'Choose a friendly, professional, or concise tone so replies sound like you wrote them yourself.',
+      },
+    ],
+  },
+  {
+    slug: 'meet-bgos-4-qr-standee-and-review-poster',
+    category: 'Feature Playbook',
+    readTime: '4 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'Meet BGOS 4/10',
+    seriesDay: 4,
+    seriesTotal: BGOS_FEATURE_SERIES_TOTAL,
+    title: 'Meet BGOS 4/10: Collect More 5-Star Reviews With QR Standees & Posters',
+    excerpt:
+      'Put a branded QR review poster at your checkout counter or send a direct link after every job so happy customers actually leave reviews.',
+    whereToFind: 'BGOS App → QR Standee → Generate & Download Poster',
+    ctaLabel: 'Create Your QR Review Poster',
+    appOpenOpts: { view: 'reviews', tab: 'qr' },
+    tomorrowTeaser: 'keeping your Google listing fresh every week with AI Posts & Offers.',
+    takeaways: [
+      'Asking at the moment of peak satisfaction doubles review completion rates.',
+      'Suggested service phrases help customers write detailed reviews that boost Map relevance.',
+      'One-click logo background removal keeps printed counter standees crisp and branded.',
+    ],
+    sections: [
+      {
+        heading: '1. Place Your QR Code Where Customers Wait or Pay',
+        body: 'Reception desks, billing counters, table tents, and technician completion cards are the highest-converting spots for QR scans.',
+      },
+      {
+        heading: '2. Prompt Customers With Specific Service Phrases',
+        body: 'Add 2–3 key services on your poster so customers naturally mention what they loved—helping both future buyers and Google understand your strengths.',
+      },
+      {
+        heading: '3. Pair With Automated Post-Visit Links',
+        body: 'For field or appointment businesses, share your direct Google review link right after the job wraps up.',
+      },
+    ],
+  },
+  {
+    slug: 'meet-bgos-5-weekly-gbp-posts-and-ai-posters',
+    category: 'Feature Playbook',
+    readTime: '4 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'Meet BGOS 5/10',
+    seriesDay: 5,
+    seriesTotal: BGOS_FEATURE_SERIES_TOTAL,
+    title: 'Meet BGOS 5/10: Stay Active on Google With Weekly Posts & AI Posters',
+    excerpt:
+      'Active Google Business Profiles earn more calls and direction clicks. Schedule weekly updates, festival greetings, and offers in 60 seconds.',
+    whereToFind: 'BGOS App → Campaign Planner → Create Post or AI Poster',
+    ctaLabel: 'Schedule Your Next Google Post',
+    appOpenOpts: { view: 'socialMedia', socialTab: 'ai-content' },
+    tomorrowTeaser: 'your free bgos.site/yourname Link-in-Bio Hub with 0% fee pay links.',
+    takeaways: [
+      'Weekly posts signal to Google that your business is open, active, and serving customers.',
+      'Seasonal offers and "Call Now" buttons turn profile views into direct enquiries.',
+      'AI Poster Studio sizes graphics automatically for Google Business, Instagram, and WhatsApp.',
+    ],
+    sections: [
+      {
+        heading: '1. Publish One Update or Offer Every Week',
+        body: 'Highlight a signature service, weekend offer, or recent project photo. Consistency beats occasional bursts.',
+      },
+      {
+        heading: '2. Always Attach a Clear Call-to-Action Button',
+        body: 'Pair every post with "Call Now", "Book", or "Learn More" so searchers can act immediately without hunting for your number.',
+      },
+      {
+        heading: '3. Reuse Graphics Across Channels',
+        body: 'Generate one branded festival or promo poster in BGOS and share it to Google Business Profile, Instagram, and WhatsApp Status in one flow.',
+      },
+    ],
+  },
+  {
+    slug: 'meet-bgos-6-link-in-bio-hub-and-pay-links',
+    category: 'Feature Playbook',
+    readTime: '4 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'Meet BGOS 6/10',
+    seriesDay: 6,
+    seriesTotal: BGOS_FEATURE_SERIES_TOTAL,
+    title: 'Meet BGOS 6/10: Launch Your bgos.site/yourname Bio Card & 0% Fee Pay Links',
+    excerpt:
+      'Give customers one clean link for bookings, WhatsApp, reviews, and instant UPI or card payments—with zero BGOS commission.',
+    whereToFind: 'BGOS App → Booking & Bio Page → Share & Customize',
+    ctaLabel: 'Customize Your Bio Card',
+    appOpenOpts: { view: 'bookingPage' },
+    tomorrowTeaser: 'turning printed restaurant & service menus into live Google listings with AI.',
+    takeaways: [
+      'Replace cluttered link trees with a branded storefront page at bgos.site/yourname.',
+      'Accept direct UPI or card payments with 0% BGOS platform fees.',
+      'Track link clicks and VIP opt-ins right inside BGOS.',
+    ],
+    sections: [
+      {
+        heading: '1. Put Your Bio Link Everywhere Customers Find You',
+        body: 'Add your bgos.site/yourname URL to your Google Business Profile website field, Instagram bio, and WhatsApp Business profile.',
+      },
+      {
+        heading: '2. Prioritize Your Top 3 Conversion Actions',
+        body: 'Lead with Book/Enquire, Call/WhatsApp, and Pay or Menu so visitors never get lost in too many buttons.',
+      },
+      {
+        heading: '3. Enable 1-Tap VIP Alerts & QR Sharing',
+        body: 'Let repeat customers join your VIP list or scan your Bio QR code at the counter to save your contact and offers.',
+      },
+    ],
+  },
+  {
+    slug: 'meet-bgos-7-food-menu-and-catalog-sync',
+    category: 'Feature Playbook',
+    readTime: '4 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'Meet BGOS 7/10',
+    seriesDay: 7,
+    seriesTotal: BGOS_FEATURE_SERIES_TOTAL,
+    title: 'Meet BGOS 7/10: Sync Your Food Menu, Services & Products to Google',
+    excerpt:
+      'Searchers look for specific dishes, treatments, and services—not just your category. Sync structured catalogs straight to Google.',
+    whereToFind: 'BGOS App → Food Menu / Services / Products Management',
+    ctaLabel: 'Sync Your Menu & Services',
+    appOpenOpts: { view: 'services' },
+    tomorrowTeaser: 'capturing every missed call and enquiry automatically with WhatsApp Rescue.',
+    takeaways: [
+      'Structured menus and service lists surface your business for specific item searches on Maps.',
+      'AI Menu Scan converts a photo of your printed menu into ready-to-publish sections.',
+      'Keeping prices and descriptions updated reduces pre-visit phone friction.',
+    ],
+    sections: [
+      {
+        heading: '1. Use AI Menu Scan for Restaurants & Cafes',
+        body: 'Snap a photo of your physical menu card to import categories, dish names, prices, and Veg/Non-Veg tags without manual typing.',
+      },
+      {
+        heading: '2. Detail Your Top Services & Products',
+        body: 'For salons, clinics, and home services, list your core treatments or packages with clear 140–300 character descriptions.',
+      },
+      {
+        heading: '3. Publish Once, Sync Everywhere',
+        body: 'Keep your Google Business Profile and bgos.site storefront aligned from one catalog.',
+      },
+    ],
+  },
+  {
+    slug: 'meet-bgos-8-whatsapp-agent-and-missed-call-rescue',
+    category: 'Feature Playbook',
+    readTime: '4 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'Meet BGOS 8/10',
+    seriesDay: 8,
+    seriesTotal: BGOS_FEATURE_SERIES_TOTAL,
+    title: 'Meet BGOS 8/10: Never Lose a Lead With WhatsApp Agent & Missed-Call Rescue',
+    excerpt:
+      'When you’re with a customer and miss a call, BGOS follows up in seconds over SMS or WhatsApp so the lead books with you—not the next listing.',
+    whereToFind: 'BGOS App → WhatsApp Agent & Inbox',
+    ctaLabel: 'Set Up WhatsApp & Call Rescue',
+    appOpenOpts: { view: 'whatsapp' },
+    tomorrowTeaser: 'protecting your Google Business Profile from unauthorized edits and citation gaps.',
+    takeaways: [
+      'A missed call is often a customer immediately calling the next business on Google Maps.',
+      'Instant WhatsApp/SMS replies keep the conversation warm and share your booking link.',
+      'All customer replies land in one unified BGOS Inbox for easy follow-up.',
+    ],
+    sections: [
+      {
+        heading: '1. Turn On Instant Missed-Call Follow-Up',
+        body: 'Automatically text callers a polite message with your booking or menu link whenever your team cannot pick up.',
+      },
+      {
+        heading: '2. Let the AI WhatsApp Agent Answer FAQs 24/7',
+        body: 'Answer common questions about hours, pricing, location, and availability automatically, then hand off warm leads to you.',
+      },
+      {
+        heading: '3. Re-Engage Past Customers With Broadcasts',
+        body: 'Send opt-in seasonal offers or appointment reminders through WhatsApp Campaigns.',
+      },
+    ],
+  },
+  {
+    slug: 'meet-bgos-9-citations-and-profile-protection',
+    category: 'Feature Playbook',
+    readTime: '4 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'Meet BGOS 9/10',
+    seriesDay: 9,
+    seriesTotal: BGOS_FEATURE_SERIES_TOTAL,
+    title: 'Meet BGOS 9/10: Lock Your Profile With Protection & Consistent Citations',
+    excerpt:
+      'Protect your Google Business Profile from accidental or malicious outside edits, and keep your Name, Address & Phone consistent across directories.',
+    whereToFind: 'BGOS App → Manage Profile & Citations',
+    ctaLabel: 'Check Profile Protection & Citations',
+    appOpenOpts: { view: 'profile' },
+    tomorrowTeaser: 'putting everything on autopilot with Virtual CMO & Automations.',
+    takeaways: [
+      'Outside users can suggest edits to your hours, name, or "closed" status on Google Maps.',
+      'Profile Protection alerts you immediately so you can reject unauthorized changes.',
+      'Consistent NAP (Name, Address, Phone) across directories reinforces local ranking trust.',
+    ],
+    sections: [
+      {
+        heading: '1. Monitor & Reject Unwanted Google Suggest-an-Edits',
+        body: 'Competitors or automated map updates sometimes alter opening hours or categories. Keep Protection active so nothing slips past unnoticed.',
+      },
+      {
+        heading: '2. Audit Your Directory Citations',
+        body: 'Ensure your exact business name, street address, and phone number match across Google, Facebook, Apple Maps, and local directories.',
+      },
+      {
+        heading: '3. Keep Holiday & Special Hours Updated',
+        body: 'Set holiday hours ahead of time in BGOS so customers never arrive to a closed door and leave a frustrated 1-star review.',
+      },
+    ],
+  },
+  {
+    slug: 'meet-bgos-10-virtual-cmo-and-automations',
+    category: 'Feature Playbook',
+    readTime: '4 min read',
+    publishedAt: '2026-12-14',
+    accentLabel: 'Meet BGOS 10/10',
+    seriesDay: 10,
+    seriesTotal: BGOS_FEATURE_SERIES_TOTAL,
+    title: 'Meet BGOS 10/10: Put Your Local Growth on Autopilot With Virtual CMO',
+    excerpt:
+      'Combine weekly posts, review replies, Geo-Grid tracking, and automated customer follow-ups into a 5-minute weekly routine.',
+    whereToFind: 'BGOS App → Virtual CMO & Automations',
+    ctaLabel: 'Open Virtual CMO',
+    appOpenOpts: { view: 'virtualCmo' },
+    takeaways: [
+      'Small weekly habits beat one-off SEO sprints every time.',
+      'Virtual CMO surfaces your highest-impact next action based on live profile data.',
+      'Automations keep reviews, posts, and lead follow-ups running even on your busiest days.',
+    ],
+    sections: [
+      {
+        heading: '1. Review Your Weekly Digest Every Monday',
+        body: 'Check new reviews, Map Pack rank movement, and customer calls in one 2-minute summary.',
+      },
+      {
+        heading: '2. Let Automations Handle Repetitive Follow-Ups',
+        body: 'Keep 12-second review replies, post scheduling, and missed-call rescue running in the background.',
+      },
+      {
+        heading: '3. Ask Virtual CMO When You Want a Fresh Campaign',
+        body: 'Need a weekend offer, festival poster, or review push? Generate a tailored campaign plan in one tap.',
+      },
+    ],
+  },
+
+  // ─── Existing Evergreen Local SEO Guides ───────────────────────────────────
   {
     slug: 'how-to-rank-top-3-google-maps-2026',
     category: 'Google Maps SEO',
@@ -105,4 +543,18 @@ export const BGOS_BLOG_ARTICLES: BgosBlogArticle[] = [
 
 export function getBgosBlogBySlug(slug: string): BgosBlogArticle | undefined {
   return BGOS_BLOG_ARTICLES.find((a) => a.slug === slug);
+}
+
+export function getBgosFeatureSeriesArticles(): BgosBlogArticle[] {
+  return BGOS_BLOG_ARTICLES.filter(
+    (a): a is BgosBlogArticle & { seriesDay: number } => typeof a.seriesDay === 'number',
+  ).sort((a, b) => a.seriesDay - b.seriesDay);
+}
+
+export function getBgosFeatureSeriesArticleByDay(day: number): BgosBlogArticle | undefined {
+  return BGOS_BLOG_ARTICLES.find((a) => a.seriesDay === day);
+}
+
+export function getBgosWhatsNewArticles(): BgosBlogArticle[] {
+  return BGOS_BLOG_ARTICLES.filter((a) => a.isWhatsNew === true);
 }

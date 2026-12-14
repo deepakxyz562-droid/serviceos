@@ -145,12 +145,12 @@ const SUPPORTED_CHANNELS: ChannelDef[] = [
   },
   {
     key: 'whatsapp',
-    name: 'WhatsApp Business Messaging',
-    badge: 'AI Chat, Campaigns & Reminders',
+    name: 'WhatsApp Agent',
+    badge: 'AI Auto-Replies, Links & Booking',
     icon: 'chat',
     iconColor: '#25D366',
     iconBg: '#DCFCE7',
-    desc: 'Connect Meta WhatsApp Cloud API for 24/7 AI chat booking, PDF brochures, reminders, and campaigns.',
+    desc: 'Enable your AI Agent to respond to WhatsApp messages, share booking links, and answer FAQs 24/7.',
     oauthPath: '/api/whatsapp/manual-config',
   },
 ];
@@ -244,6 +244,34 @@ function IntegrationsScreen() {
     } finally {
       setWaCheckingActivation(false);
     }
+  };
+
+  const handleDisconnectWhatsApp = () => {
+    Alert.alert(
+      'Disconnect Business Number?',
+      `Your AI Agent will stop replying on ${waConfig.data?.displayPhoneNumber || 'this WhatsApp number'} until you connect again.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Disconnect',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setWaCheckingActivation(true);
+              try {
+                await apiRequest('/api/whatsapp/config?scope=all', { method: 'DELETE' });
+                setWaOptimisticPending(false);
+                await refreshWhatsAppConfigNow();
+              } catch (e: any) {
+                Alert.alert('Disconnect Failed', e?.message || 'Could not disconnect WhatsApp number.');
+              } finally {
+                setWaCheckingActivation(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
   };
 
   const handleSaveTargetWhatsAppNumber = async () => {
@@ -403,7 +431,10 @@ function IntegrationsScreen() {
     return () => sub.remove();
   }, []);
 
-  const handleEmbeddedWhatsAppConnect = async (allowPendingResume = false) => {
+  const handleEmbeddedWhatsAppConnect = async (
+    allowPendingResume = false,
+    whatsappFlow: 'embedded' | 'oauth' = 'embedded',
+  ) => {
     if (waConnecting || (waPending && !allowPendingResume)) return;
     handledWaRouteParamRef.current = null;
     setWaModalOpen(false);
@@ -412,7 +443,9 @@ function IntegrationsScreen() {
     try {
       const outcome = await connectSocialPlatform('whatsapp', {
         returnView: 'growth',
-        next: '/integrations',
+        next: '/whatsapp-agent',
+        whatsappMode: 'cloud_api',
+        whatsappFlow,
       });
       if (outcome.error) {
         Alert.alert('WhatsApp Connection Notice', outcome.error);
@@ -684,18 +717,15 @@ function IntegrationsScreen() {
                   >
                     <Text style={{ fontSize: 12, fontWeight: '800', color: '#92400E' }}>
                       {waNeedsFinalization
-                        ? 'Setup Incomplete — Finish Meta Connection'
-                        : 'Submitted — Waiting for Meta Activation'}
+                        ? 'Finish WhatsApp Connection'
+                        : 'Setup Pending Verification'}
                     </Text>
                     <Text style={{ fontSize: 11.5, color: '#B45309', lineHeight: 16 }}>
                       {waNeedsFinalization
-                        ? 'Meta closed before completing token verification, so BGOS cannot check or activate your number yet. Tap Finish Meta Connection below, or Reset / New Number to connect a different number.'
+                        ? 'Meta closed before completing setup. Tap Finish Connection to link a Meta Virtual / spare number (or existing WABA), or Disconnect to clear.'
                         : waConfig.data?.displayPhoneNumber
-                          ? `${waConfig.data.displayPhoneNumber} has been submitted and is waiting for Meta review/activation (up to 24 hours).`
-                          : 'Your previous WhatsApp submission is still paused in Pending. Tap Reset / New Number below to connect a new number like +91 8210883772.'}
-                      {waConfig.data?.chatLinkOnlyPhone
-                        ? ` (Click-to-Chat Link only: ${waConfig.data.chatLinkOnlyPhone} — not connected to Meta AI yet.)`
-                        : ''}
+                          ? `${waConfig.data.displayPhoneNumber} is awaiting Meta webhook verification. Tap Sync Status or Disconnect to use a different number.`
+                          : 'Your previous setup is incomplete. Tap Disconnect to reset and connect a fresh number.'}
                     </Text>
                   </View>
                 ) : null}
@@ -873,142 +903,110 @@ function IntegrationsScreen() {
                           </Pressable>
                         </>
                       ) : isWa ? (
-                        <>
-                          <Pressable
-                            accessibilityRole="button"
-                            onPress={() => router.push('/whatsapp-agent')}
-                            style={[styles.settingsBtn, { backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' }]}
-                          >
-                            <MaterialIcons name="smart-toy" size={16} color="#047857" />
-                            <Text style={[styles.settingsBtnText, { color: '#047857' }]}>WhatsApp Agent</Text>
-                          </Pressable>
-                          {waConfig.data?.qrCodeDataUrl ? (
+                        <View style={{ flex: 1, gap: 8 }}>
+                          <View style={{ flexDirection: 'row', gap: 8 }}>
                             <Pressable
                               accessibilityRole="button"
-                              onPress={() => setWaQrModalOpen(true)}
-                              style={[styles.settingsBtn, { backgroundColor: '#ECFDF5' }]}
+                              onPress={() => router.push('/whatsapp-agent')}
+                              style={[
+                                styles.connectBtn,
+                                { flex: 1, backgroundColor: '#009F50' },
+                              ]}
                             >
-                              <MaterialIcons name="qr-code-2" size={16} color="#047857" />
-                              <Text style={[styles.settingsBtnText, { color: '#047857' }]}>QR &amp; Link</Text>
+                              <MaterialIcons name="smart-toy" size={17} color="#FFFFFF" />
+                              <Text style={styles.connectBtnText}>Open WhatsApp Agent</Text>
                             </Pressable>
-                          ) : null}
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={syncingGbpWa}
-                            onPress={() => void handleSyncWhatsappToGoogle()}
-                            style={[styles.settingsBtn, { backgroundColor: '#EFF6FF' }]}
-                          >
-                            {syncingGbpWa ? (
-                              <ActivityIndicator size="small" color="#1D4ED8" />
-                            ) : (
-                              <>
-                                <MaterialIcons name="add-location-alt" size={15} color="#1D4ED8" />
-                                <Text style={[styles.settingsBtnText, { color: '#1D4ED8' }]}>
-                                  {waConfig.data?.googleMapsWhatsappSynced ? 'Re-sync Maps' : 'Add to Google'}
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={waCheckingActivation}
+                              onPress={handleDisconnectWhatsApp}
+                              style={[styles.disconnectBtn, { flex: 0, paddingHorizontal: 14 }]}
+                            >
+                              <MaterialIcons name="link-off" size={16} color="#EF4444" />
+                              <Text style={styles.disconnectBtnText}>Disconnect</Text>
+                            </Pressable>
+                          </View>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 2 }}>
+                            {waConfig.data?.qrCodeDataUrl ? (
+                              <Pressable onPress={() => setWaQrModalOpen(true)}>
+                                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
+                                  QR &amp; Share Link
                                 </Text>
-                              </>
+                              </Pressable>
+                            ) : (
+                              <View />
                             )}
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            onPress={() => openWhatsAppSetup(false)}
-                            style={styles.settingsBtn}
-                          >
-                            <MaterialIcons name="settings" size={16} color="#64748B" />
-                            <Text style={styles.settingsBtnText}>Manage</Text>
-                          </Pressable>
-                        </>
+                            <Pressable disabled={syncingGbpWa} onPress={() => void handleSyncWhatsappToGoogle()}>
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#1D4ED8' }}>
+                                {syncingGbpWa
+                                  ? 'Syncing Maps…'
+                                  : waConfig.data?.googleMapsWhatsappSynced
+                                    ? 'Synced to Google Maps'
+                                    : 'Add to Google Maps'}
+                              </Text>
+                            </Pressable>
+                            <Pressable onPress={() => openWhatsAppSetup(false)}>
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
+                                Settings
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
                       ) : null}
                     </>
                   ) : isPendingWa ? (
                     <View style={{ flex: 1, gap: 8 }}>
-                      {waNeedsFinalization ? (
-                        <>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Finish Meta WhatsApp Connection"
-                            disabled={waConnecting}
-                            onPress={() => void handleEmbeddedWhatsAppConnect(true)}
-                            style={[styles.connectBtn, waConnecting ? { opacity: 0.6 } : null]}
-                          >
-                            {waConnecting ? (
-                              <ActivityIndicator size="small" color="#FFFFFF" />
-                            ) : (
-                              <MaterialIcons name="add-link" size={18} color="#FFFFFF" />
-                            )}
-                            <Text style={styles.connectBtnText}>
-                              {waConnecting ? 'Connecting…' : 'Finish Meta Connection'}
-                            </Text>
-                          </Pressable>
-                          <View style={{ flexDirection: 'row', gap: 8 }}>
-                            <Pressable
-                              accessibilityRole="button"
-                              onPress={() => openWhatsAppSetup(true)}
-                              style={[styles.settingsBtn, { flex: 1, justifyContent: 'center' }]}
-                            >
-                              <MaterialIcons name="settings" size={15} color="#475569" />
-                              <Text style={styles.settingsBtnText}>Manual API Setup</Text>
-                            </Pressable>
-                            <Pressable
-                              accessibilityRole="button"
-                              disabled={waCheckingActivation}
-                              onPress={() => void handleResetPendingWhatsApp()}
-                              style={[styles.disconnectBtn, { flex: 1, justifyContent: 'center' }]}
-                            >
-                              <MaterialIcons name="restart-alt" size={15} color="#EF4444" />
-                              <Text style={styles.disconnectBtnText}>Reset Pending</Text>
-                            </Pressable>
-                          </View>
-                        </>
-                      ) : (
-                        <>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Check WhatsApp Activation Status"
-                            disabled={waCheckingActivation}
-                            onPress={() => void handleCheckWhatsAppActivation(false)}
-                            style={[
-                              styles.syncBtn,
-                              {
-                                flex: 0,
-                                width: '100%',
-                                backgroundColor: '#FEF3C7',
-                                borderWidth: 1,
-                                borderColor: '#FDE68A',
-                                opacity: waCheckingActivation ? 0.65 : 1,
-                              },
-                            ]}
-                          >
-                            {waCheckingActivation ? (
-                              <ActivityIndicator size="small" color="#92400E" />
-                            ) : (
-                              <MaterialIcons name="refresh" size={16} color="#92400E" />
-                            )}
-                            <Text style={[styles.syncBtnText, { color: '#92400E' }]}>
-                              {waCheckingActivation ? 'Checking Meta Activation…' : 'Check Activation Status'}
-                            </Text>
-                          </Pressable>
-                          <View style={{ flexDirection: 'row', gap: 8 }}>
-                            <Pressable
-                              accessibilityRole="button"
-                              onPress={() => openWhatsAppSetup(true)}
-                              style={[styles.settingsBtn, { flex: 1, justifyContent: 'center' }]}
-                            >
-                              <MaterialIcons name="settings" size={15} color="#475569" />
-                              <Text style={styles.settingsBtnText}>Manual API Setup</Text>
-                            </Pressable>
-                            <Pressable
-                              accessibilityRole="button"
-                              disabled={waCheckingActivation}
-                              onPress={() => void handleResetPendingWhatsApp()}
-                              style={[styles.disconnectBtn, { flex: 1, justifyContent: 'center' }]}
-                            >
-                              <MaterialIcons name="restart-alt" size={15} color="#EF4444" />
-                              <Text style={styles.disconnectBtnText}>Reset / New Number</Text>
-                            </Pressable>
-                          </View>
-                        </>
-                      )}
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={waConnecting || waCheckingActivation}
+                          onPress={() =>
+                            waNeedsFinalization
+                              ? void handleEmbeddedWhatsAppConnect(true, 'embedded')
+                              : void handleCheckWhatsAppActivation(false)
+                          }
+                          style={[
+                            styles.connectBtn,
+                            { flex: 1, opacity: waConnecting || waCheckingActivation ? 0.65 : 1 },
+                          ]}
+                        >
+                          {waConnecting || waCheckingActivation ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <MaterialIcons name={waNeedsFinalization ? 'add-link' : 'refresh'} size={17} color="#FFFFFF" />
+                          )}
+                          <Text style={styles.connectBtnText}>
+                            {waNeedsFinalization
+                              ? waConnecting
+                                ? 'Opening Meta…'
+                                : 'Finish Connection'
+                              : waCheckingActivation
+                                ? 'Checking…'
+                                : 'Sync Status'}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={waCheckingActivation}
+                          onPress={() => void handleResetPendingWhatsApp()}
+                          style={[styles.disconnectBtn, { flex: 0, paddingHorizontal: 14 }]}
+                        >
+                          <MaterialIcons name="link-off" size={16} color="#EF4444" />
+                          <Text style={styles.disconnectBtnText}>Disconnect</Text>
+                        </Pressable>
+                      </View>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 2 }}>
+                        <Pressable onPress={() => void handleEmbeddedWhatsAppConnect(true, 'oauth')}>
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
+                            Link Existing Meta WABA
+                          </Text>
+                        </Pressable>
+                        <Pressable onPress={() => openWhatsAppSetup(true)}>
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
+                            Manual API Tokens
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
                   ) : ch.comingSoon ? (
                     <View style={{ flex: 1 }}>
@@ -1055,11 +1053,18 @@ function IntegrationsScreen() {
                         </Text>
                       </Pressable>
                       {isWa ? (
-                        <Pressable onPress={() => openWhatsAppSetup(true)} style={{ alignSelf: 'center', paddingVertical: 2 }}>
-                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
-                            Advanced: Enter Manual Cloud API Tokens
-                          </Text>
-                        </Pressable>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4, paddingTop: 2 }}>
+                          <Pressable onPress={() => void handleEmbeddedWhatsAppConnect(true, 'oauth')}>
+                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
+                              Link Existing Meta WABA
+                            </Text>
+                          </Pressable>
+                          <Pressable onPress={() => openWhatsAppSetup(true)}>
+                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
+                              Manual API Tokens
+                            </Text>
+                          </Pressable>
+                        </View>
                       ) : null}
                     </View>
                   )}

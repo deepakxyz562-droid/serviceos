@@ -271,6 +271,46 @@ export function WhatsAppAgentPanel({
           <Loader2 className="size-4 animate-spin text-emerald-600" />
           Loading WhatsApp Agent…
         </div>
+      ) : !data?.connected && data?.pendingActivation ? (
+        /* Pending Setup State with direct Sync & Disconnect */
+        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 p-5 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  WhatsApp Setup Pending
+                </h4>
+                <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-bold">
+                  Setup Needed
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                {data.displayPhoneNumber
+                  ? `Number ${data.displayPhoneNumber} is awaiting Meta verification or incomplete. Finish linking in Meta or disconnect to switch to a Meta Virtual / spare number.`
+                  : 'Previous Meta connection did not finish. Finish linking or disconnect to connect a new number.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <WhatsAppEmbeddedSignupButton
+              label="Finish Connection"
+              mode={setupMode}
+              onSuccess={() => {
+                void loadSummary(true);
+              }}
+              className="bg-[#009F50] hover:bg-[#008A45] text-white font-semibold rounded-xl"
+            />
+            <button
+              type="button"
+              disabled={disconnecting}
+              onClick={() => setDisconnectConfirmOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-600 transition"
+            >
+              <Unlink className="size-3.5" />
+              Disconnect Business Number
+            </button>
+          </div>
+        </div>
       ) : !data?.connected ? (
         /* Quick Connect Onboarding State */
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xs space-y-4">
@@ -279,7 +319,7 @@ export function WhatsAppAgentPanel({
               Connect Your WhatsApp Business Number
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Connect via Meta in ~60 seconds. Inbound customer chats and AI replies activate right away on Meta&apos;s free tier (250–1,000 service conversations/month).
+              Connect via Meta in ~60 seconds. Use Meta&apos;s free Virtual Number (recommended if your phone runs the WhatsApp Business app, avoiding Meta #3441072) or any spare number.
             </p>
           </div>
 
@@ -296,14 +336,14 @@ export function WhatsAppAgentPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                   <ShieldCheck className="size-4 text-emerald-600" />
-                  Quick Connect (Cloud API)
+                  Virtual / New Cloud Number
                 </span>
                 <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-bold">
                   Recommended
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Fastest 1-minute setup with instant chatbot activation &amp; shareable wa.me link.
+                Fastest 1-minute setup using a Meta Virtual or spare number with instant AI chatbot &amp; shareable wa.me link.
               </p>
             </button>
 
@@ -323,7 +363,7 @@ export function WhatsAppAgentPanel({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Scan QR to link an existing phone WhatsApp Business app alongside BGOS AI.
+                Link an existing WhatsApp Business app number (requires Meta partner Coexistence approval; use Virtual Number if #3441072 shows).
               </p>
             </button>
           </div>
@@ -337,12 +377,22 @@ export function WhatsAppAgentPanel({
               }}
               className="bg-[#009F50] hover:bg-[#008A45] text-white font-semibold rounded-xl"
             />
+            <WhatsAppEmbeddedSignupButton
+              label="Link Existing Meta WABA"
+              mode="cloud_api"
+              preferRedirectFlow={true}
+              redirectFlowVariant="oauth"
+              onSuccess={() => {
+                void loadSummary(true);
+              }}
+              className="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-slate-800 dark:text-slate-100 font-semibold rounded-xl"
+            />
             <button
               type="button"
               onClick={() => setManualModalOpen(true)}
               className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
             >
-              Advanced: Enter Manual Cloud API Tokens
+              Advanced: Manual Cloud API Tokens
             </button>
           </div>
         </div>
@@ -431,16 +481,27 @@ export function WhatsAppAgentPanel({
                   ) : null}
                 </div>
               </div>
-              {data.qrCodeDataUrl ? (
+              <div className="flex items-center gap-2 shrink-0">
+                {data.qrCodeDataUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => setQrModalOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                  >
+                    <QrCode className="size-3.5" />
+                    QR
+                  </button>
+                ) : null}
                 <button
                   type="button"
-                  onClick={() => setQrModalOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                  disabled={disconnecting}
+                  onClick={() => setDisconnectConfirmOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-100/70 transition"
                 >
-                  <QrCode className="size-3.5" />
-                  QR
+                  <Unlink className="size-3.5" />
+                  Disconnect
                 </button>
-              ) : null}
+              </div>
             </div>
           </div>
 

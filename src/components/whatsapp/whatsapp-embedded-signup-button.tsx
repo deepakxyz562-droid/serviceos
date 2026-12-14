@@ -6,6 +6,7 @@ import { Loader2, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { authHeaders } from '@/lib/client-auth';
 import {
+  buildWhatsappDialogOAuthUrl,
   encodeWhatsappOAuthState,
   resolveWhatsappRedirectUri,
 } from '@/lib/whatsapp/activation';
@@ -374,24 +375,16 @@ export function WhatsAppEmbeddedSignupButton({
         // Ignore storage errors; host-only session cookies still persist across redirect
       }
 
-      const oauthUrl = new URL('https://www.facebook.com/v22.0/dialog/oauth');
-      oauthUrl.searchParams.set('client_id', resolvedAppId);
-      oauthUrl.searchParams.set('redirect_uri', targetRedirectUri);
-      oauthUrl.searchParams.set('response_type', 'code');
-      oauthUrl.searchParams.set('state', oauthState);
-      if (redirectFlowVariant === 'oauth') {
-        oauthUrl.searchParams.set(
-          'scope',
-          'whatsapp_business_messaging,whatsapp_business_management',
-        );
-        oauthUrl.searchParams.set('auth_type', 'rerequest');
-      } else {
-        oauthUrl.searchParams.set('config_id', resolvedConfigId);
-        oauthUrl.searchParams.set('override_default_response_type', 'true');
-        oauthUrl.searchParams.set('extras', JSON.stringify(buildSignupExtras()));
-      }
+      const oauthUrl = buildWhatsappDialogOAuthUrl({
+        appId: resolvedAppId,
+        configId: resolvedConfigId,
+        redirectUri: targetRedirectUri,
+        state: oauthState,
+        mode,
+        flow: redirectFlowVariant,
+      });
 
-      window.location.assign(oauthUrl.toString());
+      window.location.assign(oauthUrl);
     },
     [
       authToken,

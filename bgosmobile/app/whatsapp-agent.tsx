@@ -78,13 +78,15 @@ function WhatsAppAgentScreen() {
     setAbilitiesModalOpen(true);
   };
 
-  const handleQuickConnect = async () => {
+  const handleQuickConnect = async (whatsappFlow: 'embedded' | 'oauth' = 'embedded') => {
     if (connecting) return;
     setConnecting(true);
     try {
       const outcome = await connectSocialPlatform('whatsapp', {
         returnView: 'growth',
         next: '/whatsapp-agent',
+        whatsappMode: 'cloud_api',
+        whatsappFlow,
       });
       await agentRes.refresh();
       if (outcome.error) {
@@ -182,6 +184,66 @@ function WhatsAppAgentScreen() {
 
       {agentRes.loading && !data ? (
         <Loading />
+      ) : !data?.connected && data?.pendingActivation ? (
+        <Card style={{ gap: 12 }}>
+          <View style={styles.rowBetween}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={styles.cardHeading}>WhatsApp Setup Pending</Text>
+              <View style={[styles.statusPill, { backgroundColor: '#FEF3C7' }]}>
+                <Text style={[styles.statusPillText, { color: '#92400E' }]}>Setup Needed</Text>
+              </View>
+            </View>
+          </View>
+          <View style={styles.numberRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+              <View style={styles.avatarCircle}>
+                <MaterialIcons name="person" size={20} color="#64748B" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.numberText} numberOfLines={1}>
+                  {data.displayPhoneNumber || 'Pending Business Number'}
+                </Text>
+                <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                  Finish linking in Meta or disconnect to switch numbers (including Meta&apos;s free Virtual Number).
+                </Text>
+              </View>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={connecting}
+              onPress={() => void handleQuickConnect('embedded')}
+              style={[styles.primaryConnectBtn, { flex: 1, opacity: connecting ? 0.65 : 1 }]}
+            >
+              {connecting ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <MaterialIcons name="add-link" size={18} color="#FFFFFF" />
+              )}
+              <Text style={styles.primaryConnectBtnText}>Finish Connection</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={disconnecting}
+              onPress={handleDisconnect}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                borderWidth: 1,
+                borderColor: '#FECACA',
+                backgroundColor: '#FEF2F2',
+                borderRadius: 12,
+                paddingHorizontal: 14,
+              }}
+            >
+              <MaterialIcons name="link-off" size={16} color="#DC2626" />
+              <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#DC2626' }}>Disconnect</Text>
+            </Pressable>
+          </View>
+        </Card>
       ) : !data?.connected ? (
         <Card style={{ gap: 14 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -190,10 +252,10 @@ function WhatsAppAgentScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 15, fontWeight: '800', color: colors.ink }}>
-                Connect WhatsApp in ~60 Seconds
+                Connect Your Business Number
               </Text>
               <Text style={{ fontSize: 12, color: colors.muted, marginTop: 2 }}>
-                Create or link a WhatsApp Business number via Meta and start answering customers immediately (250–1,000 free chats/month).
+                Connect via Meta in ~60 seconds. Use Meta&apos;s free Virtual Number (recommended if your phone runs WhatsApp Business App) or any spare number.
               </Text>
             </View>
           </View>
@@ -201,7 +263,7 @@ function WhatsAppAgentScreen() {
           <Pressable
             accessibilityRole="button"
             disabled={connecting}
-            onPress={() => void handleQuickConnect()}
+            onPress={() => void handleQuickConnect('embedded')}
             style={[styles.primaryConnectBtn, connecting ? { opacity: 0.65 } : null]}
           >
             {connecting ? (
@@ -210,7 +272,26 @@ function WhatsAppAgentScreen() {
               <MaterialIcons name="add-link" size={18} color="#FFFFFF" />
             )}
             <Text style={styles.primaryConnectBtnText}>
-              {connecting ? 'Opening Meta Setup…' : 'Connect WhatsApp with Meta'}
+              {connecting ? 'Opening Meta Setup…' : 'Connect Virtual / New Number (~60s)'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            disabled={connecting}
+            onPress={() => void handleQuickConnect('oauth')}
+            style={{
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingVertical: 10,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: '#CBD5E1',
+              backgroundColor: '#F8FAFC',
+            }}
+          >
+            <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A' }}>
+              Number already in Meta? Link Existing WABA (1-Tap)
             </Text>
           </Pressable>
 
@@ -274,16 +355,37 @@ function WhatsAppAgentScreen() {
                 </View>
               </View>
 
-              {data.qrCodeDataUrl ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {data.qrCodeDataUrl ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setQrModalOpen(true)}
+                    style={styles.qrBtn}
+                  >
+                    <MaterialIcons name="qr-code-2" size={16} color="#0F172A" />
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>QR</Text>
+                  </Pressable>
+                ) : null}
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setQrModalOpen(true)}
-                  style={styles.qrBtn}
+                  disabled={disconnecting}
+                  onPress={handleDisconnect}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 8,
+                    backgroundColor: '#FEF2F2',
+                    borderWidth: 1,
+                    borderColor: '#FECACA',
+                  }}
                 >
-                  <MaterialIcons name="qr-code-2" size={16} color="#0F172A" />
-                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>QR</Text>
+                  <MaterialIcons name="link-off" size={14} color="#DC2626" />
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#DC2626' }}>Disconnect</Text>
                 </Pressable>
-              ) : null}
+              </View>
             </View>
           </Card>
 

@@ -1,60 +1,144 @@
 import { ArrowRight } from 'lucide-react';
 import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
-import { BGOS_BLOG_ARTICLES } from '@/lib/bgos-blog';
+import {
+  BGOS_BLOG_ARTICLES,
+  getBgosFeatureSeriesArticles,
+  getBgosWhatsNewArticles,
+} from '@/lib/bgos-blog';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 
 export const metadata = buildBgosPageMetadata({
-  title: 'Local SEO Playbook & Growth Guides — BGOS Blog',
+  title: 'Local SEO Playbook, Product Updates & Feature Guides — BGOS Blog',
   description:
-    'Practical guides on Google Maps Top-3 rankings, 12-second review replies, geo-grid tracking, and Google Food Menu optimization for local businesses.',
+    'Daily BGOS feature playbooks, product release updates, and practical guides on Google Maps Top-3 rankings, 12-second review replies, QR standees, and Link-in-Bio storefronts.',
   path: '/blog',
 });
 
 export default function BgosBlogIndexPage() {
+  const whatsNewPosts = getBgosWhatsNewArticles();
+  const seriesPosts = getBgosFeatureSeriesArticles();
+  const evergreenPosts = BGOS_BLOG_ARTICLES.filter(
+    (p) => !p.isWhatsNew && typeof p.seriesDay !== 'number',
+  );
+
   return (
     <BgosMarketingShell activePath="/blog" pageName="Local SEO Resources">
       <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
         <div className="mx-auto max-w-3xl text-center">
           <span className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-800">
-            BGOS Local SEO Playbook
+            BGOS Local Growth Playbook
           </span>
           <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-            Actionable Google Maps &amp; Local Growth Guides
+            Product Updates, Feature Playbooks &amp; Google Maps Guides
           </h1>
           <p className="mt-3 text-base text-slate-600">
-            Learn how local businesses climb into the Top-3 Map Pack, reply faster to customer reviews, and convert local searchers.
+            Step-by-step walkthroughs for every BGOS feature—plus release updates and strategies to win the Top-3 Map Pack.
           </p>
         </div>
 
-        <div className="mt-10 grid gap-6 md:grid-cols-3">
-          {BGOS_BLOG_ARTICLES.map((post) => (
-            <article
-              key={post.slug}
-              className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
-            >
-              <div>
-                <div className="bg-slate-900 p-5 text-white">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                    {post.category} · {post.readTime}
-                  </div>
-                  <div className="mt-2 text-lg font-extrabold">{post.accentLabel}</div>
+        {whatsNewPosts.length > 0 ? (
+          <div className="mt-10 space-y-4">
+            {whatsNewPosts.map((post) => (
+              <article
+                key={post.slug}
+                className="overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-slate-900 to-slate-800 p-6 text-white shadow-sm sm:p-8"
+              >
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400">
+                  <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5">{post.accentLabel}</span>
+                  <span>{post.readTime}</span>
+                  <span>· {post.publishedAt}</span>
                 </div>
-                <div className="p-5">
-                  <h2 className="text-lg font-bold leading-snug text-slate-900">{post.title}</h2>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-600">{post.excerpt}</p>
+                <h2 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">{post.title}</h2>
+                <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-300">{post.excerpt}</p>
+                <div className="mt-5">
+                  <a
+                    href={`/blog/${post.slug}`}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#009F50] px-5 py-2 text-sm font-bold text-white hover:bg-emerald-600"
+                  >
+                    <span>Read Release Digest</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </a>
                 </div>
-              </div>
-              <div className="px-5 pb-5">
-                <a
-                  href={`/blog/${post.slug}`}
-                  className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700 hover:underline"
+              </article>
+            ))}
+          </div>
+        ) : null}
+
+        {seriesPosts.length > 0 ? (
+          <div className="mt-14">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-2xl font-extrabold text-slate-900">
+                Meet BGOS: 10-Day Feature Playbook
+              </h2>
+              <span className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                1 Feature Per Day
+              </span>
+            </div>
+            <div className="mt-6 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {seriesPosts.map((post) => (
+                <article
+                  key={post.slug}
+                  className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
                 >
-                  <span>Read Guide</span>
-                  <ArrowRight className="h-4 w-4" />
-                </a>
-              </div>
-            </article>
-          ))}
+                  <div>
+                    <div className="bg-slate-900 p-5 text-white">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                        {post.category} · {post.readTime}
+                      </div>
+                      <div className="mt-2 text-lg font-extrabold">{post.accentLabel}</div>
+                    </div>
+                    <div className="p-5">
+                      <h3 className="text-lg font-bold leading-snug text-slate-900">{post.title}</h3>
+                      <p className="mt-2 text-sm leading-relaxed text-slate-600">{post.excerpt}</p>
+                    </div>
+                  </div>
+                  <div className="px-5 pb-5">
+                    <a
+                      href={`/blog/${post.slug}`}
+                      className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700 hover:underline"
+                    >
+                      <span>Read Playbook</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </a>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="mt-14">
+          <h2 className="text-2xl font-extrabold text-slate-900">Evergreen Local SEO Guides</h2>
+          <div className="mt-6 grid gap-6 md:grid-cols-3">
+            {evergreenPosts.map((post) => (
+              <article
+                key={post.slug}
+                className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+              >
+                <div>
+                  <div className="bg-slate-900 p-5 text-white">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                      {post.category} · {post.readTime}
+                    </div>
+                    <div className="mt-2 text-lg font-extrabold">{post.accentLabel}</div>
+                  </div>
+                  <div className="p-5">
+                    <h3 className="text-lg font-bold leading-snug text-slate-900">{post.title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600">{post.excerpt}</p>
+                  </div>
+                </div>
+                <div className="px-5 pb-5">
+                  <a
+                    href={`/blog/${post.slug}`}
+                    className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700 hover:underline"
+                  >
+                    <span>Read Guide</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </a>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       </section>
     </BgosMarketingShell>

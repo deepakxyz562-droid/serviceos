@@ -6,6 +6,7 @@ import { syncTenantWhatsAppIdentity } from '@/lib/whatsapp/identity-sync';
 import {
   fetchMetaAccountActivationSnapshot,
   fetchMetaWabaPhoneCandidates,
+  decodeWhatsappOAuthState,
   validateWhatsappRedirectUri,
   type MetaActivationSnapshot,
   type MetaWabaPhoneCandidate,
@@ -376,8 +377,10 @@ export async function POST(request: NextRequest) {
     }
 
     let authUser = await getAuthUser(request);
-    if (!authUser?.tenantId && ticket) {
-      const verified = verifyHandoffTicket(ticket);
+    const effectiveTicket =
+      ticket || (state ? decodeWhatsappOAuthState(state)?.handoffTicket : undefined);
+    if (!authUser?.tenantId && effectiveTicket) {
+      const verified = verifyHandoffTicket(effectiveTicket);
       if (verified?.tenantId) {
         authUser = {
           id: verified.userId,

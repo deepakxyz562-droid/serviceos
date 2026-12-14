@@ -724,4 +724,137 @@ describe('BGOS Sender Guardrails, Idempotency & Context Detection', () => {
     });
     expect(updatedJson.gbpSummaryConfig.enabled).toBe(false);
   });
+
+  it('renders Meet BGOS daily feature series & New in BGOS digest emails and sequences days cleanly', async () => {
+    const {
+      BGOS_FEATURE_SERIES_TOTAL,
+      getBgosFeatureSeriesArticles,
+      getBgosWhatsNewArticles,
+    } = await import('@/lib/bgos-blog');
+    const { buildBgosPagesSitemapEntries } = await import('@/lib/bgos-sitemap');
+    const {
+      renderBgosFeatureSeriesEmail,
+      renderBgosWhatsNewDigestEmail,
+    } = await import('./templates');
+    const {
+      decideBgosFeatureSeriesStep,
+      parseFeatureSeriesDayFromCycleKey,
+    } = await import('./feature-series');
+
+    const series = getBgosFeatureSeriesArticles();
+    expect(series).toHaveLength(BGOS_FEATURE_SERIES_TOTAL);
+    expect(series.map((s) => s.seriesDay)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+    const whatsNew = getBgosWhatsNewArticles();
+    expect(whatsNew.length).toBeGreaterThanOrEqual(1);
+
+    const sitemapUrls = buildBgosPagesSitemapEntries().map((e) => e.url);
+    expect(sitemapUrls).toContain(`https://bgos.site/blog/${series[0].slug}`);
+    expect(sitemapUrls).toContain(`https://bgos.site/blog/${whatsNew[0].slug}`);
+
+    const day1Email = renderBgosFeatureSeriesEmail({
+      businessName: 'Sunrise Cafe',
+      recipientName: 'Asha',
+      day: 1,
+      totalDays: 10,
+      title: series[0].title,
+      excerpt: series[0].excerpt,
+      slug: series[0].slug,
+      whereToFind: series[0].whereToFind,
+      ctaLabel: series[0].ctaLabel,
+      appOpenOpts: series[0].appOpenOpts,
+      sections: series[0].sections,
+      tomorrowTeaser: series[0].tomorrowTeaser,
+    });
+    expect(day1Email.subject).toContain('Meet BGOS 1/10:');
+    expect(day1Email.html).toContain('Where to find it:');
+    expect(day1Email.html).toContain(`https://bgos.site/blog/${series[0].slug}`);
+    expect(day1Email.html).toContain('P.S. Tomorrow:');
+    expect(day1Email.html).toContain('{{unsubscribe_url}}');
+
+    const digestEmail = renderBgosWhatsNewDigestEmail({
+      businessName: 'Sunrise Cafe',
+      recipientName: 'Asha',
+      title: whatsNew[0].title,
+      excerpt: whatsNew[0].excerpt,
+      slug: whatsNew[0].slug,
+      whatsNewSummary: whatsNew[0].whatsNewSummary || [],
+      sections: whatsNew[0].sections,
+      alsoNew: whatsNew[0].alsoNew,
+    });
+    expect(digestEmail.subject).toContain('New in BGOS:');
+    expect(digestEmail.html).toContain('Why we built it:');
+    expect(digestEmail.html).toContain('Also new');
+
+    expect(parseFeatureSeriesDayFromCycleKey('day_4')).toBe(4);
+    expect(parseFeatureSeriesDayFromCycleKey('invalid')).toBeNull();
+
+    const now = new Date('2026-12-14T10:00:00Z');
+    const step1 = decideBgosFeatureSeriesStep({
+      tenantId: 't1',
+      businessName: 'Sunrise Cafe',
+      recipientEmail: 'asha@sunrisecafe.com',
+      recipientName: 'Asha',
+      suspendedAt: null,
+      settingsJson: null,
+      sentDays: [],
+      now,
+    });
+    expect(step1.action).toBe('send');
+    expect(step1.day).toBe(1);
+    expect(step1.cycleKey).toBe('day_1');
+
+    // Enforces 23h cooldown
+    const tooSoon = decideBgosFeatureSeriesStep({
+      tenantId: 't1',
+      businessName: 'Sunrise Cafe',
+      recipientEmail: 'asha@sunrisecafe.com',
+      recipientName: 'Asha',
+      suspendedAt: null,
+      settingsJson: null,
+      sentDays: [{ day: 1, sentAt: new Date('2026-12-14T00:00:00Z') }],
+      now,
+    });
+    expect(tooSoon).toEqual({ action: 'skip', reason: 'cooldown_24h' });
+
+    // Advances to day 2 after >= 23h
+    const step2 = decideBgosFeatureSeriesStep({
+      tenantId: 't1',
+      businessName: 'Sunrise Cafe',
+      recipientEmail: 'asha@sunrisecafe.com',
+      recipientName: 'Asha',
+      suspendedAt: null,
+      settingsJson: null,
+      sentDays: [{ day: 1, sentAt: new Date('2026-12-13T09:00:00Z') }],
+      now,
+    });
+    expect(step2.action).toBe('send');
+    expect(step2.day).toBe(2);
+
+    // Stops after day 10
+    const done = decideBgosFeatureSeriesStep({
+      tenantId: 't1',
+      businessName: 'Sunrise Cafe',
+      recipientEmail: 'asha@sunrisecafe.com',
+      recipientName: 'Asha',
+      suspendedAt: null,
+      settingsJson: null,
+      sentDays: [{ day: 10, sentAt: new Date('2026-12-01T09:00:00Z') }],
+      now,
+    });
+    expect(done).toEqual({ action: 'skip', reason: 'series_completed' });
+
+    // Respects marketing opt-out
+    const optedOut = decideBgosFeatureSeriesStep({
+      tenantId: 't1',
+      businessName: 'Sunrise Cafe',
+      recipientEmail: 'asha@sunrisecafe.com',
+      recipientName: 'Asha',
+      suspendedAt: null,
+      settingsJson: JSON.stringify({ bgosEmailPrefs: { marketing: false } }),
+      sentDays: [],
+      now,
+    });
+    expect(optedOut).toEqual({ action: 'skip', reason: 'opted_out_marketing' });
+  });
 });

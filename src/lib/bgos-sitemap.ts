@@ -5,6 +5,7 @@ import { sharedCacheWrap } from '@/lib/shared-cache';
 import { resolveBgosPageVisibility } from '@/lib/bgos-business-sanitizers';
 import { evaluateBgosEntitlement } from '@/lib/bgos-entitlement';
 import { BGOS_RESERVED_SLUGS } from '../../shared/bgos-public-routes';
+import { BGOS_BLOG_ARTICLES } from './bgos-blog';
 
 const BGOS_ORIGIN = 'https://bgos.site';
 const BGOS_SITE_LASTMOD = '2026-12-04T00:00:00.000Z';
@@ -44,6 +45,7 @@ export function buildBgosPagesSitemapEntries(): MetadataRoute.Sitemap {
     '/pricing',
     '/about',
     '/contact-us',
+    ...BGOS_BLOG_ARTICLES.map((article) => `/blog/${article.slug}`),
   ];
   return routes.map((path) => ({
     url: `${BGOS_ORIGIN}${path}`,

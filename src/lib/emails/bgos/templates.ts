@@ -23,7 +23,9 @@ export type BgosEmailKey =
   | 'bgos_weekly_digest'
   | 'bgos_daily_action_checklist'
   | 'bgos_gbp_update_pending'
-  | 'bgos_new_conversation';
+  | 'bgos_new_conversation'
+  | 'bgos_feature_series_day'
+  | 'bgos_whats_new_digest';
 
 export interface RenderedBgosEmail {
   subject: string;
@@ -1131,6 +1133,277 @@ ${
 }
 
 Note: To protect your listing, new submissions in BGOS are locked until Google completes this review.`;
+
+  return { subject, html, text };
+}
+
+// ─── 16. Daily Feature Playbook ("Meet BGOS X/N") ──────────────────────────
+
+export interface BgosFeatureSeriesEmailParams {
+  businessName: string;
+  recipientName?: string | null;
+  day: number;
+  totalDays: number;
+  title: string;
+  excerpt: string;
+  slug: string;
+  whereToFind?: string;
+  ctaLabel?: string;
+  appOpenOpts?: { view?: string; socialTab?: string; tab?: string; mode?: string };
+  sections: Array<{ heading: string; body: string }>;
+  tomorrowTeaser?: string;
+  senderName?: string;
+  appUrl?: string;
+}
+
+export function renderBgosFeatureSeriesEmail(
+  params: BgosFeatureSeriesEmailParams,
+): RenderedBgosEmail {
+  const appUrl = resolveBgosBaseUrl(params.appUrl);
+  const biz = (params.businessName || 'your business').trim();
+  const greetingName = (params.recipientName || '').trim() || 'there';
+  const senderName = (params.senderName || 'BGOS Growth Team').trim();
+  const blogUrl = `${appUrl}/blog/${encodeURIComponent(params.slug)}`;
+  const actionUrl = buildBgosAppOpenUrl(appUrl, params.appOpenOpts || { view: 'dashboard' });
+  const ctaLabel = params.ctaLabel || 'Open in BGOS';
+
+  // Strip leading "Meet BGOS X/N: " if already in title so subject is crisp
+  const shortTitle = params.title.replace(/^Meet BGOS \d+\/\d+:\s*/i, '');
+  const subject = `Meet BGOS ${params.day}/${params.totalDays}: ${shortTitle}`;
+  const preheader = params.excerpt;
+
+  const sectionsHtml = params.sections
+    .map(
+      (sec, idx) => `
+      <div style="margin-bottom:16px;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
+        <div style="font-size:12px;font-weight:800;color:#009F50;text-transform:uppercase;letter-spacing:0.04em;">
+          Tip ${idx + 1}
+        </div>
+        <div style="margin-top:4px;font-size:15px;font-weight:700;color:#0f172a;">
+          ${escapeHtml(sec.heading)}
+        </div>
+        <p style="margin:6px 0 0;font-size:14px;line-height:1.55;color:#334155;">
+          ${escapeHtml(sec.body)}
+        </p>
+      </div>`,
+    )
+    .join('');
+
+  const whereToFindHtml = params.whereToFind
+    ? `<div style="margin:16px 0;padding:12px 16px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;font-size:13px;color:#065f46;">
+         <strong>Where to find it:</strong> ${escapeHtml(params.whereToFind)}
+       </div>`
+    : '';
+
+  const tomorrowHtml = params.tomorrowTeaser
+    ? `<p style="margin:18px 0 0;font-size:13px;color:#475569;font-style:italic;">
+         <strong>P.S. Tomorrow:</strong> ${escapeHtml(params.tomorrowTeaser)}
+       </p>`
+    : '';
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px;">Hi ${escapeHtml(greetingName)},</p>
+    <p style="margin:0 0 18px;">${escapeHtml(params.excerpt)}</p>
+
+    ${renderPrimaryButton(ctaLabel, actionUrl, '#009F50')}
+    ${whereToFindHtml}
+
+    <div style="margin-top:20px;">
+      ${sectionsHtml}
+    </div>
+
+    <p style="margin:18px 0 0;font-size:14px;color:#334155;">
+      Want the full step-by-step playbook?
+      <a href="${escapeHtml(blogUrl)}" style="color:#009F50;font-weight:700;text-decoration:underline;">
+        Read the full guide on the BGOS Blog →
+      </a>
+    </p>
+
+    <p style="margin:20px 0 0;font-size:14px;color:#0f172a;">
+      A question, or something not working for ${escapeHtml(biz)}? Just reply — we read every message.
+      <br/><br/>
+      <strong>${escapeHtml(senderName)}</strong>
+    </p>
+    ${tomorrowHtml}
+  `;
+
+  const html = renderBgosEmailShell({
+    title: subject,
+    preheader,
+    eyebrow: `Meet BGOS ${params.day}/${params.totalDays}`,
+    headline: shortTitle,
+    subheadline: `Daily feature playbook for ${biz}`,
+    appUrl,
+    includeUnsubscribe: true,
+    reasonLine: 'You receive the Meet BGOS daily feature series because you have a BGOS workspace.',
+    bodyHtml,
+  });
+
+  const sectionsText = params.sections
+    .map((sec, idx) => `${idx + 1}. ${sec.heading}\n${sec.body}`)
+    .join('\n\n');
+
+  const text = `MEET BGOS ${params.day}/${params.totalDays}: ${shortTitle}
+
+Hi ${greetingName},
+
+${params.excerpt}
+
+${ctaLabel}: ${actionUrl}
+${params.whereToFind ? `Where to find it: ${params.whereToFind}\n` : ''}
+${sectionsText}
+
+Full guide on BGOS Blog: ${blogUrl}
+
+A question, or something not working for ${biz}? Just reply — we read every message.
+${senderName}
+${params.tomorrowTeaser ? `\nP.S. Tomorrow: ${params.tomorrowTeaser}` : ''}`;
+
+  return { subject, html, text };
+}
+
+// ─── 17. "New in BGOS" Product Release Digest ──────────────────────────────
+
+export interface BgosWhatsNewDigestParams {
+  businessName: string;
+  recipientName?: string | null;
+  title: string;
+  excerpt: string;
+  slug: string;
+  whatsNewSummary: string[];
+  sections: Array<{
+    heading: string;
+    body: string;
+    whyWeBuiltIt?: string;
+    whereToFind?: string;
+  }>;
+  alsoNew?: string[];
+  senderName?: string;
+  appUrl?: string;
+}
+
+export function renderBgosWhatsNewDigestEmail(
+  params: BgosWhatsNewDigestParams,
+): RenderedBgosEmail {
+  const appUrl = resolveBgosBaseUrl(params.appUrl);
+  const biz = (params.businessName || 'your business').trim();
+  const greetingName = (params.recipientName || '').trim() || 'there';
+  const senderName = (params.senderName || 'BGOS Growth Team').trim();
+  const blogUrl = `${appUrl}/blog/${encodeURIComponent(params.slug)}`;
+  const openAppUrl = buildBgosAppOpenUrl(appUrl, { view: 'dashboard' });
+
+  const subject = params.title.startsWith('New in BGOS')
+    ? params.title
+    : `New in BGOS: ${params.title}`;
+  const preheader = params.excerpt;
+
+  const summaryBulletsHtml = params.whatsNewSummary
+    .map((item) => `<li style="margin:6px 0;color:#1e293b;">${escapeHtml(item)}</li>`)
+    .join('');
+
+  const sectionsHtml = params.sections
+    .map(
+      (sec, idx) => `
+      <div style="margin-bottom:20px;padding:18px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;">
+        <div style="font-size:11px;font-weight:800;color:#009F50;text-transform:uppercase;letter-spacing:0.06em;">
+          Feature ${idx + 1}
+        </div>
+        <h3 style="margin:4px 0 8px;font-size:17px;line-height:1.35;color:#0f172a;">
+          ${escapeHtml(sec.heading)}
+        </h3>
+        <p style="margin:0 0 10px;font-size:14px;line-height:1.6;color:#334155;">
+          ${escapeHtml(sec.body)}
+        </p>
+        ${
+          sec.whyWeBuiltIt
+            ? `<p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#475569;">
+                 <strong style="color:#0f172a;">Why we built it:</strong> ${escapeHtml(sec.whyWeBuiltIt)}
+               </p>`
+            : ''
+        }
+        ${
+          sec.whereToFind
+            ? `<p style="margin:0;font-size:12px;font-weight:700;color:#047857;">
+                 Where to find it: ${escapeHtml(sec.whereToFind)}
+               </p>`
+            : ''
+        }
+      </div>`,
+    )
+    .join('');
+
+  const alsoNewHtml =
+    params.alsoNew && params.alsoNew.length > 0
+      ? `<div style="margin:20px 0;padding:16px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">
+           <div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:8px;">Also new</div>
+           <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:#334155;">
+             ${params.alsoNew.map((item) => `<li style="margin:4px 0;">${escapeHtml(item)}</li>`).join('')}
+           </ul>
+         </div>`
+      : '';
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px;">Hi ${escapeHtml(greetingName)},</p>
+    <p style="margin:0 0 16px;">${escapeHtml(params.excerpt)}</p>
+
+    <div style="margin:0 0 20px;padding:16px 18px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;">
+      <div style="font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:#065f46;">
+        In short, what’s new in BGOS
+      </div>
+      <ul style="margin:8px 0 0;padding-left:18px;font-size:14px;line-height:1.55;">
+        ${summaryBulletsHtml}
+      </ul>
+    </div>
+
+    ${sectionsHtml}
+    ${alsoNewHtml}
+
+    ${renderPrimaryButton('Open BGOS & Try What’s New', openAppUrl, '#009F50')}
+
+    <p style="margin:16px 0 0;font-size:13px;color:#475569;text-align:center;">
+      <a href="${escapeHtml(blogUrl)}" style="color:#009F50;font-weight:700;text-decoration:underline;">
+        Read the full release notes on BGOS Blog →
+      </a>
+    </p>
+
+    <p style="margin:22px 0 0;font-size:14px;color:#0f172a;">
+      Let us know which of these updates helps ${escapeHtml(biz)} most. Just reply to this email — we read every message.
+      <br/><br/>
+      <strong>${escapeHtml(senderName)}</strong>
+    </p>
+  `;
+
+  const html = renderBgosEmailShell({
+    title: subject,
+    preheader,
+    eyebrow: 'New in BGOS',
+    headline: params.title.replace(/^New in BGOS:\s*/i, ''),
+    subheadline: `Product updates for ${biz}`,
+    appUrl,
+    includeUnsubscribe: true,
+    reasonLine: 'You receive BGOS product updates because you have a BGOS workspace.',
+    bodyHtml,
+  });
+
+  const text = `NEW IN BGOS: ${params.title}
+
+Hi ${greetingName},
+
+In short, what's new in BGOS:
+${params.whatsNewSummary.map((i) => `- ${i}`).join('\n')}
+
+${params.sections
+  .map(
+    (s, i) =>
+      `${i + 1}. ${s.heading}\n${s.body}${s.whyWeBuiltIt ? `\nWhy we built it: ${s.whyWeBuiltIt}` : ''}${s.whereToFind ? `\nWhere to find it: ${s.whereToFind}` : ''}`,
+  )
+  .join('\n\n')}
+${params.alsoNew && params.alsoNew.length > 0 ? `\nAlso new:\n${params.alsoNew.map((i) => `- ${i}`).join('\n')}` : ''}
+
+Open BGOS: ${openAppUrl}
+Full release notes: ${blogUrl}
+
+${senderName}`;
 
   return { subject, html, text };
 }

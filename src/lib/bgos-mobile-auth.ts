@@ -38,9 +38,13 @@ export type HandoffPayload = {
   nonce: string;
 };
 
-export function sealHandoffTicket(payload: { userId: string; tenantId: string; role: string; email: string }): string {
+export function sealHandoffTicket(
+  payload: { userId: string; tenantId: string; role: string; email: string },
+  ttlMs = 60 * 1000,
+): string {
+  const safeTtlMs = Math.min(15 * 60 * 1000, Math.max(60 * 1000, ttlMs));
   const nonce = randomBytes(16).toString('hex');
-  const expires = Date.now() + 60 * 1000; // 60 seconds single-use TTL
+  const expires = Date.now() + safeTtlMs;
   return encryptToken(JSON.stringify({ ...payload, nonce, expires, purpose: HANDOFF_PURPOSE }));
 }
 

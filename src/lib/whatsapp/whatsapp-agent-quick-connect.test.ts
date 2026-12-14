@@ -363,12 +363,13 @@ describe('WhatsApp Quick Connect & Jotform-style Agent Panel', () => {
     }
   });
 
-  it('launches WhatsApp Embedded Signup (`flow=embedded`) from BGOS Mobile', () => {
+  it('launches WhatsApp Embedded Signup via /api/whatsapp/mobile-launch with flow=embedded fallback from BGOS Mobile', () => {
     const mobileConnectSrc = fs.readFileSync(
       path.join(process.cwd(), 'bgosmobile/src/lib/social-connect.ts'),
       'utf8',
     );
-    expect(mobileConnectSrc).toContain('&flow=embedded&redirect=1&autoLaunch=1');
-    expect(mobileConnectSrc).not.toContain('&flow=oauth&redirect=1');
+    expect(mobileConnectSrc).toContain('/api/whatsapp/mobile-launch');
+    expect(mobileConnectSrc).toContain("flow: options?.whatsappFlow || 'embedded'");
+    expect(mobileConnectSrc).toContain('&redirect=1&autoLaunch=1');
   });
 });

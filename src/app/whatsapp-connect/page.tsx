@@ -14,6 +14,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Smartphone,
+  Unlink,
   ArrowLeft,
 } from 'lucide-react';
 import {
@@ -126,6 +127,7 @@ function WhatsAppConnectContent() {
     () => (oauthState ? decodeWhatsappOAuthState(oauthState) : null),
     [oauthState],
   );
+  const effectiveTicket = ticket || decodedOAuthState?.handoffTicket || '';
   const clientParam = searchParams.get('client') || '';
   const rawReturnUrl = searchParams.get('returnUrl') || '';
   const isMobileClient = Boolean(
@@ -163,7 +165,9 @@ function WhatsAppConnectContent() {
   const [submittingCode, setSubmittingCode] = useState(false);
   const [connectingInProgress, setConnectingInProgress] = useState(false);
   const [checkingActivation, setCheckingActivation] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const [allowReconnectOverride, setAllowReconnectOverride] = useState(false);
+  const [useOAuthExistingFlow, setUseOAuthExistingFlow] = useState(false);
   const [useSdkFallback, setUseSdkFallback] = useState(searchParams.get('sdk') === '1');
   const [selectingPhoneId, setSelectingPhoneId] = useState<string | null>(null);
   const [selectionState, setSelectionState] = useState<{
@@ -269,6 +273,25 @@ function WhatsAppConnectContent() {
       );
     }
   }, []);
+
+  const handleDisconnectNumber = useCallback(async () => {
+    setDisconnecting(true);
+    setErrorMsg(null);
+    try {
+      await fetch('/api/whatsapp/config?scope=all', {
+        method: 'DELETE',
+        headers: buildRequestHeaders(),
+        credentials: 'include',
+      });
+      setConnectedResult(null);
+      setPendingResult(null);
+      setAllowReconnectOverride(true);
+    } catch {
+      setErrorMsg('Could not disconnect number. Please try again.');
+    } finally {
+      setDisconnecting(false);
+    }
+  }, [buildRequestHeaders]);
 
   const handleResetPending = useCallback(async () => {
     setCheckingActivation(true);
@@ -380,7 +403,7 @@ function WhatsAppConnectContent() {
       const prefetchedCfgPromise =
         !oauthCode && !oauthError
           ? fetch(
-              `/api/whatsapp/config?lite=1${ticket ? `&ticket=${encodeURIComponent(ticket)}` : ''}`,
+              `/api/whatsapp/config?lite=1${effectiveTicket ? `&ticket=${encodeURIComponent(effectiveTicket)}` : ''}`,
               {
                 headers: buildRequestHeaders(),
                 credentials: 'include',
@@ -391,15 +414,17 @@ function WhatsAppConnectContent() {
 
       let authenticatedUser: { id?: string; tenantId?: string; role?: string } | null = null;
 
-      if (ticket) {
-        const exchange = await exchangeMobileHandoffTicket(ticket);
+      if (effectiveTicket) {
+        const exchange = await exchangeMobileHandoffTicket(effectiveTicket);
         if (cancelled) return;
         if (exchange.status === 403) {
           setAuthState('customer_forbidden');
           return;
         }
         if (!exchange.ok) {
-          setTicketExpired(true);
+          if (!oauthCode) {
+            setTicketExpired(true);
+          }
         } else {
           if (exchange.user?.id && exchange.user?.tenantId) {
             authenticatedUser = exchange.user;
@@ -504,6 +529,7 @@ function WhatsAppConnectContent() {
                     chosenMode === 'coexistence'
                       ? 'whatsapp_business_app_onboarding'
                       : undefined,
+                  ticket: effectiveTicket || undefined,
                 }),
               });
               const data = await signupRes.json().catch(() => ({}));
@@ -585,6 +611,7 @@ function WhatsAppConnectContent() {
     applySubmissionOutcome,
     buildRequestHeaders,
     decodedOAuthState?.mode,
+    effectiveTicket,
     oauthCode,
     oauthError,
     oauthErrorDesc,
@@ -792,18 +819,18 @@ function WhatsAppConnectContent() {
               <div className="flex items-center gap-2 text-amber-900 font-semibold text-sm">
                 <Clock className="w-5 h-5 shrink-0" />
                 {configMeta?.needsTokenFinalization
-                  ? 'Setup Incomplete — Finish Meta Connection'
-                  : 'Submitted — Waiting for Meta Activation'}
+                  ? 'Finish WhatsApp Connection'
+                  : 'WhatsApp Number Pending in Meta'}
               </div>
               <p className="text-xs text-amber-800 leading-relaxed">
                 {configMeta?.needsTokenFinalization ? (
-                  'Meta login closed before finishing token verification, so BGOS cannot check or activate your number yet. Click Finish Meta Connection below or reset pending setup.'
+                  'Meta setup closed before finishing verification. Tap Finish Meta Connection below, use Meta’s free Virtual Number, or disconnect to pick another number.'
                 ) : (
                   <>
                     {pendingResult.displayPhoneNumber
-                      ? `Number ${pendingResult.displayPhoneNumber} has been submitted to Meta. `
-                      : 'Your WhatsApp Business account has been submitted to Meta. '}
-                    We have locked re-submission while Meta activates your number — once active, BGOS switches to <strong>Connected</strong> automatically.
+                      ? `Number ${pendingResult.displayPhoneNumber} is awaiting Meta webhook verification. `
+                      : 'Your WhatsApp Business number is awaiting Meta verification. '}
+                    Tap <strong>Sync Status</strong> below or disconnect to switch numbers.
                   </>
                 )}
               </p>
@@ -820,80 +847,75 @@ function WhatsAppConnectContent() {
                   type="button"
                   onClick={() => void checkActivationStatus(true)}
                   disabled={checkingActivation}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-semibold text-sm py-2.5 px-4 transition"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold text-sm py-2.5 px-4 transition"
                 >
                   {checkingActivation ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" /> Checking Activation…
+                      <Loader2 className="w-4 h-4 animate-spin" /> Checking Status…
                     </>
                   ) : (
                     <>
-                      <RefreshCw className="w-4 h-4" /> Check Activation Status
+                      <RefreshCw className="w-4 h-4" /> Sync Status Now
                     </>
                   )}
                 </button>
               )}
+              <button
+                type="button"
+                disabled={disconnecting || checkingActivation}
+                onClick={() => void handleDisconnectNumber()}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-white border border-rose-200 text-rose-600 font-semibold text-sm py-2 px-4 hover:bg-rose-50 transition disabled:opacity-50"
+              >
+                <Unlink className="w-4 h-4" />
+                {disconnecting ? 'Disconnecting…' : 'Disconnect & Connect Different Number'}
+              </button>
               <a
                 href={isMobileClient ? buildDeepLink('whatsapp=pending') : safeWebNextPath}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-white border border-amber-200 text-amber-900 font-semibold text-sm py-2 px-4 hover:bg-amber-100/50 transition"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-white border border-slate-200 text-slate-700 font-semibold text-sm py-2 px-4 hover:bg-slate-50 transition"
               >
                 <ArrowLeft className="w-4 h-4" />
                 {isMobileClient ? 'Return to BGOS App' : 'Back to BGOS Dashboard'}
               </a>
             </div>
-            <div className="flex items-center justify-center gap-4">
-              <button
-                type="button"
-                onClick={() => setAllowReconnectOverride(true)}
-                className="text-[11px] font-medium text-slate-500 hover:text-slate-700 underline"
-              >
-                Connect different number
-              </button>
-              <button
-                type="button"
-                disabled={checkingActivation}
-                onClick={() => void handleResetPending()}
-                className="text-[11px] font-medium text-rose-600 hover:text-rose-700 underline disabled:opacity-50"
-              >
-                Reset pending state
-              </button>
-            </div>
           </div>
         ) : connectedResult ? (
           <div className="space-y-3">
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-3">
-              <div className="flex items-center gap-2 text-emerald-800 font-semibold text-sm">
-                <CheckCircle2 className="w-5 h-5" />
-                WhatsApp Connected!
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-emerald-800 font-semibold text-sm">
+                  <CheckCircle2 className="w-5 h-5" />
+                  Connected Business Number
+                </div>
+                <span className="inline-flex items-center rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white uppercase">
+                  Live
+                </span>
               </div>
-              <p className="text-xs text-emerald-700 leading-relaxed">
-                {connectedResult.displayPhoneNumber
-                  ? `Connected number ${connectedResult.displayPhoneNumber}. `
-                  : ''}
-                {connectedResult.coexistenceMode
-                  ? 'Coexistence mode active — your phone WhatsApp Business app keeps working alongside BGOS AI Chat.'
-                  : 'Cloud API active — 24/7 AI booking, reminders, and campaigns are ready.'}
-              </p>
+              <div className="rounded-lg bg-white border border-emerald-200/80 px-3.5 py-2.5">
+                <p className="text-sm font-bold text-slate-900">
+                  {connectedResult.displayPhoneNumber || configMeta.displayPhoneNumber || 'Connected WhatsApp Number'}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {connectedResult.coexistenceMode
+                    ? 'App Coexistence · Mobile WhatsApp & BGOS AI both active'
+                    : 'Cloud API · 24/7 AI Replies, Share Link & Embed ready'}
+                </p>
+              </div>
               <a
                 href={isMobileClient ? buildDeepLink('whatsapp=connected') : safeWebNextPath}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 text-white font-semibold text-sm py-2.5 px-4"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm py-2.5 px-4 transition"
               >
                 <ArrowLeft className="w-4 h-4" />
-                {isMobileClient ? 'Return to BGOS App' : 'Continue to BGOS'}
+                {isMobileClient ? 'Open WhatsApp Agent' : 'Continue to BGOS'}
               </a>
-            </div>
-
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 space-y-1.5">
-              <p className="font-semibold text-slate-900">You&apos;re Done — No Extra Meta Portal Setup Needed</p>
-              <p>
-                <strong>1. Inbound AI Chat is live:</strong> Customers messaging you get instant replies inside BGOS immediately.
-              </p>
-              <p>
-                <strong>2. Test from BGOS:</strong> Send a test WhatsApp message using your QR / Chat Link inside BGOS — no need to use Meta&apos;s onboarding checklist.
-              </p>
-              <p className="text-slate-500">
-                Optional later: If Meta shows a &quot;3 of 8 tasks&quot; checklist or asks for a payment method, you can ignore it unless you send paid outbound marketing broadcasts.
-              </p>
+              <button
+                type="button"
+                disabled={disconnecting}
+                onClick={() => void handleDisconnectNumber()}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold text-sm py-2 px-4 transition disabled:opacity-50"
+              >
+                <Unlink className="w-4 h-4" />
+                {disconnecting ? 'Disconnecting…' : 'Disconnect Business Number'}
+              </button>
             </div>
           </div>
         ) : (
@@ -1007,13 +1029,10 @@ function WhatsAppConnectContent() {
             {errorMsg ? (
               <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-700 space-y-1.5">
                 <p>{errorMsg}</p>
-                {/(personal|messenger|ineligible|coexist|register|linked|app|3441107|cancelled)/i.test(errorMsg) ? (
+                {/(personal|messenger|ineligible|coexist|register|linked|app|3441072|3441107|cancelled)/i.test(errorMsg) ? (
                   <div className="text-[11px] text-red-800 space-y-1">
                     <p>
-                      Tip: Ensure your phone is on the latest <strong>WhatsApp Business app</strong> (v2.24.17+) and check <em>Settings → Account → Business Platform</em> to disconnect any unrelated previous provider before retrying.
-                    </p>
-                    <p>
-                      If Meta shows error <strong>#3441107</strong> (&quot;partner&apos;s app isn&apos;t set up yet&quot;), Coexistence setup for WhatsApp Business app numbers is still awaiting Meta partner/app verification — or choose <strong>Connect Dedicated API Number</strong> if setting up a dedicated or spare number.
+                      <strong>Meta #3441072 / Business App notice:</strong> If Meta says your number is already on the WhatsApp Business app, tap <strong>Use a virtual number</strong> inside Meta for instant free setup, use a spare SIM not on WhatsApp, or switch to <strong>Link Existing Meta WABA</strong> below.
                     </p>
                   </div>
                 ) : null}
@@ -1021,19 +1040,13 @@ function WhatsAppConnectContent() {
             ) : null}
 
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11.5px] text-slate-600 leading-relaxed">
-              {preferRedirectFlow && !useSdkFallback ? (
-                redirectFlowVariant === 'oauth' ? (
-                  <>
-                    <strong className="text-slate-800">1-Tap Meta Approval:</strong> Select your WhatsApp Business accounts and tap <em>Continue</em> — Meta returns straight back to BGOS automatically.
-                  </>
-                ) : (
-                  <>
-                    <strong className="text-slate-800">Final Meta step:</strong> After linking WhatsApp in Meta, wait for the automatic return — if Meta opens <em>Continue to feature setup</em> instead, switch to the JS SDK popup below.
-                  </>
-                )
+              {useOAuthExistingFlow || (preferRedirectFlow && !useSdkFallback && redirectFlowVariant === 'oauth') ? (
+                <>
+                  <strong className="text-slate-800">Link Already-Connected Meta WABA:</strong> Pick the existing WhatsApp Business Account &amp; number inside Meta — works immediately without re-registering your phone.
+                </>
               ) : (
                 <>
-                  <strong className="text-slate-800">Important Final Step:</strong> Once Meta shows <em>&ldquo;Your account is connected&rdquo;</em>, tap <strong>✕ (Close)</strong> on the Meta popup window (<strong>do not</strong> tap <em>Continue to feature setup</em>, which opens WhatsApp Manager) so Meta returns your token to BGOS immediately.
+                  <strong className="text-slate-800">Fastest 60-Second Tip:</strong> In Meta, pick a spare number or tap <strong>Use a virtual number</strong> (free from Meta) for instant AI chat. Numbers active on the mobile WhatsApp Business App trigger Meta <code>#3441072</code> unless linked via existing WABA.
                 </>
               )}
             </div>
@@ -1042,13 +1055,15 @@ function WhatsAppConnectContent() {
               label={
                 connectingInProgress
                   ? 'Waiting for Meta Confirmation…'
-                  : 'Continue with Facebook & WhatsApp'
+                  : useOAuthExistingFlow
+                    ? 'Link Existing Meta WABA Number'
+                    : 'Continue with Facebook & WhatsApp'
               }
               mode={mode}
-              handoffTicket={ticket}
+              handoffTicket={effectiveTicket}
               authToken={handoffToken || undefined}
               preferRedirectFlow={preferRedirectFlow && !useSdkFallback}
-              redirectFlowVariant={redirectFlowVariant}
+              redirectFlowVariant={useOAuthExistingFlow ? 'oauth' : redirectFlowVariant}
               redirectUri={configMeta.oauthRedirectUri || undefined}
               autoStartRedirect={
                 searchParams.get('autoLaunch') === '1' &&
@@ -1058,6 +1073,8 @@ function WhatsAppConnectContent() {
                 !submittingCode &&
                 !connectingInProgress &&
                 !allowReconnectOverride &&
+                !connectedResult &&
+                !pendingResult &&
                 !useSdkFallback &&
                 Boolean(configMeta.metaAppId)
               }
@@ -1073,19 +1090,28 @@ function WhatsAppConnectContent() {
               className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl"
             />
 
-            {preferRedirectFlow ? (
-              <div className="text-center">
+            <div className="flex flex-col items-center gap-1.5 text-center">
+              <button
+                type="button"
+                onClick={() => setUseOAuthExistingFlow((v) => !v)}
+                className="text-[11.5px] font-semibold text-emerald-700 underline hover:text-emerald-800"
+              >
+                {useOAuthExistingFlow
+                  ? 'Switch to New / Virtual Number Onboarding'
+                  : 'Number already connected in Meta Business Suite? Link Existing WABA'}
+              </button>
+              {preferRedirectFlow && !useOAuthExistingFlow ? (
                 <button
                   type="button"
                   onClick={() => setUseSdkFallback((v) => !v)}
                   className="text-[11px] font-medium text-slate-500 underline hover:text-slate-700"
                 >
                   {useSdkFallback
-                    ? 'Switch back to 1-tap Meta approval flow'
-                    : 'Brand-new number not in Meta yet? Run Embedded Onboarding'}
+                    ? 'Switch back to direct Meta approval flow'
+                    : 'Switch to Meta popup mode'}
                 </button>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
 
             <p className="text-[11px] text-slate-500 text-center leading-relaxed">
               No Developer tokens required. Start immediately with unlimited inbound AI chat replies &amp; 250 free-tier conversations; business verification in Meta is only needed later for 1,000+ daily broadcasts.
