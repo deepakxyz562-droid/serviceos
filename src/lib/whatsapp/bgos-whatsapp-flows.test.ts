@@ -26,7 +26,7 @@ const {
     inboxMessage: { findFirst: vi.fn(), create: vi.fn() },
     campaignTemplate: { findFirst: vi.fn(), findMany: vi.fn() },
     campaign: { create: vi.fn(), updateMany: vi.fn() },
-    communicationProvider: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), delete: vi.fn() },
+    communicationProvider: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), delete: vi.fn() },
     credential: { findMany: vi.fn() },
   },
   mockSendWhatsAppMessage: vi.fn(),
@@ -1423,6 +1423,66 @@ describe('BGOS WhatsApp AI, Lead Welcome & Brochure Campaign Flows', () => {
         activationStatus: 'active',
         webhookSubscribed: true,
       });
+    } finally {
+      fetchSpy.mockRestore();
+      process.env = prevEnv;
+    }
+  });
+
+  it('rejects with 409 Conflict when attempting to connect a phone number already claimed by another BGOS tenant', async () => {
+    const { POST: embeddedPost } = await import('@/app/api/whatsapp/embedded-signup/route');
+    const prevEnv = { ...process.env };
+    process.env.META_APP_ID = '2180370786060435';
+    process.env.META_APP_SECRET = 'meta_secret_lock_1';
+    mockGetAuthUser.mockResolvedValue({ id: 'u_tenant_b', tenantId: 'ten_b_hijack', role: 'owner' });
+
+    mockDb.communicationProvider.findMany.mockResolvedValueOnce([
+      {
+        tenantId: 'ten_a_owner',
+        status: 'active',
+        sendingEnabled: true,
+        configJson: JSON.stringify({
+          phoneNumberId: 'pn_locked_8210',
+          displayPhoneNumber: '+91 82108 83772',
+        }),
+      },
+    ]);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: any) => {
+      const target = String(url);
+      if (target.includes('/oauth/access_token')) {
+        return new Response(JSON.stringify({ access_token: 'EAA_LOCK_TOK' }), { status: 200 });
+      }
+      if (target.includes('/pn_locked_8210?')) {
+        return new Response(
+          JSON.stringify({
+            id: 'pn_locked_8210',
+            display_phone_number: '+91 82108 83772',
+            verified_name: 'Chandra',
+            status: 'CONNECTED',
+            code_verification_status: 'VERIFIED',
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    try {
+      const res = await embeddedPost(
+        new Request('https://bgos.site/api/whatsapp/embedded-signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: 'wa_lock_code',
+            wabaId: 'waba_locked_1',
+            phoneNumberId: 'pn_locked_8210',
+          }),
+        }) as any,
+      );
+      const json = await res.json();
+      expect(res.status).toBe(409);
+      expect(json.error).toContain('already connected to another BGOS workspace');
     } finally {
       fetchSpy.mockRestore();
       process.env = prevEnv;

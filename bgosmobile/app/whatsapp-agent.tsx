@@ -277,25 +277,6 @@ function WhatsAppAgentScreen() {
           </Pressable>
 
           <Pressable
-            accessibilityRole="button"
-            disabled={connecting}
-            onPress={() => void handleQuickConnect('oauth')}
-            style={{
-              alignItems: 'center',
-              justifyContent: 'center',
-              paddingVertical: 10,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: '#CBD5E1',
-              backgroundColor: '#F8FAFC',
-            }}
-          >
-            <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A' }}>
-              Number already in Meta? Link Existing WABA (1-Tap)
-            </Text>
-          </Pressable>
-
-          <Pressable
             onPress={() => router.push('/integrations')}
             style={{ alignSelf: 'center', paddingVertical: 4 }}
           >

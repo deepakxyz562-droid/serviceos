@@ -152,8 +152,7 @@ function WhatsAppConnectContent() {
     searchParams.get('sdk') !== '1' &&
     (searchParams.get('redirect') === '1' || isMobileClient);
   const preferredPhone = searchParams.get('phone') || '';
-  const redirectFlowVariant: 'oauth' | 'embedded' =
-    searchParams.get('flow') === 'oauth' ? 'oauth' : 'embedded';
+  const redirectFlowVariant = 'embedded' as const;
 
   const handoffTokenRef = useRef<string | null>(null);
   const authenticatedRef = useRef<boolean>(false);
@@ -168,7 +167,6 @@ function WhatsAppConnectContent() {
   const [disconnecting, setDisconnecting] = useState(false);
   const [slowSubmitNotice, setSlowSubmitNotice] = useState(false);
   const [allowReconnectOverride, setAllowReconnectOverride] = useState(false);
-  const [useOAuthExistingFlow, setUseOAuthExistingFlow] = useState(false);
   const [useSdkFallback, setUseSdkFallback] = useState(searchParams.get('sdk') === '1');
   const [selectingPhoneId, setSelectingPhoneId] = useState<string | null>(null);
   const [selectionState, setSelectionState] = useState<{
@@ -444,18 +442,28 @@ function WhatsAppConnectContent() {
 
       try {
         if (!authenticatedUser) {
-          const meRes = await fetch('/api/auth/me', {
-            headers: reqHeaders,
-            credentials: 'include',
-            cache: 'no-store',
-          });
-          const meJson = meRes.ok ? await meRes.json().catch(() => null) : null;
-          if (cancelled) return;
-          authenticatedUser = meJson?.user || null;
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const abortTimer = controller ? setTimeout(() => controller.abort(), 10000) : null;
+          try {
+            const meRes = await fetch('/api/auth/me', {
+              headers: reqHeaders,
+              credentials: 'include',
+              cache: 'no-store',
+              ...(controller ? { signal: controller.signal } : {}),
+            });
+            const meJson = meRes.ok ? await meRes.json().catch(() => null) : null;
+            if (cancelled) return;
+            authenticatedUser = meJson?.user || null;
+          } finally {
+            if (abortTimer) clearTimeout(abortTimer);
+          }
         }
 
         if (!authenticatedUser?.id || !authenticatedUser?.tenantId) {
-          if (!authenticatedRef.current && !handoffTokenRef.current) {
+          if (!authenticatedRef.current) {
+            handoffTokenRef.current = null;
+            setHandoffToken(null);
+            removeStoredKey(WA_HANDOFF_TOKEN_STORAGE_KEY);
             setAuthState('unauthenticated');
           }
           return;
@@ -497,14 +505,6 @@ function WhatsAppConnectContent() {
                 mode?: 'coexistence' | 'cloud_api';
                 redirectUri?: string;
               }>(WA_OAUTH_PENDING_STORAGE_KEY);
-
-              if (typeof window !== 'undefined') {
-                const cleanUrl = new URL(window.location.href);
-                cleanUrl.searchParams.delete('code');
-                cleanUrl.searchParams.delete('state');
-                cleanUrl.searchParams.delete('redirectUri');
-                window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search);
-              }
 
               if (pendingMeta?.state && oauthState && pendingMeta.state !== oauthState) {
                 throw new Error('Security check failed while returning from Meta. Please tap Connect again.');
@@ -570,7 +570,22 @@ function WhatsAppConnectContent() {
               setErrorMsg(err instanceof Error ? err.message : 'Failed to connect WhatsApp.');
             }
           } finally {
-            if (!cancelled) setSubmittingCode(false);
+            if (!cancelled) {
+              setSubmittingCode(false);
+            }
+            if (typeof window !== 'undefined') {
+              const cleanUrl = new URL(window.location.href);
+              if (
+                cleanUrl.searchParams.has('code') ||
+                cleanUrl.searchParams.has('state') ||
+                cleanUrl.searchParams.has('redirectUri')
+              ) {
+                cleanUrl.searchParams.delete('code');
+                cleanUrl.searchParams.delete('state');
+                cleanUrl.searchParams.delete('redirectUri');
+                window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search);
+              }
+            }
           }
           return;
         }
@@ -597,7 +612,10 @@ function WhatsAppConnectContent() {
           }
         }
       } catch {
-        if (!cancelled && !authenticatedRef.current && !handoffTokenRef.current) {
+        if (!cancelled && !authenticatedRef.current) {
+          handoffTokenRef.current = null;
+          setHandoffToken(null);
+          removeStoredKey(WA_HANDOFF_TOKEN_STORAGE_KEY);
           setAuthState('unauthenticated');
         }
       }
@@ -1058,37 +1076,27 @@ function WhatsAppConnectContent() {
                 <p>{errorMsg}</p>
                 {/(3441067|3441072|3441107|portfolio|business app)/i.test(errorMsg) ? (
                   <p className="text-[11px] text-red-800">
-                    That number is already linked elsewhere — disconnect it there first, pick Meta&apos;s free Virtual Number, or click Link Existing Meta WABA below.
+                    That number is already linked to another Meta portfolio — remove it from that old portfolio, select the portfolio that owns it inside Meta, or pick a new / Virtual Number.
                   </p>
                 ) : null}
               </div>
             ) : null}
 
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11.5px] text-slate-600 leading-relaxed">
-              {useOAuthExistingFlow || (preferRedirectFlow && !useSdkFallback && redirectFlowVariant === 'oauth') ? (
-                <>
-                  <strong className="text-slate-800">Link Existing Meta WABA:</strong> Select your approved WhatsApp Business account in Meta to connect right away.
-                </>
-              ) : (
-                <>
-                  <strong className="text-slate-800">Quick Setup:</strong> Choose a free Meta Virtual Number or any unlinked Business number inside Meta.
-                </>
-              )}
+              <strong className="text-slate-800">Quick Setup:</strong> Choose a free Meta Virtual Number or verify your dedicated WhatsApp Business number inside Meta. Each BGOS workspace locks strictly to one number.
             </div>
 
             <WhatsAppEmbeddedSignupButton
               label={
                 connectingInProgress
                   ? 'Waiting for Meta Confirmation…'
-                  : useOAuthExistingFlow
-                    ? 'Link Existing Meta WABA Number'
-                    : 'Continue with Facebook & WhatsApp'
+                  : 'Continue with Facebook & WhatsApp'
               }
               mode={mode}
               handoffTicket={effectiveTicket}
               authToken={handoffToken || undefined}
               preferRedirectFlow={preferRedirectFlow && !useSdkFallback}
-              redirectFlowVariant={useOAuthExistingFlow ? 'oauth' : redirectFlowVariant}
+              redirectFlowVariant={redirectFlowVariant}
               redirectUri={configMeta.oauthRedirectUri || undefined}
               autoStartRedirect={
                 searchParams.get('autoLaunch') === '1' &&
@@ -1115,17 +1123,8 @@ function WhatsAppConnectContent() {
               className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl"
             />
 
-            <div className="flex flex-col items-center gap-1.5 text-center">
-              <button
-                type="button"
-                onClick={() => setUseOAuthExistingFlow((v) => !v)}
-                className="text-[11.5px] font-semibold text-emerald-700 underline hover:text-emerald-800"
-              >
-                {useOAuthExistingFlow
-                  ? 'Switch to New / Virtual Number Onboarding'
-                  : 'Number already connected in Meta Business Suite? Link Existing WABA'}
-              </button>
-              {preferRedirectFlow && !useOAuthExistingFlow ? (
+            {preferRedirectFlow ? (
+              <div className="flex flex-col items-center gap-1.5 text-center">
                 <button
                   type="button"
                   onClick={() => setUseSdkFallback((v) => !v)}
@@ -1135,8 +1134,8 @@ function WhatsAppConnectContent() {
                     ? 'Switch back to direct Meta approval flow'
                     : 'Switch to Meta popup mode'}
                 </button>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
 
             <p className="text-[11px] text-slate-500 text-center leading-relaxed">
               No Developer tokens required. Start immediately with unlimited inbound AI chat replies &amp; 250 free-tier conversations; business verification in Meta is only needed later for 1,000+ daily broadcasts.

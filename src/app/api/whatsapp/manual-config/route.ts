@@ -5,6 +5,7 @@ import { normalizeWhatsAppAccessToken } from '@/lib/whatsapp-config';
 import { fetchMetaAccountActivationSnapshot } from '@/lib/whatsapp/activation';
 import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
 import { syncTenantWhatsAppIdentity } from '@/lib/whatsapp/identity-sync';
+import { assertWhatsAppNumberNotClaimed } from '@/lib/whatsapp/ownership-lock';
 
 /**
  * POST /api/whatsapp/manual-config
@@ -50,19 +51,36 @@ export async function POST(request: NextRequest) {
     const cleanedPhoneId = phoneNumberId.trim();
     const cleanedWabaId = wabaId.trim();
 
-    const [snapshot, webhookSub] = await Promise.all([
-      fetchMetaAccountActivationSnapshot({
-        wabaId: cleanedWabaId,
-        phoneNumberId: cleanedPhoneId,
-        accessToken: cleanedToken,
-      }).catch(() => null),
-      subscribeWabaToAppWebhooks({
-        wabaId: cleanedWabaId,
-        accessToken: cleanedToken,
-      }),
-    ]);
+    const initialLock = await assertWhatsAppNumberNotClaimed({
+      tenantId: user.tenantId,
+      phoneNumberId: cleanedPhoneId,
+      displayPhoneNumber: cleanedPhone,
+    });
+    if (!initialLock.ok) {
+      return NextResponse.json({ error: initialLock.error }, { status: initialLock.status });
+    }
+
+    const snapshot = await fetchMetaAccountActivationSnapshot({
+      wabaId: cleanedWabaId,
+      phoneNumberId: cleanedPhoneId,
+      accessToken: cleanedToken,
+    }).catch(() => null);
 
     const resolvedDisplayPhone = snapshot?.displayPhoneNumber || cleanedPhone;
+    const resolvedPhoneId = snapshot?.phoneNumberId || cleanedPhoneId;
+    const resolvedLock = await assertWhatsAppNumberNotClaimed({
+      tenantId: user.tenantId,
+      phoneNumberId: resolvedPhoneId,
+      displayPhoneNumber: resolvedDisplayPhone,
+    });
+    if (!resolvedLock.ok) {
+      return NextResponse.json({ error: resolvedLock.error }, { status: resolvedLock.status });
+    }
+
+    const webhookSub = await subscribeWabaToAppWebhooks({
+      wabaId: cleanedWabaId,
+      accessToken: cleanedToken,
+    });
     const configJson = JSON.stringify({
       accessToken: cleanedToken,
       phoneNumberId: snapshot?.phoneNumberId || cleanedPhoneId,

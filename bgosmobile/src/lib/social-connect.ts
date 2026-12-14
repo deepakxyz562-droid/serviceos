@@ -79,7 +79,7 @@ export async function connectSocialPlatform(
       }
       targetUrl =
         `${WEB_URL}/whatsapp-connect?product=bgos&client=mobile` +
-        `&flow=${options?.whatsappFlow === 'oauth' ? 'oauth' : 'embedded'}&redirect=1&autoLaunch=1` +
+        `&flow=embedded&redirect=1&autoLaunch=1` +
         `&returnUrl=${encodeURIComponent(returnUrl)}` +
         `&next=${encodeURIComponent(options?.next || '/whatsapp-agent')}` +
         `&ticket=${encodeURIComponent(ticket)}`;

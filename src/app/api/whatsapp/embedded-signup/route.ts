@@ -13,6 +13,10 @@ import {
 } from '@/lib/whatsapp/activation';
 import { encryptToken, decryptToken } from '@/lib/social/crypto';
 import { subscribeWabaToAppWebhooks } from '@/lib/whatsapp/webhook-routing';
+import {
+  assertWhatsAppNumberNotClaimed,
+  getClaimedWhatsAppPhoneIds,
+} from '@/lib/whatsapp/ownership-lock';
 
 /**
  * WhatsApp Embedded Signup — Code Exchange + WABA Registration + Coexistence
@@ -174,6 +178,19 @@ async function finalizeActivatedWhatsAppConnection(params: {
     state,
     sourceOverride,
   } = params;
+
+  const lockCheck = await assertWhatsAppNumberNotClaimed({
+    tenantId,
+    phoneNumberId: snapshot.phoneNumberId || phoneNumberId,
+    displayPhoneNumber: snapshot.displayPhoneNumber,
+  });
+  if (!lockCheck.ok) {
+    return {
+      success: false as const,
+      status: lockCheck.status,
+      error: lockCheck.error,
+    };
+  }
 
   let webhookSubscribed = false;
   let webhookError: string | null = null;
@@ -474,6 +491,9 @@ export async function POST(request: NextRequest) {
         state: state || undefined,
         sourceOverride: 'meta_oauth_selected',
       });
+      if (!result.success) {
+        return NextResponse.json({ error: result.error }, { status: result.status });
+      }
       return NextResponse.json(result);
     }
 
@@ -530,6 +550,17 @@ export async function POST(request: NextRequest) {
             liveSnap.displayPhoneNumber &&
             liveSnap.phoneNumberId
           ) {
+            const finishLockCheck = await assertWhatsAppNumberNotClaimed({
+              tenantId: authUser.tenantId,
+              phoneNumberId: liveSnap.phoneNumberId,
+              displayPhoneNumber: liveSnap.displayPhoneNumber,
+            });
+            if (!finishLockCheck.ok) {
+              return NextResponse.json(
+                { error: finishLockCheck.error },
+                { status: finishLockCheck.status },
+              );
+            }
             const subRes = await subscribeWabaToAppWebhooks({
               wabaId: liveSnap.wabaId || checkpointWabaId,
               accessToken: platformAccessToken,
@@ -774,9 +805,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (!sessionWabaId && !sessionPhoneNumberId && candidateWabaIds.length > 1) {
+    const effectiveWabaIds =
+      candidateWabaIds.length > 0 ? candidateWabaIds : wabaId ? [wabaId] : [];
+    if (!sessionPhoneNumberId && effectiveWabaIds.length >= 1) {
       const candidates = await fetchMetaWabaPhoneCandidates({
-        wabaIds: candidateWabaIds,
+        wabaIds: effectiveWabaIds,
         accessToken: longLivedToken,
         apiBase: META_GRAPH_API,
         mode: isCoexistence ? 'coexistence' : 'cloud_api',
@@ -786,37 +819,34 @@ export async function POST(request: NextRequest) {
         const realCandidates = candidates.filter((c) => !c.isTestNumber);
         const pool = realCandidates.length > 0 ? realCandidates : candidates;
 
+        const claimedIds = await getClaimedWhatsAppPhoneIds({
+          candidatePhoneIds: pool.map((c) => c.phoneNumberId),
+          excludeTenantId: authUser.tenantId,
+        });
+        const availablePool = pool.filter((c) => !claimedIds.has(c.phoneNumberId));
+
+        if (availablePool.length === 0) {
+          const sample = pool[0];
+          const label = sample?.displayPhoneNumber || sample?.phoneNumberId || 'This WhatsApp number';
+          return NextResponse.json(
+            {
+              error: `WhatsApp number ${label} is already connected to another BGOS workspace. Disconnect it from that workspace first.`,
+            },
+            { status: 409 },
+          );
+        }
+
         let chosenCandidate: MetaWabaPhoneCandidate | null =
-          pool.length === 1 ? pool[0] : null;
+          availablePool.length === 1 && pool.length === 1 ? availablePool[0] : null;
 
-        if (!chosenCandidate && pool.length > 1) {
-          const tenantRow = await db.tenant
-            .findUnique({
-              where: { id: authUser.tenantId },
-              select: { whatsappPhone: true, phone: true, settingsJson: true },
-            })
-            .catch(() => null);
-          let settingsWaPhone = '';
-          if (tenantRow?.settingsJson) {
-            try {
-              const sObj = JSON.parse(tenantRow.settingsJson) as Record<string, any>;
-              settingsWaPhone = String(sObj?.whatsappNumber || '');
-            } catch {}
-          }
-          const tenantTargets = [
-            extractLast10Digits(preferredPhone),
-            extractLast10Digits(tenantRow?.whatsappPhone),
-            extractLast10Digits(settingsWaPhone),
-            extractLast10Digits(tenantRow?.phone),
-          ].filter((d) => d.length >= 8);
-
-          for (const targetDigits of tenantTargets) {
-            const matches = pool.filter(
-              (c) => extractLast10Digits(c.displayPhoneNumber) === targetDigits,
+        if (!chosenCandidate && availablePool.length >= 1) {
+          const explicitDigits = extractLast10Digits(preferredPhone);
+          if (explicitDigits.length >= 8) {
+            const matches = availablePool.filter(
+              (c) => extractLast10Digits(c.displayPhoneNumber) === explicitDigits,
             );
             if (matches.length === 1) {
               chosenCandidate = matches[0];
-              break;
             }
           }
         }
@@ -844,10 +874,13 @@ export async function POST(request: NextRequest) {
             isCoexistence,
             state: state || undefined,
           });
+          if (!result.success) {
+            return NextResponse.json({ error: result.error }, { status: result.status });
+          }
           return NextResponse.json(result);
         }
 
-        const selectionCandidates = pool.slice(0, 12);
+        const selectionCandidates = availablePool.slice(0, 12);
         const sealedToken = sealWaSelectionToken({
           tenantId: authUser.tenantId,
           accessToken: longLivedToken,
@@ -890,6 +923,9 @@ export async function POST(request: NextRequest) {
       isCoexistence,
       state: state || undefined,
     });
+    if (!result.success) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
 
     return NextResponse.json(result);
   } catch (error) {

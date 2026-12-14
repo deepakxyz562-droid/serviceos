@@ -148,7 +148,8 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
       const connectBtn = await waitFor(() =>
         screen.getByRole('button', { name: /continue with facebook & whatsapp/i }),
       );
-      expect(screen.getByText(/Just 1 popup step:/i)).toBeTruthy();
+      expect(screen.getByText(/Quick Setup:/i)).toBeTruthy();
+      expect(screen.queryByText(/Link Existing Meta WABA/i)).toBeNull();
 
       expect(calls[0]).toEqual({
         url: '/api/bgos/mobile-auth/handoff',
@@ -350,5 +351,25 @@ describe('/whatsapp-connect page auth gate & Meta onboarding guidance', () => {
         value: origLocation,
       });
     }
+  });
+
+  it('clears stale handoff token and shows Sign In Required instead of spinning forever on Verifying your session', async () => {
+    sessionStorage.setItem('bgos_wa_handoff_token', 'stale_expired_jwt_123');
+    mockQueryString = 'code=wa_oauth_return_1&state=st_1';
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/auth/me')) {
+        return new Response(JSON.stringify({ user: null, authenticated: false }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    });
+
+    render(<WhatsAppConnectPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Sign In Required to Connect WhatsApp')).toBeTruthy();
+    });
+    expect(sessionStorage.getItem('bgos_wa_handoff_token')).toBeNull();
   });
 });

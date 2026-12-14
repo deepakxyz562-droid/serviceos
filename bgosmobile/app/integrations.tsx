@@ -995,12 +995,7 @@ function IntegrationsScreen() {
                           <Text style={styles.disconnectBtnText}>Disconnect</Text>
                         </Pressable>
                       </View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 2 }}>
-                        <Pressable onPress={() => void handleEmbeddedWhatsAppConnect(true, 'oauth')}>
-                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
-                            Link Existing Meta WABA
-                          </Text>
-                        </Pressable>
+                      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 2 }}>
                         <Pressable onPress={() => openWhatsAppSetup(true)}>
                           <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
                             Manual API Tokens
@@ -1053,12 +1048,7 @@ function IntegrationsScreen() {
                         </Text>
                       </Pressable>
                       {isWa ? (
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4, paddingTop: 2 }}>
-                          <Pressable onPress={() => void handleEmbeddedWhatsAppConnect(true, 'oauth')}>
-                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
-                              Link Existing Meta WABA
-                            </Text>
-                          </Pressable>
+                        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 4, paddingTop: 2 }}>
                           <Pressable onPress={() => openWhatsAppSetup(true)}>
                             <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
                               Manual API Tokens

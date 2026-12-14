@@ -516,7 +516,7 @@ export function WhatsAppAgentPanel({
               <p className="font-semibold">{connectError}</p>
               {/(3441067|3441072|portfolio|business app)/i.test(connectError) ? (
                 <p className="text-[10px] text-amber-800 dark:text-amber-300 leading-relaxed">
-                  That number is still linked in another portfolio — disconnect it there first, pick Meta&apos;s free Virtual Number, or Link Existing WABA below.
+                  That number is already linked to another Meta portfolio — remove it there first, pick Meta&apos;s free Virtual Number, or use Manual Cloud API below.
                 </p>
               ) : null}
             </div>
@@ -533,20 +533,7 @@ export function WhatsAppAgentPanel({
             className="w-full h-10 bg-[#009F50] hover:bg-[#008A45] text-white text-xs font-bold rounded-lg shadow-xs"
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-            <WhatsAppEmbeddedSignupButton
-              label="Link Existing Meta WABA"
-              mode="cloud_api"
-              preferRedirectFlow={true}
-              redirectFlowVariant="oauth"
-              oauthNextPath="/app?product=bgos&view=settings&tab=integrations"
-              onSuccess={() => {
-                setConnectError(null);
-                void loadSummary(true, true);
-              }}
-              onError={(msg) => setConnectError(msg)}
-              className="h-auto p-0 bg-transparent hover:bg-transparent text-slate-600 dark:text-slate-300 hover:text-[#1D2452] font-semibold underline shadow-none"
-            />
+          <div className="flex items-center justify-end pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px]">
             <button
               type="button"
               onClick={() => setManualModalOpen(true)}
