@@ -2,7 +2,9 @@ import type React from 'react';
 import type { MaterialIcons } from '@expo/vector-icons';
 import type { FaqPair } from '../../../../src/features/forms/types/agent-types';
 
-export type AgentStudioTab = 'overview' | 'knowledge' | 'channels' | 'test';
+export type AgentStudioTab = 'build' | 'train' | 'publish';
+export type AgentTrainSection = 'persona' | 'knowledge' | 'actions' | 'tools';
+export type AgentPublishSection = 'chatbot' | 'standalone';
 
 export const VOICE_TONES = [
   { key: 'friendly', label: 'Friendly', emoji: '😊', desc: 'Warm, helpful & conversational', quote: '“Hello! I would love to help you find the perfect time today!”' },
@@ -128,7 +130,8 @@ export const INDUSTRY_TEMPLATES: IndustryTemplate[] = [
 ];
 
 export interface ChannelStatusData {
-  whatsapp?: { connected: boolean; phoneNumber?: string; providerName?: string; reason?: string };
-  phone?: { addonActive: boolean; phoneNumber?: string; status?: string };
+  whatsapp?: { connected: boolean; phoneNumber?: string | null; providerName?: string | null; reason?: string | null };
+  phone?: { addonActive: boolean; phoneNumber?: string | null; status?: string | null; remainingMinutes?: number };
   sms?: { connected: boolean };
+  instagram?: { connected: boolean; accountHandle?: string | null; accountName?: string | null };
 }

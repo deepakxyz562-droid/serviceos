@@ -418,7 +418,7 @@ function WhatsAppCampaignsScreen() {
         body: {
           audience,
           message: whatsappMessage.trim(),
-          title: campaignTitle.trim() || 'WhatsApp Repeat Campaign',
+          title: campaignTitle.trim() || 'WhatsApp Broadcast',
           posterUrl,
           brochureUrl: brochureUrl.trim() || null,
           templateName: mode === 'whatsapp_api' && selectedTemplateName ? selectedTemplateName : undefined,
@@ -507,7 +507,7 @@ function WhatsAppCampaignsScreen() {
 
   if (workspaceRes.loading && !workspaceRes.data) {
     return (
-      <Screen title="WhatsApp Repeat Campaigns" subtitle="Business Plan Exclusive" showBack>
+      <Screen title="WhatsApp Broadcasts" subtitle="Business Plan Exclusive" showBack>
         <Loading />
       </Screen>
     );
@@ -516,7 +516,7 @@ function WhatsAppCampaignsScreen() {
   if (!canUseRepeatCampaigns) {
     return (
       <Screen
-        title="WhatsApp Repeat Campaigns"
+        title="WhatsApp Broadcasts"
         subtitle="Available exclusively on the Business plan."
         showBack
         onRefresh={() => void workspaceRes.refresh()}
@@ -537,11 +537,11 @@ function WhatsAppCampaignsScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Badge accent label="Business Plan Feature" />
-              <Text style={[ui.heading, { marginTop: 4 }]}>Upgrade to Unlock Repeat Campaigns</Text>
+              <Text style={[ui.heading, { marginTop: 4 }]}>Upgrade to Unlock WhatsApp Broadcasts</Text>
             </View>
           </View>
           <Text style={[ui.caption, { lineHeight: 19 }]}>
-            WhatsApp Repeat Campaigns, Hinglish festival offers, and 60-day customer comeback blasts are included exclusively on the Business plan (not included on Trial, Starter, or Growth).
+            WhatsApp Broadcasts, Hinglish festival offers, and 60-day customer comeback blasts are included exclusively on the Business plan (not included on Trial, Starter, or Growth).
           </Text>
           <Action
             label="View Business Plan"
@@ -555,8 +555,8 @@ function WhatsAppCampaignsScreen() {
 
   return (
     <Screen
-      title="WhatsApp Repeat Campaigns"
-      subtitle="Occasion offers, Hinglish drafts & customer comeback blasts."
+      title="WhatsApp Broadcasts"
+      subtitle="Festival offers, brochures & customer win-back blasts."
       showBack
       onRefresh={() => {
         void occasionsRes.refresh();

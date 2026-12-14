@@ -133,7 +133,7 @@ const BGOS_DEFAULT_PLANS = [
     badge: 'Multi-location & growth teams',
     features: [
       'Everything in Growth',
-      'WhatsApp Repeat Campaigns & 60d comeback blasts',
+      'WhatsApp Broadcasts & 60d comeback blasts',
       '5×5 Live Geo-Grid rank tracker',
       '2,000 AI Studio images/month',
       'Team management (up to 25 seats)',

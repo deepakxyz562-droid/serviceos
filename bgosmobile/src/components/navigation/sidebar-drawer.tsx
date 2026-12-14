@@ -285,22 +285,22 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
                 AI & AUTOMATION
               </Text>
               <DrawerItem
-                icon="bolt"
-                title="WhatsApp AI Launch Hub"
-                subtitle="Auto-reply, follow-ups & reminders"
-                onPress={() => navigate('/automations')}
+                icon="smart-toy"
+                title="AI Chatbot"
+                subtitle="Build, train & publish Website & WhatsApp AI"
+                onPress={() => navigate('/agents')}
+              />
+              <DrawerItem
+                icon="chat-bubble-outline"
+                title="WhatsApp Agent"
+                subtitle="Connect business number, link & AI replies"
+                onPress={() => navigate('/whatsapp-agent')}
               />
               <DrawerItem
                 icon="campaign"
-                title="WhatsApp Repeat Campaigns"
-                subtitle="Occasion blasts, brochures & win-back"
+                title="WhatsApp Broadcasts"
+                subtitle="Festival offers, brochures & win-back"
                 onPress={() => navigate('/whatsapp-campaigns')}
-              />
-              <DrawerItem
-                icon="smart-toy"
-                title="Train AI Chatbot"
-                subtitle="Auto-trained page bot & Q&A"
-                onPress={() => navigate('/agents')}
               />
               <DrawerItem
                 icon="link"

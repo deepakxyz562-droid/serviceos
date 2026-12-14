@@ -1698,7 +1698,7 @@ export default function BusinessPageSettingsScreen() {
                   </View>
                 </View>
                 <Action
-                  label="Train AI Chatbot & Unanswered Qs"
+                  label="AI Chatbot & Unanswered Qs"
                   icon="smart-toy"
                   secondary
                   onPress={() => router.push('/agents')}

@@ -46,15 +46,28 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
     sessionId: paramSessionId,
     phone: paramPhone,
     customerName: paramCustomerName,
+    channel: paramChannel,
   } = useLocalSearchParams<{
     conversationId?: string;
     sessionId?: string;
     phone?: string;
     customerName?: string;
+    channel?: string;
   }>();
-  const [channelFilter, setChannelFilter] = useState('all');
+  const [channelFilter, setChannelFilter] = useState(
+    paramChannel ? paramChannel.toLowerCase() : 'all',
+  );
   const [search, setSearch] = useState('');
   const handledDeepLinkRef = useRef<string>('');
+  const handledChannelRef = useRef<string>('');
+
+  useEffect(() => {
+    if (paramChannel && handledChannelRef.current !== paramChannel) {
+      handledChannelRef.current = paramChannel;
+      setActiveTab('inbox');
+      setChannelFilter(paramChannel.toLowerCase());
+    }
+  }, [paramChannel]);
 
   useEffect(() => {
     const cleanPhoneDigits = (paramPhone || '').replace(/\D/g, '');

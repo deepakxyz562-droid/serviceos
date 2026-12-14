@@ -2724,7 +2724,7 @@ export default function MarketingScreen() {
           {Boolean(workspace.data?.features?.whatsappRepeatCampaigns) ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Open WhatsApp Repeat Campaigns"
+              accessibilityLabel="Open WhatsApp Broadcasts"
               onPress={() => router.push('/whatsapp-campaigns' as any)}
               style={{
                 flexDirection: 'row',
@@ -2754,10 +2754,10 @@ export default function MarketingScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 13, fontWeight: '800', color: '#065F46' }}>
-                    WhatsApp Repeat Campaigns
+                    WhatsApp Broadcasts
                   </Text>
                   <Text style={{ fontSize: 11, color: '#047857' }}>
-                    Occasion offers, Hinglish drafts &amp; 60d+ comeback blasts
+                    Festival offers, brochures &amp; 60d+ comeback blasts
                   </Text>
                 </View>
               </View>

@@ -261,15 +261,21 @@ export default function ToolsScreen() {
           onPress={() => router.push('/products-management')}
         />
         <MenuRow
-          title="AI Chatbot & Agents"
-          detail="Train website & WhatsApp assistants from your docs/URLs"
+          title="AI Chatbot"
+          detail="Build, train & publish Website & WhatsApp AI"
           icon="smart-toy"
           onPress={() => router.push('/agents')}
         />
+        <MenuRow
+          title="WhatsApp Agent"
+          detail="Connect business number, live status & share link"
+          icon="chat"
+          onPress={() => router.push('/whatsapp-agent')}
+        />
         {Boolean(data?.features?.whatsappRepeatCampaigns) ? (
           <MenuRow
-            title="WhatsApp Repeat Campaigns"
-            detail="Occasion offers, Hinglish drafts & customer comeback blasts"
+            title="WhatsApp Broadcasts"
+            detail="Festival offers, brochures & customer comeback blasts"
             icon="campaign"
             onPress={() => router.push('/whatsapp-campaigns' as any)}
           />

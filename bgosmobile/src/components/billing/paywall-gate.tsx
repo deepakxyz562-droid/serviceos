@@ -122,7 +122,7 @@ const PLANS = [
     highlight: false,
     features: [
       'Everything in Growth',
-      'WhatsApp Repeat Campaigns & 60d comeback blasts',
+      'WhatsApp Broadcasts & 60d comeback blasts',
       '5×5 Live Geo-Grid rank tracker',
       'Multi-team staff permissions & routing',
       'Executive 4-tier growth analytics & 100,000 contacts',

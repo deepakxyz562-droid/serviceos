@@ -801,7 +801,7 @@ export function FormAgentStudio({
           </div>
 
           {/* Right: Avatar & Style Designer Panel */}
-          <aside className="w-full lg:w-[390px] lg:h-full min-h-0 overflow-hidden border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 bg-slate-900 flex flex-col shrink-0">
+          <aside className="w-full lg:w-[390px] lg:h-full min-h-0 overflow-hidden border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col shrink-0">
             <AgentBuildTab
               agent={agent}
               onChange={setAgent}
@@ -914,13 +914,13 @@ export function FormAgentStudio({
          ═══════════════════════════════════════════════════════════════════════ */}
       {(studioTab === 'channels' || studioTab === 'build') && (
         <div className="flex-1 min-h-0 h-full flex flex-row overflow-hidden">
-          {/* ── LEFT DRAWER: 16 CHANNELS (Matching Screenshot) ── */}
-          <aside className="w-64 h-full min-h-0 overflow-hidden border-r border-slate-800 bg-slate-900 text-slate-100 flex flex-col shrink-0">
-            <div className="p-3 border-b border-slate-800 flex items-center justify-between px-4 shrink-0">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          {/* ── LEFT DRAWER: 16 CHANNELS (Light Theme) ── */}
+          <aside className="w-64 h-full min-h-0 overflow-hidden border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 flex flex-col shrink-0">
+            <div className="p-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between px-4 shrink-0 bg-slate-50/70 dark:bg-slate-900">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 CHANNELS &amp; INTEGRATIONS
               </span>
-              <Badge variant="outline" className="text-[9px] text-slate-400 border-slate-700">
+              <Badge variant="outline" className="text-[9px] bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700">
                 {visibleChannels.length} channels
               </Badge>
             </div>
@@ -950,14 +950,14 @@ export function FormAgentStudio({
                     className={cn(
                       'w-full flex items-start gap-3 p-3 rounded-xl transition-all text-left group',
                       isSelected
-                        ? 'bg-slate-800 text-white border-l-4 border-blue-500 shadow-sm'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                        ? 'bg-[#EAF7F0] dark:bg-slate-800 text-[#0A3622] dark:text-white border-l-4 border-[#009F50] dark:border-emerald-500 shadow-2xs'
+                        : 'text-slate-700 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/50'
                     )}
                   >
                     <IconComponent
                       className={cn(
                         'size-4 mt-0.5 shrink-0 transition-colors',
-                        isSelected ? 'text-blue-400' : 'text-slate-400 group-hover:text-slate-200'
+                        isSelected ? 'text-[#009F50] dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200'
                       )}
                     />
                     <div className="space-y-0.5 flex-1 min-w-0">
@@ -970,15 +970,15 @@ export function FormAgentStudio({
                             className={cn(
                               'text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0',
                               badge === 'ACTIVE'
-                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                : 'bg-slate-700/60 text-slate-300 border border-slate-600/60',
+                                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30'
+                                : 'bg-slate-100 dark:bg-slate-700/60 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600/60',
                             )}
                           >
                             {badge}
                           </span>
                         )}
                       </div>
-                      <p className="text-[10px] text-slate-400 leading-snug line-clamp-1">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug line-clamp-1">
                         {c.subtitle}
                       </p>
                     </div>
@@ -1217,10 +1217,10 @@ export function FormAgentStudio({
                 selectedChannel === 'whatsapp' && rightDrawerMode === 'channel_settings'
                   ? 'w-[420px] bg-[#F5F7FC] dark:bg-slate-950'
                   : selectedChannel === 'voice'
-                  ? 'w-[410px] bg-slate-900'
+                  ? 'w-[410px] bg-white dark:bg-slate-900'
                   : selectedChannel === 'phone' || selectedChannel === 'sms'
-                  ? 'w-[370px] bg-slate-900'
-                  : 'w-80 bg-slate-900',
+                  ? 'w-[370px] bg-white dark:bg-slate-900'
+                  : 'w-80 bg-white dark:bg-slate-900',
               )}
             >
               <AgentBuildTab

@@ -17,7 +17,7 @@ import {
   View,
   KeyboardAvoidingView,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as DocumentPicker from 'expo-document-picker';
@@ -53,17 +53,63 @@ import {
   FAQ_SUGGESTIONS,
   INDUSTRY_TEMPLATES,
   type AgentStudioTab as Tab,
+  type AgentTrainSection,
+  type AgentPublishSection,
   type IndustryTemplate,
   type ChannelStatusData,
 } from '../src/components/agents/agent-templates';
+import {
+  AgentBuilderBar,
+  AgentBuildPreview,
+  AgentDarkMenuRow,
+  AgentQuickSheetModal,
+  AgentSubViewHeader,
+} from '../src/components/agents/agent-builder-chrome';
 
 function AgentsScreen() {
   const router = useRouter();
+  const { tab: paramTab, section: paramSection } = useLocalSearchParams<{
+    tab?: string;
+    section?: string;
+  }>();
   const insets = useSafeAreaInsets();
   const resource = useResource<{ agents: FormAgentData[] }>('/api/forms/agents');
   const workspace = useResource<BgosWorkspace>('/api/bgos/workspace');
 
-  const [tab, setTab] = useState<Tab>('overview');
+  const resolveInitialTab = (raw?: string): Tab => {
+    const clean = (raw || '').toLowerCase();
+    if (clean === 'train' || clean === 'knowledge') return 'train';
+    if (clean === 'publish' || clean === 'channels') return 'publish';
+    return 'build';
+  };
+  const resolveTrainSection = (raw?: string): AgentTrainSection | null => {
+    const clean = (raw || '').toLowerCase();
+    if (clean === 'persona' || clean === 'knowledge' || clean === 'actions' || clean === 'tools') {
+      return clean;
+    }
+    return null;
+  };
+  const [tab, setTab] = useState<Tab>(() => resolveInitialTab(paramTab));
+  const [trainSection, setTrainSection] = useState<AgentTrainSection | null>(() =>
+    resolveTrainSection(paramSection),
+  );
+  const [publishSection, setPublishSection] = useState<AgentPublishSection | null>(null);
+  const [buildMode, setBuildMode] = useState<'edit' | 'test'>(() =>
+    (paramTab || '').toLowerCase() === 'test' ? 'test' : 'edit',
+  );
+  const [quickSheetOpen, setQuickSheetOpen] = useState(false);
+  const [previewChannel, setPreviewChannel] = useState<'whatsapp' | 'web'>('whatsapp');
+  useEffect(() => {
+    if (paramTab) {
+      setTab(resolveInitialTab(paramTab));
+      if (paramTab.toLowerCase() === 'test') {
+        setBuildMode('test');
+      }
+    }
+    if (paramSection) {
+      setTrainSection(resolveTrainSection(paramSection));
+    }
+  }, [paramTab, paramSection]);
   const [selectedId, setSelectedId] = useState('');
   const [draft, setDraft] = useState<FormAgentData | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -180,6 +226,8 @@ function AgentsScreen() {
   const changeTab = useCallback((nextTab: Tab) => {
     triggerHaptic();
     setTab(nextTab);
+    if (nextTab !== 'train') setTrainSection(null);
+    if (nextTab !== 'publish') setPublishSection(null);
     mainScrollRef.current?.scrollTo?.({ y: 0, animated: false });
   }, []);
 
@@ -456,7 +504,7 @@ function AgentsScreen() {
   }, []);
 
   useEffect(() => {
-    if (tab === 'knowledge' || tab === 'test') {
+    if (tab === 'train' || tab === 'build') {
       void loadKnowledgeDocs();
     }
   }, [tab, loadKnowledgeDocs]);
@@ -754,13 +802,15 @@ function AgentsScreen() {
         title: 'Assistant Identity',
         detail: 'Name and professional job title configured',
         done: Boolean(draft.name && draft.roleTitle),
-        tab: 'overview' as const,
+        tab: 'train' as const,
+        section: 'persona' as const,
       },
       {
         title: 'Welcome Message',
         detail: 'Custom greeting for new visitors',
         done: Boolean(draft.welcomeGreeting && draft.welcomeGreeting.length > 15),
-        tab: 'overview' as const,
+        tab: 'build' as const,
+        section: null,
       },
       {
         title: 'Trained Knowledge Base',
@@ -769,19 +819,22 @@ function AgentsScreen() {
             ? `${knowledgeDocs.length} source${knowledgeDocs.length === 1 ? '' : 's'} & ${faqs.length} FAQs active`
             : `${faqs.length} FAQs active (3 recommended)`,
         done: totalKnowledge >= 3 || knowledgeDocs.length >= 1,
-        tab: 'knowledge' as const,
+        tab: 'train' as const,
+        section: 'knowledge' as const,
       },
       {
         title: 'Avatar Portrait',
         detail: 'Representative brand persona photo',
         done: Boolean(draft.avatarUrl),
-        tab: 'overview' as const,
+        tab: 'train' as const,
+        section: 'persona' as const,
       },
       {
         title: 'WhatsApp Channel',
         detail: channelStatus?.whatsapp?.connected ? 'Connected to business number' : 'Connect Meta Cloud API',
         done: Boolean(channelStatus?.whatsapp?.connected),
-        tab: 'channels' as const,
+        tab: 'publish' as const,
+        section: null,
       },
     ];
   }, [draft, faqs, knowledgeDocs, channelStatus]);
@@ -1099,10 +1152,10 @@ function AgentsScreen() {
   // ─── Render: Main Assistant Studio ───────────────────────────────────────
   return (
     <Screen
-      title="Business Assistant"
-      subtitle="AI Chat, Booking & Customer Intake"
+      title="AI Chatbot"
+      subtitle="Build, Train & Publish across Website & WhatsApp"
       showBack
-      scrollable={tab !== 'test'}
+      scrollable={true}
       scrollViewRef={mainScrollRef as any}
       onRefresh={() => {
         if (dirty) reload();
@@ -1251,7 +1304,10 @@ function AgentsScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Setup readiness"
-          onPress={() => changeTab('overview')}
+          onPress={() => {
+            changeTab('train');
+            setTrainSection('tools');
+          }}
           style={{
             flexDirection: 'row',
             alignItems: 'center',
@@ -1279,6 +1335,24 @@ function AgentsScreen() {
             {readinessScore}%
           </Text>
         </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Chatbot quick actions"
+          onPress={() => setQuickSheetOpen(true)}
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 9,
+            borderWidth: 1,
+            borderColor: '#E2E8F0',
+            backgroundColor: '#F8FAFC',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <MaterialIcons name="more-vert" size={18} color="#475569" />
+        </Pressable>
       </View>
 
       {/* Multi-Agent Switcher (if tenant has >1 assistant) */}
@@ -1303,95 +1377,113 @@ function AgentsScreen() {
         </ScrollView>
       )}
 
-      {/* ── 2. Segmented Navigation Tabs (Scrollable Pill Bar — Zero Overlap Guarantee) ── */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          gap: 8,
-          paddingVertical: 2,
-          paddingHorizontal: 2,
+      {/* ── 2. Jotform-Style 3-Tab Builder Bar (`BUILD | TRAIN | PUBLISH`) ── */}
+      <AgentBuilderBar
+        activeTab={tab}
+        onSelectTab={changeTab}
+        isTestActive={tab === 'build' && buildMode === 'test'}
+        onToggleTestEye={() => {
+          triggerHaptic();
+          setTab('build');
+          setBuildMode((prev) => (tab === 'build' && prev === 'test' ? 'edit' : 'test'));
         }}
-        style={{ flexGrow: 0 }}
-      >
-        {(
-          [
-            ['overview', 'Profile', 'person-outline', null],
-            ['knowledge', 'Knowledge', 'auto-stories', faqs.length],
-            ['channels', 'Widget & Code', 'code', null],
-            ['test', 'Live Test', 'chat', null],
-          ] as const
-        ).map(([tabKey, label, iconName, badgeCount]) => {
-          const isSelected = tab === tabKey;
-          return (
-            <Pressable
-              key={tabKey}
-              accessibilityRole="button"
-              onPress={() => changeTab(tabKey)}
-              style={({ pressed }) => ({
-                paddingVertical: 9,
-                paddingHorizontal: 15,
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexDirection: 'row',
-                gap: 6,
-                backgroundColor: isSelected ? '#FFFFFF' : '#F1F5F9',
-                borderRadius: 12,
-                borderWidth: 1.5,
-                borderColor: isSelected ? colors.brand : '#E2E8F0',
-                shadowColor: '#000',
-                shadowOffset: { width: 0, height: isSelected ? 2 : 0 },
-                shadowOpacity: isSelected ? 0.08 : 0,
-                shadowRadius: isSelected ? 4 : 0,
-                elevation: isSelected ? 2 : 0,
-                opacity: pressed ? 0.85 : 1,
-              })}
-            >
-              <MaterialIcons
-                name={iconName}
-                size={16}
-                color={isSelected ? colors.brand : colors.muted}
-              />
-              <Text
-                style={{
-                  fontSize: 12.5,
-                  fontWeight: isSelected ? '800' : '600',
-                  color: isSelected ? colors.ink : colors.muted,
-                }}
-                numberOfLines={1}
-              >
-                {label}
-              </Text>
-              {badgeCount !== null && badgeCount > 0 ? (
-                <View
-                  style={{
-                    backgroundColor: isSelected ? colors.brandSoft : '#E2E8F0',
-                    paddingHorizontal: 6,
-                    paddingVertical: 2,
-                    borderRadius: 999,
-                    borderWidth: 1,
-                    borderColor: isSelected ? '#A7F3D0' : '#CBD5E1',
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 10,
-                      fontWeight: '800',
-                      color: isSelected ? '#047857' : '#475569',
-                    }}
-                  >
-                    {badgeCount}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      />
 
-      {/* ── 3. Tab: Overview (Profile & Persona) ── */}
-      {tab === 'overview' && (
+      {/* ── 3. Tab: BUILD (Live WhatsApp / Web Preview + Edit/Test Switch) ── */}
+      {tab === 'build' && (
+        <AgentBuildPreview
+          agentName={draft.name}
+          roleTitle={draft.roleTitle}
+          avatarUrl={draft.avatarUrl}
+          welcomeGreeting={draft.welcomeGreeting}
+          previewChannel={previewChannel}
+          onChangeChannel={setPreviewChannel}
+          buildMode={buildMode}
+          onChangeBuildMode={setBuildMode}
+          messages={messages}
+          testing={testing}
+          testInput={testInput}
+          onChangeTestInput={setTestInput}
+          testChips={testChips}
+          onSendTest={(override) => void testChat(override)}
+          onClearTest={() => {
+            triggerHaptic();
+            setMessages([]);
+          }}
+          onOpenAvatarModal={() => setAvatarModalOpen(true)}
+          onEditName={(name) => edit({ name })}
+          onEditRole={(roleTitle) => edit({ roleTitle })}
+          onEditGreeting={(welcomeGreeting) => edit({ welcomeGreeting })}
+          onOpenTrainPersona={() => {
+            changeTab('train');
+            setTrainSection('persona');
+          }}
+          chatScrollRef={chatScrollRef}
+        />
+      )}
+
+      {/* ── 4. Tab: TRAIN (Clean 7-Row Dark Menu + Drilldown Views) ── */}
+      {tab === 'train' && trainSection === null && (
+        <View style={{ backgroundColor: '#272D4A', borderRadius: 16, overflow: 'hidden' }}>
+          <AgentDarkMenuRow
+            icon="badge"
+            title="AI PERSONA"
+            subtitle="How the Agent talks and acts"
+            onPress={() => setTrainSection('persona')}
+          />
+          <AgentDarkMenuRow
+            icon="add-comment"
+            title="KNOWLEDGE BASE"
+            subtitle="Train Agent for context aware replies"
+            badge={`${faqs.length + knowledgeDocs.length} sources`}
+            badgeTone={faqs.length + knowledgeDocs.length > 0 ? 'success' : 'neutral'}
+            onPress={() => setTrainSection('knowledge')}
+          />
+          <AgentDarkMenuRow
+            icon="flag"
+            title="ACTIONS"
+            subtitle="Set conditions for replies, follow-ups & languages"
+            onPress={() => setTrainSection('actions')}
+          />
+          <AgentDarkMenuRow
+            icon="extension"
+            title="TOOLS"
+            subtitle="Extend your Agent with Booking, Sync & Readiness"
+            badge={`${readinessScore}%`}
+            badgeTone={readinessScore >= 80 ? 'success' : 'info'}
+            onPress={() => setTrainSection('tools')}
+          />
+          <AgentDarkMenuRow
+            icon="assignment"
+            title="FORMS"
+            subtitle="Integrate intake forms & view lead submissions"
+            onPress={() => router.push('/submissions')}
+          />
+          <AgentDarkMenuRow
+            icon="timeline"
+            title="WORKFLOWS"
+            subtitle="WhatsApp Broadcasts & customer win-back blasts"
+            badge="PRO"
+            badgeTone="info"
+            onPress={() => router.push('/whatsapp-campaigns' as any)}
+          />
+          <AgentDarkMenuRow
+            icon="chat"
+            title="TEACH YOUR AGENT"
+            subtitle="Train & verify answers live with chat"
+            isLast
+            onPress={() => {
+              setTab('build');
+              setBuildMode('test');
+            }}
+          />
+        </View>
+      )}
+
+      {/* ── TRAIN Sub-View: Tools, Sync & Readiness ── */}
+      {tab === 'train' && trainSection === 'tools' && (
         <View style={{ gap: 14 }}>
+          <AgentSubViewHeader title="Tools & Business Sync" onBack={() => setTrainSection(null)} />
           {/* Setup Readiness & Checklist Card */}
           <Card style={{ gap: 12 }}>
             <Pressable
@@ -1464,7 +1556,10 @@ function AgentsScreen() {
                     {!item.done && (
                       <Pressable
                         accessibilityRole="button"
-                        onPress={() => changeTab(item.tab)}
+                        onPress={() => {
+                          changeTab(item.tab);
+                          if (item.section) setTrainSection(item.section);
+                        }}
                         style={{
                           paddingHorizontal: 8,
                           paddingVertical: 3,
@@ -1481,7 +1576,7 @@ function AgentsScreen() {
             )}
           </Card>
 
-          {/* Auto-Trained Business Knowledge Sync Card (Executive Layout) */}
+          {/* Auto-Trained Business Knowledge Sync Card */}
           <Card style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <View style={{ flex: 1 }}>
@@ -1537,7 +1632,6 @@ function AgentsScreen() {
               </View>
             )}
 
-            {/* Structured 2-Tier Actions (Full-width Primary + Balanced Secondary) */}
             <View style={{ gap: 8, marginTop: 4 }}>
               <Action
                 label={syncingBusiness ? 'Syncing Business Data...' : 'Sync Business Knowledge'}
@@ -1545,33 +1639,27 @@ function AgentsScreen() {
                 disabled={syncingBusiness}
                 onPress={() => void handleManualSyncBusiness()}
               />
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <Action
-                    secondary
-                    label="Embed Widget"
-                    icon="code"
-                    onPress={() => changeTab('channels')}
-                  />
-                </View>
-                {syncSummary?.publicCardSlug ? (
-                  <View style={{ flex: 1 }}>
-                    <Action
-                      secondary
-                      label="Live Preview ↗"
-                      icon="open-in-new"
-                      onPress={() => {
-                        triggerHaptic();
-                        const url = `https://${syncSummary.publicCardSlug}.bgos.site#assistant`;
-                        void Linking.openURL(url);
-                      }}
-                    />
-                  </View>
-                ) : null}
-              </View>
+              <Action
+                secondary
+                label="Configure Booking Services"
+                icon="calendar-today"
+                onPress={() => router.push('/booking-page')}
+              />
+              <Action
+                secondary
+                label="Products & Catalog"
+                icon="shopping-bag"
+                onPress={() => router.push('/products-management')}
+              />
             </View>
           </Card>
+        </View>
+      )}
 
+      {/* ── TRAIN Sub-View: Actions, Rules & Follow-ups ── */}
+      {tab === 'train' && trainSection === 'actions' && (
+        <View style={{ gap: 14 }}>
+          <AgentSubViewHeader title="Actions & Reply Rules" onBack={() => setTrainSection(null)} />
           {/* Live Owner Chat Handoff & Custom Guardrails */}
           <Card style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -1605,6 +1693,128 @@ function AgentsScreen() {
               placeholder="e.g. Always mention free site inspection, quote in INR, never commit to Sunday bookings without owner confirmation."
             />
           </Card>
+
+          {/* WhatsApp Auto Follow-Up & Multilingual Controls */}
+          {(() => {
+            const fu = draft.settings?.followUp || {
+              enabled: true,
+              delayMinutes: 120,
+              languageMode: 'auto' as const,
+            };
+            const updateFollowUp = (patch: Partial<NonNullable<NonNullable<FormAgentData['settings']>['followUp']>>) => {
+              const baseSettings = (draft.settings || {}) as NonNullable<FormAgentData['settings']>;
+              edit({
+                settings: {
+                  ...baseSettings,
+                  followUp: {
+                    enabled: fu.enabled !== false,
+                    delayMinutes: fu.delayMinutes || 120,
+                    languageMode: fu.languageMode || 'auto',
+                    ...patch,
+                  },
+                },
+              });
+            };
+            return (
+              <Card style={{ gap: 12 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={ui.heading}>WhatsApp Quiet-Chat Auto Follow-Up</Text>
+                    <Text style={ui.caption}>
+                      Automatically nudge leads when a WhatsApp enquiry goes quiet before booking.
+                    </Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="Enable WhatsApp Auto Follow-Up"
+                    value={fu.enabled !== false}
+                    onValueChange={(enabled) => {
+                      triggerHaptic();
+                      updateFollowUp({ enabled });
+                    }}
+                    trackColor={{ false: '#E2E8F0', true: '#BBF7D0' }}
+                    thumbColor={fu.enabled !== false ? colors.brand : '#94A3B8'}
+                  />
+                </View>
+
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: colors.ink }}>Follow-Up Delay</Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    {[
+                      { label: '10 min', mins: 10 },
+                      { label: '30 min', mins: 30 },
+                      { label: '2 hrs', mins: 120 },
+                    ].map((opt) => {
+                      const active = (fu.delayMinutes || 120) === opt.mins;
+                      return (
+                        <Pressable
+                          key={opt.mins}
+                          onPress={() => {
+                            triggerHaptic();
+                            updateFollowUp({ delayMinutes: opt.mins });
+                          }}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 8,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            borderWidth: 1.5,
+                            borderColor: active ? colors.brand : '#E2E8F0',
+                            backgroundColor: active ? colors.brandSoft : '#F8FAFC',
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: active ? colors.brandDark : colors.muted }}>
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: colors.ink }}>Multilingual Reply Mode</Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    {[
+                      { key: 'auto' as const, label: 'Auto Detect' },
+                      { key: 'hinglish' as const, label: 'Hinglish' },
+                      { key: 'english' as const, label: 'English' },
+                    ].map((opt) => {
+                      const active = (fu.languageMode || 'auto') === opt.key;
+                      return (
+                        <Pressable
+                          key={opt.key}
+                          onPress={() => {
+                            triggerHaptic();
+                            updateFollowUp({ languageMode: opt.key });
+                          }}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 8,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            borderWidth: 1.5,
+                            borderColor: active ? colors.brand : '#E2E8F0',
+                            backgroundColor: active ? colors.brandSoft : '#F8FAFC',
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: active ? colors.brandDark : colors.muted }}>
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              </Card>
+            );
+          })()}
+        </View>
+      )}
+
+      {/* ── TRAIN Sub-View: AI Persona, Tone & Greeting ── */}
+      {tab === 'train' && trainSection === 'persona' && (
+        <View style={{ gap: 14 }}>
+          <AgentSubViewHeader title="AI Persona" onBack={() => setTrainSection(null)} />
           {/* Identity Fields with Avatar Trigger */}
           <Card style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1783,149 +1993,13 @@ function AgentsScreen() {
             </View>
           </Card>
 
-          {/* Connected Actions */}
-          <Card style={{ gap: 10 }}>
-            <Text style={ui.heading}>Online Booking Integration</Text>
-            <Text style={ui.caption}>
-              When customers ask to book or schedule, your assistant automatically links your booking services and checks open slots across the next 3 days.
-            </Text>
-            <Action
-              secondary
-              label="Configure Booking Services"
-              icon="calendar-today"
-              onPress={() => router.push('/booking-page')}
-            />
-          </Card>
-
-          {/* WhatsApp Auto Follow-Up & Multilingual Controls */}
-          {(() => {
-            const fu = draft.settings?.followUp || {
-              enabled: true,
-              delayMinutes: 120,
-              languageMode: 'auto' as const,
-            };
-            const updateFollowUp = (patch: Partial<NonNullable<NonNullable<FormAgentData['settings']>['followUp']>>) => {
-              const baseSettings = (draft.settings || {}) as NonNullable<FormAgentData['settings']>;
-              edit({
-                settings: {
-                  ...baseSettings,
-                  followUp: {
-                    enabled: fu.enabled !== false,
-                    delayMinutes: fu.delayMinutes || 120,
-                    languageMode: fu.languageMode || 'auto',
-                    ...patch,
-                  },
-                },
-              });
-            };
-            return (
-              <Card style={{ gap: 12 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={ui.heading}>WhatsApp Quiet-Chat Auto Follow-Up</Text>
-                    <Text style={ui.caption}>
-                      Automatically nudge leads when a WhatsApp enquiry goes quiet before booking.
-                    </Text>
-                  </View>
-                  <Switch
-                    accessibilityLabel="Enable WhatsApp Auto Follow-Up"
-                    value={fu.enabled !== false}
-                    onValueChange={(enabled) => {
-                      triggerHaptic();
-                      updateFollowUp({ enabled });
-                    }}
-                    trackColor={{ false: '#E2E8F0', true: '#BBF7D0' }}
-                    thumbColor={fu.enabled !== false ? colors.brand : '#94A3B8'}
-                  />
-                </View>
-
-                <View style={{ gap: 6 }}>
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: colors.ink }}>Follow-Up Delay</Text>
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    {[
-                      { label: '10 min', mins: 10 },
-                      { label: '30 min', mins: 30 },
-                      { label: '2 hrs', mins: 120 },
-                    ].map((opt) => {
-                      const active = (fu.delayMinutes || 120) === opt.mins;
-                      return (
-                        <Pressable
-                          key={opt.mins}
-                          onPress={() => {
-                            triggerHaptic();
-                            updateFollowUp({ delayMinutes: opt.mins });
-                          }}
-                          style={{
-                            flex: 1,
-                            paddingVertical: 8,
-                            borderRadius: 10,
-                            alignItems: 'center',
-                            borderWidth: 1.5,
-                            borderColor: active ? colors.brand : '#E2E8F0',
-                            backgroundColor: active ? colors.brandSoft : '#F8FAFC',
-                          }}
-                        >
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: active ? colors.brandDark : colors.muted }}>
-                            {opt.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-
-                <View style={{ gap: 6 }}>
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: colors.ink }}>Multilingual Reply Mode</Text>
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    {[
-                      { key: 'auto' as const, label: 'Auto Detect' },
-                      { key: 'hinglish' as const, label: 'Hinglish' },
-                      { key: 'english' as const, label: 'English' },
-                    ].map((opt) => {
-                      const active = (fu.languageMode || 'auto') === opt.key;
-                      return (
-                        <Pressable
-                          key={opt.key}
-                          onPress={() => {
-                            triggerHaptic();
-                            updateFollowUp({ languageMode: opt.key });
-                          }}
-                          style={{
-                            flex: 1,
-                            paddingVertical: 8,
-                            borderRadius: 10,
-                            alignItems: 'center',
-                            borderWidth: 1.5,
-                            borderColor: active ? colors.brand : '#E2E8F0',
-                            backgroundColor: active ? colors.brandSoft : '#F8FAFC',
-                          }}
-                        >
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: active ? colors.brandDark : colors.muted }}>
-                            {opt.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-
-                {Boolean(workspace.data?.features?.whatsappRepeatCampaigns) ? (
-                  <Action
-                    secondary
-                    label="Open WhatsApp Repeat Campaigns"
-                    icon="campaign"
-                    onPress={() => router.push('/whatsapp-campaigns' as any)}
-                  />
-                ) : null}
-              </Card>
-            );
-          })()}
         </View>
       )}
 
-      {/* ── 4. Tab: Knowledge Base ── */}
-      {tab === 'knowledge' && (
+      {/* ── TRAIN Sub-View: Knowledge Base ── */}
+      {tab === 'train' && trainSection === 'knowledge' && (
         <View style={{ gap: 12 }}>
+          <AgentSubViewHeader title="Knowledge Base" onBack={() => setTrainSection(null)} />
           {/* ── Hero Card: AI Brain Status & Metrics ── */}
           <Card style={{ backgroundColor: '#0F172A', borderColor: '#1E293B', padding: 16, gap: 14 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -2907,9 +2981,98 @@ function AgentsScreen() {
         </View>
       )}
 
-      {/* ── 5. Tab: Channels (Distribution) ── */}
-      {tab === 'channels' && (
+      {/* ── 5. Tab: PUBLISH (Channel Launcher) ── */}
+      {tab === 'publish' && publishSection === null && (
+        <View style={{ backgroundColor: '#272D4A', borderRadius: 16, padding: 14, gap: 12 }}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              const target = publicBusinessPageUrl || publicChatUrl;
+              if (target) void Linking.openURL(target);
+            }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              backgroundColor: '#0066CC',
+              borderRadius: 10,
+              paddingVertical: 12,
+            }}
+          >
+            <MaterialIcons name="open-in-new" size={18} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800', letterSpacing: 0.3 }}>
+              OPEN AGENT IN NEW TAB
+            </Text>
+          </Pressable>
+
+          <View style={{ marginHorizontal: -14 }}>
+            <AgentDarkMenuRow
+              icon="chat-bubble-outline"
+              title="CHATBOT"
+              subtitle="Add interactive chatbot to your site"
+              badge="Embed"
+              onPress={() => setPublishSection('chatbot')}
+            />
+            <AgentDarkMenuRow
+              icon="phonelink"
+              title="STANDALONE"
+              subtitle="Direct agent link, QR code & social share"
+              badge="Live"
+              badgeTone="success"
+              onPress={() => setPublishSection('standalone')}
+            />
+            <AgentDarkMenuRow
+              icon="chat"
+              title="WHATSAPP AGENT"
+              subtitle={
+                channelStatus?.whatsapp?.connected
+                  ? `Connected · ${channelStatus.whatsapp.phoneNumber || 'Active'}`
+                  : 'Connect your WhatsApp account'
+              }
+              badge={channelStatus?.whatsapp?.connected ? 'Connected' : 'Setup'}
+              badgeTone={channelStatus?.whatsapp?.connected ? 'success' : 'neutral'}
+              onPress={() => router.push('/whatsapp-agent')}
+            />
+            <AgentDarkMenuRow
+              icon="photo-camera"
+              title="INSTAGRAM AGENT"
+              subtitle={
+                channelStatus?.instagram?.connected
+                  ? `Connected · ${channelStatus.instagram.accountHandle || channelStatus.instagram.accountName || 'Active'}`
+                  : 'Automate your Instagram DMs'
+              }
+              badge={channelStatus?.instagram?.connected ? 'Connected' : 'Setup'}
+              badgeTone={channelStatus?.instagram?.connected ? 'success' : 'neutral'}
+              onPress={() => router.push('/integrations')}
+            />
+            <AgentDarkMenuRow
+              icon="phone"
+              title="PHONE AGENT"
+              subtitle={
+                channelStatus?.phone?.addonActive
+                  ? `Active · ${channelStatus.phone.phoneNumber || 'AI Receptionist'}`
+                  : 'Let your Agent answer calls'
+              }
+              badge={channelStatus?.phone?.addonActive ? 'Active' : 'Business'}
+              badgeTone={channelStatus?.phone?.addonActive ? 'success' : 'info'}
+              onPress={() => router.push(channelStatus?.phone?.addonActive ? '/integrations' : '/my-plan')}
+            />
+            <AgentDarkMenuRow
+              icon="qr-code-2"
+              title="DIGITAL CARD"
+              subtitle="Share AI chat via QR standee & digital card"
+              isLast
+              onPress={() => router.push('/qr-standee')}
+            />
+          </View>
+        </View>
+      )}
+
+      {/* ── PUBLISH Sub-View: Website Chatbot Embed ── */}
+      {tab === 'publish' && publishSection === 'chatbot' && (
         <View style={{ gap: 14 }}>
+          <AgentSubViewHeader title="Website Chatbot Widget" onBack={() => setPublishSection(null)} />
           {/* ── Website Widget Embed Card (Universal Website Integration) ── */}
           <Card style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -3147,6 +3310,13 @@ function AgentsScreen() {
               </Text>
             </View>
           </Card>
+        </View>
+      )}
+
+      {/* ── PUBLISH Sub-View: Standalone Share & QR ── */}
+      {tab === 'publish' && publishSection === 'standalone' && (
+        <View style={{ gap: 14 }}>
+          <AgentSubViewHeader title="Standalone Link & QR" onBack={() => setPublishSection(null)} />
 
           {/* Public Web Link Card */}
           <Card style={{ gap: 12 }}>
@@ -3201,320 +3371,27 @@ function AgentsScreen() {
               </View>
             </View>
           </Card>
-
-          {/* WhatsApp Channel Card with Real Status */}
-          <Card style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 18,
-                    backgroundColor: channelStatus?.whatsapp?.connected ? '#DCFCE7' : '#F1F5F9',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <MaterialIcons
-                    name="chat"
-                    size={20}
-                    color={channelStatus?.whatsapp?.connected ? '#16A34A' : colors.muted}
-                  />
-                </View>
-                <View>
-                  <Text style={{ fontSize: 15, fontWeight: '800', color: colors.ink }}>WhatsApp Business</Text>
-                  <Text style={{ fontSize: 11, color: colors.muted }}>
-                    {channelStatus?.whatsapp?.connected
-                      ? `Connected: ${channelStatus.whatsapp.phoneNumber || 'Ready'}`
-                      : 'Instant 24/7 inquiry auto-reply'}
-                  </Text>
-                </View>
-              </View>
-              {channelStatus?.whatsapp?.connected ? (
-                <Badge success label="Connected" />
-              ) : (
-                <Badge accent label="Configure" />
-              )}
-            </View>
-            <Text style={ui.body}>
-              Connect your WhatsApp Business API number to let this assistant answer customer messages directly on WhatsApp.
-            </Text>
-            <Action
-              secondary
-              label="Review WhatsApp Integrations"
-              onPress={() => router.push('/integrations')}
-            />
-          </Card>
-
-          {/* Digital Card Assistant Toggle */}
-          <Card style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 18,
-                    backgroundColor: '#EFF6FF',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <MaterialIcons name="contact-page" size={20} color="#2563EB" />
-                </View>
-                <View>
-                  <Text style={{ fontSize: 15, fontWeight: '800', color: colors.ink }}>Digital Business Card</Text>
-                  <Text style={{ fontSize: 11, color: colors.muted }}>Show on your digital profile</Text>
-                </View>
-              </View>
-              <Badge success label="Connected" />
-            </View>
-            <Text style={ui.body}>
-              Customers viewing your digital card or Google review standee can open this chat assistant with 1 tap.
-            </Text>
-            <Action
-              secondary
-              label="View Digital Card Tools"
-              onPress={() => router.push('/(tabs)/tools')}
-            />
-          </Card>
         </View>
       )}
 
-      {/* ── 6. Tab: Live Test Arena (Full Height, Zero Nested Scroll) ── */}
-      {tab === 'test' && (
-        <View style={{ flex: 1, gap: 8, marginTop: 4 }}>
-          {/* Header Bar */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 2 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#10B981' }} />
-              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.muted }}>
-                Live Sandbox · {draft.name}
-              </Text>
-            </View>
-            {messages.length > 0 && (
-              <Pressable
-                accessibilityRole="button"
-                disabled={testing}
-                onPress={() => {
-                  triggerHaptic();
-                  setMessages([]);
-                }}
-                hitSlop={8}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-              >
-                <MaterialIcons name="refresh" size={14} color={colors.muted} />
-                <Text style={{ fontSize: 11.5, color: colors.muted, fontWeight: '700' }}>Clear</Text>
-              </Pressable>
-            )}
-          </View>
-
-          {/* Full Height Conversation Window */}
-          <View
-            style={{
-              flex: 1,
-              backgroundColor: '#FFFFFF',
-              borderRadius: 18,
-              borderWidth: 1,
-              borderColor: '#E2E8F0',
-              overflow: 'hidden',
-            }}
-          >
-            <ScrollView
-              ref={chatScrollRef}
-              style={{ flex: 1 }}
-              contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 16 }}
-              keyboardShouldPersistTaps="handled"
-            >
-              {/* Initial Assistant Greeting Bubble */}
-              <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', maxWidth: '85%' }}>
-                <Image
-                  source={{
-                    uri:
-                      draft.avatarUrl ||
-                      'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&auto=format&fit=crop&q=80',
-                  }}
-                  style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#E2E8F0' }}
-                />
-                <View
-                  style={{
-                    backgroundColor: '#F1F5F9',
-                    borderRadius: 16,
-                    borderTopLeftRadius: 4,
-                    padding: 12,
-                    gap: 3,
-                  }}
-                >
-                  <Text style={{ fontSize: 10.5, fontWeight: '700', color: colors.muted }}>
-                    {draft.name} • {draft.roleTitle || 'AI Assistant'}
-                  </Text>
-                  <Text style={{ fontSize: 13, color: colors.ink, lineHeight: 18 }}>
-                    {draft.welcomeGreeting || 'Hello! How can I assist you with our services today?'}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Message History */}
-              {messages.map((m, i) => {
-                const isUser = m.role === 'user';
-                return (
-                  <View
-                    key={i}
-                    style={{
-                      flexDirection: 'row',
-                      justifyContent: isUser ? 'flex-end' : 'flex-start',
-                      gap: 8,
-                    }}
-                  >
-                    {!isUser && (
-                      <Image
-                        source={{
-                          uri:
-                            draft.avatarUrl ||
-                            'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&auto=format&fit=crop&q=80',
-                        }}
-                        style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: '#E2E8F0' }}
-                      />
-                    )}
-                    <View
-                      style={{
-                        maxWidth: '82%',
-                        backgroundColor: isUser ? colors.brand : '#F1F5F9',
-                        borderRadius: 16,
-                        borderTopRightRadius: isUser ? 4 : 16,
-                        borderTopLeftRadius: isUser ? 16 : 4,
-                        paddingVertical: 10,
-                        paddingHorizontal: 14,
-                      }}
-                    >
-                      <Text
-                        selectable
-                        style={{
-                          fontSize: 13,
-                          color: isUser ? '#FFFFFF' : colors.ink,
-                          lineHeight: 18,
-                        }}
-                      >
-                        {m.content}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })}
-
-              {/* Animated Typing Indicator */}
-              {testing && (
-                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                  <Image
-                    source={{
-                      uri:
-                        draft.avatarUrl ||
-                        'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&auto=format&fit=crop&q=80',
-                    }}
-                    style={{ width: 26, height: 26, borderRadius: 13 }}
-                  />
-                  <View
-                    style={{
-                      backgroundColor: '#F1F5F9',
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
-                      borderRadius: 14,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 4,
-                    }}
-                  >
-                    <ActivityIndicator size="small" color={colors.brand} />
-                    <Text style={{ fontSize: 12, color: colors.muted, fontStyle: 'italic', marginLeft: 4 }}>
-                      {draft.name} is thinking…
-                    </Text>
-                  </View>
-                </View>
-              )}
-            </ScrollView>
-
-            {/* Quick Prompt Chips */}
-            <View style={{ borderTopWidth: 1, borderTopColor: '#F1F5F9', backgroundColor: '#F8FAFC', padding: 8 }}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                {testChips.map((chip, idx) => (
-                  <Pressable
-                    key={idx}
-                    accessibilityRole="button"
-                    disabled={testing}
-                    onPress={() => void testChat(chip)}
-                    style={({ pressed }) => ({
-                      backgroundColor: '#FFFFFF',
-                      borderWidth: 1,
-                      borderColor: '#CBD5E1',
-                      paddingHorizontal: 10,
-                      paddingVertical: 5,
-                      borderRadius: 12,
-                      opacity: testing ? 0.5 : pressed ? 0.7 : 1,
-                    })}
-                  >
-                    <Text style={{ fontSize: 11.5, color: colors.ink, fontWeight: '600' }}>{chip}</Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-
-            {/* Sticky Chat Input Bar */}
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                padding: 10,
-                borderTopWidth: 1,
-                borderTopColor: '#E2E8F0',
-                backgroundColor: '#FFFFFF',
-                gap: 8,
-              }}
-            >
-              <TextInput
-                value={testInput}
-                onChangeText={setTestInput}
-                placeholder="Ask a customer question…"
-                placeholderTextColor={colors.muted}
-                editable={!testing}
-                onSubmitEditing={() => void testChat()}
-                style={{
-                  flex: 1,
-                  backgroundColor: '#F8FAFC',
-                  borderRadius: 20,
-                  paddingHorizontal: 14,
-                  paddingVertical: 8,
-                  fontSize: 13,
-                  color: colors.ink,
-                  borderWidth: 1,
-                  borderColor: '#E2E8F0',
-                }}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Send question"
-                disabled={testing || !testInput.trim()}
-                onPress={() => void testChat()}
-                style={({ pressed }) => ({
-                  width: 40,
-                  height: 40,
-                  borderRadius: 20,
-                  backgroundColor: testInput.trim() ? colors.brand : '#E2E8F0',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  opacity: pressed ? 0.8 : 1,
-                })}
-              >
-                <MaterialIcons
-                  name="arrow-upward"
-                  size={20}
-                  color={testInput.trim() ? '#FFFFFF' : colors.muted}
-                />
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      )}
+      <AgentQuickSheetModal
+        visible={quickSheetOpen}
+        agentName={draft.name}
+        avatarUrl={draft.avatarUrl}
+        isLive={allowOwnerHandoff}
+        onClose={() => setQuickSheetOpen(false)}
+        onOpenConversations={() => router.push('/inbox' as any)}
+        onViewLive={() => {
+          const target = publicBusinessPageUrl || publicChatUrl;
+          if (target) void Linking.openURL(target);
+        }}
+        onOpenBuild={() => {
+          changeTab('build');
+          setBuildMode('edit');
+        }}
+        onOpenShare={() => void handleSharePublicLink()}
+        onToggleLive={() => void handleToggleOwnerHandoff(!allowOwnerHandoff)}
+      />
 
       {/* ── Modal: Avatar Selection Catalog ── */}
       <Modal visible={avatarModalOpen} transparent animationType="slide">

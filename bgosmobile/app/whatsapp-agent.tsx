@@ -60,12 +60,21 @@ function WhatsAppAgentScreen() {
   const data = agentRes.data;
 
   const [connecting, setConnecting] = useState(false);
+  const [setupMode, setSetupMode] = useState<'cloud_api' | 'coexistence'>('cloud_api');
+  const [connectError, setConnectError] = useState<string | null>(null);
   const [savingToggle, setSavingToggle] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [verifyingRegister, setVerifyingRegister] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [abilitiesModalOpen, setAbilitiesModalOpen] = useState(false);
   const [embedModalOpen, setEmbedModalOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [manualSaving, setManualSaving] = useState(false);
+  const [manualPhone, setManualPhone] = useState('');
+  const [manualPhoneId, setManualPhoneId] = useState('');
+  const [manualWabaId, setManualWabaId] = useState('');
+  const [manualToken, setManualToken] = useState('');
 
   const [draftMode, setDraftMode] = useState<'ai' | 'scripted'>('ai');
   const [draftScripted, setDraftScripted] = useState('');
@@ -81,21 +90,80 @@ function WhatsAppAgentScreen() {
   const handleQuickConnect = async () => {
     if (connecting) return;
     setConnecting(true);
+    setConnectError(null);
     try {
       const outcome = await connectSocialPlatform('whatsapp', {
         returnView: 'growth',
         next: '/whatsapp-agent',
-        whatsappMode: 'cloud_api',
+        whatsappMode: setupMode,
         whatsappFlow: 'embedded',
       });
       await agentRes.refresh();
       if (outcome.error) {
+        setConnectError(outcome.error);
         Alert.alert('WhatsApp Setup Notice', outcome.error);
       } else if (outcome.status === 'connected') {
         Alert.alert('WhatsApp Connected', 'Your WhatsApp AI Agent is active and ready for customer chats!');
       }
     } finally {
       setConnecting(false);
+    }
+  };
+
+  const handleVerifyMetaConnection = async () => {
+    setMenuOpen(false);
+    if (verifyingRegister) return;
+    setVerifyingRegister(true);
+    try {
+      const res = await apiRequest<{
+        ok?: boolean;
+        message?: string;
+        needsOtpVerification?: boolean;
+        routingBlocked131070?: boolean;
+      }>('/api/whatsapp/agent-summary', {
+        method: 'POST',
+        body: { action: 'verify_register' },
+      });
+      await agentRes.refresh();
+      Alert.alert(
+        res?.routingBlocked131070
+          ? 'Conversation Routing Needed (#131070)'
+          : res?.needsOtpVerification
+            ? 'OTP Verification Required'
+            : 'Meta Connection Verified',
+        res?.message || 'WhatsApp number registration and webhooks verified.',
+      );
+    } catch (e: any) {
+      Alert.alert('Verification Failed', e?.message || 'Could not verify Meta WhatsApp registration.');
+    } finally {
+      setVerifyingRegister(false);
+    }
+  };
+
+  const handleSaveManualCloudApi = async () => {
+    const phoneNumber = manualPhone.trim();
+    const phoneNumberId = manualPhoneId.trim();
+    const wabaId = manualWabaId.trim();
+    const accessToken = manualToken.trim();
+    if (!phoneNumber || !phoneNumberId || !wabaId || !accessToken) {
+      Alert.alert('Missing Fields', 'Phone Number, Phone Number ID, WABA ID, and Access Token are required.');
+      return;
+    }
+    setManualSaving(true);
+    try {
+      await apiRequest('/api/whatsapp/manual-config', {
+        method: 'POST',
+        body: { phoneNumber, phoneNumberId, wabaId, accessToken },
+      });
+      setManualModalOpen(false);
+      setManualToken('');
+      setConnectError(null);
+      await agentRes.refresh();
+      Alert.alert('WhatsApp Connected', 'Your WhatsApp Business number is now connected.');
+    } catch (e: any) {
+      Alert.alert('Connection Failed', e?.message || 'Could not save WhatsApp Cloud API credentials.');
+    } finally {
+      setManualSaving(false);
     }
   };
 
@@ -246,19 +314,78 @@ function WhatsAppAgentScreen() {
         </Card>
       ) : !data?.connected ? (
         <Card style={{ gap: 14 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={styles.waBadgeIcon}>
-              <MaterialIcons name="chat" size={24} color="#FFFFFF" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 15, fontWeight: '800', color: colors.ink }}>
-                Connect Your Business Number
-              </Text>
-              <Text style={{ fontSize: 12, color: colors.muted, marginTop: 2 }}>
-                Connect via Meta in ~60 seconds. Use Meta&apos;s free Virtual Number (recommended if your phone runs WhatsApp Business App) or any spare number.
+          <View style={styles.waHeroBanner}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={styles.waBadgeIcon}>
+                <MaterialIcons name="chat" size={24} color="#FFFFFF" />
+              </View>
+              <Text style={{ fontSize: 22, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.3 }}>
+                WhatsApp
               </Text>
             </View>
+            <Text style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.92)', lineHeight: 19, marginTop: 10 }}>
+              Provide 24/7 customer support &amp; bookings by connecting your WhatsApp account.
+            </Text>
           </View>
+
+          {(
+            [
+              {
+                key: 'cloud_api' as const,
+                title: 'Virtual / New Number (~60s)',
+                sub: 'Get a free Meta Virtual Number or connect an unlinked business number.',
+              },
+              {
+                key: 'coexistence' as const,
+                title: 'Connect Existing WhatsApp Business App',
+                sub: 'Keep using your mobile WhatsApp Business app alongside BGOS AI.',
+              },
+            ] as const
+          ).map((opt) => {
+            const active = setupMode === opt.key;
+            return (
+              <Pressable
+                key={opt.key}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                onPress={() => setSetupMode(opt.key)}
+                style={[styles.radioOptionCard, active ? styles.radioOptionCardActive : null]}
+              >
+                <View style={[styles.radioOuter, active ? styles.radioOuterActive : null]}>
+                  {active ? <View style={styles.radioInner} /> : null}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.ink }}>
+                    {opt.title}
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
+                    {opt.sub}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+
+          {connectError ? (
+            <View style={styles.errorBanner}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#991B1B' }}>{connectError}</Text>
+              {/(3441067|3441072|portfolio|business app)/i.test(connectError) ? (
+                <View style={{ gap: 6, marginTop: 4 }}>
+                  <Text style={{ fontSize: 11, color: '#7F1D1D', lineHeight: 16 }}>
+                    Release that number in Meta WhatsApp Manager (or on the WhatsApp Business mobile app under Settings → Account → Business Platform), or choose a Meta Virtual Number.
+                  </Text>
+                  <Pressable
+                    onPress={() => void Linking.openURL('https://business.facebook.com/wa/manage/phone-numbers/')}
+                    style={{ alignSelf: 'flex-start' }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#1D4ED8', textDecorationLine: 'underline' }}>
+                      Open Meta WhatsApp Manager ↗
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
 
           <Pressable
             accessibilityRole="button"
@@ -269,46 +396,27 @@ function WhatsAppAgentScreen() {
             {connecting ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
-              <MaterialIcons name="add-link" size={18} color="#FFFFFF" />
+              <MaterialIcons name="arrow-forward" size={18} color="#FFFFFF" />
             )}
             <Text style={styles.primaryConnectBtnText}>
-              {connecting ? 'Opening Meta Setup…' : 'Connect Virtual / New Number (~60s)'}
+              {connecting ? 'Opening Meta Setup…' : 'Continue'}
             </Text>
           </Pressable>
 
-          <Pressable
-            onPress={() => router.push('/integrations')}
-            style={{ alignSelf: 'center', paddingVertical: 4 }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '700', color: colors.muted }}>
-              Advanced Setup &amp; Manual Tokens →
-            </Text>
-          </Pressable>
+          <View style={{ alignItems: 'center', paddingTop: 2 }}>
+            <Pressable onPress={() => setManualModalOpen(true)}>
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.muted, textDecorationLine: 'underline' }}>
+                Manual Cloud API Setup
+              </Text>
+            </Pressable>
+          </View>
         </Card>
       ) : (
         <View style={{ gap: 14 }}>
-          {/* Card 1: Connected Business Number */}
+          {/* Card 1: Connected Business Number (Jotform Style) */}
           <Card style={{ gap: 12 }}>
             <View style={styles.rowBetween}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={styles.cardHeading}>Connected Business Number</Text>
-                <View
-                  style={[
-                    styles.statusPill,
-                    { backgroundColor: isActive ? '#DCFCE7' : '#FEF3C7' },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusPillText,
-                      { color: isActive ? '#15803D' : '#92400E' },
-                    ]}
-                  >
-                    {isActive ? 'Live' : 'Paused'}
-                  </Text>
-                </View>
-              </View>
-
+              <Text style={styles.cardHeading}>Connected Business Number</Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="WhatsApp agent menu"
@@ -329,43 +437,32 @@ function WhatsAppAgentScreen() {
                     {data.displayPhoneNumber || 'Connected Number'}
                   </Text>
                   {data.verifiedName ? (
-                    <Text style={{ fontSize: 11.5, color: colors.muted }} numberOfLines={1}>
+                    <Text style={{ fontSize: 11, color: colors.muted }} numberOfLines={1}>
                       {data.verifiedName} · {data.coexistenceMode ? 'App Coexistence' : 'Cloud API'}
                     </Text>
                   ) : null}
                 </View>
               </View>
 
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                {data.qrCodeDataUrl ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setQrModalOpen(true)}
-                    style={styles.qrBtn}
-                  >
-                    <MaterialIcons name="qr-code-2" size={16} color="#0F172A" />
-                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>QR</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={disconnecting}
-                  onPress={handleDisconnect}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                    borderRadius: 8,
-                    backgroundColor: '#FEF2F2',
-                    borderWidth: 1,
-                    borderColor: '#FECACA',
-                  }}
+              <View
+                style={[
+                  styles.connectedPill,
+                  { backgroundColor: isActive ? '#D9F99D' : '#FEF3C7' },
+                ]}
+              >
+                <MaterialIcons
+                  name={isActive ? 'check' : 'pause'}
+                  size={13}
+                  color={isActive ? '#1A2E05' : '#92400E'}
+                />
+                <Text
+                  style={[
+                    styles.connectedPillText,
+                    { color: isActive ? '#1A2E05' : '#92400E' },
+                  ]}
                 >
-                  <MaterialIcons name="link-off" size={14} color="#DC2626" />
-                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#DC2626' }}>Disconnect</Text>
-                </Pressable>
+                  {isActive ? 'Successfully Connected' : 'Paused'}
+                </Text>
               </View>
             </View>
           </Card>
@@ -490,7 +587,7 @@ function WhatsAppAgentScreen() {
               <Text style={styles.cardHeading}>Agent Summary</Text>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => router.push('/inbox')}
+                onPress={() => router.push('/inbox?channel=whatsapp' as any)}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
               >
                 <Text style={{ fontSize: 12, fontWeight: '700', color: '#2563EB' }}>
@@ -556,7 +653,7 @@ function WhatsAppAgentScreen() {
               style={styles.actionRow}
               onPress={() => {
                 setMenuOpen(false);
-                router.push('/agents');
+                router.push('/agents?tab=train&section=knowledge' as any);
               }}
             >
               <MaterialIcons name="chat-bubble-outline" size={20} color="#F8FAFC" />
@@ -566,11 +663,32 @@ function WhatsAppAgentScreen() {
               style={styles.actionRow}
               onPress={() => {
                 setMenuOpen(false);
-                router.push('/agents');
+                router.push('/agents?tab=train&section=persona' as any);
               }}
             >
               <MaterialIcons name="person-outline" size={20} color="#F8FAFC" />
               <Text style={styles.actionText}>Agent Persona</Text>
+            </Pressable>
+            {data?.qrCodeDataUrl ? (
+              <Pressable
+                style={styles.actionRow}
+                onPress={() => {
+                  setMenuOpen(false);
+                  setQrModalOpen(true);
+                }}
+              >
+                <MaterialIcons name="qr-code-2" size={20} color="#F8FAFC" />
+                <Text style={styles.actionText}>View QR Code</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              style={styles.actionRow}
+              onPress={() => void handleVerifyMetaConnection()}
+            >
+              <MaterialIcons name="verified-user" size={20} color="#F8FAFC" />
+              <Text style={styles.actionText}>
+                {verifyingRegister ? 'Verifying Meta…' : 'Verify & Register Number'}
+              </Text>
             </Pressable>
             <Pressable
               disabled={disconnecting}
@@ -712,18 +830,143 @@ function WhatsAppAgentScreen() {
           </View>
         </Pressable>
       </Modal>
+      {/* Manual Cloud API Modal */}
+      <Modal
+        visible={manualModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setManualModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.lightModal}>
+            <View style={styles.rowBetween}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: colors.ink }}>
+                Manual Cloud API Setup
+              </Text>
+              <Pressable onPress={() => setManualModalOpen(false)}>
+                <MaterialIcons name="close" size={20} color="#64748B" />
+              </Pressable>
+            </View>
+            <TextInput
+              value={manualPhone}
+              onChangeText={setManualPhone}
+              placeholder="Phone Number (e.g. +91 9876543210)"
+              style={styles.textInputSingle}
+            />
+            <TextInput
+              value={manualPhoneId}
+              onChangeText={setManualPhoneId}
+              placeholder="Meta Phone Number ID"
+              style={styles.textInputSingle}
+            />
+            <TextInput
+              value={manualWabaId}
+              onChangeText={setManualWabaId}
+              placeholder="WhatsApp Business Account (WABA) ID"
+              style={styles.textInputSingle}
+            />
+            <TextInput
+              value={manualToken}
+              onChangeText={setManualToken}
+              placeholder="Permanent Meta Access Token"
+              secureTextEntry
+              style={styles.textInputSingle}
+            />
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+              <Pressable onPress={() => setManualModalOpen(false)} style={styles.cancelBtn}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.muted }}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={manualSaving}
+                onPress={() => void handleSaveManualCloudApi()}
+                style={styles.saveBtn}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#FFFFFF' }}>
+                  {manualSaving ? 'Saving…' : 'Connect Number'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  waHeroBanner: {
+    borderRadius: 14,
+    padding: 18,
+    backgroundColor: '#3D8266',
+  },
   waBadgeIcon: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     borderRadius: 12,
     backgroundColor: '#25D366',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  radioOptionCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 12,
+  },
+  radioOptionCardActive: {
+    borderColor: '#009F50',
+    backgroundColor: '#ECFDF5',
+  },
+  radioOuter: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: '#94A3B8',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  radioOuterActive: {
+    borderColor: '#009F50',
+  },
+  radioInner: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: '#009F50',
+  },
+  errorBanner: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    backgroundColor: '#FEF2F2',
+    padding: 12,
+  },
+  connectedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  connectedPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  textInputSingle: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: '#0F172A',
   },
   primaryConnectBtn: {
     flexDirection: 'row',
