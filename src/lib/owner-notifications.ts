@@ -48,6 +48,21 @@ export interface OwnerNotificationPayload {
   leadId?: string
   bookingId?: string
   customerId?: string
+  /** Direct contact details for the customer / end-user involved in the event. */
+  contactName?: string | null
+  contactEmail?: string | null
+  contactPhone?: string | null
+  /** Authenticated user / account that created or triggered the event. */
+  actorUserId?: string | null
+  actorName?: string | null
+  actorEmail?: string | null
+  actorPhone?: string | null
+  /** Subscriber workspace / public page metadata so platform admins can trace origin. */
+  workspaceId?: string | null
+  pageUrl?: string | null
+  sourceLabel?: string | null
+  /** Reply-To address override (defaults to customer/actor email when available). */
+  replyTo?: string | null
 }
 
 export interface OwnerNotificationResult {
@@ -69,6 +84,7 @@ interface ResolvedOwner {
   userId: string | null
   tenantId: string
   tenantName: string
+  tenantSlug: string | null
 }
 
 /**
@@ -112,6 +128,8 @@ export async function resolveOwner(tenantId: string | null | undefined): Promise
       select: {
         id: true,
         name: true,
+        slug: true,
+        publicSlug: true,
         phone: true,
         email: true,
         whatsappPhone: true,
@@ -162,11 +180,226 @@ export async function resolveOwner(tenantId: string | null | undefined): Promise
       userId: ownerUserId,
       tenantId: tenant.id,
       tenantName: tenant.name,
+      tenantSlug: cleanEmailField((tenant as { publicSlug?: string | null; slug?: string | null }).publicSlug || tenant.slug),
     }
   } catch (err) {
     console.error('[OwnerNotify] resolveOwner failed:', err)
     return null
   }
+}
+
+function escapeEmailHtml(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function cleanEmailField(val: string | null | undefined): string | null {
+  const s = typeof val === 'string' ? val.trim() : ''
+  return s || null
+}
+
+function formatContactHtmlValue(email: string | null, phone: string | null, name: string | null): string {
+  const parts: string[] = []
+  if (name) parts.push(`<strong>${escapeEmailHtml(name)}</strong>`)
+  if (email) {
+    const safe = escapeEmailHtml(email)
+    parts.push(`<a href="mailto:${safe}" style="color:#0284c7;text-decoration:none;">${safe}</a>`)
+  }
+  if (phone) {
+    const safe = escapeEmailHtml(phone)
+    parts.push(`<a href="tel:${safe}" style="color:#0284c7;text-decoration:none;">${safe}</a>`)
+  }
+  return parts.length > 0 ? parts.join(' &middot; ') : '<span style="color:#94a3b8;">Not provided</span>'
+}
+
+export interface ContactContextInput {
+  tenantId?: string | null
+  tenantName?: string | null
+  tenantSlug?: string | null
+  ownerName?: string | null
+  ownerEmail?: string | null
+  ownerPhone?: string | null
+  customerId?: string | null
+  contactName?: string | null
+  contactEmail?: string | null
+  contactPhone?: string | null
+  actorUserId?: string | null
+  actorName?: string | null
+  actorEmail?: string | null
+  actorPhone?: string | null
+  workspaceId?: string | null
+  pageUrl?: string | null
+  sourceLabel?: string | null
+  replyTo?: string | null
+}
+
+/**
+ * Resolves customer, acting-user, and subscriber/workspace contact details and
+ * appends a consistent "Direct Contact & Source" section to owner notification emails
+ * so recipients (even shared support/admin inboxes) can always reach the user directly.
+ */
+export async function appendOwnerContactContext(
+  html: string,
+  text: string,
+  ctx: ContactContextInput,
+): Promise<{ html: string; text: string; replyTo?: string }> {
+  let contactName = cleanEmailField(ctx.contactName)
+  let contactEmail = cleanEmailField(ctx.contactEmail)
+  let contactPhone = cleanEmailField(ctx.contactPhone)
+
+  if (ctx.customerId && (!contactName || !contactEmail || !contactPhone) && typeof (db as any).customer?.findUnique === 'function') {
+    try {
+      const cust = await (db as any).customer.findUnique({
+        where: { id: ctx.customerId },
+        select: { name: true, email: true, phone: true },
+      })
+      if (cust) {
+        if (!contactName) contactName = cleanEmailField(cust.name)
+        if (!contactEmail) contactEmail = cleanEmailField(cust.email)
+        if (!contactPhone) contactPhone = cleanEmailField(cust.phone)
+      }
+    } catch { /* non-fatal */ }
+  }
+
+  let actorName = cleanEmailField(ctx.actorName)
+  let actorEmail = cleanEmailField(ctx.actorEmail)
+  let actorPhone = cleanEmailField(ctx.actorPhone)
+
+  if (ctx.actorUserId && (!actorName || !actorEmail || !actorPhone) && typeof (db as any).user?.findUnique === 'function') {
+    try {
+      const u = await (db as any).user.findUnique({
+        where: { id: ctx.actorUserId },
+        select: { name: true, email: true, phone: true },
+      })
+      if (u) {
+        if (!actorName) actorName = cleanEmailField(u.name)
+        if (!actorEmail) actorEmail = cleanEmailField(u.email)
+        if (!actorPhone) actorPhone = cleanEmailField(u.phone)
+      }
+    } catch { /* non-fatal */ }
+  }
+
+  let workspaceName: string | null = null
+  let workspaceSlug: string | null = null
+  if (ctx.workspaceId && typeof (db as any).workspace?.findUnique === 'function') {
+    try {
+      const ws = await (db as any).workspace.findUnique({
+        where: { id: ctx.workspaceId },
+        select: { name: true, slug: true },
+      })
+      if (ws) {
+        workspaceName = cleanEmailField(ws.name)
+        workspaceSlug = cleanEmailField(ws.slug)
+      }
+    } catch { /* non-fatal */ }
+  } else if (ctx.tenantId && typeof (db as any).workspace?.findFirst === 'function') {
+    try {
+      const ws = await (db as any).workspace.findFirst({
+        where: { tenantId: ctx.tenantId },
+        select: { name: true, slug: true },
+      })
+      if (ws) {
+        workspaceName = cleanEmailField(ws.name)
+        workspaceSlug = cleanEmailField(ws.slug)
+      }
+    } catch { /* non-fatal */ }
+  }
+
+  const explicitPageUrl = cleanEmailField(ctx.pageUrl)
+  const effectiveSlug = workspaceSlug || cleanEmailField(ctx.tenantSlug)
+  const subscriberHubUrl = effectiveSlug ? `https://bgos.site/${effectiveSlug}` : null
+  const originatingPage = explicitPageUrl || subscriberHubUrl
+  const ownerName = cleanEmailField(ctx.ownerName) || cleanEmailField(ctx.tenantName)
+  const ownerEmail = cleanEmailField(ctx.ownerEmail)
+  const ownerPhone = cleanEmailField(ctx.ownerPhone)
+  const sourceLabel = cleanEmailField(ctx.sourceLabel)
+  const accountLabel = cleanEmailField(ctx.tenantName) || ownerName
+  const businessWorkspaceLabel = workspaceName || accountLabel
+
+  const hasAnyDetail = Boolean(
+    contactName || contactEmail || contactPhone ||
+    actorName || actorEmail || actorPhone ||
+    ownerEmail || ownerPhone || businessWorkspaceLabel || effectiveSlug || originatingPage || sourceLabel,
+  )
+  if (!hasAnyDetail) {
+    return { html, text, replyTo: cleanEmailField(ctx.replyTo) || undefined }
+  }
+
+  const htmlRows: string[] = [
+    `<tr><td style="padding:4px 10px 4px 0;color:#64748b;font-weight:600;vertical-align:top;width:150px;">Customer / Lead</td><td style="padding:4px 0;color:#0f172a;">${formatContactHtmlValue(contactEmail, contactPhone, contactName)}</td></tr>`,
+    `<tr><td style="padding:4px 10px 4px 0;color:#64748b;font-weight:600;vertical-align:top;">Customer Email</td><td style="padding:4px 0;color:#0f172a;">${contactEmail ? `<a href="mailto:${escapeEmailHtml(contactEmail)}" style="color:#0284c7;text-decoration:none;">${escapeEmailHtml(contactEmail)}</a>` : '<span style="color:#94a3b8;">Not provided</span>'}</td></tr>`,
+    `<tr><td style="padding:4px 10px 4px 0;color:#64748b;font-weight:600;vertical-align:top;">Customer Phone</td><td style="padding:4px 0;color:#0f172a;">${contactPhone ? `<a href="tel:${escapeEmailHtml(contactPhone)}" style="color:#0284c7;text-decoration:none;">${escapeEmailHtml(contactPhone)}</a>` : '<span style="color:#94a3b8;">Not provided</span>'}</td></tr>`,
+  ]
+  if (actorName || actorEmail || actorPhone) {
+    htmlRows.push(
+      `<tr><td style="padding:4px 10px 4px 0;color:#64748b;font-weight:600;vertical-align:top;">Created By User</td><td style="padding:4px 0;color:#0f172a;">${formatContactHtmlValue(actorEmail, actorPhone, actorName)}</td></tr>`,
+    )
+  }
+  if (accountLabel || ownerEmail || ownerPhone) {
+    htmlRows.push(
+      `<tr><td style="padding:4px 10px 4px 0;color:#64748b;font-weight:600;vertical-align:top;">Subscriber Account</td><td style="padding:4px 0;color:#0f172a;">${formatContactHtmlValue(ownerEmail, ownerPhone, accountLabel)}</td></tr>`,
+    )
+  }
+  if (businessWorkspaceLabel || effectiveSlug) {
+    const wsParts: string[] = []
+    if (businessWorkspaceLabel) wsParts.push(`<strong>${escapeEmailHtml(businessWorkspaceLabel)}</strong>`)
+    if (effectiveSlug) wsParts.push(`<code style="background:#e2e8f0;padding:1px 5px;border-radius:4px;font-size:12px;">${escapeEmailHtml(effectiveSlug)}</code>`)
+    if (subscriberHubUrl) {
+      wsParts.push(`<a href="${escapeEmailHtml(subscriberHubUrl)}" style="color:#0284c7;text-decoration:none;">${escapeEmailHtml(subscriberHubUrl)}</a>`)
+    }
+    htmlRows.push(
+      `<tr><td style="padding:4px 10px 4px 0;color:#64748b;font-weight:600;vertical-align:top;">Business / Workspace</td><td style="padding:4px 0;color:#0f172a;">${wsParts.join(' &middot; ')}</td></tr>`,
+    )
+  }
+  if (originatingPage) {
+    const isUrl = /^https?:\/\//i.test(originatingPage)
+    htmlRows.push(
+      `<tr><td style="padding:4px 10px 4px 0;color:#64748b;font-weight:600;vertical-align:top;">Originating Page</td><td style="padding:4px 0;color:#0f172a;">${isUrl ? `<a href="${escapeEmailHtml(originatingPage)}" style="color:#0284c7;text-decoration:none;">${escapeEmailHtml(originatingPage)}</a>` : escapeEmailHtml(originatingPage)}</td></tr>`,
+    )
+  }
+  if (sourceLabel) {
+    htmlRows.push(
+      `<tr><td style="padding:4px 10px 4px 0;color:#64748b;font-weight:600;vertical-align:top;">Source</td><td style="padding:4px 0;color:#0f172a;">${escapeEmailHtml(sourceLabel)}</td></tr>`,
+    )
+  }
+
+  const contactBlockHtml = [
+    `<div style="margin-top:20px;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:13px;">`,
+    `<div style="font-weight:700;color:#0f172a;margin-bottom:8px;">Direct Contact &amp; Source</div>`,
+    `<table style="width:100%;border-collapse:collapse;">${htmlRows.join('')}</table>`,
+    `</div>`,
+  ].join('')
+
+  const textLines: string[] = [
+    '--- Direct Contact & Source ---',
+    `Customer: ${contactName || 'N/A'}`,
+    `Customer Email: ${contactEmail || 'Not provided'}`,
+    `Customer Phone: ${contactPhone || 'Not provided'}`,
+  ]
+  if (actorName || actorEmail || actorPhone) {
+    textLines.push(`Created By User: ${[actorName, actorEmail, actorPhone].filter(Boolean).join(' | ')}`)
+  }
+  if (accountLabel || ownerEmail || ownerPhone) {
+    textLines.push(`Subscriber Account: ${[accountLabel, ownerEmail, ownerPhone].filter(Boolean).join(' | ')}`)
+  }
+  if (businessWorkspaceLabel || effectiveSlug) {
+    textLines.push(`Business / Workspace: ${[businessWorkspaceLabel, effectiveSlug ? `slug: ${effectiveSlug}` : null, subscriberHubUrl].filter(Boolean).join(' | ')}`)
+  }
+  if (originatingPage) {
+    textLines.push(`Originating Page: ${originatingPage}`)
+  }
+  if (sourceLabel) {
+    textLines.push(`Source: ${sourceLabel}`)
+  }
+
+  const updatedHtml = `${html}\n${contactBlockHtml}`
+  const updatedText = `${text}\n\n${textLines.join('\n')}`
+  const resolvedReplyTo = cleanEmailField(ctx.replyTo) || contactEmail || actorEmail || undefined
+
+  return { html: updatedHtml, text: updatedText, replyTo: resolvedReplyTo }
 }
 
 /**
@@ -247,11 +480,37 @@ export async function notifyOwner(
   // ─── Email ───────────────────────────────────────────────────
   if (payload.emailSubject && owner.email) {
     try {
+      const enriched = await appendOwnerContactContext(
+        payload.emailHtml || payload.emailText || payload.emailSubject,
+        payload.emailText || payload.emailSubject,
+        {
+          tenantId: owner.tenantId,
+          tenantName: owner.tenantName,
+          tenantSlug: owner.tenantSlug,
+          ownerName: owner.name,
+          ownerEmail: owner.email,
+          ownerPhone: owner.phone,
+          customerId: payload.customerId,
+          contactName: payload.contactName,
+          contactEmail: payload.contactEmail,
+          contactPhone: payload.contactPhone,
+          actorUserId: payload.actorUserId,
+          actorName: payload.actorName,
+          actorEmail: payload.actorEmail,
+          actorPhone: payload.actorPhone,
+          workspaceId: payload.workspaceId,
+          pageUrl: payload.pageUrl,
+          sourceLabel: payload.sourceLabel || payload.eventType,
+          replyTo: payload.replyTo,
+        },
+      )
+
       const mail = await sendEmail({
         to: owner.email,
         subject: payload.emailSubject,
-        html: payload.emailHtml || payload.emailText || payload.emailSubject,
-        text: payload.emailText,
+        html: enriched.html,
+        text: enriched.text,
+        replyTo: enriched.replyTo,
         usageType: 'transactional',
         tenantId: owner.tenantId || undefined,
       })

@@ -283,6 +283,20 @@ export async function POST(request: NextRequest) {
       finalCustomerPhone = customer.phone;
       finalCustomerEmail = customer.email || null;
       finalSource = 'website'; // customers always create website-source bookings
+    } else if (finalCustomerId && (!finalCustomerPhone || !finalCustomerEmail || !finalCustomerName)) {
+      try {
+        const linkedCustomer = await db.customer.findUnique({
+          where: { id: finalCustomerId },
+          select: { name: true, phone: true, email: true },
+        });
+        if (linkedCustomer) {
+          if (!finalCustomerName && linkedCustomer.name) finalCustomerName = linkedCustomer.name;
+          if (!finalCustomerPhone && linkedCustomer.phone) finalCustomerPhone = linkedCustomer.phone;
+          if (!finalCustomerEmail && linkedCustomer.email) finalCustomerEmail = linkedCustomer.email;
+        }
+      } catch {
+        // Non-fatal fallback
+      }
     }
 
     // Auto-confirm if source is manual
@@ -347,8 +361,8 @@ export async function POST(request: NextRequest) {
           `<table style="width:100%;border-collapse:collapse;margin:20px 0;font-size:14px">`,
           `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb;width:35%">Title</td><td style="padding:10px;border:1px solid #e5e7eb">${booking.title}</td></tr>`,
           `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Customer</td><td style="padding:10px;border:1px solid #e5e7eb">${finalCustomerName || 'N/A'}</td></tr>`,
-          finalCustomerPhone ? `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Phone</td><td style="padding:10px;border:1px solid #e5e7eb">${finalCustomerPhone}</td></tr>` : '',
-          finalCustomerEmail ? `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Email</td><td style="padding:10px;border:1px solid #e5e7eb">${finalCustomerEmail}</td></tr>` : '',
+          `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Phone</td><td style="padding:10px;border:1px solid #e5e7eb">${finalCustomerPhone ? `<a href="tel:${finalCustomerPhone}">${finalCustomerPhone}</a>` : 'Not provided'}</td></tr>`,
+          `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Email</td><td style="padding:10px;border:1px solid #e5e7eb">${finalCustomerEmail ? `<a href="mailto:${finalCustomerEmail}">${finalCustomerEmail}</a>` : 'Not provided'}</td></tr>`,
           booking.address ? `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Address</td><td style="padding:10px;border:1px solid #e5e7eb">${booking.address}</td></tr>` : '',
           `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Scheduled</td><td style="padding:10px;border:1px solid #e5e7eb">${scheduledStr}</td></tr>`,
           `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Source</td><td style="padding:10px;border:1px solid #e5e7eb">${finalSource}</td></tr>`,
@@ -357,7 +371,7 @@ export async function POST(request: NextRequest) {
           `<p style="font-size:12px;color:#9ca3af">— Sent from GPTForm Booking</p>`,
           `</div>`,
         ].filter(Boolean).join('\n');
-        const emailText = `New Booking Created\n\nTitle: ${booking.title}\nCustomer: ${finalCustomerName || 'N/A'}\n${finalCustomerPhone ? `Phone: ${finalCustomerPhone}\n` : ''}${finalCustomerEmail ? `Email: ${finalCustomerEmail}\n` : ''}${booking.address ? `Address: ${booking.address}\n` : ''}Scheduled: ${scheduledStr}\nSource: ${finalSource}\nStatus: ${booking.status}`;
+        const emailText = `New Booking Created\n\nTitle: ${booking.title}\nCustomer: ${finalCustomerName || 'N/A'}\nPhone: ${finalCustomerPhone || 'Not provided'}\nEmail: ${finalCustomerEmail || 'Not provided'}\n${booking.address ? `Address: ${booking.address}\n` : ''}Scheduled: ${scheduledStr}\nSource: ${finalSource}\nStatus: ${booking.status}`;
 
         await notifyOwner(user.tenantId, {
           eventType: 'booking.created',
@@ -369,6 +383,20 @@ export async function POST(request: NextRequest) {
           emailText,
           bookingId: booking.id,
           customerId: finalCustomerId || undefined,
+          contactName: finalCustomerName,
+          contactEmail: finalCustomerEmail,
+          contactPhone: finalCustomerPhone,
+          actorUserId: user.role === 'customer' ? null : user.id,
+          actorName: user.role === 'customer' ? null : user.name,
+          actorEmail: user.role === 'customer' ? null : user.email,
+          actorPhone: user.role === 'customer' ? null : (user.phone || null),
+          workspaceId: booking.workspaceId,
+          pageUrl: request.headers.get('referer') || null,
+          sourceLabel:
+            finalSource === 'manual' && !request.headers.get('referer')
+              ? 'manual (In-App / Mobile)'
+              : finalSource,
+          replyTo: finalCustomerEmail || user.email || undefined,
         });
       } catch (ownerErr) {
         console.error('[BookingsCreate] Owner notification notice:', ownerErr);

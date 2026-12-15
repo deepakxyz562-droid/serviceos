@@ -395,11 +395,11 @@ export async function POST(
       'New Service Request'
 
     const emailLines = [
-      `${intentLabel} from your public business hub.`,
+      `${intentLabel} from your public business hub (${tenant.name}).`,
       ``,
       `Name: ${name}`,
       `Phone: ${phone}`,
-      ...(email ? [`Email: ${email}`] : []),
+      `Email: ${email || 'Not provided'}`,
       ...(message ? [``, `Message:`, message] : []),
       ``,
       `View this lead in your Fieseros dashboard.`,
@@ -407,11 +407,11 @@ export async function POST(
     const emailText = emailLines.join('\n')
     const emailHtml = `
       <h2 style="margin:0 0 12px 0;color:#0f172a;">${intentLabel}</h2>
-      <p style="margin:0 0 16px 0;color:#475569;">From your public business hub.</p>
+      <p style="margin:0 0 16px 0;color:#475569;">From your public business hub (${tenant.name}).</p>
       <table style="border-collapse:collapse;font-size:14px;color:#0f172a;">
         <tr><td style="padding:4px 12px 4px 0;font-weight:600;">Name:</td><td>${name}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;font-weight:600;">Phone:</td><td>${phone}</td></tr>
-        ${email ? `<tr><td style="padding:4px 12px 4px 0;font-weight:600;">Email:</td><td>${email}</td></tr>` : ''}
+        <tr><td style="padding:4px 12px 4px 0;font-weight:600;">Phone:</td><td><a href="tel:${phone}">${phone}</a></td></tr>
+        <tr><td style="padding:4px 12px 4px 0;font-weight:600;">Email:</td><td>${email ? `<a href="mailto:${email}">${email}</a>` : 'Not provided'}</td></tr>
       </table>
       ${message ? `<p style="margin:16px 0 4px 0;font-weight:600;color:#0f172a;">Message:</p><p style="margin:0;color:#475569;white-space:pre-wrap;">${message.replace(/</g, '&lt;')}</p>` : ''}
       <p style="margin-top:24px;color:#94a3b8;font-size:12px;">View this lead in your Fieseros dashboard.</p>
@@ -421,6 +421,7 @@ export async function POST(
       eventType: 'lead.created',
       eventLabel: intentLabel,
       leadId: lead.id,
+      customerId: customer?.id,
       actionUrl: `/leads`,
       smsMessage: false,             // user requested email + bell only
       emailSubject: `${intentLabel}: ${name}`,
@@ -428,6 +429,12 @@ export async function POST(
       emailHtml,
       pushTitle: intentLabel,
       pushBody: `${name} (${phone}) submitted a ${intent} from your public page.`,
+      contactName: name,
+      contactEmail: email || null,
+      contactPhone: phone || null,
+      pageUrl: `https://bgos.site/${slug}`,
+      sourceLabel: `public_business_hub (${intent})`,
+      replyTo: email || undefined,
     }).catch((err) => {
       console.error('[public-business/book] notification error:', err)
     })

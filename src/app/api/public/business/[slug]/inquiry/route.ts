@@ -383,6 +383,12 @@ export async function POST(
       pushBody: isProductOrder
         ? `${name}: ${orderItemsText}${resolvedOrder && resolvedOrder.totalAmount > 0 ? ` (${currencySymbol}${resolvedOrder.totalAmount})` : ''}`
         : `${name} (${phone})${effectiveServiceName ? ` asked about ${effectiveServiceName}` : ''}`,
+      contactName: name,
+      contactEmail: cleanEmail || null,
+      contactPhone: hasValidPhone ? cleanPhone : null,
+      pageUrl: `https://bgos.site/${slug}`,
+      sourceLabel: isProductOrder ? 'public_store_order' : isVipSignup ? 'public_vip_signup' : 'public_inquiry',
+      replyTo: cleanEmail || undefined,
     }).catch((err) => {
       console.error('[bgos/inquiry] notifyOwner failed:', err);
     });

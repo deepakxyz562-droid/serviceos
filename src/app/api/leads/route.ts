@@ -3,7 +3,7 @@ import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
 import { EventBus } from '@/lib/event-bus';
 import { sendEmail } from '@/lib/email-send';
-import { notifyOwner } from '@/lib/owner-notifications';
+import { appendOwnerContactContext, notifyOwner } from '@/lib/owner-notifications';
 import { logActivity } from '@/lib/activity-log';
 import { requireCrmTenant } from '@/lib/require-crm-tenant';
 import { withCrmTrace } from '@/lib/crm-perf-trace';
@@ -554,7 +554,7 @@ export async function POST(request: NextRequest) {
         try {
           const tenant = await db.tenant.findUnique({
             where: { id: leadTenantId },
-            select: { id: true, name: true, email: true },
+            select: { id: true, name: true, slug: true, publicSlug: true, email: true, phone: true },
           });
 
           let notifyEmail: string | null = tenant?.email || null;
@@ -581,7 +581,7 @@ export async function POST(request: NextRequest) {
               : 'Not specified';
 
             const subject = `🎯 New Lead: ${lead.name}`;
-            const html = [
+            const rawHtml = [
               `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto; padding: 24px;">`,
               `<h2 style="color: #10b981; margin-bottom: 16px;">🎯 New Lead Received</h2>`,
               `<p style="font-size: 16px; color: #374151;">Hi ${notifyName},</p>`,
@@ -589,7 +589,7 @@ export async function POST(request: NextRequest) {
               `<table style="width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px;">`,
               `<tr><td style="padding: 10px; background: #f9fafb; font-weight: 600; width: 35%; border: 1px solid #e5e7eb;">Name</td><td style="padding: 10px; border: 1px solid #e5e7eb;">${lead.name}</td></tr>`,
               `<tr><td style="padding: 10px; background: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Phone</td><td style="padding: 10px; border: 1px solid #e5e7eb;">${lead.phone}</td></tr>`,
-              `${lead.email ? `<tr><td style="padding: 10px; background: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Email</td><td style="padding: 10px; border: 1px solid #e5e7eb;">${lead.email}</td></tr>` : ''}`,
+              `<tr><td style="padding: 10px; background: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Email</td><td style="padding: 10px; border: 1px solid #e5e7eb;">${lead.email || 'Not provided'}</td></tr>`,
               `<tr><td style="padding: 10px; background: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Source</td><td style="padding: 10px; border: 1px solid #e5e7eb;">${lead.source}</td></tr>`,
               `<tr><td style="padding: 10px; background: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Service</td><td style="padding: 10px; border: 1px solid #e5e7eb;">${lead.serviceType || 'Not specified'}</td></tr>`,
               `<tr><td style="padding: 10px; background: #f9fafb; font-weight: 600; border: 1px solid #e5e7eb;">Priority</td><td style="padding: 10px; border: 1px solid #e5e7eb;">${lead.priority}</td></tr>`,
@@ -602,13 +602,34 @@ export async function POST(request: NextRequest) {
               `</div>`,
             ].join('\n');
 
-            const text = `New Lead Received\n\nName: ${lead.name}\nPhone: ${lead.phone}\n${lead.email ? `Email: ${lead.email}\n` : ''}Source: ${lead.source}\nService: ${lead.serviceType || 'N/A'}\nPriority: ${lead.priority}\nEstimated Value: ${leadValue}\n${lead.description ? `\nDescription: ${lead.description}\n` : ''}\nFollow up promptly!\n\n— Sent from Fieseros`;
+            const rawText = `New Lead Received\n\nName: ${lead.name}\nPhone: ${lead.phone}\nEmail: ${lead.email || 'Not provided'}\nSource: ${lead.source}\nService: ${lead.serviceType || 'N/A'}\nPriority: ${lead.priority}\nEstimated Value: ${leadValue}\n${lead.description ? `\nDescription: ${lead.description}\n` : ''}\nFollow up promptly!\n\n— Sent from Fieseros`;
+
+            const enriched = await appendOwnerContactContext(rawHtml, rawText, {
+              tenantId: leadTenantId,
+              tenantName: tenant?.name,
+              tenantSlug: (tenant as { publicSlug?: string | null; slug?: string | null } | null)?.publicSlug || tenant?.slug || null,
+              ownerName: notifyName,
+              ownerEmail: notifyEmail,
+              ownerPhone: tenant?.phone,
+              contactName: lead.name,
+              contactEmail: lead.email,
+              contactPhone: lead.phone,
+              actorUserId: authUser?.id,
+              actorName: creatorName,
+              actorEmail: creatorEmail,
+              actorPhone: authUser?.phone,
+              workspaceId: authUser?.workspaceId,
+              pageUrl: request.headers.get('referer') || null,
+              sourceLabel: lead.source,
+              replyTo: lead.email || creatorEmail || undefined,
+            });
 
             const result = await sendEmail({
               to: notifyEmail,
               subject,
-              html,
-              text,
+              html: enriched.html,
+              text: enriched.text,
+              replyTo: enriched.replyTo,
               usageType: 'transactional',
               tenantId: leadTenantId || undefined,
             });

@@ -616,6 +616,7 @@ export async function POST(
           // ─── SEND EMAIL ─────────────────────────────────────────────
           case 'send_email': {
             const customerEmail = String(mappedData.email || formData.email || '');
+            const customerPhone = String(mappedData.phone || formData.phone || '');
             const customerName = String(mappedData.name || formData.name || 'Unknown');
             const tenantId = validTenantId;
             let emailSentTo: string[] = [];
@@ -628,7 +629,7 @@ export async function POST(
                   `<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:600px;margin:0 auto;padding:24px">`,
                   `<h2 style="color:#0f172a">📬 New Form Submission</h2>`,
                   `<p><strong>Form:</strong> ${form.name}</p>`,
-                  `<p><strong>Submitter:</strong> ${customerName}${customerEmail ? ` (${customerEmail})` : ''}</p>`,
+                  `<p><strong>Submitter:</strong> ${customerName}${customerEmail ? ` (${customerEmail})` : ''}${customerPhone ? ` · ${customerPhone}` : ''}</p>`,
                   `<h3>Submitted Data</h3>`,
                   `<table style="width:100%;border-collapse:collapse;font-size:14px">`,
                   ...Object.entries(formData).map(([k, v]) =>
@@ -638,7 +639,7 @@ export async function POST(
                   `<p style="font-size:12px;color:#9ca3af;margin-top:24px">— Sent from Fieseros Forms</p>`,
                   `</div>`,
                 ].join('\n');
-                const ownerText = `New Form Submission\nForm: ${form.name}\nSubmitter: ${customerName}${customerEmail ? ` (${customerEmail})` : ''}\n\nData:\n${Object.entries(formData).map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n— Fieseros Forms`;
+                const ownerText = `New Form Submission\nForm: ${form.name}\nSubmitter: ${customerName}${customerEmail ? ` (${customerEmail})` : ''}${customerPhone ? ` | ${customerPhone}` : ''}\n\nData:\n${Object.entries(formData).map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n— Fieseros Forms`;
 
                 // notifyOwner handles owner email resolution + sendEmail + NotificationLog
                 const r = await notifyOwner(tenantId, {
@@ -647,6 +648,12 @@ export async function POST(
                   emailSubject: ownerSubject,
                   emailHtml: ownerHtml,
                   emailText: ownerText,
+                  contactName: customerName,
+                  contactEmail: customerEmail || null,
+                  contactPhone: customerPhone || null,
+                  pageUrl: request.headers.get('referer') || null,
+                  sourceLabel: `form:${form.name}`,
+                  replyTo: customerEmail || undefined,
                 });
                 if (r.email.sent) emailSentTo.push(r.ownerEmail || 'owner');
               } catch (ownerErr) {
