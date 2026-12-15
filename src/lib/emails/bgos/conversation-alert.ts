@@ -320,7 +320,7 @@ export async function notifyNewConversationByEmail(
       ? db.tenant
           .findUnique({
             where: { id: tenantId },
-            select: { id: true, name: true, email: true, address: true, settingsJson: true },
+            select: { id: true, name: true, email: true, logo: true, address: true, settingsJson: true },
           })
           .catch(() => null)
       : Promise.resolve(null),
@@ -336,7 +336,7 @@ export async function notifyNewConversationByEmail(
       ? db.formAgent
           .findUnique({
             where: { id: params.agentId },
-            select: { name: true, roleTitle: true, avatarUrl: true, brandColor: true },
+            select: { name: true, roleTitle: true, avatarUrl: true, brandColor: true, configJson: true },
           })
           .catch(() => null)
       : tenantId
@@ -344,7 +344,7 @@ export async function notifyNewConversationByEmail(
             .findFirst({
               where: { tenantId, status: 'active' },
               orderBy: { updatedAt: 'desc' },
-              select: { name: true, roleTitle: true, avatarUrl: true, brandColor: true },
+              select: { name: true, roleTitle: true, avatarUrl: true, brandColor: true, configJson: true },
             })
             .catch(() => null)
         : Promise.resolve(null),
@@ -384,6 +384,15 @@ export async function notifyNewConversationByEmail(
     return { sent: false, sentCount: 0, skipped: true, reason: 'no_deliverable_recipients' };
   }
 
+  let parsedAgentCfg: Record<string, any> = {};
+  if ((agentRow as any)?.configJson) {
+    try {
+      parsedAgentCfg = JSON.parse(String((agentRow as any).configJson)) || {};
+    } catch {
+      parsedAgentCfg = {};
+    }
+  }
+
   const businessName =
     (params.tenantName || '').trim() ||
     tenantRow?.name ||
@@ -394,18 +403,24 @@ export async function notifyNewConversationByEmail(
   const resolvedAgentName =
     (params.agentName || '').trim() ||
     agentRow?.name ||
+    parsedAgentCfg.name ||
     businessName;
   const resolvedAgentRole =
     (params.agentRole || '').trim() ||
     agentRow?.roleTitle ||
+    parsedAgentCfg.roleTitle ||
     defaultAgentRoleForChannel(params.channel);
   const resolvedAvatarUrl =
     (params.agentAvatarUrl || '').trim() ||
-    agentRow?.avatarUrl ||
+    (agentRow?.avatarUrl || '').trim() ||
+    (typeof parsedAgentCfg.avatarUrl === 'string' ? parsedAgentCfg.avatarUrl.trim() : '') ||
+    (typeof parsedAgentCfg.style?.avatarUrl === 'string' ? parsedAgentCfg.style.avatarUrl.trim() : '') ||
+    (tenantRow?.logo || '').trim() ||
     null;
   const resolvedAccent =
     (params.accentColor || '').trim() ||
     agentRow?.brandColor ||
+    parsedAgentCfg.brandColor ||
     '#00665D';
 
   let sentCount = 0;

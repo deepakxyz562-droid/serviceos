@@ -318,4 +318,54 @@ describe('bgos-business-chatbot & unanswered questions', () => {
       'Riya',
     );
   });
+
+  it('preserves owner-selected catalog or uploaded avatars when customAvatar is true', async () => {
+    const { getBgosPublicBusinessProfileUncached } = await import('@/lib/bgos-public-business');
+    vi.mocked(getBgosPublicBusinessProfileUncached).mockResolvedValue(SAMPLE_PROFILE);
+
+    const chosenAvatar = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80';
+    mockDb.formAgent.findMany.mockResolvedValue([
+      {
+        id: 'agent_custom',
+        tenantId: 'ten_salon',
+        slug: 'royal-salon-assistant',
+        name: 'Royal Assistant',
+        roleTitle: 'Customer Assistant',
+        avatarUrl: chosenAvatar,
+        statusText: 'Online',
+        brandColor: '#009F50',
+        voiceTone: 'friendly',
+        welcomeGreeting: 'Welcome!',
+        greetingSubtitle: 'AI Assistant',
+        status: 'active',
+        configJson: JSON.stringify({
+          isPrimaryBusinessBot: true,
+          customAvatar: true,
+          avatarUrl: chosenAvatar,
+          style: { avatarUrl: chosenAvatar },
+          knowledge: { faqPairs: [] },
+        }),
+        updatedAt: new Date('2026-12-15T00:00:00.000Z'),
+      },
+    ]);
+    mockDb.formAgent.update.mockImplementation(async ({ data }: any) => ({
+      id: 'agent_custom',
+      tenantId: 'ten_salon',
+      slug: 'royal-salon-assistant',
+      name: data.name || 'Royal Assistant',
+      roleTitle: 'Customer Assistant',
+      avatarUrl: data.avatarUrl ?? chosenAvatar,
+      statusText: 'Online',
+      brandColor: data.brandColor || '#009F50',
+      voiceTone: 'friendly',
+      welcomeGreeting: 'Welcome!',
+      greetingSubtitle: 'AI Assistant',
+      status: 'active',
+      configJson: data.configJson,
+      updatedAt: new Date('2026-12-15T00:00:00.000Z'),
+    }));
+
+    const synced = await ensureAndSyncBusinessChatbot('ten_salon', { triggerSource: 'agent_save' });
+    expect(synced.agent.avatarUrl).toBe(chosenAvatar);
+  });
 });

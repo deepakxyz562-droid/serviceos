@@ -21,6 +21,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
+import { uploadFileToStorage } from '../src/lib/upload';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Screen,
@@ -126,6 +128,7 @@ function AgentsScreen() {
 
   // Modals & Pickers
   const [avatarModalOpen, setAvatarModalOpen] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [faqModalOpen, setFaqModalOpen] = useState(false);
   const [editingFaqId, setEditingFaqId] = useState<string | null>(null);
   const [faqQuestion, setFaqQuestion] = useState('');
@@ -238,6 +241,79 @@ function AgentsScreen() {
     dirtyRef.current = true;
   }
 
+  async function saveAvatarImmediately(nextAvatarUrl: string) {
+    if (!draft) return;
+    const nextDraft: FormAgentData = {
+      ...draft,
+      avatarUrl: nextAvatarUrl,
+    };
+    setDraft(nextDraft);
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await apiRequest<{ agent: FormAgentData }>('/api/forms/agents', {
+        method: 'POST',
+        body: {
+          id: nextDraft.id,
+          name: nextDraft.name.trim(),
+          roleTitle: nextDraft.roleTitle?.trim() || null,
+          voiceTone: nextDraft.voiceTone || 'friendly',
+          avatarUrl: nextAvatarUrl,
+          customAvatar: true,
+          welcomeGreeting: nextDraft.welcomeGreeting?.trim() || null,
+          knowledge: nextDraft.knowledge || { faqPairs: [] },
+          settings: nextDraft.settings,
+          style: nextDraft.style,
+          statusText: nextDraft.statusText || 'Online',
+        },
+      });
+      dirtyRef.current = false;
+      setDirty(false);
+      setDraft(result.agent);
+      setNotice('Assistant avatar updated everywhere!');
+      setTimeout(() => setNotice(null), 3000);
+      await resource.refresh();
+    } catch (e) {
+      setError((e as Error).message || 'Could not save assistant avatar.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePickAndUploadAvatar() {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Needed', 'Please allow photo library access to upload an assistant avatar.');
+        return;
+      }
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.85,
+      });
+      if (picked.canceled || !picked.assets?.length) return;
+      const asset = picked.assets[0];
+      setUploadingAvatar(true);
+      const uploadedUrl = await uploadFileToStorage(
+        {
+          uri: asset.uri,
+          name: asset.fileName || `avatar-${Date.now()}.jpg`,
+          mimeType: asset.mimeType || 'image/jpeg',
+          fileSize: typeof asset.fileSize === 'number' ? asset.fileSize : undefined,
+        },
+        { folder: 'agent-avatars', visibility: 'public' },
+      );
+      setAvatarModalOpen(false);
+      await saveAvatarImmediately(uploadedUrl);
+    } catch (e) {
+      Alert.alert('Upload Failed', (e as Error).message || 'Could not upload assistant avatar.');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
   async function save() {
     if (!draft) return;
     setBusy(true);
@@ -251,9 +327,14 @@ function AgentsScreen() {
           roleTitle: draft.roleTitle?.trim() || null,
           voiceTone: draft.voiceTone || 'friendly',
           avatarUrl: draft.avatarUrl || null,
+          customAvatar: Boolean(draft.avatarUrl),
           welcomeGreeting: draft.welcomeGreeting?.trim() || null,
           knowledge: draft.knowledge || { faqPairs: [] },
           settings: draft.settings,
+          style: {
+            ...(draft.style || {}),
+            ...(draft.avatarUrl ? { avatarUrl: draft.avatarUrl } : {}),
+          },
           statusText: draft.statusText || 'Online',
         },
       });
@@ -3431,6 +3512,33 @@ function AgentsScreen() {
                 <MaterialIcons name="close" size={22} color={colors.muted} />
               </Pressable>
             </View>
+            <Pressable
+              accessibilityRole="button"
+              disabled={uploadingAvatar || busy}
+              onPress={() => void handlePickAndUploadAvatar()}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                backgroundColor: '#ECFDF5',
+                borderWidth: 1,
+                borderColor: '#009F50',
+                borderRadius: 12,
+                paddingVertical: 11,
+                marginTop: 4,
+                opacity: uploadingAvatar || busy ? 0.65 : pressed ? 0.85 : 1,
+              })}
+            >
+              {uploadingAvatar ? (
+                <ActivityIndicator size="small" color="#009F50" />
+              ) : (
+                <MaterialIcons name="add-a-photo" size={18} color="#009F50" />
+              )}
+              <Text style={{ fontSize: 13, fontWeight: '800', color: '#009F50' }}>
+                {uploadingAvatar ? 'Uploading Photo…' : 'Upload Photo or Logo'}
+              </Text>
+            </Pressable>
             <ScrollView contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingVertical: 10 }}>
               {AVATAR_CATALOG.map((item) => {
                 const isSelected = draft.avatarUrl === item.url;
@@ -3438,10 +3546,11 @@ function AgentsScreen() {
                   <Pressable
                     key={item.id}
                     accessibilityRole="button"
+                    disabled={uploadingAvatar}
                     onPress={() => {
                       triggerHaptic();
-                      edit({ avatarUrl: item.url });
                       setAvatarModalOpen(false);
+                      void saveAvatarImmediately(item.url);
                     }}
                     style={{
                       width: '30%',

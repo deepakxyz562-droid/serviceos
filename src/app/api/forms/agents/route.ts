@@ -2,6 +2,7 @@ import type { FormAgent } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { uploadFile, STORAGE_BUCKETS } from '@/lib/supabase-storage';
 import { DEFAULT_FORM_AGENT, FormAgentData } from '@/features/forms/types/agent-types';
 
 export const dynamic = 'force-dynamic';
@@ -71,7 +72,7 @@ export async function GET(request: NextRequest) {
           user?.isSuperAdmin || (user?.tenantId && agent.tenantId && agent.tenantId === user.tenantId),
         );
         const config = parseConfigJson(agent.configJson);
-        const effectiveAvatar = config.avatarUrl || (config.style as any)?.avatarUrl || agent.avatarUrl || DEFAULT_FORM_AGENT.avatarUrl;
+        const effectiveAvatar = agent.avatarUrl || config.avatarUrl || (config.style as any)?.avatarUrl || DEFAULT_FORM_AGENT.avatarUrl;
         const effectiveBrandColor = config.brandColor || (config.style as any)?.letterColor || (config.style as any)?.primaryColor || agent.brandColor || DEFAULT_FORM_AGENT.brandColor;
 
         // Public slug lookups receive strictly non-sensitive widget presentation fields.
@@ -142,7 +143,7 @@ export async function GET(request: NextRequest) {
     if (agents.length > 0) {
       const merged = agents.map((agent) => {
         const config = parseConfigJson(agent.configJson);
-        const effectiveAvatar = config.avatarUrl || (config.style as any)?.avatarUrl || agent.avatarUrl || DEFAULT_FORM_AGENT.avatarUrl;
+        const effectiveAvatar = agent.avatarUrl || config.avatarUrl || (config.style as any)?.avatarUrl || DEFAULT_FORM_AGENT.avatarUrl;
         const effectiveBrandColor = config.brandColor || (config.style as any)?.letterColor || (config.style as any)?.primaryColor || agent.brandColor || DEFAULT_FORM_AGENT.brandColor;
         return {
           ...DEFAULT_FORM_AGENT,
@@ -222,11 +223,32 @@ export async function POST(request: NextRequest) {
       ...restConfig
     } = body;
 
-    const effectiveAvatar = body.avatarUrl || avatarUrl || (body.style as any)?.avatarUrl || '';
+    let effectiveAvatar = (body.avatarUrl || avatarUrl || (body.style as any)?.avatarUrl || '').trim();
+    if (effectiveAvatar.startsWith('data:image/') && validTenantId) {
+      const m = effectiveAvatar.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (m) {
+        const mimeType = m[1];
+        const ext = (mimeType.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png';
+        const buffer = Buffer.from(m[2], 'base64');
+        const uploaded = await uploadFile({
+          bucket: STORAGE_BUCKETS.companyAssets,
+          file: buffer,
+          companyId: validTenantId,
+          folder: 'agent-avatars',
+          fileName: `avatar-${Date.now()}.${ext}`,
+          contentType: mimeType,
+          requirePublicUrl: false,
+        }).catch(() => null);
+        if (uploaded?.url) {
+          effectiveAvatar = uploaded.url;
+        }
+      }
+    }
     const effectiveBrandColor = body.brandColor || (body.style as any)?.letterColor || (body.style as any)?.primaryColor || brandColor || '#059669';
     const mergedStyle = {
       ...(DEFAULT_FORM_AGENT.style || {}),
       ...(body.style || {}),
+      ...(effectiveAvatar ? { avatarUrl: effectiveAvatar } : {}),
     };
 
     // Check if an agent already exists by ID or by slug
@@ -258,16 +280,26 @@ export async function POST(request: NextRequest) {
         ...(existingConfig.knowledge || {}),
         ...(body.knowledge || {}),
       };
+      const hasExplicitAvatarChange =
+        Boolean((body as any).customAvatar) ||
+        Boolean(existingConfig.customAvatar) ||
+        (Boolean(effectiveAvatar) && effectiveAvatar !== (existing.avatarUrl || ''));
+      const finalAvatar = effectiveAvatar || existing.avatarUrl || '';
+      const syncedStyle = {
+        ...mergedStyle,
+        ...(finalAvatar ? { avatarUrl: finalAvatar } : {}),
+      };
       const mergedConfig = {
         ...existingConfig,
         ...body,
         id: existing.id,
         slug: body.slug || existing.slug,
-        avatarUrl: effectiveAvatar || existing.avatarUrl || '',
+        avatarUrl: finalAvatar,
         brandColor: effectiveBrandColor,
-        style: mergedStyle,
+        style: syncedStyle,
         knowledge: nextKnowledge,
         customBotName: existingConfig.customBotName || name !== existing.name,
+        customAvatar: hasExplicitAvatarChange,
         customGreeting: existingConfig.customGreeting || (welcomeGreeting && welcomeGreeting !== existing.welcomeGreeting),
       };
 
@@ -278,7 +310,7 @@ export async function POST(request: NextRequest) {
           slug: body.slug || existing.slug,
           name,
           roleTitle: roleTitle || 'AI Assistant',
-          avatarUrl: effectiveAvatar || existing.avatarUrl || '',
+          avatarUrl: finalAvatar,
           statusText: statusText || 'Online',
           brandColor: effectiveBrandColor,
           voiceTone: voiceTone || 'friendly',
@@ -303,7 +335,7 @@ export async function POST(request: NextRequest) {
           slug: updated.slug,
           avatarUrl: updated.avatarUrl,
           brandColor: updated.brandColor,
-          style: mergedStyle,
+          style: syncedStyle,
           updatedAt: toIsoString(updated.updatedAt),
         },
       });
@@ -332,6 +364,7 @@ export async function POST(request: NextRequest) {
           ...body,
           slug: resolvedSlug,
           avatarUrl: effectiveAvatar,
+          customAvatar: Boolean(effectiveAvatar),
           brandColor: effectiveBrandColor,
           style: mergedStyle,
         }),

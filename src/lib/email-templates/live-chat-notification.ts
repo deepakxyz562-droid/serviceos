@@ -53,11 +53,15 @@ function sanitizeSafeHexColor(raw?: string | null): string {
   return '#00665D';
 }
 
-function sanitizeHttpImageUrl(raw?: string | null): string | null {
+function sanitizeHttpImageUrl(raw?: string | null, appUrl?: string | null): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim();
-  if (!/^https?:\/\//i.test(trimmed)) return null;
-  return trimmed;
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && appUrl) {
+    return `${appUrl.replace(/\/+$/, '')}${trimmed}`;
+  }
+  return null;
 }
 
 function channelDisplayLabel(channel?: string | null): string | null {
@@ -159,7 +163,7 @@ export function renderLiveChatNotificationEmail(data: ChatNotificationEmailData)
   const text = textLines.join('\n');
 
   const bannerAccent = sanitizeSafeHexColor(data.accentColor);
-  const avatarUrl = sanitizeHttpImageUrl(data.agentAvatarUrl);
+  const avatarUrl = sanitizeHttpImageUrl(data.agentAvatarUrl, appUrl);
   const agentInitials = resolvedAgentName
     .split(/\s+/)
     .filter(Boolean)

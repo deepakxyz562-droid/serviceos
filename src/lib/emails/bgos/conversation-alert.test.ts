@@ -121,6 +121,20 @@ describe('BGOS New Conversation Email Alert', () => {
     expect(rendered.subject).toBe('Felipe: New Conversation');
     expect(rendered.html).toContain('Felipe');
     expect(rendered.html).toContain('>AI<');
+
+    const withRelativeAvatar = renderLiveChatNotificationEmail({
+      visitorName: 'Visitor',
+      visitorEmail: null,
+      visitorPhone: null,
+      firstMessage: 'Hi',
+      tenantName: 'Test Biz',
+      sessionId: 'sess_2',
+      dashboardUrl: 'https://bgos.site/open?view=omnichannel',
+      agentName: 'Felipe',
+      agentAvatarUrl: '/uploads/avatars/felipe.png',
+      appUrl: 'https://bgos.site',
+    });
+    expect(withRelativeAvatar.html).toContain('https://bgos.site/uploads/avatars/felipe.png');
     expect(rendered.html).toContain('Customer Support Agent · WhatsApp');
     expect(rendered.html).toContain('You have a new conversation');
     expect(rendered.html).toContain('View Full Conversation');

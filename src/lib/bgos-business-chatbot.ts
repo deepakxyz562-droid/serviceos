@@ -477,9 +477,10 @@ export async function ensureAndSyncBusinessChatbot(
     (agentRow?.voiceTone as FormAgentData['voiceTone'] | undefined) ||
     mapBrandToneToAgentTone(brandRaw?.tone);
   const resolvedBrandColor = profile.accentColor || agentRow?.brandColor || '#059669';
+  const hasCustomAvatar = Boolean(existingCfg.customAvatar);
   const sanitizedAgentAvatar = sanitizePublicImageUrl(agentRow?.avatarUrl);
   const safeAgentAvatar =
-    sanitizedAgentAvatar && !isStockUnsplashAvatar(sanitizedAgentAvatar)
+    sanitizedAgentAvatar && (hasCustomAvatar || !isStockUnsplashAvatar(sanitizedAgentAvatar))
       ? sanitizedAgentAvatar
       : null;
   const safeProfileLogo = sanitizePublicImageUrl(profile.logoUrl);
@@ -544,7 +545,8 @@ export async function ensureAndSyncBusinessChatbot(
     const existingRawAvatar = agentRow.avatarUrl || '';
     const existingAvatarUnsafeOrStock =
       Boolean(existingRawAvatar) &&
-      (!sanitizePublicImageUrl(existingRawAvatar) || isStockUnsplashAvatar(existingRawAvatar));
+      (!sanitizePublicImageUrl(existingRawAvatar) ||
+        (!hasCustomAvatar && isStockUnsplashAvatar(existingRawAvatar)));
     const shouldUpdateAvatar =
       existingAvatarUnsafeOrStock || (!existingRawAvatar && Boolean(resolvedAvatar));
 

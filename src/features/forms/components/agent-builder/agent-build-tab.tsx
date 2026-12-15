@@ -124,6 +124,7 @@ interface AgentBuildTabProps {
   onOpenPersona?: () => void;
   onOpenConversations?: () => void;
   onWhatsAppConnectionChange?: (connected: boolean) => void;
+  onAvatarCommit?: (updated: FormAgentData) => void;
 }
 
 export function AgentBuildTab({
@@ -142,6 +143,7 @@ export function AgentBuildTab({
   onOpenPersona,
   onOpenConversations,
   onWhatsAppConnectionChange,
+  onAvatarCommit,
 }: AgentBuildTabProps) {
   // Chatbot subtabs: 'layout' | 'welcome' | 'forms' | 'navigation' | 'greeting'
   const [chatbotSubTab, setChatbotSubTab] = useState<'layout' | 'welcome' | 'forms' | 'navigation' | 'greeting'>('layout');
@@ -153,6 +155,7 @@ export function AgentBuildTab({
   const [avatarSearch, setAvatarSearch] = useState<string>('');
   const [aiPrompt, setAiPrompt] = useState<string>('Professional female loan officer in modern office');
   const [isGeneratingAiAvatar, setIsGeneratingAiAvatar] = useState<boolean>(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState<boolean>(false);
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
 
   // Phone channel state
@@ -171,27 +174,67 @@ export function AgentBuildTab({
   const [voiceFilterAge, setVoiceFilterAge] = useState<string>('All');
   const [auditioningVoiceId, setAuditioningVoiceId] = useState<string | null>(null);
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const applyAvatarUrl = (nextUrl: string) => {
+    const nextAgent = {
+      ...agent,
+      avatarUrl: nextUrl,
+      customAvatar: true,
+      style: {
+        ...(agent.style || {}),
+        avatarUrl: nextUrl,
+      },
+    } as FormAgentData;
+    onChange(nextAgent);
+    onAvatarCommit?.(nextAgent);
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
       toast.error('Avatar image must be under 5MB');
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      if (dataUrl) {
-        onChange({
-          ...agent,
-          avatarUrl: dataUrl,
-        });
-        toast.success('Agent avatar photo updated successfully!');
+    setIsUploadingAvatar(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('folder', 'agent-avatars');
+      formData.append('saveToLibrary', 'false');
+
+      const uploadRes = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+      if (uploadRes.ok) {
+        const uploaded = await uploadRes.json().catch(() => ({}));
+        if (typeof uploaded?.url === 'string' && uploaded.url.trim()) {
+          applyAvatarUrl(uploaded.url.trim());
+          toast.success('Agent avatar photo updated and saved!');
+          return;
+        }
       }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+
+      // Fallback: base64 Data URL (POST /api/forms/agents promotes to hosted URL on save)
+      const dataUrl = await new Promise<string | null>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (event) => resolve((event.target?.result as string) || null);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(file);
+      });
+      if (dataUrl) {
+        applyAvatarUrl(dataUrl);
+        toast.success('Agent avatar photo updated!');
+      } else {
+        toast.error('Could not read selected image');
+      }
+    } catch {
+      toast.error('Failed to upload avatar image');
+    } finally {
+      setIsUploadingAvatar(false);
+    }
   };
 
   const chatbotConfig = agent.channels?.chatbot || {
@@ -534,10 +577,7 @@ export function AgentBuildTab({
   };
 
   const selectAvatar = (av: AgentAvatarItem) => {
-    onChange({
-      ...agent,
-      avatarUrl: av.url,
-    });
+    applyAvatarUrl(av.url);
     toast.success(`Selected ${av.name} as avatar!`);
   };
 
@@ -765,7 +805,7 @@ export function AgentBuildTab({
                         setIsGeneratingAiAvatar(true);
                         setTimeout(() => {
                           const generated = AVATAR_CATALOG[Math.floor(Math.random() * AVATAR_CATALOG.length)];
-                          onChange({ ...agent, avatarUrl: generated.url });
+                          applyAvatarUrl(generated.url);
                           setIsGeneratingAiAvatar(false);
                           toast.success('✨ Synthesized high-resolution AI avatar!');
                         }, 1200);
@@ -808,20 +848,19 @@ export function AgentBuildTab({
                             type="button"
                             size="sm"
                             variant="outline"
+                            disabled={isUploadingAvatar}
                             onClick={() => avatarFileInputRef.current?.click()}
                             className="h-7 text-xs border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-600 gap-1"
                           >
-                            <Upload className="size-3" /> Change
+                            {isUploadingAvatar ? <Loader2 className="size-3 animate-spin" /> : <Upload className="size-3" />}
+                            {isUploadingAvatar ? 'Uploading…' : 'Change'}
                           </Button>
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
                             onClick={() => {
-                              onChange({
-                                ...agent,
-                                avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&auto=format&fit=crop&q=80',
-                              });
+                              applyAvatarUrl('https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=200&auto=format&fit=crop&q=80');
                               toast.info('Avatar reset to default');
                             }}
                             className="h-7 text-xs text-rose-600 dark:text-rose-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30"
@@ -844,13 +883,14 @@ export function AgentBuildTab({
                       <Button
                         type="button"
                         size="sm"
+                        disabled={isUploadingAvatar}
                         className="h-7 text-xs bg-purple-600 hover:bg-purple-700 text-white mt-1"
                         onClick={(e) => {
                           e.stopPropagation();
                           avatarFileInputRef.current?.click();
                         }}
                       >
-                        Choose File
+                        {isUploadingAvatar ? 'Uploading…' : 'Choose File'}
                       </Button>
                     </div>
                   </div>

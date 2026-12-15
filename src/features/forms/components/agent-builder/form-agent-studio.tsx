@@ -809,6 +809,7 @@ export function FormAgentStudio({
               activeChannel="chatbot"
               mode="designer"
               onPreviewPageChange={(page) => setPreviewPage(page)}
+              onAvatarCommit={(updated) => void handleSave(updated, true)}
               siteOrigin={siteOrigin}
             />
           </aside>

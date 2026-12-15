@@ -934,7 +934,6 @@ DO NOT output any \`\`\`card block when the visitor is asking general questions 
         firstMessage: message,
         messages: [{ sender: 'visitor', text: message }],
         agentId: agentId || null,
-        agentName: tenantName || null,
         formName: primaryConnectedForm?.name || null,
         tenantName: tenantName || null,
       }).catch((err) => {
