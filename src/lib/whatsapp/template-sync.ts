@@ -115,30 +115,36 @@ export interface MetaTemplateSyncResult {
   synced: number;
   created: number;
   total: number;
+  approvedCount?: number;
+  pendingCount?: number;
   error?: string;
 }
 
 /**
  * Syncs WhatsApp templates and live Meta approval statuses (APPROVED / PENDING / REJECTED)
- * from the tenant's active Meta WABA into `CampaignTemplate`.
+ * from the tenant's active (or pending) Meta WABA into `CampaignTemplate`.
  */
 export async function syncTenantMetaTemplates(tenantId: string): Promise<MetaTemplateSyncResult> {
   const waConfig = await resolveWhatsAppConfig(tenantId).catch(() => null);
-  if (!waConfig?.accessToken || !waConfig?.wabaId) {
+  const accessToken =
+    waConfig?.accessToken || waConfig?.pendingProvider?.accessToken || '';
+  const wabaId = waConfig?.wabaId || waConfig?.pendingProvider?.wabaId || '';
+
+  if (!accessToken || !wabaId) {
     return {
       ok: false,
       synced: 0,
       created: 0,
       total: 0,
-      error: 'No active Meta WhatsApp Business Account connected.',
+      error: 'No Meta WhatsApp Business Account (WABA) connected yet.',
     };
   }
 
   try {
     const response = await fetch(
-      `${WHATSAPP_API_BASE}/${waConfig.wabaId}/message_templates?fields=id,name,status,category,language,components&limit=100`,
+      `${WHATSAPP_API_BASE}/${wabaId}/message_templates?fields=id,name,status,category,language,components&limit=100`,
       {
-        headers: { Authorization: `Bearer ${waConfig.accessToken}` },
+        headers: { Authorization: `Bearer ${accessToken}` },
       },
     );
 
@@ -165,8 +171,15 @@ export async function syncTenantMetaTemplates(tenantId: string): Promise<MetaTem
     const metaList = Array.isArray(data?.data) ? data.data : [];
     let synced = 0;
     let created = 0;
+    let approvedCount = 0;
+    let pendingCount = 0;
+    let lastWriteError: string | undefined;
 
     for (const metaTmpl of metaList) {
+      const metaUpperStatus = String(metaTmpl.status || '').toUpperCase();
+      if (metaUpperStatus === 'APPROVED') approvedCount++;
+      else if (metaUpperStatus === 'PENDING' || metaUpperStatus === 'IN_APPEAL') pendingCount++;
+
       let local = await db.campaignTemplate
         .findFirst({ where: { externalId: metaTmpl.id, tenantId } })
         .catch(() => null);
@@ -181,11 +194,11 @@ export async function syncTenantMetaTemplates(tenantId: string): Promise<MetaTem
       const localCategory = mapMetaCategoryToLocal(metaTmpl.category);
       const metaCategoryLower = String(metaTmpl.category || 'UTILITY').toLowerCase();
       const localStatus = mapMetaStatusToLocal(metaTmpl.status);
-      const isApproved = String(metaTmpl.status || '').toUpperCase() === 'APPROVED';
+      const isApproved = metaUpperStatus === 'APPROVED';
 
       if (local) {
-        await db.campaignTemplate
-          .update({
+        try {
+          await db.campaignTemplate.update({
             where: { id: local.id },
             data: {
               externalId: metaTmpl.id,
@@ -198,12 +211,15 @@ export async function syncTenantMetaTemplates(tenantId: string): Promise<MetaTem
               ...(extracted.templateType !== 'text' ? { templateType: extracted.templateType } : {}),
               ...(extracted.buttonsJson !== '[]' ? { buttonsJson: extracted.buttonsJson } : {}),
             },
-          })
-          .catch(() => {});
-        synced++;
+          });
+          synced++;
+        } catch (err) {
+          lastWriteError = err instanceof Error ? err.message : String(err);
+          console.warn('[template-sync] Failed to update template row:', metaTmpl.name, err);
+        }
       } else {
-        await db.campaignTemplate
-          .create({
+        try {
+          await db.campaignTemplate.create({
             data: {
               name: metaTmpl.name,
               description: `Synced from Meta (${metaTmpl.status})`,
@@ -222,13 +238,24 @@ export async function syncTenantMetaTemplates(tenantId: string): Promise<MetaTem
               status: localStatus,
               tagsJson: JSON.stringify([metaCategoryLower, localCategory]),
             },
-          })
-          .catch(() => {});
-        created++;
+          });
+          created++;
+        } catch (err) {
+          lastWriteError = err instanceof Error ? err.message : String(err);
+          console.warn('[template-sync] Failed to create template row:', metaTmpl.name, err);
+        }
       }
     }
 
-    return { ok: true, synced, created, total: metaList.length };
+    return {
+      ok: true,
+      synced,
+      created,
+      total: metaList.length,
+      approvedCount,
+      pendingCount,
+      ...(lastWriteError && synced === 0 && created === 0 ? { error: `DB save failed: ${lastWriteError}` } : {}),
+    };
   } catch (err) {
     return {
       ok: false,

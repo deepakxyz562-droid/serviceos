@@ -46,7 +46,7 @@ const LANGUAGES = [
 export default function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { logout, user } = useAuthStore();
+  const { logout, deleteAccount, user } = useAuthStore();
   const workspace = useResource<BgosWorkspace>('/api/bgos/workspace');
   const billingRes = useResource<{
     entitlement?: {
@@ -802,6 +802,46 @@ export default function SettingsScreen() {
                 <MaterialIcons name="download" size={18} color="#0F172A" />
                 <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }}>
                   {exportingCsv ? 'Exporting CSV...' : 'Export All Customer Contacts (.csv)'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  Alert.alert(
+                    'Delete Account',
+                    'Are you sure you want to permanently delete your account and all associated workspace data? This action cannot be undone.',
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Delete Permanently',
+                        style: 'destructive',
+                        onPress: async () => {
+                          setDataSettingsModalOpen(false);
+                          await deleteAccount();
+                          router.replace('/login');
+                        },
+                      },
+                    ],
+                  );
+                }}
+                style={{
+                  marginTop: 6,
+                  paddingVertical: 11,
+                  paddingHorizontal: 14,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: '#FECACA',
+                  backgroundColor: '#FEF2F2',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                }}
+              >
+                <MaterialIcons name="delete-outline" size={17} color="#DC2626" />
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#DC2626' }}>
+                  Delete Account &amp; Workspace
                 </Text>
               </Pressable>
             </View>

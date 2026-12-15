@@ -40,7 +40,7 @@ interface DiscoverResponse {
 export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { logout, deleteAccount, user } = useAuthStore();
+  const { logout, user } = useAuthStore();
   const workspace = useResource<BgosWorkspace>('/api/bgos/workspace');
   const discover = useResource<DiscoverResponse>('/api/gbp/accounts/discover');
   const [pushEnabled, setPushEnabled] = useState(false);
@@ -82,25 +82,6 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
     } finally {
       setPushChecking(false);
     }
-  }
-
-  function confirmDeleteAccount() {
-    Alert.alert(
-      'Delete Account',
-      'Are you sure you want to permanently delete your account and all associated workspace data? This action cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete Permanently',
-          style: 'destructive',
-          onPress: async () => {
-            onClose();
-            await deleteAccount();
-            router.replace('/login');
-          },
-        },
-      ]
-    );
   }
 
   function absolute(path: string) {
@@ -360,13 +341,6 @@ export function SidebarDrawer({ visible, onClose }: SidebarDrawerProps) {
                   await logout();
                   router.replace('/login');
                 }}
-              />
-              <DrawerItem
-                icon="delete-outline"
-                title="Delete Account"
-                subtitle="Permanently erase workspace"
-                danger
-                onPress={confirmDeleteAccount}
               />
             </View>
           </ScrollView>

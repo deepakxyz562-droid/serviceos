@@ -147,4 +147,44 @@ describe('WhatsApp Meta template sync', () => {
         }),
       });
     });
+
+    it('falls back to pendingProvider WABA credentials and counts approved vs pending templates', async () => {
+      mockResolveWhatsAppConfig.mockResolvedValue({
+        accessToken: '',
+        phoneNumberId: '',
+        source: 'none',
+        pendingProvider: {
+          id: 'prov_pend',
+          accessToken: 'pend_tok_abc',
+          wabaId: 'waba_pend_777',
+          phoneNumberId: 'pn_pend_1',
+        },
+      });
+      mockDb.campaignTemplate.findFirst.mockResolvedValue(null);
+      mockDb.campaignTemplate.create.mockResolvedValue({ id: 'tpl_new' });
+
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            data: [
+              { id: 'm1', name: 'hello_world', status: 'APPROVED', category: 'UTILITY', language: 'en_US' },
+              { id: 'm2', name: 'festival_promo', status: 'PENDING', category: 'MARKETING', language: 'en_US' },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+
+      const res = await syncTenantMetaTemplates('ten_pending');
+      expect(res.ok).toBe(true);
+      expect(res.total).toBe(2);
+      expect(res.approvedCount).toBe(1);
+      expect(res.pendingCount).toBe(1);
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining('/waba_pend_777/message_templates'),
+        expect.objectContaining({
+          headers: { Authorization: 'Bearer pend_tok_abc' },
+        }),
+      );
+    });
   });

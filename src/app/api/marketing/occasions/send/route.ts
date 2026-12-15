@@ -408,8 +408,8 @@ export async function GET(request: NextRequest) {
       const rows = await db.campaignTemplate
         .findMany({
           where: { tenantId: user.tenantId },
-          take: 50,
-          orderBy: { createdAt: 'desc' },
+          take: 100,
+          orderBy: [{ isApproved: 'desc' }, { updatedAt: 'desc' }],
           select: {
             id: true,
             name: true,
@@ -462,15 +462,51 @@ export async function GET(request: NextRequest) {
     let templates = initialTemplates.approved;
     let pendingTemplates = initialTemplates.pending;
     let templateSyncNotice: string | null = null;
+    let templateSyncSummary: {
+      ok: boolean;
+      total: number;
+      synced: number;
+      created: number;
+      approvedCount: number;
+      pendingCount: number;
+    } | null = null;
 
-    if (waStatus?.allowed && (forceSyncTemplates || templates.length === 0)) {
+    if (forceSyncTemplates || (waStatus?.allowed && templates.length === 0)) {
       const syncRes = await syncTenantMetaTemplates(user.tenantId).catch(() => null);
-      if (syncRes?.ok) {
-        const refreshed = await fetchTenantTemplateBuckets();
-        templates = refreshed.approved;
-        pendingTemplates = refreshed.pending;
-      } else if (forceSyncTemplates && syncRes?.error) {
-        templateSyncNotice = syncRes.error;
+      if (syncRes) {
+        if (syncRes.ok) {
+          const refreshed = await fetchTenantTemplateBuckets();
+          templates = refreshed.approved;
+          pendingTemplates = refreshed.pending;
+          templateSyncSummary = {
+            ok: true,
+            total: syncRes.total,
+            synced: syncRes.synced,
+            created: syncRes.created,
+            approvedCount: templates.length,
+            pendingCount: pendingTemplates.length,
+          };
+          if (forceSyncTemplates && syncRes.error) {
+            templateSyncNotice = syncRes.error;
+          } else if (forceSyncTemplates && templates.length === 0) {
+            templateSyncNotice =
+              pendingTemplates.length > 0
+                ? `Synced ${syncRes.total} template(s) from Meta (${pendingTemplates.length} still pending Meta approval).`
+                : syncRes.total === 0
+                  ? 'Connected Meta WABA has 0 message templates yet. Tap "+ New" to create & submit one.'
+                  : `Found ${syncRes.total} Meta template(s), none marked APPROVED yet.`;
+          }
+        } else if (forceSyncTemplates && syncRes.error) {
+          templateSyncNotice = syncRes.error;
+          templateSyncSummary = {
+            ok: false,
+            total: 0,
+            synced: 0,
+            created: 0,
+            approvedCount: templates.length,
+            pendingCount: pendingTemplates.length,
+          };
+        }
       }
     }
 
@@ -524,6 +560,7 @@ export async function GET(request: NextRequest) {
       approvedTemplates: templates,
       pendingTemplates,
       ...(templateSyncNotice ? { templateSyncNotice } : {}),
+      ...(templateSyncSummary ? { templateSyncSummary } : {}),
       recipients: annotatedRecipients.slice(0, 100),
       sentCampaigns: history.sentCampaigns,
       sentMessages: history.sentMessages,
