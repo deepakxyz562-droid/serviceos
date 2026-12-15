@@ -58,10 +58,10 @@ const SIGNUP_MODE_TTL = 60_000;
  */
 export async function requireCrmTenant(
   _request: NextRequest,
-  options?: { allowStandalone?: boolean }
+  options?: { allowStandalone?: boolean; authUser?: Awaited<ReturnType<typeof getAuthUser>> }
 ): Promise<NextResponse | null> {
   try {
-    const authUser = await getAuthUser();
+    const authUser = options?.authUser !== undefined ? options.authUser : await getAuthUser();
     if (!authUser) {
       // Not authenticated — let the caller's auth check return 401.
       return null;
@@ -73,12 +73,21 @@ export async function requireCrmTenant(
     }
 
     if (authUser.workspaceId && !authUser.isSuperAdmin) {
-      const workspace = await db.workspace.findUnique({ where: { id: authUser.workspaceId }, select: { productType: true } });
-      if (['bgos', 'chatbotly', 'forms', 'gptform'].includes(workspace?.productType || '')) {
-        const path = _request.nextUrl.pathname;
-        const allowed = ['/api/leads', '/api/contacts', '/api/campaigns', '/api/forms', '/api/bookings', '/api/omnichannel', '/api/reviews', '/api/workflows', '/api/workflow-automations'];
-        if (allowed.some(prefix => path === prefix || path.startsWith(prefix + '/'))) return null;
-        return NextResponse.json({ error: 'This operational feature belongs to BOS or CRM, not BGOS.', code: 'PRODUCT_FEATURE_UNAVAILABLE' }, { status: 403 });
+      const path = _request.nextUrl.pathname;
+      const allowed = ['/api/leads', '/api/contacts', '/api/campaigns', '/api/forms', '/api/bookings', '/api/omnichannel', '/api/reviews', '/api/workflows', '/api/workflow-automations'];
+      if (!allowed.some(prefix => path === prefix || path.startsWith(prefix + '/'))) {
+        const wsCacheKey = `ws-product:${authUser.workspaceId}`;
+        let productType = cache.get<string | null>(wsCacheKey);
+        if (productType === undefined || productType === null) {
+          const workspace = await db.workspace.findUnique({ where: { id: authUser.workspaceId }, select: { productType: true } });
+          productType = workspace?.productType || '';
+          cache.set(wsCacheKey, productType, SIGNUP_MODE_TTL);
+        }
+        if (['bgos', 'chatbotly', 'forms', 'gptform'].includes(productType)) {
+          return NextResponse.json({ error: 'This operational feature belongs to BOS or CRM, not BGOS.', code: 'PRODUCT_FEATURE_UNAVAILABLE' }, { status: 403 });
+        }
+      } else {
+        return null;
       }
     }
 

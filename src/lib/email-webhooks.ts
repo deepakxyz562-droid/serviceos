@@ -609,7 +609,7 @@ export async function applyCanonicalEvent(
   }
   if (!campaignMessage && email) {
     campaignMessage = await db.campaignMessage.findFirst({
-      where: { recipientEmail: email, status: { in: ['sent', 'delivered'] } },
+      where: { recipientEmail: email, status: { in: ['sent', 'delivered', 'read', 'clicked'] } },
       orderBy: { sentAt: 'desc' },
     })
   }
@@ -694,13 +694,17 @@ export async function applyCanonicalEvent(
   }
 
   // Update the CampaignMessage row + Campaign counters.
+  const TERMINAL_CAMPAIGN_STATUSES = new Set(['bounced', 'complained', 'unsubscribed'])
   if (campaignMessage) {
     try {
       const patch: Prisma.CampaignMessageUpdateInput = {}
+      const isTerminal = TERMINAL_CAMPAIGN_STATUSES.has(campaignMessage.status || '')
       switch (ev.type) {
         case 'delivered':
-          patch.status = 'delivered'
-          patch.deliveredAt = now
+          if (!campaignMessage.deliveredAt) patch.deliveredAt = now
+          if (!isTerminal && campaignMessage.status !== 'read' && campaignMessage.status !== 'clicked') {
+            patch.status = 'delivered'
+          }
           break
         case 'bounce':
           patch.status = 'bounced'
@@ -712,17 +716,16 @@ export async function applyCanonicalEvent(
           patch.complainedAt = now
           break
         case 'open':
-          // Only set readAt on the FIRST open — don't overwrite.
-          if (!campaignMessage.readAt) {
-            patch.readAt = now
+          // Only set readAt on the FIRST open — never overwrite terminal statuses.
+          if (!campaignMessage.readAt) patch.readAt = now
+          if (!isTerminal && campaignMessage.status !== 'clicked') {
             patch.status = 'read'
           }
           break
         case 'click':
-          if (!campaignMessage.clickedAt) {
-            patch.clickedAt = now
-            // 'clicked' is a stronger signal than 'read' — set both.
-            if (!campaignMessage.readAt) patch.readAt = now
+          if (!campaignMessage.clickedAt) patch.clickedAt = now
+          if (!campaignMessage.readAt) patch.readAt = now
+          if (!isTerminal) {
             patch.status = 'clicked'
           }
           break
@@ -731,8 +734,10 @@ export async function applyCanonicalEvent(
           patch.unsubscribedAt = now
           break
         case 'dropped':
-          patch.status = 'failed'
-          patch.error = ev.reason || 'dropped by ESP'
+          if (!isTerminal) {
+            patch.status = 'failed'
+            patch.error = ev.reason || 'dropped by ESP'
+          }
           break
       }
       if (Object.keys(patch).length > 0) {

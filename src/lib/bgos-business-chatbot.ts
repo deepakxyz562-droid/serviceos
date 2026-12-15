@@ -688,9 +688,11 @@ export async function getPrimaryBusinessChatbotMeta(
   if (profile.bookingEnabled) quickQuestions.push('Book an appointment');
   if (cfg.allowOwnerHandoff !== false) quickQuestions.push('Chat with business owner');
 
+  const hasCustomAvatar = Boolean(cfg.customAvatar);
+  const sanitizedAgentAvatar = sanitizePublicImageUrl(agent.avatarUrl);
   const safeAvatar =
-    (sanitizePublicImageUrl(agent.avatarUrl) && !isStockUnsplashAvatar(agent.avatarUrl)
-      ? sanitizePublicImageUrl(agent.avatarUrl)
+    (sanitizedAgentAvatar && (hasCustomAvatar || !isStockUnsplashAvatar(sanitizedAgentAvatar))
+      ? sanitizedAgentAvatar
       : null) ||
     sanitizePublicImageUrl(profile.logoUrl) ||
     null;

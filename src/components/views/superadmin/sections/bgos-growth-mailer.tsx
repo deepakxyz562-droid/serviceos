@@ -109,6 +109,12 @@ interface DashboardResponse {
     pilotRemaining: number;
     dailyRemaining: number;
   };
+  queueHealth?: {
+    dueNowCount: number;
+    waitingScheduleCount: number;
+    earliestNextSendAt: string | null;
+    completedCount: number;
+  };
   segmentCounts: Record<string, number>;
   stepCounts: Record<number, number>;
   activeProviders: Array<{
@@ -618,13 +624,18 @@ export function BgosGrowthMailerSection() {
     }
   };
 
-  const handleRunTickNow = async () => {
+  const handleRunTickNow = async (opts?: { retryFailed?: boolean; advanceScheduledNow?: boolean }) => {
     setRunningTick(true);
     try {
       const res = await authFetch('/api/superadmin/bgos-growth-campaign', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'run_tick', forceRun: true }),
+        body: JSON.stringify({
+          action: 'run_tick',
+          forceRun: true,
+          retryFailed: Boolean(opts?.retryFailed),
+          advanceScheduledNow: Boolean(opts?.advanceScheduledNow),
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || 'Batch run failed');
@@ -1541,6 +1552,36 @@ export function BgosGrowthMailerSection() {
               />
             </div>
 
+            <div className="rounded-lg border p-3 bg-muted/20 text-xs flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-semibold text-foreground">
+                  Queue Status:
+                </span>
+                <span className="text-emerald-700 font-semibold">
+                  Due Now: {(data?.queueHealth?.dueNowCount ?? 0).toLocaleString()}
+                </span>
+                <span className="text-amber-700 font-semibold">
+                  Waiting Schedule: {(data?.queueHealth?.waitingScheduleCount ?? 0).toLocaleString()}
+                </span>
+                <span className="text-rose-700 font-semibold">
+                  Failed: {(stats?.failedCount ?? 0).toLocaleString()}
+                </span>
+                <span className="text-muted-foreground">
+                  Completed (5/5): {(data?.queueHealth?.completedCount ?? 0).toLocaleString()}
+                </span>
+              </div>
+              {data?.queueHealth?.earliestNextSendAt && (
+                <p className="text-muted-foreground">
+                  Next scheduled follow-up due:{' '}
+                  <strong>{new Date(data.queueHealth.earliestNextSendAt).toLocaleString()}</strong>
+                </p>
+              )}
+              <p className="text-muted-foreground">
+                For hands-free Step 2–5 automation, schedule a periodic cron GET/POST to{' '}
+                <code className="bg-muted px-1 py-0.5 rounded">/api/cron/bgos-growth-campaign</code>.
+              </p>
+            </div>
+
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button variant="outline" onClick={() => handleSaveConfig()} disabled={saving}>
                 {saving && <Loader2 className="h-4 w-4 animate-spin mr-1.5" />}
@@ -1563,7 +1604,7 @@ export function BgosGrowthMailerSection() {
               )}
               <Button
                 variant="outline"
-                onClick={handleRunTickNow}
+                onClick={() => void handleRunTickNow()}
                 disabled={runningTick || !configDraft.permissionConfirmed}
               >
                 {runningTick ? (
@@ -1573,6 +1614,28 @@ export function BgosGrowthMailerSection() {
                 )}
                 Send One Batch Now
               </Button>
+              {(stats?.failedCount || 0) > 0 && (
+                <Button
+                  variant="outline"
+                  onClick={() => void handleRunTickNow({ retryFailed: true })}
+                  disabled={runningTick || !configDraft.permissionConfirmed}
+                  className="border-rose-300 text-rose-700 hover:bg-rose-50"
+                >
+                  <RefreshCw className="h-4 w-4 mr-1.5" />
+                  Retry Failed ({stats?.failedCount})
+                </Button>
+              )}
+              {(data?.queueHealth?.waitingScheduleCount || 0) > 0 && (data?.queueHealth?.dueNowCount || 0) === 0 && (
+                <Button
+                  variant="outline"
+                  onClick={() => void handleRunTickNow({ advanceScheduledNow: true })}
+                  disabled={runningTick || !configDraft.permissionConfirmed}
+                  className="border-amber-300 text-amber-800 hover:bg-amber-50"
+                >
+                  <Send className="h-4 w-4 mr-1.5" />
+                  Advance Scheduled Step Now
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>

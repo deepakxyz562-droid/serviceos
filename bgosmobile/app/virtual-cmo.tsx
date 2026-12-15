@@ -144,8 +144,8 @@ function VirtualCmoScreen() {
 
   return (
     <Screen
-      title="Virtual CMO"
-      subtitle="AI Growth Advisor on Live Data"
+      title="AI Growth Coach"
+      subtitle="Google Rankings & Marketing Coach"
       showBack
       onBack={() => router.back()}
       onRefresh={loadContext}

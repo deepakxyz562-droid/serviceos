@@ -86,6 +86,7 @@ import {
 import {
   answerBusinessChatbotMessage,
   ensureAndSyncBusinessChatbot,
+  getPrimaryBusinessChatbotMeta,
 } from '@/lib/bgos-business-chatbot';
 import type { BgosPublicBusinessProfile } from '@/lib/bgos-public-business';
 
@@ -472,5 +473,54 @@ describe('bgos-business-chatbot & unanswered questions', () => {
     expect(res.agent.channels.whatsapp?.paired).toBe(true);
     expect(res.autoSyncSummary?.hasBrandBrain).toBe(false);
     expect(res.autoSyncSummary?.websitePagesCrawled).toBe(1);
+  });
+
+  it('getPrimaryBusinessChatbotMeta returns owner-selected customAvatar even from stock avatar catalog', async () => {
+    const { getBgosPublicBusinessProfileUncached } = await import('@/lib/bgos-public-business');
+    vi.mocked(getBgosPublicBusinessProfileUncached).mockResolvedValue(SAMPLE_PROFILE);
+
+    const catalogAvatar =
+      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80';
+    mockDb.formAgent.findMany.mockResolvedValue([
+      {
+        id: 'agent_custom',
+        tenantId: 'ten_salon',
+        slug: 'royal-salon-assistant',
+        name: 'Royal Assistant',
+        roleTitle: 'Customer Assistant',
+        avatarUrl: catalogAvatar,
+        statusText: 'Online',
+        brandColor: '#009F50',
+        voiceTone: 'friendly',
+        welcomeGreeting: 'Welcome!',
+        greetingSubtitle: 'AI Assistant',
+        status: 'active',
+        configJson: JSON.stringify({
+          isPrimaryBusinessBot: true,
+          customAvatar: true,
+          avatarUrl: catalogAvatar,
+        }),
+        updatedAt: new Date('2026-12-15T00:00:00.000Z'),
+      },
+    ]);
+    mockDb.formAgent.update.mockImplementation(async ({ data }: any) => ({
+      id: 'agent_custom',
+      tenantId: 'ten_salon',
+      slug: 'royal-salon-assistant',
+      name: data.name || 'Royal Assistant',
+      roleTitle: 'Customer Assistant',
+      avatarUrl: data.avatarUrl ?? catalogAvatar,
+      statusText: 'Online',
+      brandColor: data.brandColor || '#009F50',
+      voiceTone: 'friendly',
+      welcomeGreeting: 'Welcome!',
+      greetingSubtitle: 'AI Assistant',
+      status: 'active',
+      configJson: data.configJson,
+      updatedAt: new Date('2026-12-15T00:00:00.000Z'),
+    }));
+
+    const meta = await getPrimaryBusinessChatbotMeta('ten_salon');
+    expect(meta?.avatarUrl).toBe(catalogAvatar);
   });
 });

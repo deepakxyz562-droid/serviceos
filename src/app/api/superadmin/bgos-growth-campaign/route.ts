@@ -117,6 +117,8 @@ export async function POST(request: NextRequest) {
         campaignId: campaign.id,
         maxBatch,
         forceRun: Boolean(body.forceRun),
+        retryFailed: Boolean(body.retryFailed),
+        advanceScheduledNow: Boolean(body.advanceScheduledNow),
       });
       const dashboard = await getGrowthCampaignDashboard(campaign.id);
       return NextResponse.json({ tick: result, ...dashboard });

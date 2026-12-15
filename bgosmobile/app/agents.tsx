@@ -1582,66 +1582,89 @@ function AgentsScreen() {
 
       {/* ── 4. Tab: TRAIN (Clean 7-Row Light Menu + Drilldown Views) ── */}
       {tab === 'train' && trainSection === null && (
-        <View
-          style={{
-            backgroundColor: '#FFFFFF',
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: '#E2E8F0',
-            overflow: 'hidden',
-          }}
-        >
-          <AgentDarkMenuRow
-            icon="badge"
-            title="AI PERSONA"
-            subtitle="How the Agent talks and acts"
-            onPress={() => setTrainSection('persona')}
-          />
-          <AgentDarkMenuRow
-            icon="add-comment"
-            title="KNOWLEDGE BASE"
-            subtitle="Train Agent for context aware replies"
-            badge={`${faqs.length + knowledgeDocs.length} sources`}
-            badgeTone={faqs.length + knowledgeDocs.length > 0 ? 'success' : 'neutral'}
-            onPress={() => setTrainSection('knowledge')}
-          />
-          <AgentDarkMenuRow
-            icon="flag"
-            title="ACTIONS"
-            subtitle="Set conditions for replies, follow-ups & languages"
-            onPress={() => setTrainSection('actions')}
-          />
-          <AgentDarkMenuRow
-            icon="extension"
-            title="TOOLS"
-            subtitle="Extend your Agent with Booking, Sync & Readiness"
-            badge={`${readinessScore}%`}
-            badgeTone={readinessScore >= 80 ? 'success' : 'info'}
-            onPress={() => setTrainSection('tools')}
-          />
-          <AgentDarkMenuRow
-            icon="assignment"
-            title="FORMS"
-            subtitle="Connect forms to use form fields in chat"
-            badge={(draft.connectedForms?.length || 0) > 0 ? `${draft.connectedForms.length} linked` : undefined}
-            badgeTone="success"
-            onPress={() => setTrainSection('forms')}
-          />
-          <AgentDarkMenuRow
-            icon="timeline"
-            title="WORKFLOWS"
-            subtitle="Create multi-step chat & alert automations"
-            badge="PRO"
-            badgeTone="info"
-            onPress={() => setTrainSection('workflows')}
-          />
-          <AgentDarkMenuRow
-            icon="chat"
-            title="TEACH YOUR AGENT"
-            subtitle="Prepare your Agent by simply talking"
-            isLast
-            onPress={() => setTrainSection('teach')}
-          />
+        <View style={{ gap: 12 }}>
+          <View
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: '#E2E8F0',
+              overflow: 'hidden',
+            }}
+          >
+            <AgentDarkMenuRow
+              icon="badge"
+              title="AI PERSONA"
+              subtitle="How the Agent talks and acts"
+              onPress={() => setTrainSection('persona')}
+            />
+            <AgentDarkMenuRow
+              icon="add-comment"
+              title="KNOWLEDGE BASE"
+              subtitle="Train Agent for context aware replies"
+              badge={`${faqs.length + knowledgeDocs.length} sources`}
+              badgeTone={faqs.length + knowledgeDocs.length > 0 ? 'success' : 'neutral'}
+              onPress={() => setTrainSection('knowledge')}
+            />
+            <AgentDarkMenuRow
+              icon="flag"
+              title="ACTIONS"
+              subtitle="Set conditions for replies, follow-ups & languages"
+              onPress={() => setTrainSection('actions')}
+            />
+            <AgentDarkMenuRow
+              icon="extension"
+              title="TOOLS"
+              subtitle="Extend your Agent with Booking, Sync & Readiness"
+              badge={`${readinessScore}%`}
+              badgeTone={readinessScore >= 80 ? 'success' : 'info'}
+              onPress={() => setTrainSection('tools')}
+            />
+            <AgentDarkMenuRow
+              icon="assignment"
+              title="FORMS"
+              subtitle="Connect forms to use form fields in chat"
+              badge={(draft.connectedForms?.length || 0) > 0 ? `${draft.connectedForms.length} linked` : undefined}
+              badgeTone="success"
+              onPress={() => setTrainSection('forms')}
+            />
+            <AgentDarkMenuRow
+              icon="timeline"
+              title="WORKFLOWS"
+              subtitle="Create multi-step chat & alert automations"
+              badge="PRO"
+              badgeTone="info"
+              onPress={() => setTrainSection('workflows')}
+            />
+            <AgentDarkMenuRow
+              icon="chat"
+              title="TEACH YOUR AGENT"
+              subtitle="Prepare your Agent by simply talking"
+              isLast
+              onPress={() => setTrainSection('teach')}
+            />
+          </View>
+
+          <Card style={{ gap: 8, borderColor: '#FECACA', backgroundColor: '#FEF2F2' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <MaterialIcons name="restart-alt" size={20} color="#DC2626" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#991B1B' }}>
+                  Reset Chatbot Training
+                </Text>
+                <Text style={{ fontSize: 11.5, color: '#7F1D1D', marginTop: 2 }}>
+                  Clear custom rules/FAQs and re-sync strictly from your Google Business Profile & Website.
+                </Text>
+              </View>
+            </View>
+            <Action
+              danger
+              label={resettingChatbot ? 'Resetting & Crawling Website…' : 'Reset Chatbot (GBP & Website)'}
+              icon="restart-alt"
+              disabled={resettingChatbot}
+              onPress={handleResetChatbot}
+            />
+          </Card>
         </View>
       )}
 
@@ -3220,7 +3243,7 @@ function AgentsScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              const target = publicBusinessPageUrl || publicChatUrl;
+              const target = publicChatUrl || publicBusinessPageUrl;
               if (target) void Linking.openURL(target);
             }}
             style={{
@@ -3238,6 +3261,29 @@ function AgentsScreen() {
               OPEN AGENT IN NEW TAB
             </Text>
           </Pressable>
+
+          {syncSummary?.publicCardSlug && publicBusinessPageUrl !== publicChatUrl ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void Linking.openURL(publicBusinessPageUrl)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                borderWidth: 1,
+                borderColor: '#CBD5E1',
+                backgroundColor: '#F8FAFC',
+                borderRadius: 10,
+                paddingVertical: 10,
+              }}
+            >
+              <MaterialIcons name="language" size={16} color={colors.ink} />
+              <Text style={{ color: colors.ink, fontSize: 12.5, fontWeight: '700' }}>
+                Open Business Website ({syncSummary.publicCardSlug}.bgos.site)
+              </Text>
+            </Pressable>
+          ) : null}
 
           <View style={{ marginHorizontal: -14 }}>
             <AgentDarkMenuRow
@@ -3617,7 +3663,7 @@ function AgentsScreen() {
         onClose={() => setQuickSheetOpen(false)}
         onOpenConversations={() => router.push('/inbox' as any)}
         onViewLive={() => {
-          const target = publicBusinessPageUrl || publicChatUrl;
+          const target = publicChatUrl || publicBusinessPageUrl;
           if (target) void Linking.openURL(target);
         }}
         onOpenBuild={() => {

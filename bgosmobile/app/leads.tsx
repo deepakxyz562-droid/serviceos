@@ -131,7 +131,7 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
       sentAt: string | null;
       status: string;
     }>;
-  }>('/api/reviews/request');
+  }>('/api/reviews/request', 0, Boolean(selected || open));
   const tenantCurrency = workspaceRes.data?.billing?.currency || 'USD';
 
   useEffect(() => {
@@ -236,7 +236,7 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
     leads: Lead[];
     pagination?: { totalPages: number; total: number };
   }>(
-    `/api/leads?limit=25&page=${page}&search=${encodeURIComponent(query)}${
+    `/api/leads?compact=1&limit=20&page=${page}&search=${encodeURIComponent(query)}${
       stage === 'all' ? '' : `&status=${stage}`
     }`
   );

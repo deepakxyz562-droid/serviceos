@@ -93,6 +93,7 @@ export async function POST(request: NextRequest) {
 
     // 3. Discover the account ID + name based on the provider
     let accountId = '';
+    let linkedPageId = '';
     let accountName = '';
     let handle = '';
     let pageAccessToken = longLivedToken;
@@ -137,6 +138,7 @@ export async function POST(request: NextRequest) {
               const igBusinessId = igData.instagram_business_account?.id;
               if (igBusinessId) {
                 accountId = igBusinessId;
+                linkedPageId = String(page.id || '');
                 pageAccessToken = page.access_token || longLivedToken;
                 // Fetch the IG username
                 const igProfileRes = await fetch(
@@ -161,14 +163,21 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 4. Subscribe the Page to webhooks (so /api/meta/webhook receives DMs)
-    if (provider === 'messenger') {
+    // 4. Subscribe the Page to webhooks (so /api/meta/webhook receives Messenger & Instagram DMs/comments)
+    const subscribeTargetId = provider === 'messenger' ? accountId : linkedPageId;
+    if (subscribeTargetId) {
       try {
-        await fetch(`${META_GRAPH_API}/${accountId}/subscribed_apps`, {
+        const subBody = new URLSearchParams();
+        subBody.set(
+          'subscribed_fields',
+          provider === 'instagram' ? 'messages,messaging_postbacks,comments' : 'messages,messaging_postbacks',
+        );
+        subBody.set('access_token', pageAccessToken);
+        await fetch(`${META_GRAPH_API}/${subscribeTargetId}/subscribed_apps`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${pageAccessToken}` },
+          body: subBody,
         });
-        console.log('[meta/oauth/exchange] Messenger Page subscribed to webhooks');
+        console.log(`[meta/oauth/exchange] ${provider} Page (${subscribeTargetId}) subscribed to webhooks`);
       } catch (err) {
         console.warn('[meta/oauth/exchange] Failed to subscribe Page:', err);
       }

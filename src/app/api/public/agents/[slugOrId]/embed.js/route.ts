@@ -268,11 +268,23 @@ export async function GET(
   var launcher = document.createElement('button');
   launcher.className = 'fieseros-launcher-btn';
   launcher.setAttribute('aria-label', 'Open AI Intake Concierge');
-  launcher.innerHTML = \`
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fieseros-chat-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fieseros-close-icon" style="display:none;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-    <div class="fieseros-online-dot"></div>
-  \`;
+  var fallbackSvg = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fieseros-chat-icon"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>';
+  var chatBadgeHtml = config.avatarUrl
+    ? '<img src="' + String(config.avatarUrl).replace(/"/g, '&quot;') + '" alt="' + String(config.name || 'AI').replace(/"/g, '&quot;') + '" class="fieseros-chat-icon" style="width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;" />'
+    : fallbackSvg;
+  launcher.innerHTML = chatBadgeHtml +
+    '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fieseros-close-icon" style="display:none;"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>' +
+    '<div class="fieseros-online-dot"></div>';
+  var avatarImg = launcher.querySelector('img.fieseros-chat-icon');
+  if (avatarImg) {
+    avatarImg.onerror = function() {
+      var wrap = document.createElement('span');
+      wrap.innerHTML = fallbackSvg;
+      if (avatarImg.parentNode && wrap.firstChild) {
+        avatarImg.parentNode.replaceChild(wrap.firstChild, avatarImg);
+      }
+    };
+  }
   container.appendChild(launcher);
   document.body.appendChild(container);
 
@@ -359,7 +371,7 @@ export async function GET(
     status: 200,
     headers: {
       'Content-Type': 'application/javascript; charset=utf-8',
-      'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600',
+      'Cache-Control': 'no-store, must-revalidate',
       'Access-Control-Allow-Origin': '*',
     },
   });

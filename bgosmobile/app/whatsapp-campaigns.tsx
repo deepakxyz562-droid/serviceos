@@ -410,11 +410,7 @@ function WhatsAppCampaignsScreen() {
     }
   }
 
-  async function handleDispatch(mode: 'whatsapp_api' | 'prepare_share') {
-    if (!whatsappMessage.trim()) {
-      Alert.alert('Message required', 'Enter a WhatsApp message before sending.');
-      return;
-    }
+  async function executeDispatch(mode: 'whatsapp_api' | 'prepare_share') {
     setSending(true);
     setError(null);
     try {
@@ -470,6 +466,25 @@ function WhatsAppCampaignsScreen() {
     } finally {
       setSending(false);
     }
+  }
+
+  async function handleDispatch(mode: 'whatsapp_api' | 'prepare_share') {
+    if (!whatsappMessage.trim()) {
+      Alert.alert('Message required', 'Enter a WhatsApp message before sending.');
+      return;
+    }
+    if (mode === 'whatsapp_api' && !selectedTemplateName) {
+      Alert.alert(
+        'No Approved Template Selected',
+        'Meta blocks freeform WhatsApp broadcasts to contacts who have not messaged you within 24 hours. Choose an approved WhatsApp Template or send freeform anyway?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Send Anyway', onPress: () => void executeDispatch(mode) },
+        ],
+      );
+      return;
+    }
+    await executeDispatch(mode);
   }
 
   async function markManualShareSent(r: AudienceRecipient) {

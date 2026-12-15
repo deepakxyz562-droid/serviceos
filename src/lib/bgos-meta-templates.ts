@@ -565,11 +565,40 @@ export function buildMetaTemplateSendPayload(
   parameters: string[],
   language = 'en_US',
   buttonUrlParam?: string,
+  headerMedia?: { format: 'IMAGE' | 'DOCUMENT' | 'VIDEO'; url: string; filename?: string },
 ) {
   const sanitizedParams = parameters.map((param) =>
     sanitizeMetaTemplateParam(param, '-', 500),
   );
   const components: Array<Record<string, unknown>> = [];
+
+  if (headerMedia?.url && /^https?:\/\//i.test(headerMedia.url)) {
+    const fmt = headerMedia.format;
+    if (fmt === 'IMAGE') {
+      components.push({
+        type: 'header',
+        parameters: [{ type: 'image', image: { link: headerMedia.url } }],
+      });
+    } else if (fmt === 'DOCUMENT') {
+      components.push({
+        type: 'header',
+        parameters: [
+          {
+            type: 'document',
+            document: {
+              link: headerMedia.url,
+              ...(headerMedia.filename ? { filename: headerMedia.filename } : {}),
+            },
+          },
+        ],
+      });
+    } else if (fmt === 'VIDEO') {
+      components.push({
+        type: 'header',
+        parameters: [{ type: 'video', video: { link: headerMedia.url } }],
+      });
+    }
+  }
 
   if (sanitizedParams.length > 0) {
     components.push({

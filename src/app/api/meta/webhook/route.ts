@@ -10,6 +10,12 @@ import {
 } from '@/lib/reviews/sync-meta-service';
 import { generateReviewReplyDraft } from '@/lib/reviews/generate-reply';
 import { mergeReplyIntoResponseJson } from '@/lib/reviews/report-review-shared';
+import {
+  answerBusinessChatbotMessage,
+  ensureAndSyncBusinessChatbot,
+} from '@/lib/bgos-business-chatbot';
+import { getBgosPublicBusinessProfileUncached } from '@/lib/bgos-public-business';
+import { buildAgentPersonaDirective } from '@/features/forms/types/agent-types';
 
 export const dynamic = 'force-dynamic';
 
@@ -113,6 +119,8 @@ async function processMessagingEvent(platform: string, event: any) {
   const message = event?.message;
 
   if (!senderId || !recipientId || !message) return;
+  // Prevent echo loops where our own outbound message triggers another AI reply
+  if (message.is_echo || senderId === recipientId) return;
 
   const messageText = message.text || '';
   if (!messageText) return;
@@ -131,10 +139,24 @@ async function processMessagingEvent(platform: string, event: any) {
     return;
   }
 
-  const agent = await db.formAgent.findFirst({
-    where: { tenantId: socialAccount.tenantId, status: 'active' },
-    select: { id: true, slug: true, configJson: true },
-  }).catch(() => null);
+  const [agent, tenantRow] = await Promise.all([
+    db.formAgent.findFirst({
+      where: { tenantId: socialAccount.tenantId, status: 'active' },
+      select: { id: true, slug: true, configJson: true },
+    }).catch(() => null),
+    db.tenant.findUnique({
+      where: { id: socialAccount.tenantId },
+      select: { settingsJson: true },
+    }).catch(() => null),
+  ]);
+
+  let tenantSettings: Record<string, any> = {};
+  try {
+    tenantSettings = tenantRow?.settingsJson ? JSON.parse(tenantRow.settingsJson) : {};
+  } catch {}
+  if (platform === 'instagram' && tenantSettings.omnichannelAutoReply?.instagram?.enabled === false) {
+    return;
+  }
 
   if (!agent) {
     console.warn(`[meta/webhook] No active FormAgent for tenant ${socialAccount.tenantId}`);
@@ -190,36 +212,66 @@ async function processMessagingEvent(platform: string, event: any) {
       content: m.content,
     }));
 
-  // 4. Resolve agent system prompt & persona
-  let agentConfig: any = {};
+  // 4. Generate grounded reply reusing Business Chatbot Brain (GBP + Website + FAQs + Persona)
+  let replyText = '';
   try {
-    agentConfig = agent.configJson ? JSON.parse(agent.configJson) : {};
-  } catch {}
+    const profile = await getBgosPublicBusinessProfileUncached(socialAccount.tenantId).catch(() => null);
+    if (profile) {
+      const botRes = await answerBusinessChatbotMessage({
+        profile,
+        message: messageText,
+        history: conversationHistory.map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+      });
+      replyText = (botRes.reply || '')
+        .replace(/<<<SUGGESTIONS:[\s\S]*?>>>/g, '')
+        .replace(/\*\*(.+?)\*\*/g, '$1')
+        .trim();
+    }
+  } catch (botErr) {
+    console.warn('[meta/webhook] Business chatbot fallback to callAI:', botErr);
+  }
 
-  const agentName = agentConfig.name || 'AI Assistant';
-  const systemPrompt =
-    agentConfig.knowledge?.systemPrompt ||
-    `You are ${agentName}, a polite and helpful assistant for this business. Provide brief, friendly answers (1-3 sentences) to customer inquiries.`;
+  if (!replyText) {
+    const synced = await ensureAndSyncBusinessChatbot(socialAccount.tenantId, {
+      triggerSource: `${platform}_dm`,
+    }).catch(() => null);
+    let agentConfig: any = synced?.agent || {};
+    if (!synced?.agent) {
+      try {
+        agentConfig = agent.configJson ? JSON.parse(agent.configJson) : {};
+      } catch {}
+    }
+    const agentName = agentConfig.name || 'AI Assistant';
+    const personaDirective = buildAgentPersonaDirective(agentConfig);
+    const systemPrompt = [
+      agentConfig.knowledge?.systemPrompt ||
+        `You are ${agentName}, a polite and helpful assistant for this business. Provide brief, friendly answers to customer inquiries.`,
+      personaDirective,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
-  // 5. Generate AI response
-  const aiResult = await callAI({
-    messages: [
-      { role: 'system', content: systemPrompt },
-      ...conversationHistory,
-      { role: 'user', content: messageText },
-    ],
-    temperature: 0.7,
-    maxTokens: 350,
-    usageContext: {
-      tenantId: socialAccount.tenantId,
-      feature: platform === 'instagram' ? 'instagram_dm' : 'messenger_dm',
-    },
-  }).catch((err) => {
-    console.error('[meta/webhook] callAI error:', err);
-    return null;
-  });
-
-  const replyText = aiResult?.content?.trim();
+    const aiResult = await callAI({
+      messages: [
+        { role: 'system', content: systemPrompt },
+        ...conversationHistory,
+        { role: 'user', content: messageText },
+      ],
+      temperature: 0.7,
+      maxTokens: 350,
+      usageContext: {
+        tenantId: socialAccount.tenantId,
+        feature: platform === 'instagram' ? 'instagram_dm' : 'messenger_dm',
+      },
+    }).catch((err) => {
+      console.error('[meta/webhook] callAI error:', err);
+      return null;
+    });
+    replyText = aiResult?.content?.trim() || '';
+  }
   if (!replyText) {
     console.warn('[meta/webhook] AI returned empty response — skipping outbound reply');
     return;
@@ -310,10 +362,17 @@ async function processCommentChangeEvent(platform: string, entryId: string, chan
   } catch {}
 
   const autoReplyReviews = settings.autoReplyReviews || {};
-  const autoReplyEnabled = Boolean(autoReplyReviews.enabled);
+  const igOmni = settings.omnichannelAutoReply?.instagram || {};
+  const fbOmni = settings.omnichannelAutoReply?.facebook || {};
+  const autoReplyEnabled = isIg
+    ? igOmni.enabled ?? autoReplyReviews.enabled ?? true
+    : autoReplyReviews.enabled ?? fbOmni.enabled ?? false;
   const autoPublish = autoReplyReviews.autoPublish !== false;
   const minRating = typeof autoReplyReviews.minRating === 'number' ? autoReplyReviews.minRating : 4;
   const replyLanguage = settings.replySettings?.replyLanguage || 'English';
+  const commentToDmEnabled = isIg
+    ? igOmni.commentToDmEnabled !== false
+    : fbOmni.commentToDmEnabled !== false;
 
   const isRatingEvent = field === 'ratings';
   const inferredRating = isRatingEvent
@@ -346,13 +405,19 @@ async function processCommentChangeEvent(platform: string, entryId: string, chan
 
   if (!accessToken) return;
 
-  // High-intent conversion keywords: price, how much, cost, quote, book, available, link, info, details
-  const triggers = ['price', 'how much', 'cost', 'quote', 'book', 'available', 'link', 'info', 'service', 'details', 'dm'];
+  // High-intent conversion keywords (customizable via settings.omnichannelAutoReply.instagram.commentKeywords)
+  const defaultTriggers = ['price', 'how much', 'cost', 'quote', 'book', 'available', 'link', 'info', 'service', 'details', 'dm'];
+  const triggers: string[] =
+    isIg && Array.isArray(igOmni.commentKeywords) && igOmni.commentKeywords.length > 0
+      ? igOmni.commentKeywords.map((k: unknown) => String(k).toLowerCase())
+      : defaultTriggers;
   const lower = commentText.toLowerCase();
-  const hasTrigger = !isRatingEvent && triggers.some((t) => lower.includes(t));
+  const hasTrigger = !isRatingEvent && (triggers.some((t) => lower.includes(t)) || commentText.includes('?'));
 
   let publicReply = '';
-  if (autoReplyEnabled && autoPublish && inferredRating >= minRating) {
+  const shouldDraftPublicReply =
+    autoReplyEnabled && autoPublish && (isIg ? true : inferredRating >= minRating);
+  if (shouldDraftPublicReply) {
     try {
       const drafted = await generateReviewReplyDraft({
         tenantId: socialAccount.tenantId,
@@ -367,7 +432,7 @@ async function processCommentChangeEvent(platform: string, entryId: string, chan
     } catch {}
   }
 
-  if (!publicReply && hasTrigger) {
+  if (!publicReply && hasTrigger && commentToDmEnabled) {
     publicReply = `Thanks @${fromName}! We just sent you a private message with our pricing and booking details.`;
   }
 
@@ -417,8 +482,8 @@ async function processCommentChangeEvent(platform: string, entryId: string, chan
     }
   }
 
-  // Send private DM only for high-intent pricing/booking comments
-  if (hasTrigger) {
+  // Send private DM only for high-intent pricing/booking comments when Comment-to-DM is enabled
+  if (hasTrigger && commentToDmEnabled) {
     const publicSiteUrl =
       tenant?.website ||
       (tenant?.slug ? `https://${tenant.slug}.bgos.site` : 'https://bgos.site');
@@ -434,7 +499,7 @@ async function processCommentChangeEvent(platform: string, entryId: string, chan
         sendPayload.messaging_type = 'RESPONSE';
       }
 
-      await fetch(sendUrl, {
+      const dmRes = await fetch(sendUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -442,6 +507,24 @@ async function processCommentChangeEvent(platform: string, entryId: string, chan
         },
         body: JSON.stringify(sendPayload),
       });
+      const dmData = await dmRes.json().catch(() => ({}));
+      if (!dmRes.ok) {
+        console.warn(`[meta/webhook] Comment-to-DM failed (${dmRes.status}):`, dmData);
+      }
+      await db.unifiedMessage
+        .create({
+          data: {
+            tenantId: socialAccount.tenantId,
+            channel: isIg ? 'instagram' : 'messenger',
+            direction: 'outbound',
+            senderId: entryId,
+            recipientId: fromId || String(commentId),
+            content: privateDmText,
+            externalId: dmData?.message_id || `comment_dm_${commentId}_${Date.now()}`,
+            status: dmRes.ok ? 'sent' : 'failed',
+          },
+        })
+        .catch(() => {});
     } catch (err) {
       console.warn('[meta/webhook] Failed to send private DM from comment:', err);
     }

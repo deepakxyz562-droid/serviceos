@@ -37,14 +37,15 @@ function shouldTryLeadsRpc(): boolean {
 // GET /api/leads - List leads with optional status filter
 async function _GET(request: NextRequest) {
   try {
-    const crmGuard = await requireCrmTenant(request);
-    if (crmGuard) return crmGuard;
     const authUser = await getAuthUser();
+    const crmGuard = await requireCrmTenant(request, { authUser });
+    if (crmGuard) return crmGuard;
     if (!authUser) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
 
     const { searchParams } = new URL(request.url);
+    const compact = searchParams.get('compact') === '1';
     const status = searchParams.get('status');
     const source = searchParams.get('source');
     const priority = searchParams.get('priority');
@@ -242,23 +243,46 @@ async function _GET(request: NextRequest) {
     }
 
     const [leads, total] = await Promise.all([
-      db.lead.findMany({
-        where,
-        include: {
-          assignedTo: {
-            select: { id: true, name: true, phone: true, avatar: true },
-          },
-          customer: {
-            select: { id: true, name: true, phone: true },
-          },
-          job: {
-            select: { id: true, title: true, status: true },
-          },
-        },
-        orderBy: { [sortBy]: sortOrder === 'asc' ? 'asc' : 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
+      compact
+        ? db.lead.findMany({
+            where,
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              service: true,
+              source: true,
+              status: true,
+              priority: true,
+              estimatedValue: true,
+              address: true,
+              notes: true,
+              followUpAt: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+            orderBy: { [sortBy]: sortOrder === 'asc' ? 'asc' : 'desc' },
+            skip: (page - 1) * limit,
+            take: limit,
+          })
+        : db.lead.findMany({
+            where,
+            include: {
+              assignedTo: {
+                select: { id: true, name: true, phone: true, avatar: true },
+              },
+              customer: {
+                select: { id: true, name: true, phone: true },
+              },
+              job: {
+                select: { id: true, title: true, status: true },
+              },
+            },
+            orderBy: { [sortBy]: sortOrder === 'asc' ? 'asc' : 'desc' },
+            skip: (page - 1) * limit,
+            take: limit,
+          }),
       db.lead.count({ where }),
     ]);
 

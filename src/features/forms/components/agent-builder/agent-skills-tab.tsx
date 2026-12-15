@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import {
+  DEFAULT_FORM_AGENT,
   FormAgentData,
   QuickActionButton,
 } from '@/features/forms/types/agent-types';
@@ -146,9 +147,65 @@ export function AgentSkillsTab({ agent, onChange }: AgentSkillsTabProps) {
     toast.info('Removed starter prompt button');
   };
 
+  const handleResetSkills = () => {
+    const defaultSkills = {
+      welcomeMessage: {
+        enabled: true,
+        greeting: agent.welcomeGreeting || DEFAULT_FORM_AGENT.welcomeGreeting,
+        proactiveTrigger: 'none' as const,
+      },
+      leadCapture: {
+        enabled: true,
+        collectName: true,
+        collectPhone: true,
+        collectEmail: true,
+        collectAddress: true,
+        autoCreateLead: true,
+      },
+      appointmentBooking: {
+        enabled: true,
+        provider: 'bgos' as const,
+        bookingUrl: '',
+        embedInChat: true,
+        allowSameDay: true,
+        slotPickerCard: true,
+      },
+      photoIntake: {
+        enabled: true,
+        promptText: 'Please share a photo of your issue or job site so our technicians can review it.',
+      },
+      humanTransfer: {
+        enabled: true,
+        operatingHoursOnly: false,
+      },
+      ticketCreation: {
+        enabled: true,
+        autoLogUnanswered: true,
+      },
+      discountPromo: {
+        enabled: false,
+        code: 'WELCOME50',
+        description: '$50 off initial service visit',
+      },
+      externalDataSync: {
+        enabled: false,
+        webhookUrl: '',
+        lookupEndpointUrl: '',
+        lookupApiKey: '',
+        syncEvents: ['lead_captured', 'appointment_booked', 'human_escalation'],
+      },
+    };
+    onChange({
+      ...agent,
+      quickActions: DEFAULT_FORM_AGENT.quickActions,
+      skillsConfig: defaultSkills,
+    } as any);
+    toast.success('Skills reset to default. Click Save changes to apply.');
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between pb-1">
+      <div className="flex items-center justify-between gap-2 flex-wrap pb-1">
         <div>
           <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
             <Zap className="size-4 text-blue-600" />
@@ -158,9 +215,20 @@ export function AgentSkillsTab({ agent, onChange }: AgentSkillsTabProps) {
             Toggle and customize the core interactive abilities your AI Agent executes when engaging visitors.
           </p>
         </div>
-        <Badge variant="outline" className="text-[10px] text-blue-600 border-blue-300">
-          8 Modular Skills
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleResetSkills}
+            className="h-7 text-[11px] font-semibold rounded-lg"
+          >
+            Reset Skills
+          </Button>
+          <Badge variant="outline" className="text-[10px] text-blue-600 border-blue-300">
+            8 Modular Skills
+          </Badge>
+        </div>
       </div>
 
       {/* ── SKILL 1: WELCOME & STARTER QUESTIONS ── */}

@@ -562,6 +562,24 @@ export function AgentToolsGridSection({
         })}
       </View>
 
+      <Action
+        secondary
+        label="Reset Skills to Default"
+        icon="settings-backup-restore"
+        onPress={() => {
+          const resetSkills: Record<string, any> = {};
+          for (const t of AGENT_TOOL_DEFINITIONS) {
+            if (t.skillKey && t.skillKey !== 'shopify' && t.skillKey !== 'siteSearchAssist') {
+              resetSkills[t.skillKey] = { enabled: t.defaultEnabled };
+            }
+          }
+          onEdit({
+            skillsConfig: resetSkills,
+          } as Partial<FormAgentData>);
+          Alert.alert('Skills Reset', 'Default skills restored. Tap Save at the top to persist.');
+        }}
+      />
+
       {/* Safe 1-Tap Reset Chatbot from Google Business Profile & Website Only */}
       <Card style={{ gap: 8, borderColor: '#FECACA', backgroundColor: '#FEF2F2' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

@@ -908,12 +908,171 @@ export interface RunGrowthTickResult {
   failed: number;
   skippedSuppressed: number;
   stoppedReason?: string;
+  diagnostics?: {
+    totalQueued: number;
+    pendingStep1: number;
+    dueNowCount: number;
+    waitingScheduleCount: number;
+    earliestNextSendAt: string | null;
+    failedCount: number;
+    completedCount: number;
+    timedOutEarly?: boolean;
+  };
+}
+
+function computeNextSendSchedule(config: BgosGrowthCampaignConfig, sentStep: 1 | 2 | 3 | 4 | 5) {
+  if (sentStep >= 5) return { completed: true, nextSendAt: null as string | null };
+  const delayDeltaDays = Math.max(
+    1,
+    (config.stepDelaysDays[sentStep] ?? sentStep * 2) -
+      (config.stepDelaysDays[sentStep - 1] ?? 0),
+  );
+  return {
+    completed: false,
+    nextSendAt: new Date(Date.now() + delayDeltaDays * DAY_MS).toISOString(),
+  };
+}
+
+async function dispatchGrowthRecipientStep(input: {
+  campaign: { id: string; tenantId: string | null };
+  provider: Awaited<ReturnType<typeof resolveGrowthEmailProvider>>;
+  config: BgosGrowthCampaignConfig;
+  baseUrl: string;
+  row: { id: string; recipientEmail: string | null };
+  meta: RecipientMetadata;
+  step: 1 | 2 | 3 | 4 | 5;
+}): Promise<'sent' | 'failed'> {
+  const { campaign, provider, config, baseUrl, row, meta, step } = input;
+  const recipientEmail = normalizeEmail(row.recipientEmail || '');
+
+  try {
+    const token = await createUnsubscribeToken({
+      campaignId: campaign.id,
+      recipientEmail,
+      recipientRefId: row.id,
+      recipientSource: 'campaign_message',
+      tenantId: campaign.tenantId,
+    });
+    const unsubLink = unsubscribeUrl(token, baseUrl);
+
+    const rendered = renderBgosGrowthSequenceEmail({
+      step,
+      businessName: meta.businessName,
+      city: meta.city,
+      category: meta.category,
+      unsubscribeUrl: unsubLink,
+      auditUrl: config.auditUrl,
+      signupUrl: config.signupUrl,
+      demoUrl: config.demoUrl,
+      promoBannerImageUrl: config.promoBannerImageUrl || undefined,
+      regularPriceUsd: config.regularPriceUsd,
+      launchPriceUsd: config.launchPriceUsd,
+      trialDays: config.trialDays,
+      subjectOverride: config.subjectOverrides[String(step)],
+      customIntroOverride: config.customIntroOverrides[String(step)],
+    });
+
+    const trackedHtml = injectTracking(rendered.html, token, baseUrl);
+    const dispatch = await dispatchGrowthEmailViaProvider({
+      provider,
+      config,
+      toEmail: recipientEmail,
+      subject: rendered.subject,
+      html: trackedHtml,
+      text: rendered.text,
+      unsubLink,
+      campaignId: campaign.id,
+      messageIdTag: row.id,
+    });
+
+    const sched = computeNextSendSchedule(config, step);
+    const updatedMeta: RecipientMetadata = {
+      ...meta,
+      currentStep: step,
+      completed: sched.completed,
+      nextSendAt: sched.nextSendAt,
+      lastError: null,
+    };
+
+    await db.campaignMessage.update({
+      where: { id: row.id },
+      data: {
+        status: 'sent',
+        externalId: dispatch.messageId,
+        sentAt: new Date(),
+        error: null,
+        metadataJson: JSON.stringify(updatedMeta),
+      },
+    });
+    return 'sent';
+  } catch (err: any) {
+    const updatedMeta: RecipientMetadata = {
+      ...meta,
+      lastError: err?.message || 'Send failed',
+    };
+    await db.campaignMessage.update({
+      where: { id: row.id },
+      data: {
+        status: 'failed',
+        error: err?.message || 'Send failed',
+        metadataJson: JSON.stringify(updatedMeta),
+      },
+    });
+    return 'failed';
+  }
+}
+
+async function runInBoundedBatches<T>(
+  items: T[],
+  batchConcurrency: number,
+  deadlineMs: number,
+  worker: (item: T) => Promise<void>,
+): Promise<{ timedOutEarly: boolean }> {
+  let timedOutEarly = false;
+  for (let i = 0; i < items.length; i += batchConcurrency) {
+    if (Date.now() >= deadlineMs) {
+      timedOutEarly = true;
+      break;
+    }
+    const slice = items.slice(i, i + batchConcurrency);
+    await Promise.all(slice.map((item) => worker(item)));
+  }
+  return { timedOutEarly };
+}
+
+async function checkCampaignHealthPause(campaignId: string, config: BgosGrowthCampaignConfig): Promise<string | null> {
+  const [totalSentEver, bouncedEver, complainedEver] = await Promise.all([
+    db.campaignMessage.count({
+      where: {
+        campaignId,
+        status: { in: ['sent', 'delivered', 'read', 'clicked', 'bounced', 'complained', 'unsubscribed'] },
+      },
+    }),
+    db.campaignMessage.count({ where: { campaignId, status: 'bounced' } }),
+    db.campaignMessage.count({ where: { campaignId, status: 'complained' } }),
+  ]);
+
+  const pauseReason = healthPause(totalSentEver, bouncedEver, complainedEver);
+  if (pauseReason) {
+    config.autoPausedReason = pauseReason;
+    await db.campaign.update({
+      where: { id: campaignId },
+      data: {
+        status: 'paused',
+        audienceFiltersJson: JSON.stringify(config),
+      },
+    });
+    return pauseReason;
+  }
+  return null;
 }
 
 export async function runBgosGrowthCampaignTick(options?: {
   campaignId?: string;
   maxBatch?: number;
   forceRun?: boolean;
+  retryFailed?: boolean;
+  advanceScheduledNow?: boolean;
 }): Promise<RunGrowthTickResult> {
   const campaign = options?.campaignId
     ? await db.campaign.findUnique({ where: { id: options.campaignId } })
@@ -959,28 +1118,8 @@ export async function runBgosGrowthCampaignTick(options?: {
     };
   }
 
-  // Health guardrail: auto-pause if bounce rate >= 2% (>=20 sent) or any complaint
-  const [totalSentEver, bouncedEver, complainedEver] = await Promise.all([
-    db.campaignMessage.count({
-      where: {
-        campaignId: campaign.id,
-        status: { in: ['sent', 'delivered', 'bounced', 'complained', 'unsubscribed'] },
-      },
-    }),
-    db.campaignMessage.count({ where: { campaignId: campaign.id, status: 'bounced' } }),
-    db.campaignMessage.count({ where: { campaignId: campaign.id, status: 'complained' } }),
-  ]);
-
-  const pauseReason = healthPause(totalSentEver, bouncedEver, complainedEver);
+  const pauseReason = await checkCampaignHealthPause(campaign.id, config);
   if (pauseReason) {
-    config.autoPausedReason = pauseReason;
-    await db.campaign.update({
-      where: { id: campaign.id },
-      data: {
-        status: 'paused',
-        audienceFiltersJson: JSON.stringify(config),
-      },
-    });
     return {
       ok: false,
       campaignId: campaign.id,
@@ -1036,41 +1175,47 @@ export async function runBgosGrowthCampaignTick(options?: {
     };
   }
 
-  // Pull follow-ups + priority-1 pending + general pending so 100k lists never bury high-priority segments
-  const [followUpRows, priority1Rows, generalPendingRows] = await Promise.all([
-    db.campaignMessage.findMany({
-      where: {
-        campaignId: campaign.id,
-        status: { in: ['sent', 'delivered'] },
-      },
-      orderBy: { createdAt: 'asc' },
-      take: 500,
-    }),
-    db.campaignMessage.findMany({
-      where: {
-        campaignId: campaign.id,
-        status: 'pending',
-        metadataJson: { contains: '"priority":1' },
-      },
-      orderBy: { createdAt: 'asc' },
-      take: 500,
-    }),
-    db.campaignMessage.findMany({
-      where: {
-        campaignId: campaign.id,
-        status: 'pending',
-      },
-      orderBy: { createdAt: 'asc' },
-      take: 500,
-    }),
-  ]);
+  // Paginated scan across follow-ups (including 'read'/'clicked' engaged contacts!),
+  // priority-1 pending, general pending, and optionally failed rows for retries.
+  const followUpStatuses = ['sent', 'delivered', 'read', 'clicked'];
+  const maxScanPages = 5;
+  const pageSize = 500;
+  const maxToSend = Math.min(options?.maxBatch || config.batchSize, remainingDaily);
 
-  const candidateMap = new Map<string, (typeof followUpRows)[number]>();
-  for (const r of [...followUpRows, ...priority1Rows, ...generalPendingRows]) {
-    if (!candidateMap.has(r.id)) candidateMap.set(r.id, r);
+  const candidateMap = new Map<string, any>();
+  const priority1Rows = await db.campaignMessage.findMany({
+    where: {
+      campaignId: campaign.id,
+      status: 'pending',
+      metadataJson: { contains: '"priority":1' },
+    },
+    orderBy: { createdAt: 'asc' },
+    take: pageSize,
+  });
+  for (const r of priority1Rows) candidateMap.set(r.id, r);
+
+  const statusTargets = options?.retryFailed
+    ? [...followUpStatuses, 'pending', 'failed']
+    : [...followUpStatuses, 'pending'];
+
+  for (let page = 0; page < maxScanPages; page++) {
+    const chunk = await db.campaignMessage.findMany({
+      where: {
+        campaignId: campaign.id,
+        status: { in: statusTargets },
+      },
+      orderBy: { createdAt: 'asc' },
+      skip: page * pageSize,
+      take: pageSize,
+    });
+    if (!Array.isArray(chunk) || chunk.length === 0) break;
+    for (const r of chunk) {
+      if (!candidateMap.has(r.id)) candidateMap.set(r.id, r);
+    }
+    if (chunk.length < pageSize) break;
   }
-  const candidateRows = Array.from(candidateMap.values());
 
+  const candidateRows = Array.from(candidateMap.values());
   const nowMs = Date.now();
   const eligible: Array<{
     row: (typeof candidateRows)[number];
@@ -1078,16 +1223,29 @@ export async function runBgosGrowthCampaignTick(options?: {
     nextStep: 1 | 2 | 3 | 4 | 5;
   }> = [];
 
+  let pendingStep1 = 0;
+  let waitingScheduleCount = 0;
+  let earliestDueMs: number | null = null;
+  let completedCount = 0;
+
   for (const row of candidateRows) {
     const meta = parseRecipientMetadata(row.metadataJson);
-    if (meta.completed || meta.currentStep >= 5) continue;
-    const nextStep = (meta.currentStep + 1) as 1 | 2 | 3 | 4 | 5;
-    if (nextStep === 1 && remainingNewInPilot <= 0 && !row.sentAt) {
+    if (meta.completed || meta.currentStep >= 5) {
+      completedCount++;
       continue;
     }
-    if (meta.nextSendAt) {
+    const nextStep = (meta.currentStep + 1) as 1 | 2 | 3 | 4 | 5;
+    if (nextStep === 1 && !row.sentAt) {
+      pendingStep1++;
+      if (remainingNewInPilot <= 0) continue;
+    }
+    if (!options?.advanceScheduledNow && meta.nextSendAt) {
       const dueMs = Date.parse(meta.nextSendAt);
-      if (Number.isFinite(dueMs) && dueMs > nowMs) continue;
+      if (Number.isFinite(dueMs) && dueMs > nowMs) {
+        waitingScheduleCount++;
+        if (earliestDueMs === null || dueMs < earliestDueMs) earliestDueMs = dueMs;
+        continue;
+      }
     }
     eligible.push({ row, meta, nextStep });
   }
@@ -1098,12 +1256,11 @@ export async function runBgosGrowthCampaignTick(options?: {
     return a.nextStep - b.nextStep;
   });
 
-  const maxToSend = Math.min(options?.maxBatch || config.batchSize, remainingDaily);
   const selected: typeof eligible = [];
   let newPilotUsed = 0;
   for (const item of eligible) {
     if (selected.length >= maxToSend) break;
-    if (item.nextStep === 1) {
+    if (item.nextStep === 1 && !item.row.sentAt) {
       if (newPilotUsed >= remainingNewInPilot) continue;
       newPilotUsed++;
     }
@@ -1111,6 +1268,27 @@ export async function runBgosGrowthCampaignTick(options?: {
   }
 
   if (selected.length === 0) {
+    const [totalQueued, totalFailedCount] = await Promise.all([
+      db.campaignMessage.count({ where: { campaignId: campaign.id } }),
+      db.campaignMessage.count({ where: { campaignId: campaign.id, status: 'failed' } }),
+    ]);
+    const earliestNextSendAt = earliestDueMs !== null ? new Date(earliestDueMs).toISOString() : null;
+
+    let stoppedReason = 'No recipients currently due for the next email step.';
+    if (totalQueued === 0) {
+      stoppedReason =
+        'No contacts queued yet. Select Fieseros Marketplace contacts or upload a CSV first.';
+    } else if (remainingNewInPilot <= 0 && pendingStep1 > 0 && waitingScheduleCount === 0) {
+      stoppedReason = `Pilot limit of ${config.pilotLimit} contacted businesses reached (${pendingStep1} remaining in Step 1 queue).`;
+    } else if (waitingScheduleCount > 0) {
+      const dueLabel = earliestNextSendAt ? new Date(earliestNextSendAt).toLocaleString() : 'later';
+      stoppedReason = `${waitingScheduleCount} recipient(s) are waiting for their scheduled delay (next due: ${dueLabel}). Use "Advance Scheduled Now" if you want to send Step 2+ early.`;
+    } else if (totalFailedCount > 0) {
+      stoppedReason = `${totalFailedCount} failed recipient(s) in queue. Click "Retry Failed" to resend them.`;
+    } else if (completedCount > 0) {
+      stoppedReason = `All ${completedCount} queued recipients have completed all 5 steps.`;
+    }
+
     return {
       ok: true,
       campaignId: campaign.id,
@@ -1118,10 +1296,16 @@ export async function runBgosGrowthCampaignTick(options?: {
       sent: 0,
       failed: 0,
       skippedSuppressed: 0,
-      stoppedReason:
-        remainingNewInPilot <= 0
-          ? `Pilot limit of ${config.pilotLimit} contacted businesses reached.`
-          : 'No recipients currently due for the next email step.',
+      stoppedReason,
+      diagnostics: {
+        totalQueued,
+        pendingStep1,
+        dueNowCount: 0,
+        waitingScheduleCount,
+        earliestNextSendAt,
+        failedCount: totalFailedCount,
+        completedCount,
+      },
     };
   }
 
@@ -1142,8 +1326,9 @@ export async function runBgosGrowthCampaignTick(options?: {
   let sent = 0;
   let failed = 0;
   let skippedSuppressed = 0;
+  const deadlineMs = Date.now() + 45_000; // Soft wall-clock budget inside 60s maxDuration
 
-  for (const item of selected) {
+  const { timedOutEarly } = await runInBoundedBatches(selected, 5, deadlineMs, async (item) => {
     const recipientEmail = normalizeEmail(item.row.recipientEmail || '');
     if (!validEmail(recipientEmail) || suppressedSet.has(recipientEmail)) {
       skippedSuppressed++;
@@ -1154,96 +1339,21 @@ export async function runBgosGrowthCampaignTick(options?: {
           error: 'Email suppressed or invalid',
         },
       });
-      continue;
+      return;
     }
 
-    try {
-      const token = await createUnsubscribeToken({
-        campaignId: campaign.id,
-        recipientEmail,
-        recipientRefId: item.row.id,
-        recipientSource: 'campaign_message',
-        tenantId: campaign.tenantId,
-      });
-      const unsubLink = unsubscribeUrl(token, baseUrl);
-
-      const rendered = renderBgosGrowthSequenceEmail({
-        step: item.nextStep,
-        businessName: item.meta.businessName,
-        city: item.meta.city,
-        category: item.meta.category,
-        unsubscribeUrl: unsubLink,
-        auditUrl: config.auditUrl,
-        signupUrl: config.signupUrl,
-        demoUrl: config.demoUrl,
-        promoBannerImageUrl: config.promoBannerImageUrl || undefined,
-        regularPriceUsd: config.regularPriceUsd,
-        launchPriceUsd: config.launchPriceUsd,
-        trialDays: config.trialDays,
-        subjectOverride: config.subjectOverrides[String(item.nextStep)],
-        customIntroOverride: config.customIntroOverrides[String(item.nextStep)],
-      });
-
-      const trackedHtml = injectTracking(rendered.html, token, baseUrl);
-      const dispatch = await dispatchGrowthEmailViaProvider({
-        provider,
-        config,
-        toEmail: recipientEmail,
-        subject: rendered.subject,
-        html: trackedHtml,
-        text: rendered.text,
-        unsubLink,
-        campaignId: campaign.id,
-        messageIdTag: item.row.id,
-      });
-
-      const delayDeltaDays =
-        item.nextStep < 5
-          ? Math.max(
-              1,
-              (config.stepDelaysDays[item.nextStep] ?? item.nextStep * 2) -
-                (config.stepDelaysDays[item.nextStep - 1] ?? 0),
-            )
-          : 0;
-
-      const updatedMeta: RecipientMetadata = {
-        ...item.meta,
-        currentStep: item.nextStep,
-        completed: item.nextStep >= 5,
-        nextSendAt:
-          item.nextStep < 5
-            ? new Date(Date.now() + delayDeltaDays * DAY_MS).toISOString()
-            : null,
-        lastError: null,
-      };
-
-      await db.campaignMessage.update({
-        where: { id: item.row.id },
-        data: {
-          status: 'sent',
-          externalId: dispatch.messageId,
-          sentAt: new Date(),
-          error: null,
-          metadataJson: JSON.stringify(updatedMeta),
-        },
-      });
-      sent++;
-    } catch (err: any) {
-      failed++;
-      const updatedMeta: RecipientMetadata = {
-        ...item.meta,
-        lastError: err?.message || 'Send failed',
-      };
-      await db.campaignMessage.update({
-        where: { id: item.row.id },
-        data: {
-          status: 'failed',
-          error: err?.message || 'Send failed',
-          metadataJson: JSON.stringify(updatedMeta),
-        },
-      });
-    }
-  }
+    const outcome = await dispatchGrowthRecipientStep({
+      campaign,
+      provider,
+      config,
+      baseUrl,
+      row: item.row,
+      meta: item.meta,
+      step: item.nextStep,
+    });
+    if (outcome === 'sent') sent++;
+    else failed++;
+  });
 
   config.lastRunAt = new Date().toISOString();
   const [totalSent, totalFailed] = await Promise.all([
@@ -1267,6 +1377,17 @@ export async function runBgosGrowthCampaignTick(options?: {
     sent,
     failed,
     skippedSuppressed,
+    ...(timedOutEarly ? { stoppedReason: 'Batch paused at 45s safety deadline; remaining items will run next batch.' } : {}),
+    diagnostics: {
+      totalQueued: candidateRows.length,
+      pendingStep1,
+      dueNowCount: eligible.length,
+      waitingScheduleCount,
+      earliestNextSendAt: earliestDueMs !== null ? new Date(earliestDueMs).toISOString() : null,
+      failedCount: totalFailed,
+      completedCount,
+      timedOutEarly,
+    },
   };
 }
 
@@ -1345,7 +1466,7 @@ export async function getGrowthCampaignDashboard(campaignId?: string) {
     'general',
   ] as const;
 
-  const [clickedCount, segCountsArr, stepCountsArr] = await Promise.all([
+  const [clickedCount, segCountsArr, stepCountsArr, activeCandidateSample] = await Promise.all([
     db.campaignMessage.count({
       where: { campaignId: campaign.id, clickedAt: { not: null } },
     }),
@@ -1371,7 +1492,38 @@ export async function getGrowthCampaignDashboard(campaignId?: string) {
         }),
       })),
     ),
+    db.campaignMessage.findMany({
+      where: {
+        campaignId: campaign.id,
+        status: { in: ['pending', 'sent', 'delivered', 'read', 'clicked'] },
+      },
+      select: { metadataJson: true, sentAt: true },
+      orderBy: { createdAt: 'asc' },
+      take: 1000,
+    }),
   ]);
+
+  const nowMs = Date.now();
+  let dueNowCount = 0;
+  let waitingScheduleCount = 0;
+  let completedCount = 0;
+  let earliestDueMs: number | null = null;
+  for (const row of activeCandidateSample) {
+    const meta = parseRecipientMetadata(row.metadataJson);
+    if (meta.completed || meta.currentStep >= 5) {
+      completedCount++;
+      continue;
+    }
+    if (meta.nextSendAt) {
+      const dueMs = Date.parse(meta.nextSendAt);
+      if (Number.isFinite(dueMs) && dueMs > nowMs) {
+        waitingScheduleCount++;
+        if (earliestDueMs === null || dueMs < earliestDueMs) earliestDueMs = dueMs;
+        continue;
+      }
+    }
+    dueNowCount++;
+  }
 
   const segmentCounts: Record<string, number> = {};
   for (const item of segCountsArr) {
@@ -1406,6 +1558,12 @@ export async function getGrowthCampaignDashboard(campaignId?: string) {
       sentLast24h,
       pilotRemaining: Math.max(0, config.pilotLimit - sentCount),
       dailyRemaining: Math.max(0, config.dailyLimit - sentLast24h),
+    },
+    queueHealth: {
+      dueNowCount,
+      waitingScheduleCount,
+      earliestNextSendAt: earliestDueMs !== null ? new Date(earliestDueMs).toISOString() : null,
+      completedCount,
     },
     segmentCounts,
     stepCounts,
@@ -2218,6 +2376,11 @@ export async function sendToSelectedFieserosRecipients(input: {
     throw new Error('Confirm contact permission / opt-in compliance before sending emails.');
   }
 
+  const pauseReason = await checkCampaignHealthPause(campaign.id, config);
+  if (pauseReason) {
+    return { ok: false, sent: 0, failed: 0, skippedSuppressed: 0, error: pauseReason };
+  }
+
   const provider = await resolveGrowthEmailProvider(config.providerId);
   if (!provider) {
     throw new Error('No active AWS SES or email provider configured.');
@@ -2234,13 +2397,14 @@ export async function sendToSelectedFieserosRecipients(input: {
   const messageRows: Array<{
     id: string;
     recipientEmail: string | null;
+    sentAt: Date | string | null;
     metadataJson: string | null;
   }> = [];
   for (let i = 0; i < targetEmails.length; i += 500) {
     const chunk = targetEmails.slice(i, i + 500);
     const rows = await db.campaignMessage.findMany({
       where: { campaignId: campaign.id, recipientEmail: { in: chunk } },
-      select: { id: true, recipientEmail: true, metadataJson: true },
+      select: { id: true, recipientEmail: true, sentAt: true, metadataJson: true },
     });
     messageRows.push(...rows);
   }
@@ -2256,14 +2420,14 @@ export async function sendToSelectedFieserosRecipients(input: {
   }
 
   const dayAgo = new Date(Date.now() - DAY_MS);
-  const sentLast24h = await db.campaignMessage.count({
-    where: { campaignId: campaign.id, sentAt: { gte: dayAgo } },
-  });
+  const [sentLast24h, contactedRecipients] = await Promise.all([
+    db.campaignMessage.count({ where: { campaignId: campaign.id, sentAt: { gte: dayAgo } } }),
+    db.campaignMessage.count({ where: { campaignId: campaign.id, sentAt: { not: null } } }),
+  ]);
   let remainingDaily = Math.max(0, config.dailyLimit - sentLast24h);
+  let remainingPilot = Math.max(0, config.pilotLimit - contactedRecipients);
 
-  const baseUrl = publicBaseUrl(config.trackingBaseUrl);
-  let sent = 0;
-  let failed = 0;
+  const queuedForSend: Array<{ row: (typeof messageRows)[number]; meta: RecipientMetadata }> = [];
   let skippedSuppressed = 0;
 
   for (const row of messageRows) {
@@ -2273,95 +2437,36 @@ export async function sendToSelectedFieserosRecipients(input: {
       skippedSuppressed++;
       continue;
     }
-
     const meta = parseRecipientMetadata(row.metadataJson);
-    try {
-      const token = await createUnsubscribeToken({
-        campaignId: campaign.id,
-        recipientEmail,
-        recipientRefId: row.id,
-        recipientSource: 'campaign_message',
-        tenantId: campaign.tenantId,
-      });
-      const unsubLink = unsubscribeUrl(token, baseUrl);
-
-      const rendered = renderBgosGrowthSequenceEmail({
-        step: input.step,
-        businessName: meta.businessName,
-        city: meta.city,
-        category: meta.category,
-        unsubscribeUrl: unsubLink,
-        auditUrl: config.auditUrl,
-        signupUrl: config.signupUrl,
-        demoUrl: config.demoUrl,
-        promoBannerImageUrl: config.promoBannerImageUrl || undefined,
-        regularPriceUsd: config.regularPriceUsd,
-        launchPriceUsd: config.launchPriceUsd,
-        trialDays: config.trialDays,
-        subjectOverride: config.subjectOverrides[String(input.step)],
-        customIntroOverride: config.customIntroOverrides[String(input.step)],
-      });
-
-      const trackedHtml = injectTracking(rendered.html, token, baseUrl);
-      const dispatch = await dispatchGrowthEmailViaProvider({
-        provider,
-        config,
-        toEmail: recipientEmail,
-        subject: rendered.subject,
-        html: trackedHtml,
-        text: rendered.text,
-        unsubLink,
-        campaignId: campaign.id,
-        messageIdTag: row.id,
-      });
-
-      const delayDeltaDays =
-        input.step < 5
-          ? Math.max(
-              1,
-              (config.stepDelaysDays[input.step] ?? input.step * 2) -
-                (config.stepDelaysDays[input.step - 1] ?? 0),
-            )
-          : 0;
-
-      const updatedMeta: RecipientMetadata = {
-        ...meta,
-        currentStep: input.step,
-        completed: input.step >= 5,
-        nextSendAt:
-          input.step < 5
-            ? new Date(Date.now() + delayDeltaDays * DAY_MS).toISOString()
-            : null,
-        lastError: null,
-      };
-
-      await db.campaignMessage.update({
-        where: { id: row.id },
-        data: {
-          status: 'sent',
-          externalId: dispatch.messageId,
-          sentAt: new Date(),
-          error: null,
-          metadataJson: JSON.stringify(updatedMeta),
-        },
-      });
-      sent++;
-      remainingDaily--;
-    } catch (err: any) {
-      failed++;
-      await db.campaignMessage.update({
-        where: { id: row.id },
-        data: {
-          status: 'failed',
-          error: err?.message || 'Send failed',
-          metadataJson: JSON.stringify({
-            ...meta,
-            lastError: err?.message || 'Send failed',
-          }),
-        },
-      });
+    if (meta.currentStep >= input.step || meta.completed) {
+      continue;
     }
+    if (!row.sentAt) {
+      if (remainingPilot <= 0) continue;
+      remainingPilot--;
+    }
+    remainingDaily--;
+    queuedForSend.push({ row, meta });
   }
+
+  const baseUrl = publicBaseUrl(config.trackingBaseUrl);
+  let sent = 0;
+  let failed = 0;
+  const deadlineMs = Date.now() + 45_000;
+
+  await runInBoundedBatches(queuedForSend, 5, deadlineMs, async ({ row, meta }) => {
+    const outcome = await dispatchGrowthRecipientStep({
+      campaign,
+      provider,
+      config,
+      baseUrl,
+      row,
+      meta,
+      step: input.step,
+    });
+    if (outcome === 'sent') sent++;
+    else failed++;
+  });
 
   config.lastRunAt = new Date().toISOString();
   const [totalSent, totalFailed] = await Promise.all([

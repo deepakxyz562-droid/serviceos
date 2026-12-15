@@ -662,7 +662,7 @@ export async function POST(request: NextRequest) {
     const campaignId = await ensureCampaignRecord('running');
 
     let businessName = 'Our Team';
-    let matchedTemplate: { name: string; content: string; language: string } | null = null;
+    let matchedTemplate: { name: string; content: string; language: string; headerType?: string | null } | null = null;
     try {
       const tenantRow = await db.tenant.findUnique({
         where: { id: user.tenantId },
@@ -680,7 +680,7 @@ export async function POST(request: NextRequest) {
       matchedTemplate = await db.campaignTemplate
         .findFirst({
           where: { tenantId: user.tenantId, name: body.templateName },
-          select: { name: true, content: true, language: true },
+          select: { name: true, content: true, language: true, headerType: true },
         })
         .catch(() => null);
     }
@@ -696,8 +696,15 @@ export async function POST(request: NextRequest) {
     let failedCount = 0;
     const errors: string[] = [];
     const safeFilename = `${businessName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'Business'}-Brochure.pdf`;
+    const normalizedHeaderType = String(matchedTemplate?.headerType || '').toUpperCase();
+    const headerMedia =
+      body.templateName && normalizedHeaderType === 'IMAGE' && body.posterUrl
+        ? { format: 'IMAGE' as const, url: body.posterUrl }
+        : body.templateName && normalizedHeaderType === 'DOCUMENT' && cleanBrochureUrl
+          ? { format: 'DOCUMENT' as const, url: cleanBrochureUrl, filename: safeFilename }
+          : undefined;
 
-    for (const r of selectedRecipients) {
+    const dispatchSingleRecipient = async (r: (typeof selectedRecipients)[number]) => {
       const preparedItem = prepared.find((p) => p.id === r.id) || {
         ...r,
         personalizedMessage: personalizeText(rawMessage, r.firstName),
@@ -711,6 +718,8 @@ export async function POST(request: NextRequest) {
           body.templateName,
           templateParams,
           body.templateLanguage || matchedTemplate?.language || 'en',
+          undefined,
+          headerMedia,
         );
         sendResult = await sendWhatsAppMessage({
           tenantId: user.tenantId,
@@ -747,7 +756,7 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      if (campaignId) {
+      if (campaignId && (db as any).campaignMessage?.create) {
         await db.campaignMessage
           .create({
             data: {
@@ -793,8 +802,8 @@ export async function POST(request: NextRequest) {
           },
         });
 
-        // Follow up with PDF document attachment if primary message was template or image
-        if (cleanBrochureUrl && (body.templateName || body.posterUrl)) {
+        // Follow up with PDF document attachment if primary message was template or image (and not already sent via template header)
+        if (cleanBrochureUrl && (body.templateName || body.posterUrl) && normalizedHeaderType !== 'DOCUMENT') {
           const docCaption = `Here is our updated brochure & rates for ${businessName} 📄 Reply anytime to ask questions or book!`;
           const docRes = await sendWhatsAppMessage({
             tenantId: user.tenantId,
@@ -826,14 +835,27 @@ export async function POST(request: NextRequest) {
         }
       } else {
         failedCount += 1;
-        if (sendResult.error && errors.length < 3) errors.push(`${r.name}: ${sendResult.error}`);
+        const rawErr = String(sendResult.error || '');
+        const friendlyErr = /131047|re-engagement/i.test(rawErr)
+          ? '24h chat window closed — use an approved WhatsApp Template (#131047).'
+          : /141006|payment method/i.test(rawErr)
+            ? 'Meta billing payment method required for business-initiated broadcasts (#141006).'
+            : rawErr;
+        if (friendlyErr && errors.length < 3) errors.push(`${r.name}: ${friendlyErr}`);
       }
+    };
+
+    const BATCH_SIZE = 5;
+    for (let i = 0; i < selectedRecipients.length; i += BATCH_SIZE) {
+      await Promise.all(
+        selectedRecipients.slice(i, i + BATCH_SIZE).map((recipient) => dispatchSingleRecipient(recipient)),
+      );
     }
 
     const campaignStatus = sentCount > 0 ? 'completed' : 'draft';
-    if (campaignId) {
-      await db.campaign
-        .updateMany({
+    if (campaignId && db.campaign?.updateMany) {
+      try {
+        await db.campaign.updateMany({
           where: { id: campaignId, tenantId: user.tenantId },
           data: {
             status: campaignStatus,
@@ -841,8 +863,10 @@ export async function POST(request: NextRequest) {
             sentCount,
             failedCount,
           },
-        })
-        .catch(() => {});
+        });
+      } catch {
+        /* ignore non-critical campaign status update errors */
+      }
     }
 
     return NextResponse.json({

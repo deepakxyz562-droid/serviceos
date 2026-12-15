@@ -432,10 +432,10 @@ export async function GET(request: NextRequest) {
         pageAccessToken: ig.pageAccessToken,
         scopes: resolvedScopes,
       });
-      if (state.reputationScopes || /instagram_manage_comments/.test(resolvedScopes)) {
+      if (state.reputationScopes || /instagram_manage_comments|instagram_manage_messages/.test(resolvedScopes)) {
         try {
           const subBody = new URLSearchParams();
-          subBody.set('subscribed_fields', 'comments,messages');
+          subBody.set('subscribed_fields', 'comments,messages,messaging_postbacks');
           subBody.set('access_token', ig.pageAccessToken);
           await fetch(`https://graph.facebook.com/v21.0/${ig.pageId}/subscribed_apps`, {
             method: 'POST',

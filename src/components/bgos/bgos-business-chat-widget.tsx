@@ -107,6 +107,13 @@ export function BgosBusinessChatWidget({
   const [unreadOwnerCount, setUnreadOwnerCount] = useState(0);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [headerLogoError, setHeaderLogoError] = useState(false);
+  const [launcherAvatarError, setLauncherAvatarError] = useState(false);
+
+  const effectiveAvatarUrl = meta?.avatarUrl || profile.logoUrl || null;
+  useEffect(() => {
+    setHeaderLogoError(false);
+    setLauncherAvatarError(false);
+  }, [effectiveAvatarUrl]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastPollIsoRef = useRef<string | null>(null);
@@ -177,9 +184,8 @@ export function BgosBusinessChatWidget({
     });
   }, [assistantName, meta?.welcomeGreeting, profile.businessName]);
 
-  // Fetch latest public meta if SSR didn't provide it
+  // Always refresh latest public chatbot meta on mount so avatar & greeting updates reflect immediately
   useEffect(() => {
-    if (meta) return;
     let active = true;
     fetch(`/api/public/business/${encodeURIComponent(profile.slug)}/chat`, {
       cache: 'no-store',
@@ -196,7 +202,7 @@ export function BgosBusinessChatWidget({
     return () => {
       active = false;
     };
-  }, [meta, profile.slug]);
+  }, [profile.slug]);
 
   // Restore saved session transcript once when widget opens (or sessionId loads while open)
   useEffect(() => {
@@ -507,8 +513,17 @@ export function BgosBusinessChatWidget({
           } fixed bottom-20 right-4 z-40 items-center gap-2.5 rounded-full px-4 py-3 text-sm font-semibold text-white shadow-xl transition hover:scale-[1.02] active:scale-[0.98] sm:bottom-6 sm:right-6`}
           style={{ backgroundColor: accent }}
         >
-          <span className="relative flex h-6 w-6 items-center justify-center rounded-full bg-white/15">
-            <MessageSquare className="h-3.5 w-3.5" />
+          <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-white/15">
+            {effectiveAvatarUrl && !launcherAvatarError ? (
+              <img
+                src={effectiveAvatarUrl}
+                alt={assistantName}
+                onError={() => setLauncherAvatarError(true)}
+                className="h-7 w-7 rounded-full object-cover ring-1 ring-white/40"
+              />
+            ) : (
+              <MessageSquare className="h-3.5 w-3.5" />
+            )}
             {unreadOwnerCount > 0 && (
               <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
                 {unreadOwnerCount}
@@ -532,16 +547,16 @@ export function BgosBusinessChatWidget({
             style={{ backgroundColor: accent }}
           >
             <div className="flex min-w-0 items-center gap-3">
-              {profile.logoUrl && !headerLogoError ? (
+              {effectiveAvatarUrl && !headerLogoError ? (
                 <img
-                  src={profile.logoUrl}
-                  alt={profile.businessName}
+                  src={effectiveAvatarUrl}
+                  alt={assistantName}
                   onError={() => setHeaderLogoError(true)}
                   className="h-9 w-9 shrink-0 rounded-full border border-white/25 bg-white object-cover"
                 />
               ) : (
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-xs font-bold text-white">
-                  {getInitials(profile.businessName)}
+                  {getInitials(assistantName)}
                 </div>
               )}
               <div className="min-w-0">

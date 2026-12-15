@@ -95,6 +95,19 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   // Modals & drawers
   const [bookingOpen, setBookingOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [triggerAvatarError, setTriggerAvatarError] = useState(false);
+  const chatTriggerAvatarUrl = chatbotMeta?.avatarUrl || profile.logoUrl || null;
+  const renderChatTriggerIcon = (iconSizeClass: string, avatarSizeClass: string) =>
+    chatTriggerAvatarUrl && !triggerAvatarError ? (
+      <img
+        src={chatTriggerAvatarUrl}
+        alt={chatbotMeta?.agentName || profile.businessName}
+        onError={() => setTriggerAvatarError(true)}
+        className={`${avatarSizeClass} rounded-full object-cover shrink-0 border border-slate-200`}
+      />
+    ) : (
+      <MessageSquare className={iconSizeClass} style={{ color: accent }} />
+    );
   const [shareOpen, setShareOpen] = useState(false);
   const [upiOpen, setUpiOpen] = useState(false);
   const [upiOverride, setUpiOverride] = useState<BgosPagePaymentConfig | null>(null);
@@ -1111,7 +1124,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                     }}
                     className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50"
                   >
-                    <MessageSquare className="h-4 w-4" style={{ color: accent }} />
+                    {renderChatTriggerIcon('h-4 w-4', 'h-5 w-5')}
                     <span>Ask AI · Chat</span>
                   </button>
                 )}
@@ -1365,7 +1378,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                   }}
                   className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition-colors sm:hidden"
                 >
-                  <MessageSquare className="h-3.5 w-3.5" style={{ color: accent }} />
+                  {renderChatTriggerIcon('h-3.5 w-3.5', 'h-4 w-4')}
                   Ask AI
                 </button>
               )}
@@ -2870,7 +2883,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                 }}
                 className="flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 bg-white py-1.5 text-[11px] font-semibold text-slate-800 active:bg-slate-50"
               >
-                <MessageSquare className="h-4 w-4" style={{ color: accent }} />
+                {renderChatTriggerIcon('h-4 w-4', 'h-5 w-5')}
                 <span>Ask AI</span>
               </button>
             ) : (
