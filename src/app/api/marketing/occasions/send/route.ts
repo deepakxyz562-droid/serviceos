@@ -561,6 +561,7 @@ export async function POST(request: NextRequest) {
       brochureUrl?: string | null;
       templateName?: string;
       templateLanguage?: string;
+      templateParams?: string[];
       sendVia?: 'whatsapp_api' | 'prepare_share';
       campaignId?: string | null;
       recipientIds?: string[];
@@ -791,8 +792,19 @@ export async function POST(request: NextRequest) {
         personalizedMessage: personalizeText(rawMessage, r.firstName),
       };
 
+      const customParams = Array.isArray(body.templateParams) ? body.templateParams : null;
       const defaultSlots = [r.firstName || 'there', businessName, rawMessage.slice(0, 500)];
-      const templateParams = Array.from({ length: templateMaxVar }, (_, i) => defaultSlots[i] || businessName);
+      const templateParams = Array.from({ length: templateMaxVar }, (_, i) => {
+        const rawSlot = customParams?.[i];
+        if (typeof rawSlot === 'string' && rawSlot.trim()) {
+          return rawSlot
+            .trim()
+            .replace(/\{FirstName\}/gi, r.firstName || 'there')
+            .replace(/\{FullName\}/gi, r.name || r.firstName || 'there')
+            .replace(/\{BusinessName\}/gi, businessName);
+        }
+        return defaultSlots[i] || businessName;
+      });
       const built = buildMetaTemplateSendPayload(
         requestedTemplateName,
         templateParams,

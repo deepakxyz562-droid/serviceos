@@ -34,17 +34,6 @@ import { useResource } from '../src/hooks/use-resource';
 import { withProtectedRoute } from '../src/components/navigation/protected-route';
 import type { BgosWorkspace } from '../src/types/bgos-contracts';
 
-interface MarketingOccasionItem {
-  id: string;
-  title: string;
-  tagline: string;
-  seasonOrDate: string;
-  category: 'festival' | 'seasonal' | 'recurring' | 'holiday';
-  targetAudience: 'past_customers' | 'inactive_60_days' | 'all_leads';
-  suggestedDiscount: string;
-  suggestedCta: string;
-}
-
 interface AudienceRecipient {
   id: string;
   name: string;
@@ -193,15 +182,10 @@ function WhatsAppCampaignsScreen() {
   const router = useRouter();
   const workspaceRes = useResource<BgosWorkspace>('/api/bgos/workspace');
   const canUseRepeatCampaigns = Boolean(workspaceRes.data?.features?.whatsappRepeatCampaigns);
-  const occasionsRes = useResource<{ occasions: MarketingOccasionItem[] }>(
-    '/api/marketing/occasions',
-    0,
-    canUseRepeatCampaigns,
-  );
 
-  const [selectedOccasionId, setSelectedOccasionId] = useState<string>('we-miss-you-re-engagement');
   const [tone, setTone] = useState<'english' | 'hinglish'>('hinglish');
   const [customOffer, setCustomOffer] = useState('');
+  const [templateVarValues, setTemplateVarValues] = useState<string[]>([]);
   const [brochureUrl, setBrochureUrl] = useState('');
   const [hasInitializedBrochure, setHasInitializedBrochure] = useState(false);
   const [audience, setAudience] = useState<string>('inactive_60_days');
@@ -435,14 +419,54 @@ function WhatsAppCampaignsScreen() {
     void loadAudience(audience);
   }, [audience, canUseRepeatCampaigns, loadAudience]);
 
-  useEffect(() => {
-    const list = occasionsRes.data?.occasions || [];
-    if (list.length > 0 && !list.some((o) => o.id === selectedOccasionId)) {
-      setSelectedOccasionId(list[0].id);
-    }
-  }, [occasionsRes.data, selectedOccasionId]);
+  const approvedTemplatesList = audienceData?.approvedTemplates || [];
+  const selectedApprovedTemplate =
+    approvedTemplatesList.find((t) => t.name === selectedTemplateName) || null;
+  const businessDisplayName =
+    workspaceRes.data?.bookingPageConfig?.businessName?.trim() || 'Our Business';
 
-  const activeOccasion = (occasionsRes.data?.occasions || []).find((o) => o.id === selectedOccasionId);
+  const selectedTemplateVarIndices = React.useMemo(() => {
+    const body = selectedApprovedTemplate?.bodyText || '';
+    const matches = body.match(/\{\{(\d+)\}\}/g) || [];
+    const maxVar = matches.reduce((max, tok) => {
+      const n = Number.parseInt(tok.replace(/[{}]/g, ''), 10);
+      return Number.isFinite(n) && n > max ? n : max;
+    }, 0);
+    return Array.from({ length: maxVar }, (_, i) => i + 1);
+  }, [selectedApprovedTemplate?.bodyText]);
+
+  useEffect(() => {
+    if (!selectedApprovedTemplate) {
+      setTemplateVarValues([]);
+      return;
+    }
+    const maxVar = selectedTemplateVarIndices.length;
+    setTemplateVarValues((prev) =>
+      Array.from({ length: maxVar }, (_, idx) => {
+        if (typeof prev[idx] === 'string' && prev[idx].trim()) return prev[idx];
+        if (idx === 0) return '{FirstName}';
+        if (idx === 1) return businessDisplayName;
+        if (idx === 2) return customOffer.trim() || 'Special priority offer is live this week';
+        return '';
+      }),
+    );
+  }, [selectedApprovedTemplate?.name, selectedTemplateVarIndices.length, businessDisplayName]);
+
+  const renderedTemplatePreview = React.useMemo(() => {
+    if (!selectedApprovedTemplate) return '';
+    let text =
+      selectedApprovedTemplate.bodyText?.trim() ||
+      `Approved Meta template: ${selectedApprovedTemplate.name}`;
+    selectedTemplateVarIndices.forEach((varNum, idx) => {
+      const val = (templateVarValues[idx] || '').trim();
+      const previewVal = (val || (varNum === 1 ? 'Priya' : varNum === 2 ? businessDisplayName : '...'))
+        .replace(/\{FirstName\}/gi, 'Priya')
+        .replace(/\{FullName\}/gi, 'Priya Sharma')
+        .replace(/\{BusinessName\}/gi, businessDisplayName);
+      text = text.replace(new RegExp(`\\{\\{${varNum}\\}\\}`, 'g'), previewVal);
+    });
+    return text;
+  }, [selectedApprovedTemplate, selectedTemplateVarIndices, templateVarValues, businessDisplayName]);
 
   async function handleGenerateDraft(withImage: boolean) {
     setGenerating(true);
@@ -460,7 +484,7 @@ function WhatsAppCampaignsScreen() {
       }>('/api/marketing/occasions', {
         method: 'POST',
         body: {
-          occasionId: selectedOccasionId,
+          occasionId: 'we-miss-you-re-engagement',
           tone,
           customOffer: customOffer.trim() || undefined,
           generateImage: withImage,
@@ -472,6 +496,13 @@ function WhatsAppCampaignsScreen() {
         setWhatsappMessage(res.draft.whatsappMessage || whatsappMessage);
         if (res.draft.posterUrl) setPosterUrl(res.draft.posterUrl);
         if (res.draft.targetAudience) setAudience(res.draft.targetAudience);
+        if (selectedTemplateVarIndices.length >= 3 && res.draft.whatsappMessage) {
+          setTemplateVarValues((prev) => {
+            const next = [...prev];
+            next[2] = res.draft.whatsappMessage.slice(0, 260);
+            return next;
+          });
+        }
       }
       if (res?.savedCampaignId) {
         setSavedCampaignId(res.savedCampaignId);
@@ -533,6 +564,11 @@ function WhatsAppCampaignsScreen() {
   }
 
   async function executeDispatch(mode: 'whatsapp_api' | 'prepare_share') {
+    const effectiveMessage =
+      mode === 'whatsapp_api'
+        ? renderedTemplatePreview.trim() || whatsappMessage.trim()
+        : whatsappMessage.trim();
+
     setSending(true);
     setError(null);
     try {
@@ -549,11 +585,15 @@ function WhatsAppCampaignsScreen() {
         method: 'POST',
         body: {
           audience,
-          message: whatsappMessage.trim(),
-          title: campaignTitle.trim() || 'WhatsApp Broadcast',
+          message: effectiveMessage,
+          title: campaignTitle.trim() || selectedApprovedTemplate?.name || 'WhatsApp Broadcast',
           posterUrl,
           brochureUrl: brochureUrl.trim() || null,
           templateName: mode === 'whatsapp_api' && selectedTemplateName ? selectedTemplateName : undefined,
+          templateParams:
+            mode === 'whatsapp_api' && selectedTemplateVarIndices.length > 0
+              ? templateVarValues
+              : undefined,
           sendVia: mode,
           campaignId: savedCampaignId,
           skipAlreadySent,
@@ -591,10 +631,6 @@ function WhatsAppCampaignsScreen() {
   }
 
   async function handleDispatch(mode: 'whatsapp_api' | 'prepare_share') {
-    if (!whatsappMessage.trim()) {
-      Alert.alert('Message required', 'Enter a WhatsApp message before sending.');
-      return;
-    }
     if (mode === 'whatsapp_api') {
       const approvedMatch = audienceData?.approvedTemplates?.find(
         (t) => t.name === selectedTemplateName,
@@ -602,7 +638,7 @@ function WhatsAppCampaignsScreen() {
       if (!selectedTemplateName || !approvedMatch) {
         Alert.alert(
           'Approved Meta Template Required',
-          'Meta strictly blocks WhatsApp Cloud API broadcasts without an approved template. Select or create & submit a Meta template above, or use "Prepare 1-Tap Queue" below to send right away from your WhatsApp app.',
+          'Meta strictly blocks WhatsApp Cloud API broadcasts without an approved template. Select or create & submit a Meta template, or use "Prepare 1-Tap Queue" below to send right away from your WhatsApp app.',
           [
             { text: 'OK', style: 'cancel' },
             { text: 'Create Template', onPress: openCreateTemplateModal },
@@ -610,6 +646,19 @@ function WhatsAppCampaignsScreen() {
         );
         return;
       }
+      const missingIdx = selectedTemplateVarIndices.findIndex(
+        (_, i) => !(templateVarValues[i] || '').trim(),
+      );
+      if (missingIdx >= 0) {
+        Alert.alert(
+          `Fill Variable {{${missingIdx + 1}}}`,
+          `Please enter a value or placeholder for Variable {{${missingIdx + 1}}} in Compose before sending.`,
+        );
+        return;
+      }
+    } else if (!whatsappMessage.trim()) {
+      Alert.alert('Message required', 'Enter a WhatsApp message for 1-Tap Queue before preparing.');
+      return;
     }
     await executeDispatch(mode);
   }
@@ -637,7 +686,6 @@ function WhatsAppCampaignsScreen() {
     }
   }
 
-  const occasions = occasionsRes.data?.occasions || [];
   const counts = audienceData?.counts || { all_leads: 0, past_customers: 0, inactive_60_days: 0 };
   const totalInAudience = audienceData?.totalInAudience ?? (counts[audience] ?? 0);
   const alreadySentCount = audienceData?.alreadySentCount ?? 0;
@@ -718,14 +766,13 @@ function WhatsAppCampaignsScreen() {
   return (
     <Screen
       title="WhatsApp Broadcasts"
-      subtitle="Festival offers, brochures & customer win-back blasts."
+      subtitle="Select template, map variables & broadcast on WhatsApp."
       showBack
       onRefresh={() => {
-        void occasionsRes.refresh();
-        void loadAudience(audience);
+        void loadAudience(audience, true);
       }}
     >
-      <ErrorNotice message={error || occasionsRes.error} retry={() => void occasionsRes.refresh()} />
+      <ErrorNotice message={error} retry={() => void loadAudience(audience, true)} />
 
       {/* Jotform Segmented Workspace Tabs */}
       <SegmentedBar
@@ -748,7 +795,6 @@ function WhatsAppCampaignsScreen() {
 
       {activeTab === 'campaign' ? (
         <>
-          {occasionsRes.loading ? <Loading /> : null}
 
           {/* Progressive 3-Step Indicator Bar */}
           <View
@@ -1061,127 +1107,345 @@ function WhatsAppCampaignsScreen() {
             </Pressable>
           )}
 
-          {/* STEP 2: Occasion Idea & Message Composer */}
+          {/* STEP 2: WATI / Interakt Style Template Picker & Variable Mapper */}
           {broadcastStep === 2 ? (
             <Card style={{ gap: 12 }}>
               <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
-                <Text style={ui.heading}>2. Compose Broadcast</Text>
-                <View style={{ flexDirection: 'row', backgroundColor: '#F8FAFC', borderRadius: 10, borderWidth: 1, borderColor: '#E2E8F0', padding: 2, gap: 2 }}>
-                  {(['english', 'hinglish'] as const).map((t) => {
-                    const active = tone === t;
-                    return (
-                      <Pressable
-                        key={t}
-                        onPress={() => setTone(t)}
-                        style={{
-                          paddingHorizontal: 10,
-                          paddingVertical: 4,
-                          borderRadius: 8,
-                          backgroundColor: active ? '#ECFDF5' : 'transparent',
-                        }}
-                      >
-                        <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#009F50' : '#64748B' }}>
-                          {t === 'hinglish' ? 'Hinglish' : 'English'}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <Text style={ui.heading}>2. Select Template &amp; Compose</Text>
+                {selectedApprovedTemplate ? (
+                  <Badge success label="Template Ready" />
+                ) : (
+                  <Badge label="1-Tap / Draft" />
+                )}
               </View>
 
-              {/* Compact Occasion / Comeback Presets */}
-              {occasions.length > 0 ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                  {occasions.map((occ) => {
-                    const active = occ.id === selectedOccasionId;
-                    return (
+              <View style={{ gap: 5 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
+                  Campaign Name
+                </Text>
+                <TextInput
+                  value={campaignTitle}
+                  onChangeText={setCampaignTitle}
+                  placeholder="e.g. Weekend Offer Broadcast"
+                  placeholderTextColor="#94A3B8"
+                  style={ui.input}
+                />
+              </View>
+
+              {/* Approved Meta Templates (Primary — WATI / Interakt / AiSensy style) */}
+              {audienceData?.whatsappConnected ? (
+                <View
+                  style={{
+                    backgroundColor: '#F8FAFC',
+                    borderRadius: 12,
+                    padding: 12,
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    gap: 10,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A', flex: 1 }}>
+                      Approved Meta Template
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       <Pressable
-                        key={occ.id}
-                        onPress={() => {
-                          setSelectedOccasionId(occ.id);
-                          setPreparedRecipients([]);
-                        }}
+                        disabled={syncingTemplates}
+                        onPress={() => void loadAudience(audience, true)}
                         style={{
-                          width: 176,
-                          borderRadius: 12,
-                          padding: 10,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingHorizontal: 9,
+                          paddingVertical: 5,
+                          borderRadius: 999,
                           borderWidth: 1,
-                          borderColor: active ? '#009F50' : '#E2E8F0',
-                          backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
-                          gap: 3,
+                          borderColor: '#E2E8F0',
+                          backgroundColor: '#FFFFFF',
+                          opacity: syncingTemplates ? 0.6 : 1,
                         }}
                       >
-                        <Text numberOfLines={1} style={{ fontSize: 10, fontWeight: '700', color: active ? '#009F50' : '#64748B' }}>
-                          {occ.seasonOrDate}
-                        </Text>
-                        <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A' }}>
-                          {occ.title}
-                        </Text>
-                        <Text numberOfLines={1} style={{ fontSize: 11, color: '#64748B' }}>
-                          {occ.suggestedDiscount}
+                        {syncingTemplates ? (
+                          <ActivityIndicator size="small" color="#475569" />
+                        ) : (
+                          <MaterialIcons name="sync" size={13} color="#475569" />
+                        )}
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>
+                          Sync Meta
                         </Text>
                       </Pressable>
-                    );
-                  })}
-                </ScrollView>
+                      <Pressable
+                        onPress={openCreateTemplateModal}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 3,
+                          paddingHorizontal: 9,
+                          paddingVertical: 5,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          borderColor: '#009F50',
+                          backgroundColor: '#ECFDF5',
+                        }}
+                      >
+                        <MaterialIcons name="add" size={13} color="#009F50" />
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50' }}>
+                          New Template
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {approvedTemplatesList.length > 0 ? (
+                    <View style={{ gap: 10 }}>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                        {approvedTemplatesList.map((tpl) => {
+                          const sel = selectedTemplateName === tpl.name;
+                          return (
+                            <Pressable
+                              key={tpl.id}
+                              onPress={() => setSelectedTemplateName(sel ? '' : tpl.name)}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 4,
+                                paddingHorizontal: 11,
+                                paddingVertical: 6,
+                                borderRadius: 999,
+                                borderWidth: 1,
+                                borderColor: sel ? '#009F50' : '#E2E8F0',
+                                backgroundColor: sel ? '#ECFDF5' : '#FFFFFF',
+                              }}
+                            >
+                              {sel ? <MaterialIcons name="check-circle" size={13} color="#009F50" /> : null}
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: sel ? '#009F50' : '#475569' }}>
+                                {tpl.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+
+                      {selectedApprovedTemplate ? (
+                        <View style={{ gap: 10 }}>
+                          {/* WhatsApp Message Bubble Preview */}
+                          <View
+                            style={{
+                              backgroundColor: '#ECFDF5',
+                              borderRadius: 12,
+                              padding: 11,
+                              borderWidth: 1,
+                              borderColor: '#BBF7D0',
+                              gap: 4,
+                            }}
+                          >
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#065F46' }}>
+                                Live WhatsApp Preview · {selectedApprovedTemplate.language || 'en_US'}
+                              </Text>
+                              <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#009F50' }}>
+                                Approved
+                              </Text>
+                            </View>
+                            <Text style={{ fontSize: 12.5, color: '#0F172A', lineHeight: 18 }}>
+                              {renderedTemplatePreview}
+                            </Text>
+                          </View>
+
+                          {/* Dynamic Template Variable Mapping (WATI / Interakt style) */}
+                          {selectedTemplateVarIndices.length > 0 ? (
+                            <View style={{ gap: 8 }}>
+                              <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F172A' }}>
+                                Template Variables ({selectedTemplateVarIndices.length})
+                              </Text>
+                              {selectedTemplateVarIndices.map((varNum, idx) => (
+                                <View key={varNum} style={{ gap: 4 }}>
+                                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>
+                                      {`Variable {{${varNum}}}`}
+                                      {varNum === 1 ? ' · Customer Name' : varNum === 2 ? ' · Business Name' : ''}
+                                    </Text>
+                                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                                      <Pressable
+                                        onPress={() => {
+                                          setTemplateVarValues((prev) => {
+                                            const next = [...prev];
+                                            next[idx] = '{FirstName}';
+                                            return next;
+                                          });
+                                        }}
+                                      >
+                                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#009F50' }}>
+                                          +FirstName
+                                        </Text>
+                                      </Pressable>
+                                      <Pressable
+                                        onPress={() => {
+                                          setTemplateVarValues((prev) => {
+                                            const next = [...prev];
+                                            next[idx] = businessDisplayName;
+                                            return next;
+                                          });
+                                        }}
+                                      >
+                                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#009F50' }}>
+                                          +Business
+                                        </Text>
+                                      </Pressable>
+                                    </View>
+                                  </View>
+                                  <TextInput
+                                    value={templateVarValues[idx] || ''}
+                                    onChangeText={(txt) => {
+                                      setTemplateVarValues((prev) => {
+                                        const next = [...prev];
+                                        next[idx] = txt;
+                                        return next;
+                                      });
+                                    }}
+                                    placeholder={`Enter value for {{${varNum}}}`}
+                                    placeholderTextColor="#94A3B8"
+                                    style={ui.input}
+                                  />
+                                </View>
+                              ))}
+                            </View>
+                          ) : (
+                            <Text style={{ fontSize: 11, color: '#64748B' }}>
+                              Static approved Meta template — no variable inputs needed.
+                            </Text>
+                          )}
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <View style={{ backgroundColor: '#FFFBEB', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#FDE68A', gap: 6 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#92400E' }}>
+                        No Approved Meta Template Yet
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: '#78350F', lineHeight: 16 }}>
+                        Create &amp; submit a WhatsApp template (usually approved by Meta in 1–15 min), or use the 1-Tap Personal Message below right now.
+                      </Text>
+                      <Pressable
+                        onPress={openCreateTemplateModal}
+                        style={{
+                          alignSelf: 'flex-start',
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                          borderRadius: 8,
+                          backgroundColor: '#009F50',
+                          marginTop: 2,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#FFFFFF' }}>
+                          + Create &amp; Submit Template to Meta
+                        </Text>
+                      </Pressable>
+                    </View>
+                  )}
+
+                  {audienceData.pendingTemplates?.length ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>
+                        Pending Meta review:
+                      </Text>
+                      {audienceData.pendingTemplates.slice(0, 4).map((pt) => (
+                        <View
+                          key={pt.id}
+                          style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 3,
+                            borderRadius: 999,
+                            backgroundColor: '#FEF3C7',
+                            borderWidth: 1,
+                            borderColor: '#FDE68A',
+                          }}
+                        >
+                          <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#92400E' }}>
+                            {pt.name}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
               ) : null}
 
-              <TextInput
-                value={customOffer}
-                onChangeText={setCustomOffer}
-                placeholder={`Offer or discount (e.g. ${activeOccasion?.suggestedDiscount || '20% OFF this weekend'})`}
-                placeholderTextColor="#94A3B8"
-                style={ui.input}
-              />
-
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Pressable
-                  disabled={generating}
-                  onPress={() => void handleGenerateDraft(false)}
-                  style={{
-                    flex: 1,
-                    backgroundColor: '#FFFFFF',
-                    borderWidth: 1,
-                    borderColor: '#009F50',
-                    borderRadius: 10,
-                    paddingVertical: 10,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                    gap: 6,
-                    opacity: generating ? 0.6 : 1,
-                  }}
-                >
-                  {generating ? (
-                    <ActivityIndicator size="small" color="#009F50" />
-                  ) : (
-                    <MaterialIcons name="auto-awesome" size={16} color="#009F50" />
-                  )}
-                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#009F50' }}>
-                    {generating ? 'Drafting…' : 'AI Draft'}
+              {/* Optional Brochure PDF / Poster / 1-Tap Message */}
+              <View style={{ gap: 8, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
+                    {selectedApprovedTemplate
+                      ? '1-Tap Queue Fallback Message (Optional)'
+                      : 'Custom Broadcast Message (1-Tap Queue)'}
                   </Text>
-                </Pressable>
+                  <View style={{ flexDirection: 'row', backgroundColor: '#F8FAFC', borderRadius: 10, borderWidth: 1, borderColor: '#E2E8F0', padding: 2, gap: 2 }}>
+                    {(['english', 'hinglish'] as const).map((t) => {
+                      const active = tone === t;
+                      return (
+                        <Pressable
+                          key={t}
+                          onPress={() => setTone(t)}
+                          style={{
+                            paddingHorizontal: 9,
+                            paddingVertical: 3,
+                            borderRadius: 8,
+                            backgroundColor: active ? '#ECFDF5' : 'transparent',
+                          }}
+                        >
+                          <Text style={{ fontSize: 10.5, fontWeight: '700', color: active ? '#009F50' : '#64748B' }}>
+                            {t === 'hinglish' ? 'Hinglish' : 'English'}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
 
-                <Pressable
-                  disabled={generating}
-                  onPress={() => void handleGenerateDraft(true)}
-                  style={{
-                    flex: 1,
-                    backgroundColor: '#009F50',
-                    borderRadius: 10,
-                    paddingVertical: 10,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                    gap: 6,
-                    opacity: generating ? 0.6 : 1,
-                  }}
-                >
-                  <MaterialIcons name="image" size={16} color="#FFFFFF" />
-                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#FFFFFF' }}>
-                    AI Draft + Poster
-                  </Text>
-                </Pressable>
+                <TextInput
+                  multiline
+                  numberOfLines={3}
+                  value={whatsappMessage}
+                  onChangeText={setWhatsappMessage}
+                  placeholder="Optional custom offer message for 1-Tap WhatsApp Queue..."
+                  placeholderTextColor="#94A3B8"
+                  style={[ui.input, { minHeight: 74, textAlignVertical: 'top', paddingTop: 10 }]}
+                />
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    value={customOffer}
+                    onChangeText={setCustomOffer}
+                    placeholder="Offer topic for AI (e.g. 20% OFF this weekend)"
+                    placeholderTextColor="#94A3B8"
+                    style={[ui.input, { flex: 1 }]}
+                  />
+                  <Pressable
+                    disabled={generating}
+                    onPress={() => void handleGenerateDraft(false)}
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: '#009F50',
+                      borderRadius: 10,
+                      paddingHorizontal: 12,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexDirection: 'row',
+                      gap: 4,
+                      opacity: generating ? 0.6 : 1,
+                    }}
+                  >
+                    {generating ? (
+                      <ActivityIndicator size="small" color="#009F50" />
+                    ) : (
+                      <MaterialIcons name="auto-awesome" size={15} color="#009F50" />
+                    )}
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#009F50' }}>
+                      AI Draft
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
 
               {posterUrl ? (
@@ -1191,21 +1455,6 @@ function WhatsAppCampaignsScreen() {
                   resizeMode="cover"
                 />
               ) : null}
-
-              <View style={{ gap: 6 }}>
-                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
-                  Message (`{'{FirstName}'}` personalizes automatically)
-                </Text>
-                <TextInput
-                  multiline
-                  numberOfLines={4}
-                  value={whatsappMessage}
-                  onChangeText={setWhatsappMessage}
-                  placeholder="Write or refine your WhatsApp broadcast message..."
-                  placeholderTextColor="#94A3B8"
-                  style={[ui.input, { minHeight: 92, textAlignVertical: 'top', paddingTop: 10 }]}
-                />
-              </View>
 
               {/* Compact Brochure PDF / Booking URL attachment */}
               <View style={{ gap: 6, paddingTop: 4, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
@@ -1263,7 +1512,7 @@ function WhatsAppCampaignsScreen() {
 
               <Pressable
                 accessibilityRole="button"
-                disabled={!whatsappMessage.trim()}
+                disabled={!selectedApprovedTemplate && !whatsappMessage.trim()}
                 onPress={() => {
                   setUnlockedStep(3);
                   setBroadcastStep(3);
@@ -1277,7 +1526,7 @@ function WhatsAppCampaignsScreen() {
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 6,
-                  opacity: !whatsappMessage.trim() ? 0.5 : pressed ? 0.88 : 1,
+                  opacity: !selectedApprovedTemplate && !whatsappMessage.trim() ? 0.5 : pressed ? 0.88 : 1,
                 })}
               >
                 <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#FFFFFF' }}>
@@ -1322,8 +1571,10 @@ function WhatsAppCampaignsScreen() {
                   </Text>
                   <Text numberOfLines={1} style={{ fontSize: 11.5, color: '#64748B', marginTop: 1 }}>
                     {unlockedStep < 2
-                      ? 'Complete Step 1 to compose your message'
-                      : whatsappMessage.trim() || 'Ready to customize message'}
+                      ? 'Complete Step 1 to select template & variables'
+                      : selectedApprovedTemplate
+                        ? `Template: ${selectedApprovedTemplate.name}`
+                        : whatsappMessage.trim() || 'Ready to customize message'}
                   </Text>
                 </View>
               </View>
@@ -1335,7 +1586,7 @@ function WhatsAppCampaignsScreen() {
             </Pressable>
           )}
 
-          {/* STEP 3: Dispatch Broadcast */}
+          {/* STEP 3: Final Review & Dispatch Broadcast */}
           {broadcastStep === 3 ? (
             <Card style={{ gap: 12 }}>
               <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
@@ -1347,12 +1598,31 @@ function WhatsAppCampaignsScreen() {
                 )}
               </View>
 
-              <View style={{ backgroundColor: '#F8FAFC', borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', padding: 11, gap: 4 }}>
+              <View style={{ backgroundColor: '#F8FAFC', borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', padding: 12, gap: 6 }}>
                 <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>
                   To: {selectedAudienceLabel} · {targetableCount} contact{targetableCount === 1 ? '' : 's'}
                 </Text>
-                <Text numberOfLines={2} style={{ fontSize: 11.5, color: '#64748B', lineHeight: 16 }}>
-                  {whatsappMessage.trim()}
+                {selectedApprovedTemplate ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#009F50' }}>
+                      Meta Template: {selectedApprovedTemplate.name} ({selectedApprovedTemplate.language || 'en_US'})
+                    </Text>
+                    <Pressable onPress={() => setBroadcastStep(2)}>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50' }}>Change</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#B45309' }}>
+                      No Approved Meta Template Selected
+                    </Text>
+                    <Pressable onPress={() => setBroadcastStep(2)}>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50' }}>Select in Step 2</Text>
+                    </Pressable>
+                  </View>
+                )}
+                <Text numberOfLines={3} style={{ fontSize: 11.5, color: '#475569', lineHeight: 16 }}>
+                  {selectedApprovedTemplate ? renderedTemplatePreview : whatsappMessage.trim()}
                 </Text>
                 {posterUrl || brochureUrl.trim() ? (
                   <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50', marginTop: 2 }}>
@@ -1363,173 +1633,15 @@ function WhatsAppCampaignsScreen() {
 
               {audienceData?.whatsappConnected ? (
                 <View style={{ gap: 10 }}>
-                  <View
-                    style={{
-                      backgroundColor: '#F8FAFC',
-                      borderRadius: 12,
-                      padding: 12,
-                      borderWidth: 1,
-                      borderColor: '#E2E8F0',
-                      gap: 10,
-                    }}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A', flex: 1 }}>
-                        Meta Broadcast Template
-                      </Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Pressable
-                          disabled={syncingTemplates}
-                          onPress={() => void loadAudience(audience, true)}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 4,
-                            paddingHorizontal: 9,
-                            paddingVertical: 5,
-                            borderRadius: 999,
-                            borderWidth: 1,
-                            borderColor: '#E2E8F0',
-                            backgroundColor: '#FFFFFF',
-                            opacity: syncingTemplates ? 0.6 : 1,
-                          }}
-                        >
-                          {syncingTemplates ? (
-                            <ActivityIndicator size="small" color="#475569" />
-                          ) : (
-                            <MaterialIcons name="sync" size={13} color="#475569" />
-                          )}
-                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>
-                            Sync Meta
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={openCreateTemplateModal}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 3,
-                            paddingHorizontal: 9,
-                            paddingVertical: 5,
-                            borderRadius: 999,
-                            borderWidth: 1,
-                            borderColor: '#009F50',
-                            backgroundColor: '#ECFDF5',
-                          }}
-                        >
-                          <MaterialIcons name="add" size={13} color="#009F50" />
-                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50' }}>
-                            New Template
-                          </Text>
-                        </Pressable>
-                      </View>
-                    </View>
-
-                    {audienceData.approvedTemplates?.length ? (
-                      <View style={{ gap: 8 }}>
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                          {audienceData.approvedTemplates.map((tpl) => {
-                            const sel = selectedTemplateName === tpl.name;
-                            return (
-                              <Pressable
-                                key={tpl.id}
-                                onPress={() => setSelectedTemplateName(sel ? '' : tpl.name)}
-                                style={{
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                  gap: 4,
-                                  paddingHorizontal: 11,
-                                  paddingVertical: 6,
-                                  borderRadius: 999,
-                                  borderWidth: 1,
-                                  borderColor: sel ? '#009F50' : '#E2E8F0',
-                                  backgroundColor: sel ? '#ECFDF5' : '#FFFFFF',
-                                }}
-                              >
-                                {sel ? <MaterialIcons name="check-circle" size={13} color="#009F50" /> : null}
-                                <Text style={{ fontSize: 11.5, fontWeight: '700', color: sel ? '#009F50' : '#475569' }}>
-                                  {tpl.name}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </ScrollView>
-                        {(() => {
-                          const activeTpl = audienceData.approvedTemplates.find((t) => t.name === selectedTemplateName);
-                          if (!activeTpl) return null;
-                          return (
-                            <View style={{ backgroundColor: '#FFFFFF', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#E2E8F0', gap: 3 }}>
-                              <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#009F50' }}>
-                                Approved · {activeTpl.language || 'en_US'}
-                              </Text>
-                              <Text numberOfLines={3} style={{ fontSize: 11.5, color: '#475569', lineHeight: 16 }}>
-                                {activeTpl.bodyText?.trim() || 'Ready to send via WhatsApp Cloud API.'}
-                              </Text>
-                            </View>
-                          );
-                        })()}
-                      </View>
-                    ) : (
-                      <View style={{ backgroundColor: '#FFFBEB', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#FDE68A', gap: 6 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#92400E' }}>
-                          No Approved Meta Template Yet
-                        </Text>
-                        <Text style={{ fontSize: 11.5, color: '#78350F', lineHeight: 16 }}>
-                          Meta requires an approved template to message contacts who haven&apos;t replied within 24h. Create &amp; submit your promo template (usually approved in 1–15 min), or use 1-Tap Queue below right now.
-                        </Text>
-                        <Pressable
-                          onPress={openCreateTemplateModal}
-                          style={{
-                            alignSelf: 'flex-start',
-                            paddingHorizontal: 12,
-                            paddingVertical: 7,
-                            borderRadius: 8,
-                            backgroundColor: '#009F50',
-                            marginTop: 2,
-                          }}
-                        >
-                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#FFFFFF' }}>
-                            + Create &amp; Submit Template to Meta
-                          </Text>
-                        </Pressable>
-                      </View>
-                    )}
-
-                    {audienceData.pendingTemplates?.length ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>
-                          Pending Meta review:
-                        </Text>
-                        {audienceData.pendingTemplates.slice(0, 4).map((pt) => (
-                          <View
-                            key={pt.id}
-                            style={{
-                              paddingHorizontal: 8,
-                              paddingVertical: 3,
-                              borderRadius: 999,
-                              backgroundColor: '#FEF3C7',
-                              borderWidth: 1,
-                              borderColor: '#FDE68A',
-                            }}
-                          >
-                            <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#92400E' }}>
-                              {pt.name}
-                            </Text>
-                          </View>
-                        ))}
-                      </View>
-                    ) : null}
-                  </View>
-
                   <Action
                     label={
                       sending
                         ? 'Sending Broadcast…'
-                        : !selectedTemplateName
-                          ? 'Select Approved Template to Send via API'
+                        : !selectedApprovedTemplate
+                          ? 'Select Approved Template in Step 2'
                           : `Send via WhatsApp API (${targetableCount})`
                     }
-                    disabled={sending || !selectedTemplateName}
+                    disabled={sending || !selectedApprovedTemplate}
                     onPress={() => void handleDispatch('whatsapp_api')}
                   />
                 </View>

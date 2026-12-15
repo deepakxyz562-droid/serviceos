@@ -352,6 +352,54 @@ describe('Enterprise Customer Groups, Sync & WhatsApp Sent-Number Filtering', ()
     expect(mocks.sendWa).not.toHaveBeenCalled();
   });
 
+  it('POST interpolates dynamic templateParams placeholders per recipient', async () => {
+    mocks.groupFindFirst.mockResolvedValue({ id: 'grp_vip', name: 'VIP Club' });
+    mocks.contactGroupFindMany.mockResolvedValue([{ contactId: 'cnt_vip' }]);
+    mocks.contactFindMany.mockResolvedValue([
+      { id: 'cnt_vip', name: 'Asha Verma', phone: '+919876500009', email: null },
+    ]);
+    mocks.campaignTemplateFindFirst.mockResolvedValue({
+      name: 'promo_special_offer',
+      content: 'Hi {{1}}, {{2}} has an offer: {{3}}.',
+      language: 'en_US',
+      templateType: 'text',
+      status: 'approved',
+      isApproved: true,
+    });
+    mocks.campaignCreate.mockResolvedValue({ id: 'camp_vars' });
+    mocks.campaignMessageCreate.mockResolvedValue({ id: 'cmsg_vars' });
+
+    const req = new NextRequest('https://bgos.site/api/marketing/occasions/send', {
+      method: 'POST',
+      body: JSON.stringify({
+        audience: 'group:grp_vip',
+        title: 'Custom Variables Broadcast',
+        message: 'Hi Asha, Acme Spa has an offer: 25% OFF today.',
+        templateName: 'promo_special_offer',
+        templateParams: ['{FirstName}', '{BusinessName}', '25% OFF today'],
+        sendVia: 'whatsapp_api',
+      }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    expect(mocks.sendWa).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'template',
+        templateName: 'promo_special_offer',
+        templateComponents: [
+          expect.objectContaining({
+            type: 'body',
+            parameters: [
+              { type: 'text', text: 'Asha' },
+              { type: 'text', text: 'Acme Spa' },
+              { type: 'text', text: '25% OFF today' },
+            ],
+          }),
+        ],
+      }),
+    );
+  });
+
   it('PATCH logs 1-tap manual WhatsApp share into Sent history', async () => {
     mocks.campaignCreate.mockResolvedValue({ id: 'camp_manual' });
     mocks.groupFindFirst.mockResolvedValue({ name: 'VIP Club' });
