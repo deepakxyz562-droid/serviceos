@@ -27,6 +27,7 @@ import {
   Empty,
   ErrorNotice,
   Loading,
+  SearchPill,
   ui,
   colors,
 } from '../src/components/ui';
@@ -498,8 +499,7 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
                 />
               </View>
             ) : null}
-            <Field
-              label="Search leads"
+            <SearchPill
               value={search}
               onChangeText={setSearch}
               placeholder="Search by name, phone, email or tag…"
@@ -540,55 +540,66 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
           ) : undefined
         }
         renderItem={({ item: l }) => (
-          <Card style={{ padding: 0, marginBottom: 8 }}>
-            <View style={[styles.leadRow, { borderBottomWidth: 0 }]}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setError(null);
-                  setSelected(l);
-                }}
-                style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 12 }}
-              >
-                <Avatar name={l.name} size={46} />
-                <View style={{ flex: 1 }}>
-                  <Text style={ui.heading}>{l.name}</Text>
-                  <Text style={ui.caption}>
-                    {l.title || l.serviceType || 'Inquiry'} · {formatLeadSourceLabel(l.source)}
-                  </Text>
-                  <View style={[ui.row, { marginTop: 4, gap: 6 }]}>
-                    <Badge
-                      label={leadLabels[leadStage(l.status)] || l.status}
-                      success={l.status === 'won'}
-                      accent={l.status === 'new_lead'}
-                    />
-                  </View>
+          <View
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: '#E2E8F0',
+              marginBottom: 8,
+              paddingHorizontal: 13,
+              paddingVertical: 11,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setError(null);
+                setSelected(l);
+              }}
+              style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 11, minWidth: 0 }}
+            >
+              <Avatar name={l.name} size={42} />
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: '800', color: '#0F172A' }}>
+                  {l.name}
+                </Text>
+                <Text numberOfLines={1} style={{ fontSize: 12, color: '#64748B' }}>
+                  {l.title || l.serviceType || 'Inquiry'} · {formatLeadSourceLabel(l.source)}
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                  <Badge
+                    label={leadLabels[leadStage(l.status)] || l.status}
+                    success={l.status === 'won'}
+                    accent={l.status === 'new_lead'}
+                  />
                 </View>
-              </Pressable>
-
-              {/* Quick Actions (Call & WhatsApp) on card row */}
-              <View style={[ui.row, { gap: 8 }]}>
-                {l.phone ? (
-                  <>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => callLead(l.phone)}
-                      style={[styles.quickActionIcon, { backgroundColor: colors.soft }]}
-                    >
-                      <MaterialIcons name="call" size={18} color={colors.brand} />
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => whatsAppLead(l.phone, l.name)}
-                      style={[styles.quickActionIcon, { backgroundColor: '#E6F9EF' }]}
-                    >
-                      <MaterialIcons name="chat" size={18} color="#25D366" />
-                    </Pressable>
-                  </>
-                ) : null}
               </View>
-            </View>
-          </Card>
+            </Pressable>
+
+            {/* Quick Actions (Call & WhatsApp) */}
+            {l.phone ? (
+              <View style={[ui.row, { gap: 7 }]}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => callLead(l.phone)}
+                  style={[styles.quickActionIcon, { backgroundColor: '#F1F5F9' }]}
+                >
+                  <MaterialIcons name="call" size={17} color="#0F172A" />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => whatsAppLead(l.phone, l.name)}
+                  style={[styles.quickActionIcon, { backgroundColor: '#E8F8EF' }]}
+                >
+                  <MaterialIcons name="chat" size={17} color="#009F50" />
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
         )}
         ListFooterComponent={
           <View style={[ui.row, { justifyContent: 'space-between', marginTop: 6 }]}>

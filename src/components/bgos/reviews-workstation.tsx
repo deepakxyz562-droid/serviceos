@@ -3545,7 +3545,7 @@ export function ReviewsView({
                     onClick={() => setSourceFilter(src.id)}
                     className={`px-2 py-1 rounded-md text-[10px] font-semibold whitespace-nowrap transition-colors ${
                       sourceFilter === src.id
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                        ? 'bg-[#009F50] text-white'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
                     }`}
                   >

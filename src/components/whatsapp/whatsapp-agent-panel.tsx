@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   Bot,
   Check,
   ChevronRight,
@@ -15,11 +16,14 @@ import {
   MessageSquare,
   MoreVertical,
   Pause,
+  Phone,
   Play,
   QrCode,
   RefreshCw,
+  Search,
   Settings,
   ShieldCheck,
+  Trash2,
   Unlink,
   UserCircle2,
   UserCog,
@@ -43,6 +47,33 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { WhatsAppEmbeddedSignupButton } from './whatsapp-embedded-signup-button';
+import { WhatsAppHeroBanner } from './whatsapp-hero-banner';
+
+interface OwnedPhoneNumberItem {
+  id: string;
+  number: string;
+  displayName?: string | null;
+  countryCode?: string | null;
+  monthlyCost?: number;
+  costCurrency?: string;
+  status: string;
+  latestOtp?: {
+    code: string;
+    formattedCode: string;
+    body: string;
+    from: string;
+    receivedAt: string;
+  } | null;
+}
+
+interface SearchNumberResult {
+  phoneNumber: string;
+  friendlyName: string;
+  locality: string | null;
+  region: string | null;
+  isoCountry: string;
+  monthlyCostUsd: number;
+}
 
 export interface WhatsAppMetaHealthPayload {
   canSendMessage: 'AVAILABLE' | 'LIMITED' | 'BLOCKED' | 'UNKNOWN';
@@ -115,7 +146,20 @@ export function WhatsAppAgentPanel({
   const [savingToggle, setSavingToggle] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [setupMode, setSetupMode] = useState<'cloud_api' | 'coexistence'>('cloud_api');
+  const [onboardingChoice, setOnboardingChoice] = useState<'buy_number' | 'existing_account'>('buy_number');
+  const [onboardingStep, setOnboardingStep] = useState<'choose' | 'buy_number' | 'connect_existing'>('choose');
   const [connectError, setConnectError] = useState<string | null>(null);
+
+  const [ownedNumber, setOwnedNumber] = useState<OwnedPhoneNumberItem | null>(null);
+  const [loadingOwnedNumber, setLoadingOwnedNumber] = useState(false);
+  const [buyCountry, setBuyCountry] = useState('US');
+  const [buyAreaCode, setBuyAreaCode] = useState('');
+  const [searchingNumbers, setSearchingNumbers] = useState(false);
+  const [availableNumbers, setAvailableNumbers] = useState<SearchNumberResult[]>([]);
+  const [selectedBuyNumber, setSelectedBuyNumber] = useState<string | null>(null);
+  const [buyingNumber, setBuyingNumber] = useState(false);
+  const [releasingNumber, setReleasingNumber] = useState(false);
+  const [buyError, setBuyError] = useState<string | null>(null);
 
   const [abilitiesModalOpen, setAbilitiesModalOpen] = useState(false);
   const [embedModalOpen, setEmbedModalOpen] = useState(false);
@@ -160,9 +204,116 @@ export function WhatsAppAgentPanel({
     }
   }, [onConnectionChange]);
 
+  const loadOwnedNumbers = useCallback(async () => {
+    setLoadingOwnedNumber(true);
+    try {
+      const res = await authFetch('/api/whatsapp/numbers', { cache: 'no-store' });
+      if (res.ok) {
+        const json = (await res.json()) as { primaryNumber?: OwnedPhoneNumberItem | null };
+        setOwnedNumber(json.primaryNumber || null);
+      }
+    } catch {
+      // Ignore silent background poll failures
+    } finally {
+      setLoadingOwnedNumber(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadSummary();
-  }, [loadSummary]);
+    void loadOwnedNumbers();
+  }, [loadSummary, loadOwnedNumbers]);
+
+  // Poll incoming SMS OTP live while the user is linking a newly purchased number on Meta
+  useEffect(() => {
+    if (!ownedNumber || data?.connected || onboardingStep !== 'buy_number') return;
+    const timer = setInterval(() => {
+      void loadOwnedNumbers();
+    }, 3500);
+    return () => clearInterval(timer);
+  }, [ownedNumber, data?.connected, onboardingStep, loadOwnedNumbers]);
+
+  const handleSearchAvailableNumbers = async (overrideCountry?: string, overrideAreaCode?: string) => {
+    setSearchingNumbers(true);
+    setBuyError(null);
+    const country = overrideCountry ?? buyCountry;
+    const area = (overrideAreaCode ?? buyAreaCode).replace(/\D/g, '');
+    try {
+      const params = new URLSearchParams({ countryCode: country, limit: '10' });
+      if (area) params.set('areaCode', area);
+      const res = await authFetch(`/api/whatsapp/numbers/search?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || 'Could not search available phone numbers.');
+      }
+      const list = Array.isArray(json.numbers) ? (json.numbers as SearchNumberResult[]) : [];
+      setAvailableNumbers(list);
+      setSelectedBuyNumber(list[0]?.phoneNumber || null);
+      if (list.length === 0) {
+        setBuyError(`No available numbers found${area ? ` for area code ${area}` : ''}. Try another area code.`);
+      }
+    } catch (err) {
+      setAvailableNumbers([]);
+      setSelectedBuyNumber(null);
+      setBuyError(err instanceof Error ? err.message : 'Number search failed.');
+    } finally {
+      setSearchingNumbers(false);
+    }
+  };
+
+  const handleBuySelectedNumber = async () => {
+    if (!selectedBuyNumber) {
+      toast.error('Select a phone number first.');
+      return;
+    }
+    setBuyingNumber(true);
+    setBuyError(null);
+    try {
+      const res = await authFetch('/api/whatsapp/numbers/buy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: selectedBuyNumber,
+          countryCode: buyCountry,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || 'Could not purchase phone number.');
+      }
+      toast.success(`Phone number ${selectedBuyNumber} is now yours! Link it on Meta to go live.`);
+      setAvailableNumbers([]);
+      setSelectedBuyNumber(null);
+      await loadOwnedNumbers();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to buy phone number.';
+      setBuyError(msg);
+      toast.error(msg);
+    } finally {
+      setBuyingNumber(false);
+    }
+  };
+
+  const handleReleaseOwnedNumber = async () => {
+    if (!ownedNumber) return;
+    setReleasingNumber(true);
+    try {
+      const res = await authFetch(`/api/whatsapp/numbers?id=${encodeURIComponent(ownedNumber.id)}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || 'Could not release number.');
+      setOwnedNumber(null);
+      toast.success('Phone number released.');
+      void handleSearchAvailableNumbers(buyCountry, buyAreaCode);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to release number.');
+    } finally {
+      setReleasingNumber(false);
+    }
+  };
 
   const handleToggleAutomatedMessage = async (nextEnabled: boolean) => {
     setSavingToggle(true);
@@ -475,73 +626,403 @@ export function WhatsAppAgentPanel({
           </div>
         </div>
       ) : !data?.connected ? (
-        /* Before Connection: Single-focus Jotform Onboarding Card */
-        <div className="rounded-xl border border-[#E3E7F7] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3.5 shadow-2xs">
-          <div className="space-y-1">
-            <h4 className="text-xs font-bold text-[#1D2452] dark:text-slate-100">
-              Connect Business Number
-            </h4>
-            <p className="text-[11px] text-[#646D8A] dark:text-slate-400 leading-relaxed">
-              Connect a free Meta Virtual Number or your WhatsApp Business number in ~60 seconds to answer every customer automatically.
-            </p>
-          </div>
+        /* Before Connection: Matches Jotform Screenshot (Hero Banner + Radio Choices + Blue Continue CTA) */
+        <div className="rounded-xl border border-[#DCE1F4] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-2xs">
+          <WhatsAppHeroBanner compact={compact} />
 
-          <div className="flex items-center gap-1.5 rounded-lg bg-[#F4F6FD] dark:bg-slate-800 p-1 text-[11px] font-semibold">
-            <button
-              type="button"
-              onClick={() => setSetupMode('cloud_api')}
-              className={`flex-1 rounded-md py-1.5 px-2 transition text-center ${
-                setupMode === 'cloud_api'
-                  ? 'bg-white dark:bg-slate-900 text-[#1D2452] dark:text-white shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
-              }`}
-            >
-              Virtual / New Number
-            </button>
-            <button
-              type="button"
-              onClick={() => setSetupMode('coexistence')}
-              className={`flex-1 rounded-md py-1.5 px-2 transition text-center ${
-                setupMode === 'coexistence'
-                  ? 'bg-white dark:bg-slate-900 text-[#1D2452] dark:text-white shadow-2xs'
-                  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
-              }`}
-            >
-              WA Business App
-            </button>
-          </div>
+          {onboardingStep === 'choose' ? (
+            <div className="space-y-2.5 pt-0.5">
+              {(
+                [
+                  {
+                    id: 'buy_number' as const,
+                    label: 'Buy a Phone Number',
+                    hint: ownedNumber ? `Owned: ${ownedNumber.number}` : null,
+                  },
+                  {
+                    id: 'existing_account' as const,
+                    label: 'Connect Your Existing WhatsApp Account',
+                    hint: null,
+                  },
+                ] as const
+              ).map((option) => {
+                const selected = onboardingChoice === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setOnboardingChoice(option.id)}
+                    className={`w-full flex items-center justify-between gap-3 rounded-lg border px-4 py-3.5 text-left transition ${
+                      selected
+                        ? 'border-[#2465D8] bg-[#F8FAFF] dark:bg-slate-800/70'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`flex size-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                          selected ? 'border-[#2465D8]' : 'border-slate-300 dark:border-slate-600'
+                        }`}
+                      >
+                        {selected ? <span className="size-2 rounded-full bg-[#2465D8]" /> : null}
+                      </span>
+                      <span className="text-[13px] font-medium text-[#1D2452] dark:text-slate-100 truncate">
+                        {option.label}
+                      </span>
+                    </div>
+                    {option.hint ? (
+                      <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                        {option.hint}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
 
-          {connectError && !/^WhatsApp connection cancelled\.?$/i.test(connectError) ? (
-            <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-2.5 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
-              <p className="font-semibold">{connectError}</p>
-              {/(3441067|3441072|portfolio|business app)/i.test(connectError) ? (
-                <p className="text-[10px] text-amber-800 dark:text-amber-300 leading-relaxed">
-                  That number is already linked to another Meta portfolio — remove it there first, pick Meta&apos;s free Virtual Number, or use Manual Cloud API below.
-                </p>
-              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  if (onboardingChoice === 'buy_number') {
+                    setOnboardingStep('buy_number');
+                    if (!ownedNumber && availableNumbers.length === 0) {
+                      void handleSearchAvailableNumbers('US', '');
+                    }
+                  } else {
+                    setOnboardingStep('connect_existing');
+                  }
+                }}
+                className="mt-1 w-full h-11 rounded-lg bg-[#2465D8] hover:bg-[#1E56BC] text-white text-[13.5px] font-semibold transition shadow-2xs"
+              >
+                Continue
+              </button>
             </div>
-          ) : null}
+          ) : onboardingStep === 'buy_number' ? (
+            <div className="space-y-3 pt-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOnboardingStep('choose')}
+                  className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                >
+                  <ArrowLeft className="size-3.5" />
+                  Back
+                </button>
+                <span className="text-[11.5px] font-bold text-[#1D2452] dark:text-slate-200">
+                  Buy a Phone Number
+                </span>
+              </div>
 
-          <WhatsAppEmbeddedSignupButton
-            label="Connect WhatsApp"
-            mode={setupMode}
-            onSuccess={() => {
-              setConnectError(null);
-              void loadSummary(true, true);
-            }}
-            onError={(msg) => setConnectError(msg)}
-            className="w-full h-10 bg-[#009F50] hover:bg-[#008A45] text-white text-xs font-bold rounded-lg shadow-xs"
-          />
+              {loadingOwnedNumber && !ownedNumber ? (
+                <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
+                  <Loader2 className="size-4 animate-spin text-[#2465D8]" />
+                  Checking workspace numbers…
+                </div>
+              ) : ownedNumber ? (
+                /* Step 2: Link purchased Twilio number on Meta + Live SMS OTP Inbox */
+                <div className="space-y-3">
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 dark:bg-emerald-950/20 dark:border-emerald-900 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Phone className="size-4 text-[#009F50] shrink-0" />
+                        <span className="text-xs font-bold text-[#1D2452] dark:text-slate-100 truncate">
+                          {ownedNumber.number}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void copyText(ownedNumber.number, 'Phone number')}
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Copy className="size-3" />
+                          Copy
+                        </button>
+                        <button
+                          type="button"
+                          disabled={releasingNumber}
+                          onClick={() => void handleReleaseOwnedNumber()}
+                          title="Release number"
+                          className="inline-flex items-center justify-center rounded border border-rose-200 bg-white p-1 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          {releasingNumber ? <Loader2 className="size-3 animate-spin" /> : <Trash2 className="size-3" />}
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Click <strong>Link on WhatsApp</strong> below, select <strong>Add a new phone number</strong>, paste <strong>{ownedNumber.number}</strong>, and choose <strong>Text message</strong>.
+                    </p>
+                  </div>
 
-          <div className="flex items-center justify-end pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setManualModalOpen(true)}
-              className="font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
-            >
-              Manual Cloud API
-            </button>
-          </div>
+                  {/* Live SMS OTP Code Receiver */}
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#1D2452] dark:text-slate-200">
+                        Incoming Meta SMS Verification Code
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void loadOwnedNumbers()}
+                        className="text-[10.5px] font-semibold text-[#2465D8] hover:underline"
+                      >
+                        Refresh SMS
+                      </button>
+                    </div>
+                    {ownedNumber.latestOtp ? (
+                      <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-white dark:bg-slate-900 px-3 py-2">
+                        <div>
+                          <div className="font-mono text-base font-extrabold tracking-widest text-[#009F50]">
+                            {ownedNumber.latestOtp.formattedCode}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            From {ownedNumber.latestOtp.from}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void copyText(ownedNumber.latestOtp!.code, 'Verification code')}
+                          className="inline-flex items-center gap-1 rounded-md bg-[#009F50] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#008A45]"
+                        >
+                          <Copy className="size-3" />
+                          Copy Code
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-500">
+                        Listening for incoming SMS on {ownedNumber.number}. Your 6-digit Meta code will appear here automatically.
+                      </p>
+                    )}
+                  </div>
+
+                  {connectError && !/^WhatsApp connection cancelled\.?$/i.test(connectError) ? (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+                      {connectError}
+                    </div>
+                  ) : null}
+
+                  <WhatsAppEmbeddedSignupButton
+                    label="Link on WhatsApp"
+                    mode="cloud_api"
+                    onSuccess={() => {
+                      setConnectError(null);
+                      void loadSummary(true, true);
+                    }}
+                    onError={(msg) => setConnectError(msg)}
+                    className="w-full h-11 bg-[#2465D8] hover:bg-[#1E56BC] text-white text-xs font-bold rounded-lg"
+                  />
+                </div>
+              ) : (
+                /* Step 1: Search & Buy available number */
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-12 gap-2">
+                    <select
+                      aria-label="Country"
+                      value={buyCountry}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setBuyCountry(next);
+                        setBuyAreaCode('');
+                        void handleSearchAvailableNumbers(next, '');
+                      }}
+                      className="col-span-5 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs font-medium text-[#1D2452] dark:text-slate-100"
+                    >
+                      <option value="US">United States (+1)</option>
+                      <option value="CA">Canada (+1)</option>
+                      <option value="GB">United Kingdom (+44)</option>
+                      <option value="AU">Australia (+61)</option>
+                    </select>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={5}
+                      value={buyAreaCode}
+                      onChange={(e) => setBuyAreaCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="Area code (e.g. 312)"
+                      className="col-span-5 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={searchingNumbers}
+                      onClick={() => void handleSearchAvailableNumbers()}
+                      className="col-span-2 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 disabled:opacity-50"
+                      aria-label="Search numbers"
+                    >
+                      {searchingNumbers ? <Loader2 className="size-3.5 animate-spin" /> : <Search className="size-3.5" />}
+                    </button>
+                  </div>
+
+                  {buyCountry === 'US' ? (
+                    <div className="flex flex-wrap gap-1">
+                      {[
+                        { code: '212', label: 'NYC 212' },
+                        { code: '312', label: 'Chicago 312' },
+                        { code: '415', label: 'SF 415' },
+                        { code: '305', label: 'Miami 305' },
+                      ].map((preset) => (
+                        <button
+                          key={preset.code}
+                          type="button"
+                          onClick={() => {
+                            setBuyAreaCode(preset.code);
+                            void handleSearchAvailableNumbers('US', preset.code);
+                          }}
+                          className="rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {buyError ? (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+                      {buyError}
+                    </div>
+                  ) : null}
+
+                  {searchingNumbers ? (
+                    <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
+                      <Loader2 className="size-4 animate-spin text-[#2465D8]" />
+                      Searching available numbers…
+                    </div>
+                  ) : availableNumbers.length > 0 ? (
+                    <div className="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
+                      {availableNumbers.map((item) => {
+                        const isChosen = selectedBuyNumber === item.phoneNumber;
+                        const loc = [item.locality, item.region].filter(Boolean).join(', ') || item.isoCountry;
+                        return (
+                          <button
+                            key={item.phoneNumber}
+                            type="button"
+                            onClick={() => setSelectedBuyNumber(item.phoneNumber)}
+                            className={`w-full flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition ${
+                              isChosen
+                                ? 'border-[#2465D8] bg-[#F8FAFF]'
+                                : 'border-slate-200 bg-white hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className={`flex size-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                                  isChosen ? 'border-[#2465D8]' : 'border-slate-300'
+                                }`}
+                              >
+                                {isChosen ? <span className="size-2 rounded-full bg-[#2465D8]" /> : null}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-[#1D2452] truncate">
+                                  {item.phoneNumber}
+                                </div>
+                                <div className="text-[10px] text-slate-500 truncate">
+                                  {loc} · SMS &amp; Voice
+                                </div>
+                              </div>
+                            </div>
+                            <span className="shrink-0 text-[11px] font-bold text-slate-600">
+                              ${item.monthlyCostUsd}/mo
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    disabled={buyingNumber || !selectedBuyNumber}
+                    onClick={() => void handleBuySelectedNumber()}
+                    className="w-full h-11 rounded-lg bg-[#2465D8] hover:bg-[#1E56BC] text-white text-[13px] font-semibold transition disabled:opacity-50 inline-flex items-center justify-center gap-2"
+                  >
+                    {buyingNumber ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin" />
+                        Activating Number…
+                      </>
+                    ) : selectedBuyNumber ? (
+                      `Buy ${selectedBuyNumber}`
+                    ) : (
+                      'Select a Number to Buy'
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            /* Step B2: Connect Existing WhatsApp Account (Virtual / WA Business App / Manual Cloud API) */
+            <div className="space-y-3 pt-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOnboardingStep('choose')}
+                  className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                >
+                  <ArrowLeft className="size-3.5" />
+                  Back
+                </button>
+                <span className="text-[11.5px] font-bold text-[#1D2452] dark:text-slate-200">
+                  Connect Existing WhatsApp Account
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 rounded-lg bg-[#F4F6FD] dark:bg-slate-800 p-1 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setSetupMode('cloud_api')}
+                  className={`flex-1 rounded-md py-1.5 px-2 transition text-center ${
+                    setupMode === 'cloud_api'
+                      ? 'bg-white dark:bg-slate-900 text-[#1D2452] dark:text-white shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
+                  }`}
+                >
+                  Virtual / New Number
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSetupMode('coexistence')}
+                  className={`flex-1 rounded-md py-1.5 px-2 transition text-center ${
+                    setupMode === 'coexistence'
+                      ? 'bg-white dark:bg-slate-900 text-[#1D2452] dark:text-white shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
+                  }`}
+                >
+                  WA Business App
+                </button>
+              </div>
+
+              {connectError && !/^WhatsApp connection cancelled\.?$/i.test(connectError) ? (
+                <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 p-2.5 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+                  <p className="font-semibold">{connectError}</p>
+                  {/(3441067|3441072|portfolio|business app)/i.test(connectError) ? (
+                    <p className="text-[10px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                      That number is already linked to another Meta portfolio — remove it there first, pick <strong>Buy a Phone Number</strong>, or use Manual Cloud API below.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <WhatsAppEmbeddedSignupButton
+                label="Continue"
+                mode={setupMode}
+                onSuccess={() => {
+                  setConnectError(null);
+                  void loadSummary(true, true);
+                }}
+                onError={(msg) => setConnectError(msg)}
+                className="w-full h-11 bg-[#2465D8] hover:bg-[#1E56BC] text-white text-[13.5px] font-semibold rounded-lg shadow-2xs"
+              />
+
+              <div className="flex items-center justify-end pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setManualModalOpen(true)}
+                  className="font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
+                >
+                  Manual Cloud API
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className={compact ? 'space-y-3' : 'space-y-3.5'}>

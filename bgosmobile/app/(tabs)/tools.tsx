@@ -164,15 +164,15 @@ export default function ToolsScreen() {
         accessibilityLabel="Full Settings"
         onPress={() => router.push('/settings')}
         style={({ pressed }) => ({
-          backgroundColor: '#FAF5FF',
+          backgroundColor: '#FFFFFF',
           borderWidth: 1,
-          borderColor: '#E9D5FF',
+          borderColor: '#E2E8F0',
           borderRadius: 14,
           padding: 14,
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          opacity: pressed ? 0.8 : 1,
+          opacity: pressed ? 0.85 : 1,
         })}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
@@ -180,13 +180,15 @@ export default function ToolsScreen() {
             style={{
               width: 38,
               height: 38,
-              borderRadius: 19,
-              backgroundColor: '#EDE9FE',
+              borderRadius: 12,
+              backgroundColor: '#ECFDF5',
+              borderWidth: 1,
+              borderColor: '#BBF7D0',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <MaterialIcons name="settings" size={20} color="#7C3AED" />
+            <MaterialIcons name="settings" size={20} color="#009F50" />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 14, fontWeight: '800', color: '#0F172A' }}>
@@ -197,7 +199,7 @@ export default function ToolsScreen() {
             </Text>
           </View>
         </View>
-        <MaterialIcons name="chevron-right" size={22} color="#7C3AED" />
+        <MaterialIcons name="chevron-right" size={22} color="#64748B" />
       </Pressable>
 
       {/* ─────────────────────────────────────────────────────────────
@@ -328,8 +330,24 @@ export default function ToolsScreen() {
         />
       </Card>
 
-      <Pressable accessibilityRole="button" accessibilityState={{expanded:openGroup==='Plan & billing'}} onPress={()=>setOpenGroup(openGroup==='Plan & billing'?null:'Plan & billing')} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderRadius:12,padding:16,backgroundColor:'white'}}>
-        <Text style={ui.heading}>Plan & billing</Text><MaterialIcons name={openGroup==='Plan & billing'?'expand-less':'expand-more'} size={22} color={colors.muted}/>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: openGroup === 'Plan & billing' }}
+        onPress={() => setOpenGroup(openGroup === 'Plan & billing' ? null : 'Plan & billing')}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderRadius: 14,
+          paddingHorizontal: 16,
+          paddingVertical: 14,
+          backgroundColor: '#FFFFFF',
+          borderWidth: 1,
+          borderColor: '#E2E8F0',
+        }}
+      >
+        <Text style={ui.heading}>Plan &amp; billing</Text>
+        <MaterialIcons name={openGroup === 'Plan & billing' ? 'expand-less' : 'expand-more'} size={22} color="#64748B" />
       </Pressable>
       {openGroup==='Plan & billing' && <>
       {/* ─────────────────────────────────────────────────────────────
@@ -407,8 +425,24 @@ export default function ToolsScreen() {
       </Card>
 
       </>}
-      <Pressable accessibilityRole="button" accessibilityState={{expanded:openGroup==='Channels'}} onPress={()=>setOpenGroup(openGroup==='Channels'?null:'Channels')} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderRadius:12,padding:16,backgroundColor:'white'}}>
-        <Text style={ui.heading}>Channels</Text><MaterialIcons name={openGroup==='Channels'?'expand-less':'expand-more'} size={22} color={colors.muted}/>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: openGroup === 'Channels' }}
+        onPress={() => setOpenGroup(openGroup === 'Channels' ? null : 'Channels')}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderRadius: 14,
+          paddingHorizontal: 16,
+          paddingVertical: 14,
+          backgroundColor: '#FFFFFF',
+          borderWidth: 1,
+          borderColor: '#E2E8F0',
+        }}
+      >
+        <Text style={ui.heading}>Channels</Text>
+        <MaterialIcons name={openGroup === 'Channels' ? 'expand-less' : 'expand-more'} size={22} color="#64748B" />
       </Pressable>
       {openGroup==='Channels' && <>
       {/* ─────────────────────────────────────────────────────────────
@@ -533,8 +567,24 @@ export default function ToolsScreen() {
       </Card>
 
       </>}
-      <Pressable accessibilityRole="button" accessibilityState={{expanded:openGroup==='Business profile & booking'}} onPress={()=>setOpenGroup(openGroup==='Business profile & booking'?null:'Business profile & booking')} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderRadius:12,padding:16,backgroundColor:'white'}}>
-        <Text style={ui.heading}>Business profile & booking</Text><MaterialIcons name={openGroup==='Business profile & booking'?'expand-less':'expand-more'} size={22} color={colors.muted}/>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: openGroup === 'Business profile & booking' }}
+        onPress={() => setOpenGroup(openGroup === 'Business profile & booking' ? null : 'Business profile & booking')}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderRadius: 14,
+          paddingHorizontal: 16,
+          paddingVertical: 14,
+          backgroundColor: '#FFFFFF',
+          borderWidth: 1,
+          borderColor: '#E2E8F0',
+        }}
+      >
+        <Text style={ui.heading}>Business profile &amp; booking</Text>
+        <MaterialIcons name={openGroup === 'Business profile & booking' ? 'expand-less' : 'expand-more'} size={22} color="#64748B" />
       </Pressable>
       {openGroup==='Business profile & booking' && <>
       {/* ── DIGITAL IDENTITY & PUBLIC ASSETS ── */}
@@ -795,8 +845,8 @@ export default function ToolsScreen() {
           <Card style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: '#FAF5FF', alignItems: 'center', justifyContent: 'center' }}>
-                  <MaterialIcons name="assignment" size={18} color="#9333EA" />
+                <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#BBF7D0', alignItems: 'center', justifyContent: 'center' }}>
+                  <MaterialIcons name="assignment" size={18} color="#009F50" />
                 </View>
                 <View>
                   <Text style={{ fontSize: 14.5, fontWeight: '800', color: '#0F172A' }}>
@@ -815,9 +865,9 @@ export default function ToolsScreen() {
             </Text>
 
             {data.intakeForm?.name && (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#FAF5FF', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#F3E8FF' }}>
-                <MaterialIcons name="link" size={14} color="#7C3AED" />
-                <Text style={{ fontSize: 11.5, color: '#6B21A8', fontWeight: '700' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#ECFDF5', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#BBF7D0' }}>
+                <MaterialIcons name="link" size={14} color="#009F50" />
+                <Text style={{ fontSize: 11.5, color: '#047857', fontWeight: '700' }}>
                   Active Form: {data.intakeForm.name}
                 </Text>
               </View>
@@ -838,7 +888,7 @@ export default function ToolsScreen() {
             <Pressable
               onPress={() => router.push('/submissions')}
               style={({ pressed }) => ({
-                backgroundColor: '#7C3AED',
+                backgroundColor: '#009F50',
                 paddingVertical: 11,
                 borderRadius: 10,
                 alignItems: 'center',
@@ -920,8 +970,24 @@ export default function ToolsScreen() {
       )}
 
       </>}
-      <Pressable accessibilityRole="button" accessibilityState={{expanded:openGroup==='Account & settings'}} onPress={()=>setOpenGroup(openGroup==='Account & settings'?null:'Account & settings')} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderRadius:12,padding:16,backgroundColor:'white'}}>
-        <Text style={ui.heading}>Account & settings</Text><MaterialIcons name={openGroup==='Account & settings'?'expand-less':'expand-more'} size={22} color={colors.muted}/>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: openGroup === 'Account & settings' }}
+        onPress={() => setOpenGroup(openGroup === 'Account & settings' ? null : 'Account & settings')}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          borderRadius: 14,
+          paddingHorizontal: 16,
+          paddingVertical: 14,
+          backgroundColor: '#FFFFFF',
+          borderWidth: 1,
+          borderColor: '#E2E8F0',
+        }}
+      >
+        <Text style={ui.heading}>Account &amp; settings</Text>
+        <MaterialIcons name={openGroup === 'Account & settings' ? 'expand-less' : 'expand-more'} size={22} color="#64748B" />
       </Pressable>
       {openGroup==='Account & settings' && <>
       {/* ─────────────────────────────────────────────────────────────
@@ -959,26 +1025,21 @@ export default function ToolsScreen() {
               )
             )}
 
-            <Action
-              secondary
-              disabled={busy}
-              label="Team & Staff Management"
+            <MenuRow
+              title="Team & Staff Management"
+              detail="Invite members, assign roles & permissions"
               icon="groups"
               onPress={() => router.push('/team-management')}
             />
-
-            <Action
-              secondary
-              disabled={busy}
-              label="Business Logo & Branding"
+            <MenuRow
+              title="Business Logo & Branding"
+              detail="Upload logo & customize public pages"
               icon="branding-watermark"
               onPress={() => router.push('/logo-management')}
             />
-
-            <Action
-              secondary
-              disabled={busy}
-              label="Enable Push Notifications"
+            <MenuRow
+              title="Enable Push Notifications"
+              detail="Receive live customer chat & review alerts"
               icon="notifications"
               onPress={() =>
                 run(async () => {
@@ -987,11 +1048,9 @@ export default function ToolsScreen() {
                 })
               }
             />
-
-            <Action
-              secondary
-              disabled={busy}
-              label="Send Test Push Notification"
+            <MenuRow
+              title="Send Test Push Notification"
+              detail="Verify notifications arrive on this device"
               icon="notifications-active"
               onPress={() =>
                 run(async () => {
@@ -1010,11 +1069,10 @@ export default function ToolsScreen() {
                 })
               }
             />
-
-            <Action
-              secondary
-              disabled={busy}
-              label={data.mode === 'local' ? 'Workspace: Local Business (Switch to Agency)' : 'Workspace: Agency (Switch to Local)'}
+            <MenuRow
+              title={data.mode === 'local' ? 'Workspace Mode: Local Business' : 'Workspace Mode: Agency'}
+              detail={data.mode === 'local' ? 'Tap to switch to Agency view' : 'Tap to switch to Local Business view'}
+              icon="swap-horiz"
               onPress={() => run(() => update({ mode: data.mode === 'local' ? 'agency' : 'local' }))}
             />
 

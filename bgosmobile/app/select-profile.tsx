@@ -817,7 +817,7 @@ export default function SelectProfileScreen() {
             width: '100%',
             height: 48,
             borderRadius: 14,
-            backgroundColor: '#0F172A',
+            backgroundColor: '#009F50',
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',

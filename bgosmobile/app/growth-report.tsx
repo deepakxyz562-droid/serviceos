@@ -1742,7 +1742,7 @@ const styles = StyleSheet.create({
     borderRadius: 9,
   },
   waTabBtnActive: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#009F50',
   },
   waTabBtnText: {
     fontSize: 12,

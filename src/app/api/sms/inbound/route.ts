@@ -4,6 +4,10 @@ import { maybeAutoReply } from '@/lib/auto-reply'
 import { optOutSmsMarketing, optInSmsMarketing } from '@/lib/sms-consent'
 import { createInboundMessage } from '@/lib/inbox-message-service'
 import { verifyTwilioSignature } from '@/lib/twilio-signature'
+import {
+  extractSmsOtpCode,
+  isAutomatedVerificationSms,
+} from '@/lib/whatsapp/phone-provisioning'
 
 /**
  * POST /api/sms/inbound
@@ -317,12 +321,32 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // ── 7b. Capture Meta / WhatsApp SMS verification OTPs without triggering AI auto-reply ──
+    const isVerificationSms = isAutomatedVerificationSms(from, body)
+    if (isVerificationSms && tenantId) {
+      const extractedOtp = extractSmsOtpCode(body)
+      if (extractedOtp) {
+        await db.otpVerification
+          .create({
+            data: {
+              tenantId,
+              phone: to,
+              otpCode: extractedOtp.code,
+              channel: 'sms',
+              verified: false,
+              expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+            },
+          })
+          .catch(() => {})
+      }
+    }
+
     // ── 8. Auto-reply when tenant is offline ────────────────────────────
     // The orchestrator checks subscription + config + presence + cooldown
     // internally and NEVER throws. We AWAIT it so the TwiML response body
     // contains the reply text — Twilio expects the auto-reply message in
     // the HTTP response body of the webhook.
-    if (tenantId && conversationId) {
+    if (tenantId && conversationId && !isVerificationSms) {
       try {
         const result = await maybeAutoReply({
           tenantId,

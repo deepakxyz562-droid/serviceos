@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
-import { Screen } from '../../src/components/ui';
+import { Screen, SegmentedBar } from '../../src/components/ui';
 import { InboxView } from '../inbox';
 import { LeadsView } from '../leads';
 import { AppointmentsView } from '../appointments';
@@ -52,54 +52,14 @@ export default function CustomersScreen() {
       {/* Top 3-way Segment Switcher */}
       <View
         style={{
-          flexDirection: 'row',
           backgroundColor: '#FFFFFF',
-          paddingHorizontal: 12,
+          paddingHorizontal: 14,
           paddingVertical: 8,
-          gap: 6,
           borderBottomWidth: 1,
           borderBottomColor: '#E2E8F0',
         }}
       >
-        {SEGMENTS.map((item) => {
-          const active = segment === item.key;
-          return (
-            <Pressable
-              key={item.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => setSegment(item.key)}
-              style={{
-                flex: 1,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 5,
-                paddingVertical: 8,
-                paddingHorizontal: 8,
-                borderRadius: 10,
-                backgroundColor: active ? '#ECFDF5' : '#F8FAFC',
-                borderWidth: 1,
-                borderColor: active ? '#86EFAC' : '#E2E8F0',
-              }}
-            >
-              <MaterialIcons
-                name={item.icon}
-                size={15}
-                color={active ? '#009F50' : '#64748B'}
-              />
-              <Text
-                style={{
-                  fontSize: 12.5,
-                  fontWeight: active ? '800' : '700',
-                  color: active ? '#047857' : '#475569',
-                }}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+        <SegmentedBar items={SEGMENTS} value={segment} onChange={setSegment} />
       </View>
 
       <View style={{ flex: 1 }}>

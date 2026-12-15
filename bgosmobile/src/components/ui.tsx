@@ -1030,4 +1030,213 @@ export const ui = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
   },
+  segmentedTrack: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 4,
+    gap: 4,
+  },
+  segmentedPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 9,
+  },
+  segmentedPillActive: {
+    backgroundColor: '#E8F8EF',
+  },
+  segmentedLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  segmentedLabelActive: {
+    color: '#009F50',
+    fontWeight: '800',
+  },
+  searchPillWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 40,
+  },
+  searchPillInput: {
+    flex: 1,
+    fontSize: 13.5,
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  cleanListGroup: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  cleanListRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  cleanRowIconTile: {
+    width: 40,
+    height: 40,
+    borderRadius: 11,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
 });
+
+export function SegmentedBar<T extends string>({
+  items,
+  value,
+  onChange,
+  style,
+}: {
+  items: ReadonlyArray<{
+    key: T;
+    label: string;
+    icon?: React.ComponentProps<typeof MaterialIcons>['name'];
+  }>;
+  value: T;
+  onChange: (key: T) => void;
+  style?: object;
+}) {
+  return (
+    <View style={[ui.segmentedTrack, style]}>
+      {items.map((item) => {
+        const active = value === item.key;
+        return (
+          <Pressable
+            key={item.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            onPress={() => onChange(item.key)}
+            style={[ui.segmentedPill, active && ui.segmentedPillActive]}
+          >
+            {item.icon ? (
+              <MaterialIcons
+                name={item.icon}
+                size={15}
+                color={active ? colors.brand : '#64748B'}
+              />
+            ) : null}
+            <Text
+              numberOfLines={1}
+              style={[ui.segmentedLabel, active && ui.segmentedLabelActive]}
+            >
+              {item.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function SearchPill({
+  value,
+  onChangeText,
+  placeholder = 'Search…',
+}: {
+  value: string;
+  onChangeText: (text: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <View style={ui.searchPillWrap}>
+      <MaterialIcons name="search" size={18} color="#94A3B8" />
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor="#94A3B8"
+        style={ui.searchPillInput}
+        returnKeyType="search"
+      />
+      {value.length > 0 ? (
+        <Pressable onPress={() => onChangeText('')} hitSlop={8}>
+          <MaterialIcons name="close" size={17} color="#94A3B8" />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function CleanListGroup({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: object;
+}) {
+  return <View style={[ui.cleanListGroup, style]}>{children}</View>;
+}
+
+export function CleanListRow({
+  icon,
+  iconColor = colors.brand,
+  iconBg = colors.brandSoft,
+  title,
+  subtitle,
+  right,
+  isLast = false,
+  onPress,
+}: {
+  icon?: React.ComponentProps<typeof MaterialIcons>['name'];
+  iconColor?: string;
+  iconBg?: string;
+  title: string;
+  subtitle?: string;
+  right?: React.ReactNode;
+  isLast?: boolean;
+  onPress?: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [
+        ui.cleanListRow,
+        isLast && { borderBottomWidth: 0 },
+        pressed && onPress && { backgroundColor: '#F8FAFC' },
+      ]}
+    >
+      {icon ? (
+        <View style={[ui.cleanRowIconTile, { backgroundColor: iconBg }]}>
+          <MaterialIcons name={icon} size={20} color={iconColor} />
+        </View>
+      ) : null}
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '800', color: '#0F172A' }}>
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text numberOfLines={1} style={{ fontSize: 12, color: '#64748B' }}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      {right ?? <MaterialIcons name="chevron-right" size={19} color="#94A3B8" />}
+    </Pressable>
+  );
+}

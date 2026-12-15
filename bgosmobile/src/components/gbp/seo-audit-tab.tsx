@@ -316,7 +316,7 @@ export function SeoAuditTab({
             onPress={onRunAudit}
             style={{
               flex: 1,
-              backgroundColor: colors.ink,
+              backgroundColor: '#009F50',
               paddingVertical: 11,
               borderRadius: 10,
               alignItems: 'center',
@@ -766,19 +766,19 @@ export function SeoAuditTab({
                   paddingVertical: 7,
                   borderRadius: 8,
                   alignItems: 'center',
-                  backgroundColor: snippetTab === s.id ? colors.ink : colors.background,
+                  backgroundColor: snippetTab === s.id ? '#ECFDF5' : '#FFFFFF',
                   borderWidth: 1,
-                  borderColor: snippetTab === s.id ? colors.ink : colors.line,
+                  borderColor: snippetTab === s.id ? '#009F50' : '#E2E8F0',
                 }}
               >
-                <Text style={{ fontSize: 11, fontWeight: '800', color: snippetTab === s.id ? '#FFFFFF' : colors.ink }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: snippetTab === s.id ? '#009F50' : '#475569' }}>
                   {s.label}
                 </Text>
               </Pressable>
             ))}
           </View>
-          <View style={{ backgroundColor: '#0F172A', borderRadius: 10, padding: 11 }}>
-            <Text style={{ fontFamily: 'monospace', fontSize: 10.5, color: '#86EFAC' }} numberOfLines={12}>
+          <View style={{ backgroundColor: '#F8FAFC', borderRadius: 10, padding: 11, borderWidth: 1, borderColor: '#E2E8F0' }}>
+            <Text style={{ fontFamily: 'monospace', fontSize: 10.5, color: '#0F172A' }} numberOfLines={12}>
               {activeSnippet}
             </Text>
           </View>
@@ -896,7 +896,7 @@ export function SeoAuditTab({
                 disabled={generatingAppeal}
                 onPress={() => void handleGenerateAppeal()}
                 style={{
-                  backgroundColor: colors.ink,
+                  backgroundColor: '#009F50',
                   paddingVertical: 10,
                   borderRadius: 10,
                   alignItems: 'center',

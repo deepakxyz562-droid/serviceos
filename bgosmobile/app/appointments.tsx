@@ -204,17 +204,17 @@ export function AppointmentsView({ embedded = false }: { embedded?: boolean }) {
 
             {/* Quick Share Online Booking Link Banner */}
             {liveBookingUrl && (
-              <Card style={{ padding: 12, backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: '#DCFCE7', alignItems: 'center', justifyContent: 'center' }}>
-                      <MaterialIcons name="event-available" size={18} color="#009F50" />
+              <Card style={{ padding: 12, backgroundColor: '#FFFFFF', borderColor: '#E2E8F0' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <View style={{ width: 38, height: 38, borderRadius: 11, backgroundColor: '#E8F8EF', alignItems: 'center', justifyContent: 'center' }}>
+                      <MaterialIcons name="event-available" size={20} color="#009F50" />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>
+                      <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A' }}>
                         Online Booking Page
                       </Text>
-                      <Text numberOfLines={1} style={{ fontSize: 11, color: '#64748B' }}>
+                      <Text numberOfLines={1} style={{ fontSize: 11.5, color: '#64748B' }}>
                         {liveBookingUrl}
                       </Text>
                     </View>
@@ -231,14 +231,14 @@ export function AppointmentsView({ embedded = false }: { embedded?: boolean }) {
                         flexDirection: 'row',
                         alignItems: 'center',
                         gap: 4,
-                        backgroundColor: '#25D366',
+                        backgroundColor: '#009F50',
                         paddingHorizontal: 10,
-                        paddingVertical: 6,
-                        borderRadius: 14,
+                        paddingVertical: 7,
+                        borderRadius: 9,
                       }}
                     >
-                      <MaterialIcons name="chat" size={13} color="#FFFFFF" />
-                      <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>WhatsApp</Text>
+                      <MaterialIcons name="chat" size={14} color="#FFFFFF" />
+                      <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>Share</Text>
                     </Pressable>
 
                     <Pressable
@@ -247,28 +247,28 @@ export function AppointmentsView({ embedded = false }: { embedded?: boolean }) {
                       }}
                       hitSlop={8}
                       style={{
-                        backgroundColor: '#FFFFFF',
-                        padding: 6,
-                        borderRadius: 14,
+                        backgroundColor: '#F8FAFC',
+                        padding: 7,
+                        borderRadius: 9,
                         borderWidth: 1,
-                        borderColor: '#CBD5E1',
+                        borderColor: '#E2E8F0',
                       }}
                     >
-                      <MaterialIcons name="share" size={16} color="#0F172A" />
+                      <MaterialIcons name="ios-share" size={16} color="#475569" />
                     </Pressable>
 
                     <Pressable
                       onPress={() => router.push('/booking-page')}
                       hitSlop={8}
                       style={{
-                        backgroundColor: '#FFFFFF',
-                        padding: 6,
-                        borderRadius: 14,
+                        backgroundColor: '#F8FAFC',
+                        padding: 7,
+                        borderRadius: 9,
                         borderWidth: 1,
-                        borderColor: '#CBD5E1',
+                        borderColor: '#E2E8F0',
                       }}
                     >
-                      <MaterialIcons name="tune" size={16} color="#0F172A" />
+                      <MaterialIcons name="tune" size={16} color="#475569" />
                     </Pressable>
                   </View>
                 </View>

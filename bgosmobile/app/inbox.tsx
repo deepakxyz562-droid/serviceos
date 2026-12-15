@@ -249,42 +249,44 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
         </Pressable>
       }
     >
-      {/* Clean Light Jotform-Style Top Segment Bar */}
-      <View
-        style={{
-          paddingHorizontal: activeTab === 'inbox' ? 16 : 0,
-          paddingTop: activeTab === 'inbox' ? 8 : 0,
-          paddingBottom: 6,
-        }}
-      >
-        <View style={styles.segmentTrack}>
-          {(
-            [
-              { key: 'inbox', label: `Chats (${rawList.length})` },
-              { key: 'engage', label: 'Engage' },
-              { key: 'tickets', label: 'Tickets' },
-            ] as const
-          ).map((tab) => {
-            const active = activeTab === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                onPress={() => setActiveTab(tab.key)}
-                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[styles.segmentText, active && styles.segmentTextActive]}
+      {/* Clean Light Jotform-Style Top Segment Bar (hidden when embedded inside Customers tabs) */}
+      {!embedded ? (
+        <View
+          style={{
+            paddingHorizontal: activeTab === 'inbox' ? 16 : 0,
+            paddingTop: activeTab === 'inbox' ? 8 : 0,
+            paddingBottom: 6,
+          }}
+        >
+          <View style={styles.segmentTrack}>
+            {(
+              [
+                { key: 'inbox', label: `Chats (${rawList.length})` },
+                { key: 'engage', label: 'Engage' },
+                { key: 'tickets', label: 'Tickets' },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setActiveTab(tab.key)}
+                  style={[styles.segmentBtn, active && styles.segmentBtnActive]}
                 >
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.segmentText, active && styles.segmentTextActive]}
+                  >
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
-      </View>
+      ) : null}
 
       {activeTab !== 'inbox' ? <ErrorNotice message={inbox.error} retry={inbox.refresh} /> : null}
 

@@ -113,16 +113,19 @@ function parseReply(review: Review): ParsedReply | null {
   }
 }
 
-/** Outline button with two-tone gradient border (purple to coral) */
+/** Clean Jotform-style outline or primary green action button */
 function GradientOutlineReplyButton({
   label,
   onPress,
   loading,
+  variant = 'outline',
 }: {
   label: string;
   onPress: () => void;
   loading?: boolean;
+  variant?: 'outline' | 'primary';
 }) {
+  const isPrimary = variant === 'primary';
   return (
     <Pressable
       accessibilityRole="button"
@@ -131,48 +134,33 @@ function GradientOutlineReplyButton({
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: 40,
-        borderRadius: 12,
-        padding: 1.5,
-        backgroundColor: '#9333EA',
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#009F50',
+        backgroundColor: isPrimary ? '#009F50' : '#FFFFFF',
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
         opacity: loading ? 0.6 : pressed ? 0.85 : 1,
       })}
     >
-      <View
-        style={{
-          position: 'absolute',
-          top: 0,
-          bottom: 0,
-          left: 0,
-          right: 0,
-          borderRadius: 12,
-          flexDirection: 'row',
-        }}
-      >
-        <View style={{ flex: 1, backgroundColor: '#9333EA', borderTopLeftRadius: 12, borderBottomLeftRadius: 12 }} />
-        <View style={{ flex: 1, backgroundColor: '#EA580C', borderTopRightRadius: 12, borderBottomRightRadius: 12 }} />
-      </View>
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: '#FFFFFF',
-          borderRadius: 10.5,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 6,
-          paddingHorizontal: 16,
-          paddingVertical: 8,
-        }}
-      >
-        {loading ? (
-          <ActivityIndicator size="small" color="#9333EA" />
-        ) : (
-          <>
-            <Text style={{ color: '#9333EA', fontSize: 13.5, fontWeight: '700' }}>{label}</Text>
-            <MaterialIcons name="chat-bubble-outline" size={15} color="#EA580C" />
-          </>
-        )}
-      </View>
+      {loading ? (
+        <ActivityIndicator size="small" color={isPrimary ? '#FFFFFF' : '#009F50'} />
+      ) : (
+        <>
+          <MaterialIcons
+            name={isPrimary ? 'send' : 'auto-awesome'}
+            size={15}
+            color={isPrimary ? '#FFFFFF' : '#009F50'}
+          />
+          <Text style={{ color: isPrimary ? '#FFFFFF' : '#009F50', fontSize: 13.5, fontWeight: '700' }}>
+            {label}
+          </Text>
+        </>
+      )}
     </Pressable>
   );
 }
@@ -981,7 +969,7 @@ export default function ReviewRepliesScreen() {
     <View style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
       <Screen
         title="Google Reviews"
-        subtitle={`Verified customer reviews on Google Maps • ${shortId.replace('#', '') ? `${shortId.replace('#', '')} • ` : ''}${version}`}
+        subtitle={`Verified customer reviews on Google Maps${shortId.replace('#', '') ? ` • ${shortId.replace('#', '')}` : ''}`}
         showBack={true}
         onBack={() => {
           if (router.canGoBack?.()) router.back();
@@ -991,41 +979,21 @@ export default function ReviewRepliesScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Watch Review Strategy Tutorial Video"
-              onPress={() => {
-                setTutorialVideoId('reviews_trust');
-                setTutorialVideoOpen(true);
-              }}
-              style={({ pressed }) => ({
-                width: 32,
-                height: 32,
-                borderRadius: 16,
-                backgroundColor: '#EFF6FF',
-                alignItems: 'center',
-                justifyContent: 'center',
-                opacity: pressed ? 0.8 : 1,
-              })}
-            >
-              <MaterialIcons name="play-circle-fill" size={19} color="#2563EB" />
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
               accessibilityLabel="1-Tap WhatsApp Review Request"
               onPress={() => setReviewSheetOpen(true)}
               style={({ pressed }) => ({
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 4,
-                backgroundColor: '#0B9042',
+                backgroundColor: '#009F50',
                 paddingHorizontal: 11,
-                paddingVertical: 6,
+                paddingVertical: 7,
                 borderRadius: 18,
-                opacity: pressed ? 0.8 : 1,
+                opacity: pressed ? 0.85 : 1,
               })}
             >
               <MaterialIcons name="chat" size={13} color="#FFFFFF" />
-              <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>+ Ask Review</Text>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFFFFF' }}>+ Ask Review</Text>
             </Pressable>
 
             <Pressable
@@ -1033,10 +1001,10 @@ export default function ReviewRepliesScreen() {
               accessibilityLabel="Open Reply Settings"
               onPress={() => router.push('/reply-settings')}
               style={({ pressed }) => ({
-                width: 32,
-                height: 32,
-                borderRadius: 16,
-                backgroundColor: '#F8FAFC',
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: '#FFFFFF',
                 borderWidth: 1,
                 borderColor: '#E2E8F0',
                 alignItems: 'center',
@@ -1044,7 +1012,7 @@ export default function ReviewRepliesScreen() {
                 opacity: pressed ? 0.75 : 1,
               })}
             >
-              <MaterialIcons name="tune" size={16} color="#0F172A" />
+              <MaterialIcons name="tune" size={16} color="#475569" />
             </Pressable>
           </View>
         }
@@ -1062,29 +1030,54 @@ export default function ReviewRepliesScreen() {
           </View>
         ) : null}
 
-        {/* ── FILTER PILLS: All | 5★ | 4★ | 3★ | Critical | Replied ── */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 6, gap: 6 }}>
+        {/* ── FILTER PILLS: Needs reply | All | 5★ | 4★ | 3★ | 1-2★ | Replied ── */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 4, gap: 8 }}>
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 }}
+            contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 2 }}
             style={{ flex: 1 }}
           >
-            <Pressable accessibilityRole="button" accessibilityState={{selected:filter==='needs_reply'}} onPress={()=>handleSelectFilter('needs_reply')} style={{paddingHorizontal:14,paddingVertical:8,borderRadius:20,backgroundColor:filter==='needs_reply'?'#065f46':'#f1f5f9'}}><Text style={{fontWeight:'700',color:filter==='needs_reply'?'white':'#334155'}}>Needs reply{effectivePendingTotal !== undefined ? ' ('+effectivePendingTotal+')' : ''}</Text></Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: filter === 'needs_reply' }}
+              onPress={() => handleSelectFilter('needs_reply')}
+              style={{
+                paddingHorizontal: 13,
+                paddingVertical: 7,
+                borderRadius: 20,
+                backgroundColor: filter === 'needs_reply' ? '#009F50' : '#FFFFFF',
+                borderWidth: 1,
+                borderColor: filter === 'needs_reply' ? '#009F50' : '#E2E8F0',
+              }}
+            >
+              <Text
+                style={{
+                  fontWeight: '700',
+                  fontSize: 12.5,
+                  color: filter === 'needs_reply' ? '#FFFFFF' : '#334155',
+                }}
+              >
+                Needs reply{effectivePendingTotal !== undefined ? ` (${effectivePendingTotal})` : ''}
+              </Text>
+            </Pressable>
+
             {/* All */}
             <Pressable
               onPress={() => handleSelectFilter('all')}
               style={{
-                backgroundColor: filter === 'all' ? '#0F172A' : '#F1F5F9',
-                paddingHorizontal: 14,
+                backgroundColor: filter === 'all' ? '#ECFDF5' : '#FFFFFF',
+                borderWidth: 1,
+                borderColor: filter === 'all' ? '#009F50' : '#E2E8F0',
+                paddingHorizontal: 13,
                 paddingVertical: 7,
                 borderRadius: 20,
               }}
             >
               <Text
                 style={{
-                  color: filter === 'all' ? '#FFFFFF' : '#64748B',
-                  fontWeight: filter === 'all' ? '800' : '600',
+                  color: filter === 'all' ? '#009F50' : '#475569',
+                  fontWeight: '700',
                   fontSize: 12.5,
                 }}
               >
@@ -1098,21 +1091,24 @@ export default function ReviewRepliesScreen() {
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                gap: 5,
-                backgroundColor: filter === '5star' ? '#0F172A' : '#F1F5F9',
+                gap: 4,
+                backgroundColor: filter === '5star' ? '#ECFDF5' : '#FFFFFF',
+                borderWidth: 1,
+                borderColor: filter === '5star' ? '#009F50' : '#E2E8F0',
                 paddingHorizontal: 12,
                 paddingVertical: 7,
                 borderRadius: 20,
               }}
             >
+              <MaterialIcons name="star" size={14} color="#F59E0B" />
               <Text
                 style={{
-                  color: filter === '5star' ? '#FFFFFF' : '#F59E0B',
-                  fontWeight: filter === '5star' ? '800' : '700',
+                  color: filter === '5star' ? '#009F50' : '#475569',
+                  fontWeight: '700',
                   fontSize: 12.5,
                 }}
               >
-                ⭐ 5 Stars ({counts?.fiveStars ?? fiveStars.length})
+                5 ({counts?.fiveStars ?? fiveStars.length})
               </Text>
             </Pressable>
 
@@ -1122,21 +1118,24 @@ export default function ReviewRepliesScreen() {
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                gap: 5,
-                backgroundColor: filter === '4star' ? '#0F172A' : '#F1F5F9',
+                gap: 4,
+                backgroundColor: filter === '4star' ? '#ECFDF5' : '#FFFFFF',
+                borderWidth: 1,
+                borderColor: filter === '4star' ? '#009F50' : '#E2E8F0',
                 paddingHorizontal: 12,
                 paddingVertical: 7,
                 borderRadius: 20,
               }}
             >
+              <MaterialIcons name="star" size={14} color="#F59E0B" />
               <Text
                 style={{
-                  color: filter === '4star' ? '#FFFFFF' : '#64748B',
-                  fontWeight: filter === '4star' ? '800' : '600',
+                  color: filter === '4star' ? '#009F50' : '#475569',
+                  fontWeight: '700',
                   fontSize: 12.5,
                 }}
               >
-                ⭐ 4 Stars ({counts?.fourStars ?? fourStars.length})
+                4 ({counts?.fourStars ?? fourStars.length})
               </Text>
             </Pressable>
 
@@ -1146,21 +1145,24 @@ export default function ReviewRepliesScreen() {
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                gap: 5,
-                backgroundColor: filter === '3star' ? '#0F172A' : '#F1F5F9',
+                gap: 4,
+                backgroundColor: filter === '3star' ? '#ECFDF5' : '#FFFFFF',
+                borderWidth: 1,
+                borderColor: filter === '3star' ? '#009F50' : '#E2E8F0',
                 paddingHorizontal: 12,
                 paddingVertical: 7,
                 borderRadius: 20,
               }}
             >
+              <MaterialIcons name="star" size={14} color="#F59E0B" />
               <Text
                 style={{
-                  color: filter === '3star' ? '#FFFFFF' : '#64748B',
-                  fontWeight: filter === '3star' ? '800' : '600',
+                  color: filter === '3star' ? '#009F50' : '#475569',
+                  fontWeight: '700',
                   fontSize: 12.5,
                 }}
               >
-                ⭐ 3 Stars ({counts?.threeStars ?? threeStars.length})
+                3 ({counts?.threeStars ?? threeStars.length})
               </Text>
             </Pressable>
 
@@ -1171,23 +1173,28 @@ export default function ReviewRepliesScreen() {
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 5,
-                  backgroundColor: filter === 'critical' ? '#0F172A' : '#FEF2F2',
+                  gap: 4,
+                  backgroundColor: filter === 'critical' ? '#DC2626' : '#FEF2F2',
                   paddingHorizontal: 12,
                   paddingVertical: 7,
                   borderRadius: 20,
                   borderWidth: 1,
-                  borderColor: '#FECACA',
+                  borderColor: filter === 'critical' ? '#DC2626' : '#FECACA',
                 }}
               >
+                <MaterialIcons
+                  name="warning-amber"
+                  size={14}
+                  color={filter === 'critical' ? '#FFFFFF' : '#DC2626'}
+                />
                 <Text
                   style={{
                     color: filter === 'critical' ? '#FFFFFF' : '#DC2626',
-                    fontWeight: '800',
+                    fontWeight: '700',
                     fontSize: 12.5,
                   }}
                 >
-                  ⚠️ 1-2 Stars ({counts?.critical ?? critical.length})
+                  1-2★ ({counts?.critical ?? critical.length})
                 </Text>
               </Pressable>
             )}
@@ -1196,40 +1203,52 @@ export default function ReviewRepliesScreen() {
             <Pressable
               onPress={() => handleSelectFilter('replied')}
               style={{
-                backgroundColor: filter === 'replied' ? '#0F172A' : '#F1F5F9',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                backgroundColor: filter === 'replied' ? '#ECFDF5' : '#FFFFFF',
+                borderWidth: 1,
+                borderColor: filter === 'replied' ? '#009F50' : '#E2E8F0',
                 paddingHorizontal: 12,
                 paddingVertical: 7,
                 borderRadius: 20,
               }}
             >
+              <MaterialIcons
+                name="check-circle-outline"
+                size={14}
+                color="#009F50"
+              />
               <Text
                 style={{
-                  color: filter === 'replied' ? '#FFFFFF' : '#059669',
-                  fontWeight: filter === 'replied' ? '800' : '700',
+                  color: filter === 'replied' ? '#009F50' : '#475569',
+                  fontWeight: '700',
                   fontSize: 12.5,
                 }}
               >
-                ✓ Replied ({counts?.replied ?? replied.length})
+                Replied ({counts?.replied ?? replied.length})
               </Text>
             </Pressable>
           </ScrollView>
 
-          {/* Filter icon button */}
+          {/* Insights & Auto-Reply toggle button */}
           <Pressable
             accessibilityRole="button"
-            onPress={() => Alert.alert('Filter Reviews', 'Filter by 5★, 4★, 1★ or date range.')}
+            accessibilityLabel={settingsOpen ? 'Hide review insights' : 'Show review insights'}
+            accessibilityState={{ expanded: settingsOpen }}
+            onPress={() => setSettingsOpen((v) => !v)}
             style={{
               width: 34,
               height: 34,
               borderRadius: 17,
-              backgroundColor: '#FFFFFF',
+              backgroundColor: settingsOpen ? '#ECFDF5' : '#FFFFFF',
               borderWidth: 1,
-              borderColor: '#E2E8F0',
+              borderColor: settingsOpen ? '#009F50' : '#E2E8F0',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <MaterialIcons name="filter-list" size={18} color="#64748B" />
+            <MaterialIcons name="insights" size={18} color={settingsOpen ? '#009F50' : '#475569'} />
           </Pressable>
         </View>
 
@@ -1244,33 +1263,30 @@ export default function ReviewRepliesScreen() {
               <View
                 style={{
                   backgroundColor: '#FFFFFF',
-                  borderRadius: 16,
-                  borderWidth: 1.5,
+                  borderRadius: 14,
+                  borderWidth: 1,
                   borderColor: '#E2E8F0',
                   padding: 14,
-                  marginVertical: 6,
-                  shadowColor: '#4F46E5',
-                  shadowOffset: { width: 0, height: 2 },
-                  shadowOpacity: 0.06,
-                  shadowRadius: 8,
-                  elevation: 2,
-                  gap: 12,
+                  marginVertical: 4,
+                  gap: 10,
                 }}
               >
                 {/* Header Row */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
                     <View
                       style={{
                         width: 34,
                         height: 34,
                         borderRadius: 10,
-                        backgroundColor: '#F5F3FF',
+                        backgroundColor: '#ECFDF5',
+                        borderWidth: 1,
+                        borderColor: '#BBF7D0',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
-                      <MaterialIcons name="rate-review" size={18} color="#7C3AED" />
+                      <MaterialIcons name="rate-review" size={18} color="#009F50" />
                     </View>
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -1290,8 +1306,8 @@ export default function ReviewRepliesScreen() {
                           </Text>
                         </View>
                       </View>
-                      <Text style={{ fontSize: 11, color: '#64748B', marginTop: 1 }}>
-                        Draft AI replies for all reviews or auto-publish to Google in 1 tap
+                      <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 1 }}>
+                        Draft replies with AI or publish responses in 1 tap
                       </Text>
                     </View>
                   </View>
@@ -1321,13 +1337,8 @@ export default function ReviewRepliesScreen() {
                   <View
                     style={{
                       backgroundColor: '#F8FAFC',
-                      borderWidth: 1.5,
-                      borderColor:
-                        batchProgress.type === 'auto_reply'
-                          ? '#93C5FD'
-                          : batchProgress.type === 'draft_all'
-                          ? '#C4B5FD'
-                          : '#6EE7B7',
+                      borderWidth: 1,
+                      borderColor: '#BBF7D0',
                       borderRadius: 12,
                       padding: 12,
                       gap: 8,
@@ -1335,16 +1346,7 @@ export default function ReviewRepliesScreen() {
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <ActivityIndicator
-                          size="small"
-                          color={
-                            batchProgress.type === 'auto_reply'
-                              ? '#2563EB'
-                              : batchProgress.type === 'draft_all'
-                              ? '#7C3AED'
-                              : '#059669'
-                          }
-                        />
+                        <ActivityIndicator size="small" color="#009F50" />
                         <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>
                           {batchProgress.type === 'auto_reply'
                             ? 'Sending to Google Maps...'
@@ -1355,29 +1357,13 @@ export default function ReviewRepliesScreen() {
                       </View>
                       <View
                         style={{
-                          backgroundColor:
-                            batchProgress.type === 'auto_reply'
-                              ? '#EFF6FF'
-                              : batchProgress.type === 'draft_all'
-                              ? '#F5F3FF'
-                              : '#ECFDF5',
+                          backgroundColor: '#ECFDF5',
                           paddingHorizontal: 8,
                           paddingVertical: 3,
                           borderRadius: 8,
                         }}
                       >
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: '800',
-                            color:
-                              batchProgress.type === 'auto_reply'
-                                ? '#1D4ED8'
-                                : batchProgress.type === 'draft_all'
-                                ? '#6D28D9'
-                                : '#047857',
-                          }}
-                        >
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#009F50' }}>
                           {batchProgress.current} / {batchProgress.total}
                         </Text>
                       </View>
@@ -1398,15 +1384,10 @@ export default function ReviewRepliesScreen() {
                           width: `${Math.min(
                             100,
                             Math.round(
-                              ((batchProgress.current) / Math.max(1, batchProgress.total)) * 100
+                              (batchProgress.current / Math.max(1, batchProgress.total)) * 100
                             )
                           )}%`,
-                          backgroundColor:
-                            batchProgress.type === 'auto_reply'
-                              ? '#2563EB'
-                              : batchProgress.type === 'draft_all'
-                              ? '#7C3AED'
-                              : '#059669',
+                          backgroundColor: '#009F50',
                           borderRadius: 3,
                         }}
                       />
@@ -1442,7 +1423,9 @@ export default function ReviewRepliesScreen() {
                     style={({ pressed }) => ({
                       flex: 1,
                       minHeight: 38,
-                      backgroundColor: '#7C3AED',
+                      backgroundColor: '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: '#009F50',
                       borderRadius: 10,
                       flexDirection: 'row',
                       alignItems: 'center',
@@ -1454,8 +1437,8 @@ export default function ReviewRepliesScreen() {
                   >
                     {draftAllBusy ? (
                       <>
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                        <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }} numberOfLines={1}>
+                        <ActivityIndicator size="small" color="#009F50" />
+                        <Text style={{ color: '#009F50', fontSize: 11.5, fontWeight: '700' }} numberOfLines={1}>
                           {batchProgress?.type === 'draft_all'
                             ? `${batchProgress.current}/${batchProgress.total} (${Math.max(
                                 0,
@@ -1466,8 +1449,8 @@ export default function ReviewRepliesScreen() {
                       </>
                     ) : (
                       <>
-                        <MaterialIcons name="auto-awesome" size={14} color="#FFFFFF" />
-                        <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }} numberOfLines={1}>
+                        <MaterialIcons name="auto-awesome" size={14} color="#009F50" />
+                        <Text style={{ color: '#009F50', fontSize: 12, fontWeight: '700' }} numberOfLines={1}>
                           Draft All with AI
                         </Text>
                       </>
@@ -1482,7 +1465,7 @@ export default function ReviewRepliesScreen() {
                     style={({ pressed }) => ({
                       flex: 1,
                       minHeight: 38,
-                      backgroundColor: '#2563EB',
+                      backgroundColor: '#009F50',
                       borderRadius: 10,
                       flexDirection: 'row',
                       alignItems: 'center',
@@ -1524,7 +1507,7 @@ export default function ReviewRepliesScreen() {
                       justifyContent: 'space-between',
                       backgroundColor: '#ECFDF5',
                       borderWidth: 1,
-                      borderColor: '#A7F3D0',
+                      borderColor: '#BBF7D0',
                       borderRadius: 10,
                       paddingHorizontal: 10,
                       paddingVertical: 7,
@@ -1532,9 +1515,9 @@ export default function ReviewRepliesScreen() {
                     }}
                   >
                     <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <MaterialIcons name="check-circle" size={15} color="#059669" />
-                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#065F46' }}>
-                        {draftsCount} AI draft{draftsCount === 1 ? '' : 's'} ready to review
+                      <MaterialIcons name="check-circle" size={15} color="#009F50" />
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
+                        {draftsCount} AI draft{draftsCount === 1 ? '' : 's'} ready to publish
                       </Text>
                     </View>
 
@@ -1544,7 +1527,7 @@ export default function ReviewRepliesScreen() {
                       disabled={publishAllBusy}
                       onPress={() => void handlePublishAllDrafts()}
                       style={({ pressed }) => ({
-                        backgroundColor: '#059669',
+                        backgroundColor: '#009F50',
                         paddingHorizontal: 11,
                         paddingVertical: 5,
                         borderRadius: 7,
@@ -1591,7 +1574,7 @@ export default function ReviewRepliesScreen() {
                   borderColor: '#BBF7D0',
                   paddingHorizontal: 12,
                   paddingVertical: 8,
-                  marginVertical: 6,
+                  marginVertical: 4,
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -1599,11 +1582,11 @@ export default function ReviewRepliesScreen() {
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
-                  <MaterialIcons name="verified" size={16} color="#16A34A" />
+                  <MaterialIcons name="verified" size={16} color="#009F50" />
                   <Text
                     numberOfLines={1}
                     ellipsizeMode="tail"
-                    style={{ fontSize: 11.5, fontWeight: '700', color: '#166534', flex: 1 }}
+                    style={{ fontSize: 12, fontWeight: '700', color: '#047857', flex: 1 }}
                   >
                     All Google reviews answered!
                   </Text>
@@ -1615,14 +1598,16 @@ export default function ReviewRepliesScreen() {
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 3,
-                    backgroundColor: '#DCFCE7',
-                    paddingHorizontal: 8,
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: '#BBF7D0',
+                    paddingHorizontal: 9,
                     paddingVertical: 4,
-                    borderRadius: 6,
+                    borderRadius: 8,
                   }}
                 >
-                  <MaterialIcons name="tune" size={12} color="#15803D" />
-                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#15803D' }}>AI Rules</Text>
+                  <MaterialIcons name="tune" size={12} color="#009F50" />
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50' }}>AI Rules</Text>
                 </Pressable>
               </View>
             );
@@ -1631,7 +1616,35 @@ export default function ReviewRepliesScreen() {
           return null;
         })()}
 
-        <Pressable accessibilityRole="button" accessibilityState={{expanded:settingsOpen}} onPress={()=>setSettingsOpen(!settingsOpen)} style={{paddingVertical:12}}><Text style={{color:'#007841',fontWeight:'700'}}>{settingsOpen?'Hide review tools':'Review insights & tools'}</Text></Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: settingsOpen }}
+          onPress={() => setSettingsOpen(!settingsOpen)}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: '#FFFFFF',
+            borderWidth: 1,
+            borderColor: '#E2E8F0',
+            borderRadius: 12,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            marginBottom: 4,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <MaterialIcons name="insights" size={16} color="#009F50" />
+            <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F172A' }}>
+              Ratings Summary, Trends &amp; Auto-Reply
+            </Text>
+          </View>
+          <MaterialIcons
+            name={settingsOpen ? 'expand-less' : 'expand-more'}
+            size={20}
+            color="#64748B"
+          />
+        </Pressable>
         {settingsOpen && <>
         {/* ── TOP CAROUSEL: SLIDE 1 (Google Ratings) | SLIDE 2 (Reviews Trend) ── */}
         <View
@@ -1809,11 +1822,11 @@ export default function ReviewRepliesScreen() {
             </View>
 
             {/* Slide 3: What Customers Say (Sentiment & Top Themes) */}
-            <View style={{ width: SCREEN_WIDTH - 32, padding: 14, gap: 10 }}>
+            <View style={{ width: slideWidth, padding: 14, gap: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A' }}>What Customers Say</Text>
-                <View style={{ backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 }}>
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#2563EB' }}>AI Summary</Text>
+                <View style={{ backgroundColor: '#ECFDF5', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50' }}>AI Summary</Text>
                 </View>
               </View>
               {(() => {
@@ -1897,7 +1910,7 @@ export default function ReviewRepliesScreen() {
                   width: 6,
                   height: 6,
                   borderRadius: 3,
-                  backgroundColor: topSlide === dotIdx ? '#2563EB' : '#E2E8F0',
+                  backgroundColor: topSlide === dotIdx ? '#009F50' : '#E2E8F0',
                 }}
               />
             ))}
@@ -2027,8 +2040,8 @@ export default function ReviewRepliesScreen() {
           >
             <View style={{ flex: 1, marginRight: 8 }}>
               {pending.length > 0 ? (
-                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#1E40AF' }}>
-                  ⚡ {pending.length} pending review{pending.length === 1 ? '' : 's'} waiting
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#009F50' }}>
+                  {pending.length} pending review{pending.length === 1 ? '' : 's'} waiting
                 </Text>
               ) : (
                 <Text style={{ fontSize: 11, color: '#64748B' }}>
@@ -2043,7 +2056,7 @@ export default function ReviewRepliesScreen() {
                   disabled={autoReplyBusy}
                   onPress={() => void handleTriggerAutoReply()}
                   style={({ pressed }) => ({
-                    backgroundColor: '#2563EB',
+                    backgroundColor: '#009F50',
                     paddingHorizontal: 12,
                     paddingVertical: 6,
                     borderRadius: 8,
@@ -2072,7 +2085,7 @@ export default function ReviewRepliesScreen() {
                 style={({ pressed }) => ({
                   backgroundColor: '#FFFFFF',
                   borderWidth: 1,
-                  borderColor: '#CBD5E1',
+                  borderColor: '#E2E8F0',
                   paddingHorizontal: 10,
                   paddingVertical: 6,
                   borderRadius: 8,
@@ -2086,7 +2099,7 @@ export default function ReviewRepliesScreen() {
                   <ActivityIndicator size="small" color="#0F172A" />
                 ) : (
                   <>
-                    <MaterialIcons name="refresh" size={13} color="#0F172A" />
+                    <MaterialIcons name="refresh" size={13} color="#475569" />
                     <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F172A' }}>
                       Sync Maps
                     </Text>
@@ -2098,9 +2111,9 @@ export default function ReviewRepliesScreen() {
                 disabled={metaSyncBusy}
                 onPress={() => void handleSyncMeta()}
                 style={({ pressed }) => ({
-                  backgroundColor: '#EFF6FF',
+                  backgroundColor: '#FFFFFF',
                   borderWidth: 1,
-                  borderColor: '#BFDBFE',
+                  borderColor: '#E2E8F0',
                   paddingHorizontal: 10,
                   paddingVertical: 6,
                   borderRadius: 8,
@@ -2111,12 +2124,12 @@ export default function ReviewRepliesScreen() {
                 })}
               >
                 {metaSyncBusy ? (
-                  <ActivityIndicator size="small" color="#1D4ED8" />
+                  <ActivityIndicator size="small" color="#009F50" />
                 ) : (
                   <>
-                    <MaterialIcons name="public" size={13} color="#1D4ED8" />
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#1D4ED8' }}>
-                      Sync FB & IG
+                    <MaterialIcons name="public" size={13} color="#475569" />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F172A' }}>
+                      Sync FB &amp; IG
                     </Text>
                   </>
                 )}
@@ -2125,50 +2138,42 @@ export default function ReviewRepliesScreen() {
           </View>
         </View>
 
-        {/* 1-Tap WhatsApp Google Reviews Highlight Card */}
+        {/* 1-Tap WhatsApp Google Reviews Compact Row */}
         <View
           style={{
-            backgroundColor: '#F0FDF4',
-            borderColor: '#BBF7D0',
+            backgroundColor: '#FFFFFF',
+            borderColor: '#E2E8F0',
             borderWidth: 1,
-            borderRadius: 16,
-            padding: 14,
-            marginBottom: 12,
+            borderRadius: 14,
+            padding: 13,
+            marginBottom: 10,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 12,
-            shadowColor: '#16A34A',
-            shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.05,
-            shadowRadius: 4,
-            elevation: 2,
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
             <View
               style={{
-                width: 42,
-                height: 42,
-                borderRadius: 21,
-                backgroundColor: '#25D366',
+                width: 38,
+                height: 38,
+                borderRadius: 12,
+                backgroundColor: '#ECFDF5',
+                borderWidth: 1,
+                borderColor: '#BBF7D0',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <MaterialIcons name="chat" size={22} color="#FFFFFF" />
+              <MaterialIcons name="chat" size={19} color="#009F50" />
             </View>
             <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={{ fontSize: 13, fontWeight: '800', color: '#166534' }}>
-                  1-Tap WhatsApp Reviews
-                </Text>
-                <View style={{ backgroundColor: '#DCFCE7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8 }}>
-                  <Text style={{ fontSize: 9, fontWeight: '800', color: '#15803D' }}>DIRECT</Text>
-                </View>
-              </View>
-              <Text style={{ fontSize: 11, color: '#15803D', marginTop: 2, lineHeight: 15 }}>
-                Send personalized 5-star Google review invites directly to customer chats.
+              <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>
+                1-Tap WhatsApp Review Invite
+              </Text>
+              <Text style={{ fontSize: 11, color: '#64748B', marginTop: 1, lineHeight: 15 }}>
+                Send personalized Google review invites directly to customer chats.
               </Text>
             </View>
           </View>
@@ -2178,14 +2183,14 @@ export default function ReviewRepliesScreen() {
             accessibilityLabel="Send Review Request on WhatsApp"
             onPress={() => setReviewSheetOpen(true)}
             style={({ pressed }) => ({
-              backgroundColor: '#16A34A',
+              backgroundColor: '#009F50',
               paddingHorizontal: 12,
               paddingVertical: 8,
               borderRadius: 10,
               opacity: pressed ? 0.85 : 1,
             })}
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>
+            <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>
               Request →
             </Text>
           </Pressable>
@@ -2222,7 +2227,7 @@ export default function ReviewRepliesScreen() {
                 accessibilityRole="button"
                 onPress={() => router.push('/select-profile')}
                 style={({ pressed }) => ({
-                  backgroundColor: '#0F172A',
+                  backgroundColor: '#009F50',
                   paddingHorizontal: 11,
                   paddingVertical: 6,
                   borderRadius: 8,
@@ -2310,19 +2315,19 @@ export default function ReviewRepliesScreen() {
               key={ch.id}
               onPress={() => setSourceFilter(ch.id)}
               style={{
-                backgroundColor: sourceFilter === ch.id ? '#1E293B' : '#FFFFFF',
+                backgroundColor: sourceFilter === ch.id ? '#ECFDF5' : '#FFFFFF',
                 borderWidth: 1,
-                borderColor: sourceFilter === ch.id ? '#1E293B' : '#E2E8F0',
-                paddingHorizontal: 11,
-                paddingVertical: 5,
+                borderColor: sourceFilter === ch.id ? '#009F50' : '#E2E8F0',
+                paddingHorizontal: 12,
+                paddingVertical: 5.5,
                 borderRadius: 16,
               }}
             >
               <Text
                 style={{
-                  fontSize: 11,
+                  fontSize: 11.5,
                   fontWeight: '700',
-                  color: sourceFilter === ch.id ? '#FFFFFF' : '#475569',
+                  color: sourceFilter === ch.id ? '#009F50' : '#475569',
                 }}
               >
                 {ch.label}
@@ -2350,7 +2355,7 @@ export default function ReviewRepliesScreen() {
               onPress={() => router.push('/integrations')}
               style={{
                 alignSelf: 'flex-start',
-                backgroundColor: '#1D4ED8',
+                backgroundColor: '#009F50',
                 paddingHorizontal: 10,
                 paddingVertical: 5,
                 borderRadius: 8,
@@ -2445,7 +2450,6 @@ export default function ReviewRepliesScreen() {
                             fontSize: 15,
                             fontWeight: '800',
                             color: '#0F172A',
-                            textDecorationLine: 'underline',
                             flexShrink: 1,
                           }}
                           numberOfLines={1}
@@ -2585,12 +2589,14 @@ export default function ReviewRepliesScreen() {
                             width: 32,
                             height: 32,
                             borderRadius: 16,
-                            backgroundColor: '#FB7185',
+                            backgroundColor: '#ECFDF5',
+                            borderWidth: 1,
+                            borderColor: '#BBF7D0',
                             alignItems: 'center',
                             justifyContent: 'center',
                           }}
                         >
-                          <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>O</Text>
+                          <Text style={{ color: '#009F50', fontSize: 13.5, fontWeight: '800' }}>O</Text>
                         </View>
                         <View>
                           <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A' }}>
@@ -2603,8 +2609,8 @@ export default function ReviewRepliesScreen() {
                             <Text style={{ fontSize: 10, color: '#CBD5E1' }}>•</Text>
                             {review.source === 'facebook' || review.source === 'instagram' ? (
                               reply.publishedToMeta ? (
-                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>
-                                  🟢 Live on {review.source === 'instagram' ? 'Instagram' : 'Facebook'}
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50' }}>
+                                  Live on {review.source === 'instagram' ? 'Instagram' : 'Facebook'}
                                 </Text>
                               ) : (
                                 <Text style={{ fontSize: 11, fontWeight: '700', color: '#D97706' }}>
@@ -2612,8 +2618,8 @@ export default function ReviewRepliesScreen() {
                                 </Text>
                               )
                             ) : reply.publishedToGoogle ? (
-                              <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>
-                                🟢 Live on Google
+                              <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50' }}>
+                                Live on Google
                               </Text>
                             ) : (
                               <Text style={{ fontSize: 11, fontWeight: '700', color: '#D97706' }}>
@@ -2708,7 +2714,7 @@ export default function ReviewRepliesScreen() {
                               <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F172A' }}>
                                 {kw.volume.replace(' ↗', '')}
                               </Text>
-                              <MaterialIcons name="trending-up" size={14} color="#2563EB" />
+                              <MaterialIcons name="trending-up" size={14} color="#009F50" />
                             </View>
                           </View>
                         ))}
@@ -2729,7 +2735,7 @@ export default function ReviewRepliesScreen() {
                             disabled={replyBusyId === review.id}
                             onPress={() => void publishReply(review, editingText)}
                             style={{
-                              backgroundColor: '#0F172A',
+                              backgroundColor: '#009F50',
                               paddingHorizontal: 16,
                               paddingVertical: 8,
                               borderRadius: 10,
@@ -2772,7 +2778,7 @@ export default function ReviewRepliesScreen() {
                                 paddingVertical: 8,
                                 paddingHorizontal: 10,
                                 borderRadius: 10,
-                                backgroundColor: '#2563EB',
+                                backgroundColor: '#009F50',
                               }}
                             >
                               {replyBusyId === review.id ? (
@@ -2828,7 +2834,7 @@ export default function ReviewRepliesScreen() {
                   /* AI Draft Ready to Publish */
                   <View style={{ gap: 8, marginTop: 4 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#E11D48', letterSpacing: 0.3 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#009F50', letterSpacing: 0.3 }}>
                         AI Reply Ready
                       </Text>
                       <Text style={{ fontSize: 11, color: '#64748B' }}>
@@ -2863,6 +2869,7 @@ export default function ReviewRepliesScreen() {
                       <View style={{ flex: 1 }}>
                         <GradientOutlineReplyButton
                           label="Publish Reply"
+                          variant="primary"
                           loading={replyBusyId === review.id}
                           onPress={() => void publishReply(review, drafts[review.id].text, drafts[review.id].keywords)}
                         />
@@ -2882,7 +2889,7 @@ export default function ReviewRepliesScreen() {
                         }}
                       >
                         {draftBusyId === review.id ? (
-                          <ActivityIndicator size="small" color="#E11D48" />
+                          <ActivityIndicator size="small" color="#009F50" />
                         ) : (
                           <MaterialIcons name="refresh" size={18} color="#475569" />
                         )}
@@ -2949,7 +2956,7 @@ export default function ReviewRepliesScreen() {
                 paddingHorizontal: 16,
                 paddingVertical: 10,
                 borderRadius: 20,
-                backgroundColor: '#0F172A',
+                backgroundColor: '#009F50',
                 opacity: pressed ? 0.85 : 1,
               })}
             >
@@ -3057,12 +3064,14 @@ export default function ReviewRepliesScreen() {
                     width: 38,
                     height: 38,
                     borderRadius: 12,
-                    backgroundColor: '#F5F3FF',
+                    backgroundColor: '#ECFDF5',
+                    borderWidth: 1,
+                    borderColor: '#BBF7D0',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <MaterialIcons name="tune" size={20} color="#7C3AED" />
+                  <MaterialIcons name="tune" size={20} color="#009F50" />
                 </View>
                 <View>
                   <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A' }}>
@@ -3165,7 +3174,7 @@ export default function ReviewRepliesScreen() {
                 style={{
                   minHeight: 46,
                   borderRadius: 12,
-                  backgroundColor: '#2563EB',
+                  backgroundColor: '#009F50',
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'center',

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -6,6 +6,7 @@ import {
   Linking,
   Modal,
   Pressable,
+  ScrollView,
   Share,
   StyleSheet,
   Switch,
@@ -54,13 +55,51 @@ interface WhatsAppAgentSummary {
   };
 }
 
+interface OwnedWhatsAppNumber {
+  id: string;
+  number: string;
+  countryCode?: string | null;
+  monthlyCost?: number;
+  status: string;
+  latestOtp?: {
+    code: string;
+    formattedCode: string;
+    body: string;
+    from: string;
+    receivedAt: string;
+  } | null;
+}
+
+interface SearchAvailableNumber {
+  phoneNumber: string;
+  friendlyName: string;
+  locality: string | null;
+  region: string | null;
+  isoCountry: string;
+  monthlyCostUsd: number;
+}
+
 function WhatsAppAgentScreen() {
   const router = useRouter();
   const agentRes = useResource<WhatsAppAgentSummary>('/api/whatsapp/agent-summary');
+  const numbersRes = useResource<{ primaryNumber?: OwnedWhatsAppNumber | null }>(
+    '/api/whatsapp/numbers',
+  );
   const data = agentRes.data;
+  const ownedNumber = numbersRes.data?.primaryNumber || null;
 
   const [connecting, setConnecting] = useState(false);
   const [setupMode, setSetupMode] = useState<'cloud_api' | 'coexistence'>('cloud_api');
+  const [onboardingChoice, setOnboardingChoice] = useState<'buy_number' | 'existing_account'>('buy_number');
+  const [onboardingStep, setOnboardingStep] = useState<'choose' | 'buy_number' | 'connect_existing'>('choose');
+  const [buyCountry, setBuyCountry] = useState<'US' | 'CA' | 'GB' | 'AU'>('US');
+  const [buyAreaCode, setBuyAreaCode] = useState('');
+  const [searchingNumbers, setSearchingNumbers] = useState(false);
+  const [availableNumbers, setAvailableNumbers] = useState<SearchAvailableNumber[]>([]);
+  const [selectedBuyNumber, setSelectedBuyNumber] = useState<string | null>(null);
+  const [buyingNumber, setBuyingNumber] = useState(false);
+  const [releasingNumber, setReleasingNumber] = useState(false);
+  const [buyError, setBuyError] = useState<string | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [savingToggle, setSavingToggle] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -87,7 +126,103 @@ function WhatsAppAgentScreen() {
     setAbilitiesModalOpen(true);
   };
 
-  const handleQuickConnect = async () => {
+  useEffect(() => {
+    if (!ownedNumber || data?.connected || onboardingStep !== 'buy_number') return;
+    const timer = setInterval(() => {
+      void numbersRes.refresh();
+    }, 3500);
+    return () => clearInterval(timer);
+  }, [ownedNumber, data?.connected, onboardingStep, numbersRes.refresh]);
+
+  const handleSearchNumbers = async (
+    overrideCountry?: 'US' | 'CA' | 'GB' | 'AU',
+    overrideAreaCode?: string,
+  ) => {
+    setSearchingNumbers(true);
+    setBuyError(null);
+    const country = overrideCountry ?? buyCountry;
+    const area = (overrideAreaCode ?? buyAreaCode).replace(/\D/g, '');
+    try {
+      const qs = new URLSearchParams({ countryCode: country, limit: '10' });
+      if (area) qs.set('areaCode', area);
+      const res = await apiRequest<{ numbers?: SearchAvailableNumber[] }>(
+        `/api/whatsapp/numbers/search?${qs.toString()}`,
+      );
+      const list = Array.isArray(res?.numbers) ? res.numbers : [];
+      setAvailableNumbers(list);
+      setSelectedBuyNumber(list[0]?.phoneNumber || null);
+      if (list.length === 0) {
+        setBuyError(`No numbers found${area ? ` for area code ${area}` : ''}. Try another area code.`);
+      }
+    } catch (e: any) {
+      setAvailableNumbers([]);
+      setSelectedBuyNumber(null);
+      setBuyError(e?.message || 'Could not search available numbers.');
+    } finally {
+      setSearchingNumbers(false);
+    }
+  };
+
+  const handleBuyNumber = async () => {
+    if (!selectedBuyNumber || buyingNumber) return;
+    setBuyingNumber(true);
+    setBuyError(null);
+    try {
+      await apiRequest('/api/whatsapp/numbers/buy', {
+        method: 'POST',
+        body: {
+          phoneNumber: selectedBuyNumber,
+          countryCode: buyCountry,
+        },
+      });
+      setAvailableNumbers([]);
+      setSelectedBuyNumber(null);
+      await numbersRes.refresh();
+      Alert.alert(
+        'Phone Number Ready',
+        `${selectedBuyNumber} is now assigned to your workspace. Tap "Link on WhatsApp" to activate AI replies!`,
+      );
+    } catch (e: any) {
+      const msg = e?.message || 'Could not purchase phone number.';
+      setBuyError(msg);
+      Alert.alert('Purchase Notice', msg);
+    } finally {
+      setBuyingNumber(false);
+    }
+  };
+
+  const handleReleaseNumber = () => {
+    if (!ownedNumber || releasingNumber) return;
+    Alert.alert(
+      'Release Phone Number?',
+      `Release ${ownedNumber.number} from this workspace so you can choose a different number?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Release',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setReleasingNumber(true);
+              try {
+                await apiRequest(`/api/whatsapp/numbers?id=${encodeURIComponent(ownedNumber.id)}`, {
+                  method: 'DELETE',
+                });
+                await numbersRes.refresh();
+                void handleSearchNumbers(buyCountry, buyAreaCode);
+              } catch (e: any) {
+                Alert.alert('Release Failed', e?.message || 'Could not release number.');
+              } finally {
+                setReleasingNumber(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
+
+  const handleQuickConnect = async (overrideMode?: 'cloud_api' | 'coexistence') => {
     if (connecting) return;
     setConnecting(true);
     setConnectError(null);
@@ -95,7 +230,7 @@ function WhatsAppAgentScreen() {
       const outcome = await connectSocialPlatform('whatsapp', {
         returnView: 'growth',
         next: '/whatsapp-agent',
-        whatsappMode: setupMode,
+        whatsappMode: overrideMode ?? setupMode,
         whatsappFlow: 'embedded',
       });
       await agentRes.refresh();
@@ -313,103 +448,420 @@ function WhatsAppAgentScreen() {
           </View>
         </Card>
       ) : !data?.connected ? (
-        <Card style={{ gap: 14 }}>
+        <Card style={{ gap: 12 }}>
+          {/* Hero Banner matching Jotform Screenshot */}
           <View style={styles.waHeroBanner}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <View style={styles.waBadgeIcon}>
-                <MaterialIcons name="chat" size={24} color="#FFFFFF" />
+            <View style={{ flex: 1, paddingRight: 8, justifyContent: 'center' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={styles.waBadgeIcon}>
+                  <MaterialIcons name="chat" size={16} color="#FFFFFF" />
+                </View>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.2 }}>
+                  WhatsApp
+                </Text>
               </View>
-              <Text style={{ fontSize: 22, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.3 }}>
-                WhatsApp
+              <Text style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.95)', lineHeight: 17.5, marginTop: 10, fontWeight: '500' }}>
+                Provide 24/7 support by connecting your WhatsApp account.
               </Text>
             </View>
-            <Text style={{ fontSize: 13.5, color: 'rgba(255,255,255,0.92)', lineHeight: 19, marginTop: 10 }}>
-              Provide 24/7 customer support &amp; bookings by connecting your WhatsApp account.
-            </Text>
+
+            {/* Right Phone Chat Mockup */}
+            <View style={styles.phoneMockup}>
+              <View style={styles.phoneMockupHeader}>
+                <View style={{ width: 9, height: 9, borderRadius: 4.5, backgroundColor: '#25D366' }} />
+                <Text style={{ fontSize: 7.5, fontWeight: '800', color: '#0F172A' }} numberOfLines={1}>
+                  Support
+                </Text>
+              </View>
+              <View style={{ padding: 5, gap: 4 }}>
+                <View style={styles.mockBubbleOut}>
+                  <Text style={styles.mockBubbleText}>Hi! I&apos;d like to book.</Text>
+                </View>
+                <View style={styles.mockBubbleIn}>
+                  <Text style={styles.mockBubbleText}>Happy to help! Which day?</Text>
+                </View>
+                <View style={styles.mockBubbleOut}>
+                  <Text style={styles.mockBubbleText}>Tomorrow at 11 AM</Text>
+                </View>
+              </View>
+            </View>
           </View>
 
-          {(
-            [
-              {
-                key: 'cloud_api' as const,
-                title: 'Virtual / New Number (~60s)',
-                sub: 'Get a free Meta Virtual Number or connect an unlinked business number.',
-              },
-              {
-                key: 'coexistence' as const,
-                title: 'Connect Existing WhatsApp Business App',
-                sub: 'Keep using your mobile WhatsApp Business app alongside BGOS AI.',
-              },
-            ] as const
-          ).map((opt) => {
-            const active = setupMode === opt.key;
-            return (
-              <Pressable
-                key={opt.key}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                onPress={() => setSetupMode(opt.key)}
-                style={[styles.radioOptionCard, active ? styles.radioOptionCardActive : null]}
-              >
-                <View style={[styles.radioOuter, active ? styles.radioOuterActive : null]}>
-                  {active ? <View style={styles.radioInner} /> : null}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.ink }}>
-                    {opt.title}
-                  </Text>
-                  <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
-                    {opt.sub}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
-
-          {connectError ? (
-            <View style={styles.errorBanner}>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: '#991B1B' }}>{connectError}</Text>
-              {/(3441067|3441072|portfolio|business app)/i.test(connectError) ? (
-                <View style={{ gap: 6, marginTop: 4 }}>
-                  <Text style={{ fontSize: 11, color: '#7F1D1D', lineHeight: 16 }}>
-                    Release that number in Meta WhatsApp Manager (or on the WhatsApp Business mobile app under Settings → Account → Business Platform), or choose a Meta Virtual Number.
-                  </Text>
+          {onboardingStep === 'choose' ? (
+            <View style={{ gap: 10 }}>
+              {(
+                [
+                  {
+                    key: 'buy_number' as const,
+                    title: 'Buy a Phone Number',
+                    badge: ownedNumber ? ownedNumber.number : null,
+                  },
+                  {
+                    key: 'existing_account' as const,
+                    title: 'Connect Your Existing WhatsApp Account',
+                    badge: null,
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = onboardingChoice === opt.key;
+                return (
                   <Pressable
-                    onPress={() => void Linking.openURL('https://business.facebook.com/wa/manage/phone-numbers/')}
-                    style={{ alignSelf: 'flex-start' }}
+                    key={opt.key}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setOnboardingChoice(opt.key)}
+                    style={[styles.radioOptionCard, active ? styles.radioOptionCardActive : null]}
                   >
-                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#1D4ED8', textDecorationLine: 'underline' }}>
-                      Open Meta WhatsApp Manager ↗
+                    <View style={[styles.radioOuter, active ? styles.radioOuterActive : null]}>
+                      {active ? <View style={styles.radioInner} /> : null}
+                    </View>
+                    <Text style={{ flex: 1, fontSize: 13.5, fontWeight: '600', color: '#1D2452' }}>
+                      {opt.title}
+                    </Text>
+                    {opt.badge ? (
+                      <View style={{ backgroundColor: '#ECFDF5', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 }}>
+                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#009F50' }}>{opt.badge}</Text>
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  if (onboardingChoice === 'buy_number') {
+                    setOnboardingStep('buy_number');
+                    if (!ownedNumber && availableNumbers.length === 0) {
+                      void handleSearchNumbers('US', '');
+                    }
+                  } else {
+                    setOnboardingStep('connect_existing');
+                  }
+                }}
+                style={styles.primaryConnectBtn}
+              >
+                <Text style={styles.primaryConnectBtnText}>Continue</Text>
+              </Pressable>
+            </View>
+          ) : onboardingStep === 'buy_number' ? (
+            <View style={{ gap: 10 }}>
+              <View style={styles.rowBetween}>
+                <Pressable
+                  onPress={() => setOnboardingStep('choose')}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                >
+                  <MaterialIcons name="arrow-back" size={16} color="#64748B" />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#64748B' }}>Back</Text>
+                </Pressable>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#1D2452' }}>
+                  Buy a Phone Number
+                </Text>
+              </View>
+
+              {ownedNumber ? (
+                <View style={{ gap: 10 }}>
+                  <View style={{ borderRadius: 10, borderWidth: 1, borderColor: '#BBF7D0', backgroundColor: '#F0FDF4', padding: 12, gap: 6 }}>
+                    <View style={styles.rowBetween}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                        <MaterialIcons name="phone" size={16} color="#009F50" />
+                        <Text selectable style={{ fontSize: 14, fontWeight: '800', color: '#0F172A' }}>
+                          {ownedNumber.number}
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        <Pressable
+                          onPress={() => void Share.share({ message: ownedNumber.number })}
+                          style={styles.qrBtn}
+                        >
+                          <MaterialIcons name="share" size={13} color="#334155" />
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155' }}>Share</Text>
+                        </Pressable>
+                        <Pressable
+                          disabled={releasingNumber}
+                          onPress={handleReleaseNumber}
+                          style={[styles.qrBtn, { borderColor: '#FECACA' }]}
+                        >
+                          <MaterialIcons name="delete-outline" size={14} color="#DC2626" />
+                        </Pressable>
+                      </View>
+                    </View>
+                    <Text style={{ fontSize: 11.5, color: '#475569', lineHeight: 16 }}>
+                      Tap Link on WhatsApp below, choose Add a new phone number, enter {ownedNumber.number}, and pick Text message.
+                    </Text>
+                  </View>
+
+                  <View style={{ borderRadius: 10, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#F8FAFC', padding: 12, gap: 6 }}>
+                    <View style={styles.rowBetween}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#1D2452' }}>
+                        Incoming Meta SMS Code
+                      </Text>
+                      <Pressable onPress={() => void numbersRes.refresh()}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#2465D8' }}>Refresh SMS</Text>
+                      </Pressable>
+                    </View>
+                    {ownedNumber.latestOtp ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#FFFFFF', borderRadius: 8, borderWidth: 1, borderColor: '#BBF7D0', paddingHorizontal: 12, paddingVertical: 8 }}>
+                        <View>
+                          <Text selectable style={{ fontSize: 18, fontWeight: '900', letterSpacing: 2, color: '#009F50' }}>
+                            {ownedNumber.latestOtp.formattedCode}
+                          </Text>
+                          <Text style={{ fontSize: 10, color: '#64748B' }}>
+                            From {ownedNumber.latestOtp.from}
+                          </Text>
+                        </View>
+                        <Pressable
+                          onPress={() => void Share.share({ message: ownedNumber.latestOtp!.code })}
+                          style={{ backgroundColor: '#009F50', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>Copy Code</Text>
+                        </Pressable>
+                      </View>
+                    ) : (
+                      <Text style={{ fontSize: 11, color: '#64748B' }}>
+                        Listening for incoming SMS on {ownedNumber.number}…
+                      </Text>
+                    )}
+                  </View>
+
+                  {connectError ? (
+                    <View style={styles.errorBanner}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#991B1B' }}>{connectError}</Text>
+                    </View>
+                  ) : null}
+
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={connecting}
+                    onPress={() => void handleQuickConnect('cloud_api')}
+                    style={[styles.primaryConnectBtn, connecting ? { opacity: 0.65 } : null]}
+                  >
+                    {connecting ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
+                    <Text style={styles.primaryConnectBtnText}>
+                      {connecting ? 'Opening Meta Setup…' : 'Link on WhatsApp'}
                     </Text>
                   </Pressable>
                 </View>
-              ) : null}
+              ) : (
+                <View style={{ gap: 10 }}>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {(['US', 'CA', 'GB', 'AU'] as const).map((c) => {
+                      const active = buyCountry === c;
+                      return (
+                        <Pressable
+                          key={c}
+                          onPress={() => {
+                            setBuyCountry(c);
+                            setBuyAreaCode('');
+                            void handleSearchNumbers(c, '');
+                          }}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 7,
+                            borderRadius: 8,
+                            borderWidth: 1,
+                            borderColor: active ? '#2465D8' : '#E2E8F0',
+                            backgroundColor: active ? '#EFF6FF' : '#FFFFFF',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? '#2465D8' : '#475569' }}>
+                            {c === 'US' ? 'US +1' : c === 'CA' ? 'CA +1' : c === 'GB' ? 'UK +44' : 'AU +61'}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <TextInput
+                      value={buyAreaCode}
+                      onChangeText={(t) => setBuyAreaCode(t.replace(/\D/g, ''))}
+                      keyboardType="number-pad"
+                      maxLength={5}
+                      placeholder="Area code (e.g. 312)"
+                      placeholderTextColor="#94A3B8"
+                      style={[styles.textInputSingle, { flex: 1, backgroundColor: '#FFFFFF' }]}
+                    />
+                    <Pressable
+                      disabled={searchingNumbers}
+                      onPress={() => void handleSearchNumbers()}
+                      style={{
+                        paddingHorizontal: 14,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: '#CBD5E1',
+                        backgroundColor: '#F8FAFC',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {searchingNumbers ? (
+                        <ActivityIndicator size="small" color="#2465D8" />
+                      ) : (
+                        <MaterialIcons name="search" size={18} color="#334155" />
+                      )}
+                    </Pressable>
+                  </View>
+
+                  {buyError ? (
+                    <View style={styles.errorBanner}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#991B1B' }}>{buyError}</Text>
+                    </View>
+                  ) : null}
+
+                  {searchingNumbers ? (
+                    <View style={{ paddingVertical: 16, alignItems: 'center', gap: 6 }}>
+                      <ActivityIndicator size="small" color="#2465D8" />
+                      <Text style={{ fontSize: 12, color: '#64748B' }}>Searching available numbers…</Text>
+                    </View>
+                  ) : availableNumbers.length > 0 ? (
+                    <ScrollView style={{ maxHeight: 190 }} nestedScrollEnabled contentContainerStyle={{ gap: 6 }}>
+                      {availableNumbers.map((item) => {
+                        const active = selectedBuyNumber === item.phoneNumber;
+                        const loc = [item.locality, item.region].filter(Boolean).join(', ') || item.isoCountry;
+                        return (
+                          <Pressable
+                            key={item.phoneNumber}
+                            onPress={() => setSelectedBuyNumber(item.phoneNumber)}
+                            style={[styles.radioOptionCard, active ? styles.radioOptionCardActive : null, { paddingVertical: 9 }]}
+                          >
+                            <View style={[styles.radioOuter, active ? styles.radioOuterActive : null]}>
+                              {active ? <View style={styles.radioInner} /> : null}
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={{ fontSize: 13, fontWeight: '700', color: '#1D2452' }}>
+                                {item.phoneNumber}
+                              </Text>
+                              <Text style={{ fontSize: 10.5, color: '#64748B' }}>
+                                {loc} · SMS &amp; Voice
+                              </Text>
+                            </View>
+                            <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#475569' }}>
+                              ${item.monthlyCostUsd}/mo
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : null}
+
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={buyingNumber || !selectedBuyNumber}
+                    onPress={() => void handleBuyNumber()}
+                    style={[
+                      styles.primaryConnectBtn,
+                      buyingNumber || !selectedBuyNumber ? { opacity: 0.55 } : null,
+                    ]}
+                  >
+                    {buyingNumber ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
+                    <Text style={styles.primaryConnectBtnText}>
+                      {buyingNumber
+                        ? 'Activating Number…'
+                        : selectedBuyNumber
+                          ? `Buy ${selectedBuyNumber}`
+                          : 'Select a Number to Buy'}
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
-          ) : null}
+          ) : (
+            <View style={{ gap: 10 }}>
+              <View style={styles.rowBetween}>
+                <Pressable
+                  onPress={() => setOnboardingStep('choose')}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                >
+                  <MaterialIcons name="arrow-back" size={16} color="#64748B" />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#64748B' }}>Back</Text>
+                </Pressable>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#1D2452' }}>
+                  Existing WhatsApp Account
+                </Text>
+              </View>
 
-          <Pressable
-            accessibilityRole="button"
-            disabled={connecting}
-            onPress={() => void handleQuickConnect()}
-            style={[styles.primaryConnectBtn, connecting ? { opacity: 0.65 } : null]}
-          >
-            {connecting ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <MaterialIcons name="arrow-forward" size={18} color="#FFFFFF" />
-            )}
-            <Text style={styles.primaryConnectBtnText}>
-              {connecting ? 'Opening Meta Setup…' : 'Continue'}
-            </Text>
-          </Pressable>
+              {(
+                [
+                  {
+                    key: 'cloud_api' as const,
+                    title: 'Virtual / New Number (~60s)',
+                    sub: 'Get a free Meta Virtual Number or connect an unlinked business number.',
+                  },
+                  {
+                    key: 'coexistence' as const,
+                    title: 'WhatsApp Business App',
+                    sub: 'Keep using your mobile WhatsApp Business app alongside BGOS AI.',
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = setupMode === opt.key;
+                return (
+                  <Pressable
+                    key={opt.key}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setSetupMode(opt.key)}
+                    style={[styles.radioOptionCard, active ? styles.radioOptionCardActive : null]}
+                  >
+                    <View style={[styles.radioOuter, active ? styles.radioOuterActive : null]}>
+                      {active ? <View style={styles.radioInner} /> : null}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.ink }}>
+                        {opt.title}
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
+                        {opt.sub}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
 
-          <View style={{ alignItems: 'center', paddingTop: 2 }}>
-            <Pressable onPress={() => setManualModalOpen(true)}>
-              <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.muted, textDecorationLine: 'underline' }}>
-                Manual Cloud API Setup
-              </Text>
-            </Pressable>
-          </View>
+              {connectError ? (
+                <View style={styles.errorBanner}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#991B1B' }}>{connectError}</Text>
+                  {/(3441067|3441072|portfolio|business app)/i.test(connectError) ? (
+                    <View style={{ gap: 6, marginTop: 4 }}>
+                      <Text style={{ fontSize: 11, color: '#7F1D1D', lineHeight: 16 }}>
+                        Release that number in Meta WhatsApp Manager, or go back and choose Buy a Phone Number for instant activation.
+                      </Text>
+                      <Pressable
+                        onPress={() => void Linking.openURL('https://business.facebook.com/wa/manage/phone-numbers/')}
+                        style={{ alignSelf: 'flex-start' }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#2465D8', textDecorationLine: 'underline' }}>
+                          Open Meta WhatsApp Manager ↗
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+
+              <Pressable
+                accessibilityRole="button"
+                disabled={connecting}
+                onPress={() => void handleQuickConnect()}
+                style={[styles.primaryConnectBtn, connecting ? { opacity: 0.65 } : null]}
+              >
+                {connecting ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
+                <Text style={styles.primaryConnectBtnText}>
+                  {connecting ? 'Opening Meta Setup…' : 'Continue'}
+                </Text>
+              </Pressable>
+
+              <View style={{ alignItems: 'center', paddingTop: 2 }}>
+                <Pressable onPress={() => setManualModalOpen(true)}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.muted, textDecorationLine: 'underline' }}>
+                    Manual Cloud API Setup
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
         </Card>
       ) : (
         <View style={{ gap: 14 }}>
@@ -895,50 +1347,100 @@ function WhatsAppAgentScreen() {
 
 const styles = StyleSheet.create({
   waHeroBanner: {
-    borderRadius: 14,
-    padding: 18,
-    backgroundColor: '#3D8266',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 0,
+    backgroundColor: '#158A4F',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+    minHeight: 132,
   },
   waBadgeIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: '#25D366',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  phoneMockup: {
+    width: 112,
+    height: 110,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+    borderWidth: 2.5,
+    borderBottomWidth: 0,
+    borderColor: '#0F172A',
+    backgroundColor: '#EFEAE2',
+    overflow: 'hidden',
+    alignSelf: 'flex-end',
+  },
+  phoneMockupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  mockBubbleOut: {
+    alignSelf: 'flex-end',
+    backgroundColor: '#D9FDD3',
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 3,
+    maxWidth: '88%',
+  },
+  mockBubbleIn: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 3,
+    maxWidth: '90%',
+  },
+  mockBubbleText: {
+    fontSize: 7,
+    color: '#0F172A',
+    lineHeight: 9.5,
+  },
   radioOptionCard: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    padding: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
   },
   radioOptionCardActive: {
-    borderColor: '#009F50',
-    backgroundColor: '#ECFDF5',
+    borderColor: '#2465D8',
+    backgroundColor: '#F8FAFF',
   },
   radioOuter: {
     width: 18,
     height: 18,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: '#94A3B8',
+    borderColor: '#CBD5E1',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 2,
   },
   radioOuterActive: {
-    borderColor: '#009F50',
+    borderColor: '#2465D8',
   },
   radioInner: {
     width: 9,
     height: 9,
     borderRadius: 4.5,
-    backgroundColor: '#009F50',
+    backgroundColor: '#2465D8',
   },
   errorBanner: {
     borderRadius: 12,
@@ -973,9 +1475,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#009F50',
-    paddingVertical: 12,
-    borderRadius: 12,
+    backgroundColor: '#2465D8',
+    paddingVertical: 13,
+    borderRadius: 10,
   },
   primaryConnectBtnText: {
     color: '#FFFFFF',

@@ -651,7 +651,7 @@ export function ReviewReportSheet({
                       gap: 6,
                       paddingVertical: 11,
                       borderRadius: 10,
-                      backgroundColor: '#0F172A',
+                      backgroundColor: '#009F50',
                     }}
                   >
                     <MaterialIcons name="chat-bubble-outline" size={15} color="#FFFFFF" />
@@ -756,11 +756,13 @@ export function ReviewReportSheet({
                     gap: 6,
                     paddingVertical: 9,
                     borderRadius: 10,
-                    backgroundColor: '#0F172A',
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: '#CBD5E1',
                   }}
                 >
-                  <MaterialIcons name="forum" size={14} color="#FFFFFF" />
-                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#FFFFFF' }}>
+                  <MaterialIcons name="forum" size={14} color="#0F172A" />
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>
                     Open Help Community
                   </Text>
                 </Pressable>

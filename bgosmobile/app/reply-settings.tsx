@@ -316,7 +316,7 @@ export default function ReplySettingsScreen() {
                     left: 0,
                     width: `${(lengthIndex / 3) * 100}%`,
                     height: 4,
-                    backgroundColor: '#0F172A',
+                    backgroundColor: '#009F50',
                     borderRadius: 2,
                   }}
                 />
@@ -330,12 +330,12 @@ export default function ReplySettingsScreen() {
                     width: 20,
                     height: 20,
                     borderRadius: 10,
-                    backgroundColor: '#0F172A',
+                    backgroundColor: '#009F50',
                     borderWidth: 3,
                     borderColor: '#FFFFFF',
-                    shadowColor: '#000',
+                    shadowColor: '#0F172A',
                     shadowOffset: { width: 0, height: 2 },
-                    shadowOpacity: 0.2,
+                    shadowOpacity: 0.16,
                     shadowRadius: 3,
                     elevation: 4,
                   }}

@@ -1062,30 +1062,32 @@ function AgentsScreen() {
         <ErrorNotice message={error || resource.error} retry={() => resource.refresh()} />
 
         {/* Hero Card */}
-        <Card style={{ backgroundColor: colors.hero, borderColor: colors.hero, padding: 20 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <Card style={{ backgroundColor: '#FFFFFF', borderColor: '#E2E8F0', padding: 18 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View
               style={{
-                width: 50,
-                height: 50,
-                borderRadius: 25,
-                backgroundColor: 'rgba(255,255,255,0.15)',
+                width: 46,
+                height: 46,
+                borderRadius: 14,
+                backgroundColor: '#ECFDF5',
+                borderWidth: 1,
+                borderColor: '#BBF7D0',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <MaterialIcons name="smart-toy" size={28} color={colors.accent} />
+              <MaterialIcons name="smart-toy" size={24} color="#009F50" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 18, fontWeight: '800', color: '#FFFFFF' }}>
+              <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A' }}>
                 Launch Your AI Assistant
               </Text>
-              <Text style={{ fontSize: 12.5, color: colors.accent, fontWeight: '600', marginTop: 2 }}>
-                Answers customer questions & books jobs 24/7
+              <Text style={{ fontSize: 12.5, color: '#009F50', fontWeight: '700', marginTop: 2 }}>
+                Answers customer questions &amp; books jobs 24/7
               </Text>
             </View>
           </View>
-          <Text style={{ color: '#E8F8EF', fontSize: 13, lineHeight: 18, marginTop: 12 }}>
+          <Text style={{ color: '#475569', fontSize: 13, lineHeight: 19, marginTop: 10 }}>
             Choose an industry template below to launch in 1 tap with pre-loaded business FAQs, or build a custom assistant.
           </Text>
         </Card>
@@ -1168,24 +1170,26 @@ function AgentsScreen() {
         dirty ? (
           <View
             style={{
-              backgroundColor: '#070B2D',
+              backgroundColor: '#FFFFFF',
+              borderWidth: 1,
+              borderColor: '#E2E8F0',
               paddingVertical: 10,
               paddingHorizontal: 14,
               borderRadius: 16,
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              shadowColor: '#000',
+              shadowColor: '#0F172A',
               shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.25,
-              shadowRadius: 8,
-              elevation: 8,
+              shadowOpacity: 0.08,
+              shadowRadius: 10,
+              elevation: 5,
               gap: 10,
             }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-              <MaterialIcons name="edit-note" size={20} color="#F59E0B" />
-              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
+              <MaterialIcons name="edit-note" size={20} color="#D97706" />
+              <Text style={{ color: '#0F172A', fontSize: 13, fontWeight: '700' }} numberOfLines={1}>
                 Unsaved edits pending
               </Text>
             </View>
@@ -1198,10 +1202,12 @@ function AgentsScreen() {
                   paddingVertical: 8,
                   paddingHorizontal: 12,
                   borderRadius: 8,
-                  backgroundColor: 'rgba(255,255,255,0.14)',
+                  backgroundColor: '#F8FAFC',
+                  borderWidth: 1,
+                  borderColor: '#E2E8F0',
                 }}
               >
-                <Text style={{ color: '#E2E8F0', fontSize: 12, fontWeight: '700' }}>Discard</Text>
+                <Text style={{ color: '#475569', fontSize: 12, fontWeight: '700' }}>Discard</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -1211,7 +1217,7 @@ function AgentsScreen() {
                   paddingVertical: 8,
                   paddingHorizontal: 14,
                   borderRadius: 8,
-                  backgroundColor: colors.brand,
+                  backgroundColor: '#009F50',
                 }}
               >
                 <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>

@@ -335,7 +335,7 @@ const styles = StyleSheet.create({
   userBubble: {
     alignSelf: 'flex-end',
     maxWidth: '88%',
-    backgroundColor: '#0F172A',
+    backgroundColor: '#009F50',
   },
   aiBubble: {
     alignSelf: 'flex-start',

@@ -15,7 +15,19 @@ import {
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
-import { Screen, Card, Action, Badge, ErrorNotice, Loading, ui, colors } from '../src/components/ui';
+import {
+  Screen,
+  Card,
+  Action,
+  Badge,
+  ErrorNotice,
+  Loading,
+  SegmentedBar,
+  SearchPill,
+  CleanListGroup,
+  ui,
+  colors,
+} from '../src/components/ui';
 import { apiRequest } from '../src/lib/api';
 import { uploadFileToStorage } from '../src/lib/upload';
 import { useResource } from '../src/hooks/use-resource';
@@ -517,23 +529,25 @@ function WhatsAppCampaignsScreen() {
     return (
       <Screen
         title="WhatsApp Broadcasts"
-        subtitle="Available exclusively on the Business plan."
+        subtitle="Available on the Business plan."
         showBack
         onRefresh={() => void workspaceRes.refresh()}
       >
-        <Card style={{ gap: 12, padding: 18 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Card style={{ gap: 14, padding: 18 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View
               style={{
-                width: 40,
-                height: 40,
+                width: 42,
+                height: 42,
                 borderRadius: 12,
-                backgroundColor: '#FEF3C7',
+                backgroundColor: '#ECFDF5',
+                borderWidth: 1,
+                borderColor: '#BBF7D0',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <MaterialIcons name="lock" size={20} color="#B45309" />
+              <MaterialIcons name="lock-outline" size={20} color="#009F50" />
             </View>
             <View style={{ flex: 1 }}>
               <Badge accent label="Business Plan Feature" />
@@ -541,7 +555,7 @@ function WhatsAppCampaignsScreen() {
             </View>
           </View>
           <Text style={[ui.caption, { lineHeight: 19 }]}>
-            WhatsApp Broadcasts, Hinglish festival offers, and 60-day customer comeback blasts are included exclusively on the Business plan (not included on Trial, Starter, or Growth).
+            WhatsApp Broadcasts, Hinglish festival offers, and 60-day customer comeback blasts are included on the Business plan.
           </Text>
           <Action
             label="View Business Plan"
@@ -565,385 +579,90 @@ function WhatsAppCampaignsScreen() {
     >
       <ErrorNotice message={error || occasionsRes.error} retry={() => void occasionsRes.refresh()} />
 
-      {/* Enterprise 3-Tab Workspace: Campaign | Groups | Sent */}
-      <View
-        style={{
-          flexDirection: 'row',
-          gap: 6,
-          backgroundColor: '#F1F5F9',
-          padding: 4,
-          borderRadius: 12,
-        }}
-      >
-        {(
-          [
-            { key: 'campaign', label: 'Campaign', icon: 'campaign' as const },
-            {
-              key: 'groups',
-              label: `Groups (${audienceData?.groups?.length ?? 0})`,
-              icon: 'folder' as const,
-            },
-            {
-              key: 'sent',
-              label: `Sent (${totalSentLoggedCount})`,
-              icon: 'mark-chat-read' as const,
-            },
-          ] as const
-        ).map((tab) => {
-          const active = activeTab === tab.key;
-          return (
-            <Pressable
-              key={tab.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => setActiveTab(tab.key)}
-              style={{
-                flex: 1,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 5,
-                paddingVertical: 8,
-                paddingHorizontal: 6,
-                borderRadius: 9,
-                backgroundColor: active ? '#FFFFFF' : 'transparent',
-                shadowColor: active ? '#0F172A' : 'transparent',
-                shadowOffset: { width: 0, height: 1 },
-                shadowOpacity: active ? 0.06 : 0,
-                shadowRadius: 2,
-                elevation: active ? 1 : 0,
-              }}
-            >
-              <MaterialIcons
-                name={tab.icon}
-                size={15}
-                color={active ? colors.brandDark : colors.muted}
-              />
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: 12,
-                  fontWeight: active ? '800' : '700',
-                  color: active ? colors.ink : colors.muted,
-                }}
-              >
-                {tab.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {/* Jotform Segmented Workspace Tabs */}
+      <SegmentedBar
+        items={[
+          { key: 'campaign' as const, label: 'Broadcast', icon: 'campaign' as const },
+          {
+            key: 'groups' as const,
+            label: `Groups (${audienceData?.groups?.length ?? 0})`,
+            icon: 'folder' as const,
+          },
+          {
+            key: 'sent' as const,
+            label: `Sent (${totalSentLoggedCount})`,
+            icon: 'mark-chat-read' as const,
+          },
+        ]}
+        value={activeTab}
+        onChange={setActiveTab}
+      />
 
       {activeTab === 'campaign' ? (
         <>
           {occasionsRes.loading ? <Loading /> : null}
 
-          {/* 1. Occasion & Comeback Cards */}
-      <Card style={{ gap: 10 }}>
-        <View style={[ui.row, { justifyContent: 'space-between' }]}>
-          <Text style={ui.heading}>1. Pick an Occasion or Comeback</Text>
-          <Badge accent label={`${occasions.length} Ideas`} />
-        </View>
-        <Text style={ui.caption}>
-          Re-engage past customers around upcoming festivals, weekends, or 60-day inactivity windows.
-        </Text>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
-          {occasions.map((occ) => {
-            const active = occ.id === selectedOccasionId;
-            return (
-              <Pressable
-                key={occ.id}
-                onPress={() => {
-                  setSelectedOccasionId(occ.id);
-                  setAudience(occ.targetAudience);
-                  setPreparedRecipients([]);
-                }}
-                style={{
-                  width: 205,
-                  borderRadius: 12,
-                  padding: 11,
-                  borderWidth: 1.5,
-                  borderColor: active ? colors.brand : colors.line,
-                  backgroundColor: active ? colors.brandSoft : '#FFFFFF',
-                  gap: 4,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: active ? colors.brandDark : colors.muted }}>
-                    {occ.seasonOrDate}
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: 9.5,
-                      fontWeight: '800',
-                      color: occ.category === 'recurring' ? '#B45309' : '#0284C7',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {occ.category}
-                  </Text>
-                </View>
-                <Text numberOfLines={2} style={{ fontSize: 13, fontWeight: '800', color: colors.ink }}>
-                  {occ.title}
-                </Text>
-                <Text numberOfLines={2} style={{ fontSize: 11, color: colors.muted, lineHeight: 15 }}>
-                  {occ.suggestedDiscount}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </Card>
-
-      {/* 2. Hinglish / English AI Copy & Poster Builder */}
-      <Card style={{ gap: 10 }}>
-        <View style={[ui.row, { justifyContent: 'space-between' }]}>
-          <Text style={ui.heading}>2. Customize Offer &amp; Language</Text>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            {(['hinglish', 'english'] as const).map((t) => {
-              const active = tone === t;
-              return (
+          {/* STEP 1: Target Audience & Deduplication */}
+          <Card style={{ gap: 12 }}>
+            <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+              <Text style={ui.heading}>1. Select Audience</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {loadingAudience ? <ActivityIndicator size="small" color="#009F50" /> : null}
                 <Pressable
-                  key={t}
-                  onPress={() => setTone(t)}
+                  accessibilityRole="button"
+                  onPress={() => setCreateGroupModalOpen(true)}
                   style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
                     paddingHorizontal: 10,
                     paddingVertical: 5,
-                    borderRadius: 12,
+                    borderRadius: 999,
+                    backgroundColor: '#ECFDF5',
                     borderWidth: 1,
-                    borderColor: active ? colors.brand : colors.line,
-                    backgroundColor: active ? colors.brandSoft : '#FFFFFF',
+                    borderColor: '#BBF7D0',
                   }}
                 >
-                  <Text style={{ fontSize: 11, fontWeight: '800', color: active ? colors.brandDark : colors.muted }}>
-                    {t === 'hinglish' ? 'Hinglish' : 'English'}
-                  </Text>
+                  <MaterialIcons name="add" size={14} color="#009F50" />
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#009F50' }}>New Group</Text>
                 </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        <TextInput
-          value={customOffer}
-          onChangeText={setCustomOffer}
-          placeholder={`Offer / discount (default: ${activeOccasion?.suggestedDiscount || '20% OFF'})`}
-          placeholderTextColor={colors.muted}
-          style={ui.input}
-        />
-
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Pressable
-            disabled={generating}
-            onPress={() => void handleGenerateDraft(false)}
-            style={{
-              flex: 1,
-              backgroundColor: '#F0FDF4',
-              borderWidth: 1,
-              borderColor: '#BBF7D0',
-              borderRadius: 10,
-              paddingVertical: 10,
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexDirection: 'row',
-              gap: 6,
-              opacity: generating ? 0.6 : 1,
-            }}
-          >
-            {generating ? (
-              <ActivityIndicator size="small" color={colors.brand} />
-            ) : (
-              <MaterialIcons name="auto-awesome" size={16} color={colors.brand} />
-            )}
-            <Text style={{ fontSize: 12, fontWeight: '800', color: colors.brandDark }}>
-              {generating ? 'Drafting…' : 'AI Draft Copy'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            disabled={generating}
-            onPress={() => void handleGenerateDraft(true)}
-            style={{
-              flex: 1,
-              backgroundColor: colors.brand,
-              borderRadius: 10,
-              paddingVertical: 10,
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexDirection: 'row',
-              gap: 6,
-              opacity: generating ? 0.6 : 1,
-            }}
-          >
-            <MaterialIcons name="image" size={16} color="#FFFFFF" />
-            <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFFFFF' }}>
-              Copy + AI Poster
-            </Text>
-          </Pressable>
-        </View>
-
-        {posterUrl ? (
-          <Image
-            source={{ uri: posterUrl }}
-            style={{ width: '100%', height: 180, borderRadius: 12, backgroundColor: '#F1F5F9' }}
-            resizeMode="cover"
-          />
-        ) : null}
-
-        <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted }}>
-          WhatsApp Message (`{'{FirstName}'}` auto-fills each customer’s name):
-        </Text>
-        <TextInput
-          multiline
-          numberOfLines={4}
-          value={whatsappMessage}
-          onChangeText={setWhatsappMessage}
-          placeholder="Write or edit your WhatsApp comeback message..."
-          placeholderTextColor={colors.muted}
-          style={[ui.input, { minHeight: 95, textAlignVertical: 'top', paddingTop: 10 }]}
-        />
-
-        <View style={{ gap: 6 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted }}>
-              Brochure PDF or Booking Link Attachment
-            </Text>
-            <Pressable
-              disabled={uploadingPdf}
-              onPress={() => void handlePickBrochurePdf()}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-                paddingHorizontal: 10,
-                paddingVertical: 5,
-                borderRadius: 999,
-                backgroundColor: colors.brandSoft,
-                borderWidth: 1,
-                borderColor: colors.brand,
-              }}
-            >
-              {uploadingPdf ? (
-                <ActivityIndicator size="small" color={colors.brandDark} />
-              ) : (
-                <MaterialIcons name="upload-file" size={14} color={colors.brandDark} />
-              )}
-              <Text style={{ fontSize: 11, fontWeight: '800', color: colors.brandDark }}>
-                {brochureUrl ? 'Replace PDF' : 'Upload PDF'}
-              </Text>
-            </Pressable>
-          </View>
-          {uploadedPdfName || brochureUrl.toLowerCase().endsWith('.pdf') ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F0FDF4', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#BBF7D0' }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                <MaterialIcons name="picture-as-pdf" size={15} color="#15803D" />
-                <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: '700', color: '#15803D', flex: 1 }}>
-                  {uploadedPdfName || 'Brochure PDF ready for WhatsApp attachment'}
-                </Text>
               </View>
-              <Pressable onPress={() => { setBrochureUrl(''); setUploadedPdfName(null); }}>
-                <Text style={{ fontSize: 11, fontWeight: '800', color: '#B91C1C' }}>Clear</Text>
-              </Pressable>
             </View>
-          ) : null}
-          <TextInput
-            value={brochureUrl}
-            onChangeText={setBrochureUrl}
-            placeholder="Optional Brochure PDF / Booking Page URL to attach"
-            placeholderTextColor={colors.muted}
-            autoCapitalize="none"
-            style={ui.input}
-          />
-        </View>
-      </Card>
 
-      {/* Auto-Welcome Trigger for Newly Added Leads */}
-      <Card style={{ gap: 8 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.ink }}>
-              Auto-Welcome New Leads on WhatsApp
-            </Text>
-            <Text style={{ fontSize: 11.5, color: colors.muted, lineHeight: 16 }}>
-              Instantly greets new leads with Brochure &amp; Book buttons — AI Chat Agent handles replies automatically.
-            </Text>
-          </View>
-          <Switch
-            value={Boolean(workspaceRes.data?.automations?.leadAutoWelcome?.enabled)}
-            disabled={savingAutoWelcome}
-            onValueChange={(val) => void toggleLeadAutoWelcome(val)}
-          />
-        </View>
-      </Card>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {AUDIENCE_LABELS.map((seg) => {
+                const active = audience === seg.key;
+                const count = counts[seg.key] ?? 0;
+                const segStat = audienceData?.segmentStats?.[seg.key];
+                return (
+                  <Pressable
+                    key={seg.key}
+                    onPress={() => {
+                      setAudience(seg.key);
+                      setPreparedRecipients([]);
+                    }}
+                    style={{
+                      paddingHorizontal: 13,
+                      paddingVertical: 9,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: active ? '#009F50' : '#E2E8F0',
+                      backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
+                      gap: 2,
+                      minWidth: 128,
+                    }}
+                  >
+                    <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: '700', color: active ? '#009F50' : '#0F172A' }}>
+                      {seg.label} ({count})
+                    </Text>
+                    <Text numberOfLines={1} style={{ fontSize: 10.5, color: '#64748B' }}>
+                      {segStat ? `Sent ${formatRelativeSentTime(segStat.lastSentAt)}` : seg.subtitle}
+                    </Text>
+                  </Pressable>
+                );
+              })}
 
-      {/* 3. Customer Group & Send */}
-      <Card style={{ gap: 10 }}>
-        <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
-          <Text style={ui.heading}>3. Target Audience / Customer Group</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            {loadingAudience ? <ActivityIndicator size="small" color={colors.brand} /> : null}
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setCreateGroupModalOpen(true)}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-                paddingHorizontal: 8,
-                paddingVertical: 4,
-                borderRadius: 8,
-                backgroundColor: '#ECFDF5',
-                borderWidth: 1,
-                borderColor: '#A7F3D0',
-              }}
-            >
-              <MaterialIcons name="add" size={14} color="#059669" />
-              <Text style={{ fontSize: 11, fontWeight: '800', color: '#059669' }}>+ New Group</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          {AUDIENCE_LABELS.map((seg) => {
-            const active = audience === seg.key;
-            const count = counts[seg.key] ?? 0;
-            const segStat = audienceData?.segmentStats?.[seg.key];
-            return (
-              <Pressable
-                key={seg.key}
-                onPress={() => {
-                  setAudience(seg.key);
-                  setPreparedRecipients([]);
-                }}
-                style={{
-                  flex: 1,
-                  padding: 9,
-                  borderRadius: 10,
-                  borderWidth: 1.5,
-                  borderColor: active ? colors.brand : colors.line,
-                  backgroundColor: active ? colors.brandSoft : '#FFFFFF',
-                  gap: 2,
-                }}
-              >
-                <Text numberOfLines={1} style={{ fontSize: 11.5, fontWeight: '800', color: active ? colors.brandDark : colors.ink }}>
-                  {seg.label} ({count})
-                </Text>
-                <Text numberOfLines={2} style={{ fontSize: 9.5, color: colors.muted }}>
-                  {segStat ? `✓ Sent ${formatRelativeSentTime(segStat.lastSentAt)}` : seg.subtitle}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {audienceData?.groups && audienceData.groups.length > 0 ? (
-          <View style={{ gap: 6, marginTop: 4 }}>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted }}>
-              Custom Customer Groups:
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-              {audienceData.groups.map((grp) => {
+              {(audienceData?.groups || []).map((grp) => {
                 const active = audience === grp.key;
                 const grpCount = counts[grp.key] ?? grp.count ?? 0;
                 const hasSent = Boolean(grp.lastSentAt && (grp.sentCount ?? 0) > 0);
@@ -955,210 +674,437 @@ function WhatsAppCampaignsScreen() {
                       setPreparedRecipients([]);
                     }}
                     style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 6,
-                      paddingHorizontal: 10,
-                      paddingVertical: 7,
+                      paddingHorizontal: 13,
+                      paddingVertical: 9,
                       borderRadius: 12,
-                      borderWidth: 1.5,
-                      borderColor: active ? colors.brand : colors.line,
-                      backgroundColor: active ? colors.brandSoft : '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: active ? '#009F50' : '#E2E8F0',
+                      backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
+                      gap: 2,
+                      minWidth: 128,
                     }}
                   >
-                    <MaterialIcons name="folder" size={14} color={active ? colors.brandDark : colors.muted} />
-                    <View>
-                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? colors.brandDark : colors.ink }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <MaterialIcons name="folder" size={14} color={active ? '#009F50' : '#64748B'} />
+                      <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: '700', color: active ? '#009F50' : '#0F172A' }}>
                         {grp.name} ({grpCount})
                       </Text>
-                      {hasSent ? (
-                        <Text style={{ fontSize: 9.5, fontWeight: '700', color: '#059669' }}>
-                          ✓ Sent {formatRelativeSentTime(grp.lastSentAt)} ({grp.sentCount})
-                        </Text>
-                      ) : null}
                     </View>
+                    <Text numberOfLines={1} style={{ fontSize: 10.5, color: '#64748B' }}>
+                      {hasSent ? `Sent ${formatRelativeSentTime(grp.lastSentAt)}` : 'Custom Group'}
+                    </Text>
                   </Pressable>
                 );
               })}
             </ScrollView>
-          </View>
-        ) : null}
 
-        {/* Smart Sent-Number Deduplication Summary & Filter */}
-        <View
-          style={{
-            backgroundColor: '#F8FAFC',
-            borderRadius: 10,
-            borderWidth: 1,
-            borderColor: '#E2E8F0',
-            padding: 10,
-            gap: 8,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 12, fontWeight: '800', color: colors.ink }}>
-                Filter already-sent numbers
-              </Text>
-              <Text style={{ fontSize: 10.5, color: colors.muted }}>
-                Skip contacts already sent in the Sent section so customers aren&apos;t messaged twice.
-              </Text>
-            </View>
-            <Switch
-              value={skipAlreadySent}
-              onValueChange={setSkipAlreadySent}
-              trackColor={{ false: '#CBD5E1', true: '#A7F3D0' }}
-              thumbColor={skipAlreadySent ? '#059669' : '#FFFFFF'}
-            />
-          </View>
-
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <View style={{ flex: 1, backgroundColor: '#FFFFFF', borderRadius: 8, padding: 7, borderWidth: 1, borderColor: '#E2E8F0' }}>
-              <Text style={{ fontSize: 9.5, color: colors.muted, fontWeight: '700' }}>TOTAL IN GROUP</Text>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: colors.ink }}>{totalInAudience}</Text>
-            </View>
-            <Pressable
-              onPress={() => {
-                setSentGroupFilter(audience);
-                setActiveTab('sent');
-              }}
-              style={{ flex: 1, backgroundColor: '#ECFDF5', borderRadius: 8, padding: 7, borderWidth: 1, borderColor: '#A7F3D0' }}
-            >
-              <Text style={{ fontSize: 9.5, color: '#047857', fontWeight: '700' }}>ALREADY SENT ↗</Text>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: '#059669' }}>{alreadySentCount}</Text>
-            </Pressable>
-            <View style={{ flex: 1, backgroundColor: '#EFF6FF', borderRadius: 8, padding: 7, borderWidth: 1, borderColor: '#BFDBFE' }}>
-              <Text style={{ fontSize: 9.5, color: '#1D4ED8', fontWeight: '700' }}>READY TO SEND</Text>
-              <Text style={{ fontSize: 14, fontWeight: '800', color: '#1E40AF' }}>{targetableCount}</Text>
-            </View>
-          </View>
-
-          {audience.startsWith('group:') && totalInAudience === 0 ? (
-            <Pressable
-              onPress={() => {
-                const grp = audienceData?.groups?.find((g) => g.key === audience);
-                if (grp) {
-                  void openManageGroupMembers(grp);
-                } else {
-                  setActiveTab('groups');
-                }
+            {/* Clean single-line Deduplication & Ready Counter Strip */}
+            <View
+              style={{
+                backgroundColor: '#F8FAFC',
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: '#E2E8F0',
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                gap: 8,
               }}
             >
-              <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#059669' }}>
-                + Add Leads &amp; Customers to this group →
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        {audienceData?.whatsappConnected ? (
-          <View style={{ gap: 8 }}>
-            <Badge success label="Meta WhatsApp Business API Connected" />
-            {audienceData.approvedTemplates?.length ? (
-              <View style={{ gap: 4 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted }}>
-                  Approved Meta Template (for cold 24h+ outreach):
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                  {audienceData.approvedTemplates.map((tpl) => {
-                    const sel = selectedTemplateName === tpl.name;
-                    return (
-                      <Pressable
-                        key={tpl.id}
-                        onPress={() => setSelectedTemplateName(sel ? '' : tpl.name)}
-                        style={{
-                          paddingHorizontal: 10,
-                          paddingVertical: 5,
-                          borderRadius: 12,
-                          borderWidth: 1,
-                          borderColor: sel ? colors.brand : colors.line,
-                          backgroundColor: sel ? colors.brandSoft : '#FFFFFF',
-                        }}
-                      >
-                        <Text style={{ fontSize: 11, fontWeight: '700', color: sel ? colors.brandDark : colors.ink }}>
-                          {tpl.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-            ) : null}
-            <Action
-              label={sending ? 'Sending Campaign…' : `Send via WhatsApp API (${targetableCount})`}
-              disabled={sending}
-              onPress={() => void handleDispatch('whatsapp_api')}
-            />
-          </View>
-        ) : (
-          <View style={{ backgroundColor: '#F8FAFC', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: colors.line, gap: 6 }}>
-            <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.ink }}>
-              No Meta Cloud API required for 1-Tap Send
-            </Text>
-            <Text style={{ fontSize: 11, color: colors.muted, lineHeight: 16 }}>
-              Prepare your personalized list below to send in 1 tap from your phone’s WhatsApp — or connect Meta Business API anytime in Integrations.
-            </Text>
-            <Pressable onPress={() => router.push('/integrations')}>
-              <Text style={{ fontSize: 11.5, fontWeight: '800', color: colors.brand }}>Open WhatsApp Integrations →</Text>
-            </Pressable>
-          </View>
-        )}
-
-        <Action
-          secondary={Boolean(audienceData?.whatsappConnected)}
-          label={sending ? 'Preparing Queue…' : `Prepare 1-Tap WhatsApp Queue (${targetableCount})`}
-          disabled={sending}
-          onPress={() => void handleDispatch('prepare_share')}
-        />
-
-        {preparedRecipients.length > 0 ? (
-          <View style={{ gap: 8, marginTop: 4 }}>
-            <Text style={{ fontSize: 12, fontWeight: '800', color: colors.ink }}>
-              Ready to Send ({preparedRecipients.length} Contacts):
-            </Text>
-            {preparedRecipients.map((r) => (
-              <View
-                key={r.id}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: 10,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: colors.line,
-                  backgroundColor: '#FFFFFF',
-                  gap: 8,
-                }}
-              >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '700', color: colors.ink }}>
-                    {r.name}
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F172A' }}>
+                    Skip already-sent contacts
                   </Text>
-                  <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted }}>
-                    {r.phone} · {r.source === 'customer' ? 'Customer' : 'Lead'}
+                  <Text style={{ fontSize: 11, color: '#64748B', marginTop: 1 }}>
+                    {targetableCount} ready · {alreadySentCount} sent · {totalInAudience} total in group
                   </Text>
                 </View>
+                <Switch
+                  value={skipAlreadySent}
+                  onValueChange={setSkipAlreadySent}
+                  trackColor={{ false: '#CBD5E1', true: '#BBF7D0' }}
+                  thumbColor={skipAlreadySent ? '#009F50' : '#FFFFFF'}
+                />
+              </View>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 4, borderTopWidth: 1, borderTopColor: '#E2E8F0' }}>
+                {audience.startsWith('group:') && totalInAudience === 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      const grp = audienceData?.groups?.find((g) => g.key === audience);
+                      if (grp) {
+                        void openManageGroupMembers(grp);
+                      } else {
+                        setActiveTab('groups');
+                      }
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#009F50' }}>
+                      + Add contacts to this group →
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <View />
+                )}
+                {alreadySentCount > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      setSentGroupFilter(audience);
+                      setActiveTab('sent');
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#009F50' }}>
+                      View Sent Log ({alreadySentCount}) →
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          </Card>
+
+          {/* STEP 2: Occasion Idea & Message Composer */}
+          <Card style={{ gap: 12 }}>
+            <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+              <Text style={ui.heading}>2. Compose Broadcast</Text>
+              <View style={{ flexDirection: 'row', backgroundColor: '#F8FAFC', borderRadius: 10, borderWidth: 1, borderColor: '#E2E8F0', padding: 2, gap: 2 }}>
+                {(['english', 'hinglish'] as const).map((t) => {
+                  const active = tone === t;
+                  return (
+                    <Pressable
+                      key={t}
+                      onPress={() => setTone(t)}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 4,
+                        borderRadius: 8,
+                        backgroundColor: active ? '#ECFDF5' : 'transparent',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#009F50' : '#64748B' }}>
+                        {t === 'hinglish' ? 'Hinglish' : 'English'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* Compact Occasion / Comeback Presets */}
+            {occasions.length > 0 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {occasions.map((occ) => {
+                  const active = occ.id === selectedOccasionId;
+                  return (
+                    <Pressable
+                      key={occ.id}
+                      onPress={() => {
+                        setSelectedOccasionId(occ.id);
+                        setAudience(occ.targetAudience);
+                        setPreparedRecipients([]);
+                      }}
+                      style={{
+                        width: 176,
+                        borderRadius: 12,
+                        padding: 10,
+                        borderWidth: 1,
+                        borderColor: active ? '#009F50' : '#E2E8F0',
+                        backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
+                        gap: 3,
+                      }}
+                    >
+                      <Text numberOfLines={1} style={{ fontSize: 10, fontWeight: '700', color: active ? '#009F50' : '#64748B' }}>
+                        {occ.seasonOrDate}
+                      </Text>
+                      <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A' }}>
+                        {occ.title}
+                      </Text>
+                      <Text numberOfLines={1} style={{ fontSize: 11, color: '#64748B' }}>
+                        {occ.suggestedDiscount}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            <TextInput
+              value={customOffer}
+              onChangeText={setCustomOffer}
+              placeholder={`Offer or discount (e.g. ${activeOccasion?.suggestedDiscount || '20% OFF this weekend'})`}
+              placeholderTextColor="#94A3B8"
+              style={ui.input}
+            />
+
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable
+                disabled={generating}
+                onPress={() => void handleGenerateDraft(false)}
+                style={{
+                  flex: 1,
+                  backgroundColor: '#FFFFFF',
+                  borderWidth: 1,
+                  borderColor: '#009F50',
+                  borderRadius: 10,
+                  paddingVertical: 10,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexDirection: 'row',
+                  gap: 6,
+                  opacity: generating ? 0.6 : 1,
+                }}
+              >
+                {generating ? (
+                  <ActivityIndicator size="small" color="#009F50" />
+                ) : (
+                  <MaterialIcons name="auto-awesome" size={16} color="#009F50" />
+                )}
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#009F50' }}>
+                  {generating ? 'Drafting…' : 'AI Draft'}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                disabled={generating}
+                onPress={() => void handleGenerateDraft(true)}
+                style={{
+                  flex: 1,
+                  backgroundColor: '#009F50',
+                  borderRadius: 10,
+                  paddingVertical: 10,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexDirection: 'row',
+                  gap: 6,
+                  opacity: generating ? 0.6 : 1,
+                }}
+              >
+                <MaterialIcons name="image" size={16} color="#FFFFFF" />
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#FFFFFF' }}>
+                  AI Draft + Poster
+                </Text>
+              </Pressable>
+            </View>
+
+            {posterUrl ? (
+              <Image
+                source={{ uri: posterUrl }}
+                style={{ width: '100%', height: 180, borderRadius: 12, backgroundColor: '#F1F5F9' }}
+                resizeMode="cover"
+              />
+            ) : null}
+
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
+                Message (`{'{FirstName}'}` personalizes automatically)
+              </Text>
+              <TextInput
+                multiline
+                numberOfLines={4}
+                value={whatsappMessage}
+                onChangeText={setWhatsappMessage}
+                placeholder="Write or refine your WhatsApp broadcast message..."
+                placeholderTextColor="#94A3B8"
+                style={[ui.input, { minHeight: 92, textAlignVertical: 'top', paddingTop: 10 }]}
+              />
+            </View>
+
+            {/* Compact Brochure PDF / Booking URL attachment */}
+            <View style={{ gap: 6, paddingTop: 4, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
+                  Attachment (Brochure PDF or Link)
+                </Text>
                 <Pressable
-                  onPress={() => void markManualShareSent(r)}
+                  disabled={uploadingPdf}
+                  onPress={() => void handlePickBrochurePdf()}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 4,
-                    backgroundColor: '#16A34A',
                     paddingHorizontal: 10,
-                    paddingVertical: 7,
-                    borderRadius: 8,
+                    paddingVertical: 5,
+                    borderRadius: 999,
+                    backgroundColor: '#ECFDF5',
+                    borderWidth: 1,
+                    borderColor: '#BBF7D0',
                   }}
                 >
-                  <MaterialIcons name="chat" size={14} color="#FFFFFF" />
-                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>Send</Text>
+                  {uploadingPdf ? (
+                    <ActivityIndicator size="small" color="#009F50" />
+                  ) : (
+                    <MaterialIcons name="upload-file" size={14} color="#009F50" />
+                  )}
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50' }}>
+                    {brochureUrl ? 'Replace PDF' : 'Upload PDF'}
+                  </Text>
                 </Pressable>
               </View>
-            ))}
-          </View>
-        ) : null}
-      </Card>
+              {uploadedPdfName || brochureUrl.toLowerCase().endsWith('.pdf') ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#ECFDF5', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: '#BBF7D0' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                    <MaterialIcons name="picture-as-pdf" size={15} color="#009F50" />
+                    <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: '700', color: '#009F50', flex: 1 }}>
+                      {uploadedPdfName || 'Brochure PDF attached'}
+                    </Text>
+                  </View>
+                  <Pressable onPress={() => { setBrochureUrl(''); setUploadedPdfName(null); }}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#DC2626' }}>Remove</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              <TextInput
+                value={brochureUrl}
+                onChangeText={setBrochureUrl}
+                placeholder="Optional link or uploaded brochure URL"
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+                style={ui.input}
+              />
+            </View>
+          </Card>
+
+          {/* STEP 3: Dispatch Broadcast */}
+          <Card style={{ gap: 12 }}>
+            <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+              <Text style={ui.heading}>3. Send Broadcast</Text>
+              {audienceData?.whatsappConnected ? (
+                <Badge success label="Meta API Ready" />
+              ) : (
+                <Badge label="1-Tap Mode" />
+              )}
+            </View>
+
+            {audienceData?.whatsappConnected ? (
+              <View style={{ gap: 10 }}>
+                {audienceData.approvedTemplates?.length ? (
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
+                      Approved Meta Template (for cold 24h+ outreach)
+                    </Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                      {audienceData.approvedTemplates.map((tpl) => {
+                        const sel = selectedTemplateName === tpl.name;
+                        return (
+                          <Pressable
+                            key={tpl.id}
+                            onPress={() => setSelectedTemplateName(sel ? '' : tpl.name)}
+                            style={{
+                              paddingHorizontal: 11,
+                              paddingVertical: 6,
+                              borderRadius: 999,
+                              borderWidth: 1,
+                              borderColor: sel ? '#009F50' : '#E2E8F0',
+                              backgroundColor: sel ? '#ECFDF5' : '#FFFFFF',
+                            }}
+                          >
+                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: sel ? '#009F50' : '#475569' }}>
+                              {tpl.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                ) : null}
+                <Action
+                  label={sending ? 'Sending Broadcast…' : `Send via WhatsApp API (${targetableCount})`}
+                  disabled={sending}
+                  onPress={() => void handleDispatch('whatsapp_api')}
+                />
+              </View>
+            ) : (
+              <View style={{ backgroundColor: '#F8FAFC', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#E2E8F0', gap: 6 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>
+                  Send directly from your WhatsApp or connect Meta API
+                </Text>
+                <Text style={{ fontSize: 11.5, color: '#64748B', lineHeight: 16 }}>
+                  Prepare a 1-tap personalized queue for your phone, or link your Business number for automated API delivery.
+                </Text>
+                <Pressable onPress={() => router.push('/whatsapp-agent')}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#009F50' }}>
+                    Connect WhatsApp Agent →
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            <Action
+              secondary={Boolean(audienceData?.whatsappConnected)}
+              label={sending ? 'Preparing Queue…' : `Prepare 1-Tap Queue (${targetableCount})`}
+              disabled={sending}
+              onPress={() => void handleDispatch('prepare_share')}
+            />
+
+            {preparedRecipients.length > 0 ? (
+              <View style={{ gap: 8, marginTop: 2 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>
+                  Ready to Send ({preparedRecipients.length} Contacts)
+                </Text>
+                <CleanListGroup>
+                  {preparedRecipients.map((r, idx) => (
+                    <View
+                      key={r.id}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        paddingHorizontal: 12,
+                        paddingVertical: 11,
+                        borderBottomWidth: idx < preparedRecipients.length - 1 ? 1 : 0,
+                        borderBottomColor: '#F1F5F9',
+                        gap: 8,
+                      }}
+                    >
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: '700', color: '#0F172A' }}>
+                          {r.name}
+                        </Text>
+                        <Text numberOfLines={1} style={{ fontSize: 11.5, color: '#64748B' }}>
+                          {r.phone} · {r.source === 'customer' ? 'Customer' : 'Lead'}
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={() => void markManualShareSent(r)}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          backgroundColor: '#009F50',
+                          paddingHorizontal: 11,
+                          paddingVertical: 7,
+                          borderRadius: 8,
+                        }}
+                      >
+                        <MaterialIcons name="chat" size={14} color="#FFFFFF" />
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#FFFFFF' }}>Send</Text>
+                      </Pressable>
+                    </View>
+                  ))}
+                </CleanListGroup>
+              </View>
+            ) : null}
+          </Card>
+
+          {/* Quiet Automation Rule Footer */}
+          <Card style={{ gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }}>
+                  Auto-Welcome New Leads on WhatsApp
+                </Text>
+                <Text style={{ fontSize: 11.5, color: '#64748B', lineHeight: 16, marginTop: 2 }}>
+                  Automatically greet newly captured leads with your brochure &amp; booking link.
+                </Text>
+              </View>
+              <Switch
+                value={Boolean(workspaceRes.data?.automations?.leadAutoWelcome?.enabled)}
+                disabled={savingAutoWelcome}
+                trackColor={{ false: '#CBD5E1', true: '#BBF7D0' }}
+                thumbColor={workspaceRes.data?.automations?.leadAutoWelcome?.enabled ? '#009F50' : '#FFFFFF'}
+                onValueChange={(val) => void toggleLeadAutoWelcome(val)}
+              />
+            </View>
+          </Card>
         </>
       ) : null}
 
@@ -1207,12 +1153,12 @@ function WhatsAppCampaignsScreen() {
                 <Card key={grp.id} style={{ gap: 10 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                      <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: '#ECFDF5', alignItems: 'center', justifyContent: 'center' }}>
-                        <MaterialIcons name="folder" size={20} color="#059669" />
+                      <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#BBF7D0', alignItems: 'center', justifyContent: 'center' }}>
+                        <MaterialIcons name="folder" size={19} color="#009F50" />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 14.5, fontWeight: '800', color: colors.ink }}>{grp.name}</Text>
-                        <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                        <Text style={{ fontSize: 14.5, fontWeight: '800', color: '#0F172A' }}>{grp.name}</Text>
+                        <Text style={{ fontSize: 11.5, color: '#64748B' }}>
                           {grp.count} members · {hasSent ? `Last sent ${formatRelativeSentTime(grp.lastSentAt)} (${grp.sentCount})` : 'Not sent yet'}
                         </Text>
                       </View>
@@ -1279,26 +1225,15 @@ function WhatsAppCampaignsScreen() {
       {activeTab === 'sent' ? (
         <View style={{ gap: 12 }}>
           <Card style={{ gap: 10 }}>
-            <Text style={ui.heading}>Sent Messages &amp; Filtered Numbers</Text>
+            <Text style={ui.heading}>Sent Log &amp; Deduplication</Text>
             <Text style={ui.caption}>
-              Every number that already received a campaign is tracked here and automatically filtered from duplicate sends.
+              Delivered numbers are logged here and automatically skipped on future broadcasts.
             </Text>
 
-            <TextInput
+            <SearchPill
               value={sentSearch}
               onChangeText={setSentSearch}
-              placeholder="Search phone number, customer name, or campaign..."
-              placeholderTextColor="#94A3B8"
-              style={{
-                borderWidth: 1,
-                borderColor: colors.line,
-                borderRadius: 10,
-                paddingHorizontal: 12,
-                paddingVertical: 9,
-                fontSize: 12.5,
-                color: colors.ink,
-                backgroundColor: '#F8FAFC',
-              }}
+              placeholder="Search phone number, name, or broadcast..."
             />
 
             {/* Group Filter Chips */}
@@ -1306,15 +1241,15 @@ function WhatsAppCampaignsScreen() {
               <Pressable
                 onPress={() => setSentGroupFilter('all')}
                 style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: 12,
+                  paddingHorizontal: 11,
+                  paddingVertical: 5.5,
+                  borderRadius: 999,
                   borderWidth: 1,
-                  borderColor: sentGroupFilter === 'all' ? colors.brand : colors.line,
-                  backgroundColor: sentGroupFilter === 'all' ? colors.brandSoft : '#FFFFFF',
+                  borderColor: sentGroupFilter === 'all' ? '#009F50' : '#E2E8F0',
+                  backgroundColor: sentGroupFilter === 'all' ? '#ECFDF5' : '#FFFFFF',
                 }}
               >
-                <Text style={{ fontSize: 11, fontWeight: '800', color: sentGroupFilter === 'all' ? colors.brandDark : colors.ink }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: sentGroupFilter === 'all' ? '#009F50' : '#475569' }}>
                   All Groups ({allSentMessages.length})
                 </Text>
               </Pressable>
@@ -1325,15 +1260,15 @@ function WhatsAppCampaignsScreen() {
                     key={grp.key}
                     onPress={() => setSentGroupFilter(grp.key)}
                     style={{
-                      paddingHorizontal: 10,
-                      paddingVertical: 5,
-                      borderRadius: 12,
+                      paddingHorizontal: 11,
+                      paddingVertical: 5.5,
+                      borderRadius: 999,
                       borderWidth: 1,
-                      borderColor: active ? colors.brand : colors.line,
-                      backgroundColor: active ? colors.brandSoft : '#FFFFFF',
+                      borderColor: active ? '#009F50' : '#E2E8F0',
+                      backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
                     }}
                   >
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: active ? colors.brandDark : colors.ink }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? '#009F50' : '#475569' }}>
                       {grp.name}
                     </Text>
                   </Pressable>
@@ -1346,15 +1281,15 @@ function WhatsAppCampaignsScreen() {
                     key={seg.key}
                     onPress={() => setSentGroupFilter(seg.key)}
                     style={{
-                      paddingHorizontal: 10,
-                      paddingVertical: 5,
-                      borderRadius: 12,
+                      paddingHorizontal: 11,
+                      paddingVertical: 5.5,
+                      borderRadius: 999,
                       borderWidth: 1,
-                      borderColor: active ? colors.brand : colors.line,
-                      backgroundColor: active ? colors.brandSoft : '#FFFFFF',
+                      borderColor: active ? '#009F50' : '#E2E8F0',
+                      backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
                     }}
                   >
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: active ? colors.brandDark : colors.ink }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? '#009F50' : '#475569' }}>
                       {seg.label}
                     </Text>
                   </Pressable>
@@ -1367,7 +1302,7 @@ function WhatsAppCampaignsScreen() {
               {(
                 [
                   { key: 'all', label: 'All' },
-                  { key: 'sent', label: 'Sent ✓' },
+                  { key: 'sent', label: 'Sent' },
                   { key: 'failed', label: 'Failed' },
                 ] as const
               ).map((st) => {
@@ -1377,13 +1312,15 @@ function WhatsAppCampaignsScreen() {
                     key={st.key}
                     onPress={() => setSentStatusFilter(st.key)}
                     style={{
-                      paddingHorizontal: 10,
-                      paddingVertical: 5,
-                      borderRadius: 8,
-                      backgroundColor: active ? '#0F172A' : '#F1F5F9',
+                      paddingHorizontal: 12,
+                      paddingVertical: 5.5,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: active ? '#009F50' : '#E2E8F0',
+                      backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
                     }}
                   >
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#FFFFFF' : colors.muted }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? '#009F50' : '#475569' }}>
                       {st.label}
                     </Text>
                   </Pressable>
@@ -1395,34 +1332,35 @@ function WhatsAppCampaignsScreen() {
           {filteredSentMessages.length === 0 ? (
             <Card style={{ gap: 8, alignItems: 'center', paddingVertical: 22 }}>
               <MaterialIcons name="mark-chat-read" size={32} color="#94A3B8" />
-              <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.ink }}>No Sent Messages Found</Text>
-              <Text style={{ fontSize: 11.5, color: colors.muted, textAlign: 'center' }}>
-                Dispatched WhatsApp campaign messages and numbers appear here automatically.
+              <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A' }}>No Sent Messages Found</Text>
+              <Text style={{ fontSize: 11.5, color: '#64748B', textAlign: 'center' }}>
+                Dispatched WhatsApp broadcast messages and numbers appear here automatically.
               </Text>
             </Card>
           ) : (
-            <Card style={{ gap: 8 }}>
-              {filteredSentMessages.map((msg) => (
+            <CleanListGroup>
+              {filteredSentMessages.map((msg, idx) => (
                 <View
                   key={msg.id}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    paddingVertical: 8,
-                    borderBottomWidth: 1,
+                    paddingHorizontal: 14,
+                    paddingVertical: 11,
+                    borderBottomWidth: idx < filteredSentMessages.length - 1 ? 1 : 0,
                     borderBottomColor: '#F1F5F9',
                     gap: 8,
                   }}
                 >
                   <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '800', color: colors.ink }}>
+                    <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: '700', color: '#0F172A' }}>
                       {msg.recipientName}
                     </Text>
-                    <Text numberOfLines={1} style={{ fontSize: 11.5, color: colors.muted }}>
+                    <Text numberOfLines={1} style={{ fontSize: 11.5, color: '#64748B' }}>
                       {msg.recipientPhone} · {msg.audienceLabel}
                     </Text>
-                    <Text numberOfLines={1} style={{ fontSize: 10.5, color: '#64748B' }}>
+                    <Text numberOfLines={1} style={{ fontSize: 10.5, color: '#94A3B8' }}>
                       {msg.campaignName} · {formatRelativeSentTime(msg.sentAt || msg.createdAt)}
                     </Text>
                     {msg.error ? (
@@ -1433,26 +1371,27 @@ function WhatsAppCampaignsScreen() {
                   </View>
                   <View
                     style={{
-                      paddingHorizontal: 8,
+                      paddingHorizontal: 9,
                       paddingVertical: 4,
-                      borderRadius: 8,
-                      backgroundColor: msg.status === 'failed' ? '#FEE2E2' : '#DCFCE7',
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: msg.status === 'failed' ? '#FECACA' : '#BBF7D0',
+                      backgroundColor: msg.status === 'failed' ? '#FEF2F2' : '#ECFDF5',
                     }}
                   >
                     <Text
                       style={{
                         fontSize: 10.5,
-                        fontWeight: '800',
-                        color: msg.status === 'failed' ? '#B91C1C' : '#15803D',
-                        textTransform: 'uppercase',
+                        fontWeight: '700',
+                        color: msg.status === 'failed' ? '#DC2626' : '#009F50',
                       }}
                     >
-                      {msg.status === 'failed' ? 'Failed' : 'Sent ✓'}
+                      {msg.status === 'failed' ? 'Failed' : 'Sent'}
                     </Text>
                   </View>
                 </View>
               ))}
-            </Card>
+            </CleanListGroup>
           )}
         </View>
       ) : null}
@@ -1464,14 +1403,14 @@ function WhatsAppCampaignsScreen() {
         animationType="slide"
         onRequestClose={() => setManageGroupTarget(null)}
       >
-        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.65)', justifyContent: 'center', padding: 16 }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'center', padding: 16 }}>
           <View style={{ backgroundColor: '#FFFFFF', borderRadius: 16, padding: 18, gap: 12, maxHeight: '85%', maxWidth: 440, width: '100%', alignSelf: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 15.5, fontWeight: '800', color: colors.ink }}>
+                <Text style={{ fontSize: 15.5, fontWeight: '800', color: '#0F172A' }}>
                   Add to {manageGroupTarget?.name}
                 </Text>
-                <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                <Text style={{ fontSize: 11.5, color: '#64748B' }}>
                   Select existing Leads &amp; Customers with phone numbers
                 </Text>
               </View>
@@ -1480,21 +1419,10 @@ function WhatsAppCampaignsScreen() {
               </Pressable>
             </View>
 
-            <TextInput
+            <SearchPill
               value={candidateSearch}
               onChangeText={setCandidateSearch}
               placeholder="Filter by name or phone..."
-              placeholderTextColor="#94A3B8"
-              style={{
-                borderWidth: 1,
-                borderColor: colors.line,
-                borderRadius: 10,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-                fontSize: 12.5,
-                color: colors.ink,
-                backgroundColor: '#F8FAFC',
-              }}
             />
 
             {loadingCandidates ? (
@@ -1591,7 +1519,7 @@ function WhatsAppCampaignsScreen() {
         animationType="slide"
         onRequestClose={() => setCreateGroupModalOpen(false)}
       >
-        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.65)', justifyContent: 'center', padding: 20 }}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'center', padding: 20 }}>
           <View style={{ backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20, gap: 14, maxWidth: 420, width: '100%', alignSelf: 'center' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <Text style={{ fontSize: 16, fontWeight: '800', color: colors.ink }}>
