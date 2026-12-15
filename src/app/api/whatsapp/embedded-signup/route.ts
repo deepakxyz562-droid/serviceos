@@ -3,6 +3,7 @@ import { getAuthUser } from '@/lib/auth';
 import { verifyHandoffTicket } from '@/lib/bgos-mobile-auth';
 import { db } from '@/lib/db';
 import { syncTenantWhatsAppIdentity } from '@/lib/whatsapp/identity-sync';
+import { syncTenantMetaTemplates } from '@/lib/whatsapp/template-sync';
 import {
   fetchMetaAccountActivationSnapshot,
   fetchMetaWabaPhoneCandidates,
@@ -359,6 +360,12 @@ async function finalizeActivatedWhatsAppConnection(params: {
   }).catch((err) => {
     console.warn('[whatsapp/embedded-signup] Background identity sync notice:', err);
   });
+
+  if (resolvedWabaId) {
+    void syncTenantMetaTemplates(tenantId).catch((err) => {
+      console.warn('[whatsapp/embedded-signup] Background template sync notice:', err);
+    });
+  }
 
   const cleanPhone = (displayPhoneNumber || '').trim();
   const digitsOnly = cleanPhone.replace(/\D/g, '');

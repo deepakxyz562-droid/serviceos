@@ -60,10 +60,36 @@ export async function POST(request: NextRequest) {
 
   const name = String(body.name || '').trim();
   const templateName = String(body.templateName || '').trim();
-  const templateLanguage = String(body.templateLanguage || 'en_US').trim() || 'en_US';
+  let templateLanguage = String(body.templateLanguage || 'en_US').trim() || 'en_US';
   const messageContent = String(body.messageContent || templateName || '').trim();
   if (!name || !templateName) {
     return NextResponse.json({ error: 'name and templateName are required' }, { status: 400 });
+  }
+
+  const approvedTemplate = await db.campaignTemplate
+    .findFirst({
+      where: { tenantId: user.tenantId, name: templateName },
+      select: { id: true, name: true, language: true, status: true, isApproved: true },
+    })
+    .catch(() => null);
+
+  const isTemplateApproved =
+    Boolean(approvedTemplate) &&
+    (Boolean(approvedTemplate?.isApproved) ||
+      String(approvedTemplate?.status || '').toLowerCase() === 'approved');
+
+  if (!isTemplateApproved || !approvedTemplate) {
+    return NextResponse.json(
+      {
+        error: approvedTemplate
+          ? `Template "${templateName}" is "${approvedTemplate.status}" and not approved by Meta yet. Sync Meta status or select an approved template.`
+          : `Approved Meta template "${templateName}" was not found. Sync from Meta or submit a template in the Templates tab first.`,
+      },
+      { status: 400 },
+    );
+  }
+  if (approvedTemplate.language) {
+    templateLanguage = approvedTemplate.language;
   }
 
   const automation: CampaignAutomationConfig = {

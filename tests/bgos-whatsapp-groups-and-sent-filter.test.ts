@@ -268,6 +268,14 @@ describe('Enterprise Customer Groups, Sync & WhatsApp Sent-Number Filtering', ()
     ]);
     mocks.campaignCreate.mockResolvedValue({ id: 'camp_new' });
     mocks.campaignMessageCreate.mockResolvedValue({ id: 'cmsg_2' });
+    mocks.campaignTemplateFindFirst.mockResolvedValue({
+      name: 'vip_offer',
+      content: 'Hi {{1}}, VIP update from {{2}}: {{3}}.',
+      language: 'en_US',
+      templateType: 'text',
+      status: 'approved',
+      isApproved: true,
+    });
 
     const req = new NextRequest('https://bgos.site/api/marketing/occasions/send', {
       method: 'POST',
@@ -275,6 +283,7 @@ describe('Enterprise Customer Groups, Sync & WhatsApp Sent-Number Filtering', ()
         audience: 'group:grp_vip',
         title: 'Weekend VIP Offer',
         message: 'Hi {FirstName}, special VIP discount today!',
+        templateName: 'vip_offer',
         sendVia: 'whatsapp_api',
         skipAlreadySent: true,
       }),
@@ -301,6 +310,46 @@ describe('Enterprise Customer Groups, Sync & WhatsApp Sent-Number Filtering', ()
         }),
       }),
     );
+  });
+
+  it('POST strictly blocks whatsapp_api broadcast without an approved template', async () => {
+    mocks.groupFindFirst.mockResolvedValue({ id: 'grp_vip', name: 'VIP Club' });
+    mocks.contactGroupFindMany.mockResolvedValue([{ contactId: 'cnt_unsent' }]);
+    mocks.contactFindMany.mockResolvedValue([
+      { id: 'cnt_unsent', name: 'New Unsent User', phone: '+919876500002', email: null },
+    ]);
+
+    const missingReq = new NextRequest('https://bgos.site/api/marketing/occasions/send', {
+      method: 'POST',
+      body: JSON.stringify({
+        audience: 'group:grp_vip',
+        title: 'Unapproved Broadcast',
+        message: 'Hi {FirstName}, special VIP discount today!',
+        sendVia: 'whatsapp_api',
+      }),
+    });
+    const missingRes = await POST(missingReq);
+    expect(missingRes.status).toBe(400);
+    expect(mocks.sendWa).not.toHaveBeenCalled();
+
+    mocks.campaignTemplateFindFirst.mockResolvedValue({
+      name: 'pending_offer',
+      status: 'pending',
+      isApproved: false,
+    });
+    const pendingReq = new NextRequest('https://bgos.site/api/marketing/occasions/send', {
+      method: 'POST',
+      body: JSON.stringify({
+        audience: 'group:grp_vip',
+        title: 'Pending Broadcast',
+        message: 'Hi {FirstName}, special VIP discount today!',
+        templateName: 'pending_offer',
+        sendVia: 'whatsapp_api',
+      }),
+    });
+    const pendingRes = await POST(pendingReq);
+    expect(pendingRes.status).toBe(400);
+    expect(mocks.sendWa).not.toHaveBeenCalled();
   });
 
   it('PATCH logs 1-tap manual WhatsApp share into Sent history', async () => {

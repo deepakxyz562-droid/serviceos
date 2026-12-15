@@ -6,6 +6,7 @@ import { checkWhatsAppCredits } from '@/lib/credit-management';
 import { requireBgosRepeatCampaignsAccess } from '@/lib/bgos-plan-access';
 import { buildMetaTemplateSendPayload } from '@/lib/bgos-meta-templates';
 import { recordWhatsAppOutboundInboxMessage } from '@/lib/whatsapp/inbox-sync';
+import { syncTenantMetaTemplates } from '@/lib/whatsapp/template-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -399,24 +400,56 @@ export async function GET(request: NextRequest) {
     const planGate = await requireBgosRepeatCampaignsAccess(user);
     if (!planGate.ok) return planGate.response;
 
-    const audience = normalizeAudienceKey(new URL(request.url).searchParams.get('audience'));
-    const [{ counts, recipients }, waStatus, templates, tenantGroups] = await Promise.all([
-      resolveOccasionRecipients(user.tenantId, audience),
-      checkWhatsAppCredits(user.tenantId).catch(() => ({ allowed: false, reason: 'Unavailable' })),
-      db.campaignTemplate
+    const searchParams = new URL(request.url).searchParams;
+    const audience = normalizeAudienceKey(searchParams.get('audience'));
+    const forceSyncTemplates = searchParams.get('syncTemplates') === '1';
+
+    const fetchTenantTemplateBuckets = async () => {
+      const rows = await db.campaignTemplate
         .findMany({
-          where: {
-            tenantId: user.tenantId,
+          where: { tenantId: user.tenantId },
+          take: 50,
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            name: true,
+            content: true,
+            language: true,
+            templateType: true,
+            status: true,
             isApproved: true,
           },
-          take: 25,
-          orderBy: { createdAt: 'desc' },
-          select: { id: true, name: true, content: true },
         })
-        .then((rows) =>
-          rows.map((r) => ({ id: r.id, name: r.name, bodyText: r.content, status: 'approved' })),
-        )
-        .catch(() => []),
+        .catch(() => []);
+
+      const list = Array.isArray(rows) ? rows : [];
+      const approved = list
+        .filter((r) => Boolean(r.isApproved) || String(r.status || '').toLowerCase() === 'approved')
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          bodyText: r.content,
+          language: r.language || 'en_US',
+          templateType: r.templateType || 'text',
+          status: 'approved',
+        }));
+      const pending = list
+        .filter((r) => !r.isApproved && String(r.status || '').toLowerCase() === 'pending')
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          bodyText: r.content,
+          language: r.language || 'en_US',
+          templateType: r.templateType || 'text',
+          status: 'pending',
+        }));
+      return { approved, pending };
+    };
+
+    const [{ counts, recipients }, waStatus, initialTemplates, tenantGroups] = await Promise.all([
+      resolveOccasionRecipients(user.tenantId, audience),
+      checkWhatsAppCredits(user.tenantId).catch(() => ({ allowed: false, reason: 'Unavailable' })),
+      fetchTenantTemplateBuckets(),
       db.group
         .findMany({
           where: { tenantId: user.tenantId },
@@ -425,6 +458,21 @@ export async function GET(request: NextRequest) {
         })
         .catch(() => []),
     ]);
+
+    let templates = initialTemplates.approved;
+    let pendingTemplates = initialTemplates.pending;
+    let templateSyncNotice: string | null = null;
+
+    if (waStatus?.allowed && (forceSyncTemplates || templates.length === 0)) {
+      const syncRes = await syncTenantMetaTemplates(user.tenantId).catch(() => null);
+      if (syncRes?.ok) {
+        const refreshed = await fetchTenantTemplateBuckets();
+        templates = refreshed.approved;
+        pendingTemplates = refreshed.pending;
+      } else if (forceSyncTemplates && syncRes?.error) {
+        templateSyncNotice = syncRes.error;
+      }
+    }
 
     const groupNamesMap = new Map(tenantGroups.map((g) => [g.id, g.name]));
     const history = await loadCampaignSentHistory(user.tenantId, groupNamesMap);
@@ -474,6 +522,8 @@ export async function GET(request: NextRequest) {
       whatsappConnected: Boolean(waStatus?.allowed),
       whatsappReason: waStatus?.allowed ? null : waStatus?.reason || null,
       approvedTemplates: templates,
+      pendingTemplates,
+      ...(templateSyncNotice ? { templateSyncNotice } : {}),
       recipients: annotatedRecipients.slice(0, 100),
       sentCampaigns: history.sentCampaigns,
       sentMessages: history.sentMessages,
@@ -659,10 +709,50 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: emptyMsg }, { status: 400 });
     }
 
+    const requestedTemplateName = String(body.templateName || '').trim();
+    if (!requestedTemplateName) {
+      return NextResponse.json(
+        {
+          error:
+            'An approved Meta WhatsApp template is required for WhatsApp API broadcasts. Select or submit a template first, or use 1-Tap Queue.',
+        },
+        { status: 400 },
+      );
+    }
+
+    const matchedTemplate = await db.campaignTemplate
+      .findFirst({
+        where: { tenantId: user.tenantId, name: requestedTemplateName },
+        select: {
+          name: true,
+          content: true,
+          language: true,
+          templateType: true,
+          status: true,
+          isApproved: true,
+        },
+      })
+      .catch(() => null);
+
+    const isTemplateApproved =
+      Boolean(matchedTemplate) &&
+      (Boolean(matchedTemplate?.isApproved) ||
+        String(matchedTemplate?.status || '').toLowerCase() === 'approved');
+
+    if (!isTemplateApproved || !matchedTemplate) {
+      return NextResponse.json(
+        {
+          error: matchedTemplate
+            ? `Template "${requestedTemplateName}" is "${matchedTemplate.status}" and not approved by Meta yet. Sync Meta status or pick an approved template.`
+            : `Approved Meta template "${requestedTemplateName}" was not found. Sync from Meta or submit a new template first.`,
+        },
+        { status: 400 },
+      );
+    }
+
     const campaignId = await ensureCampaignRecord('running');
 
     let businessName = 'Our Team';
-    let matchedTemplate: { name: string; content: string; language: string; headerType?: string | null } | null = null;
     try {
       const tenantRow = await db.tenant.findUnique({
         where: { id: user.tenantId },
@@ -676,16 +766,7 @@ export async function POST(request: NextRequest) {
       }
     } catch {}
 
-    if (body.templateName) {
-      matchedTemplate = await db.campaignTemplate
-        .findFirst({
-          where: { tenantId: user.tenantId, name: body.templateName },
-          select: { name: true, content: true, language: true, headerType: true },
-        })
-        .catch(() => null);
-    }
-
-    const templateBodySource = matchedTemplate?.content || '';
+    const templateBodySource = matchedTemplate.content || '';
     const templateVarMatches = templateBodySource.match(/\{\{(\d+)\}\}/g) || [];
     const templateMaxVar = templateVarMatches.reduce((max, tok) => {
       const n = Number.parseInt(tok.replace(/[{}]/g, ''), 10);
@@ -696,11 +777,11 @@ export async function POST(request: NextRequest) {
     let failedCount = 0;
     const errors: string[] = [];
     const safeFilename = `${businessName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'Business'}-Brochure.pdf`;
-    const normalizedHeaderType = String(matchedTemplate?.headerType || '').toUpperCase();
+    const normalizedHeaderType = String(matchedTemplate.templateType || '').toUpperCase();
     const headerMedia =
-      body.templateName && normalizedHeaderType === 'IMAGE' && body.posterUrl
+      normalizedHeaderType === 'IMAGE' && body.posterUrl
         ? { format: 'IMAGE' as const, url: body.posterUrl }
-        : body.templateName && normalizedHeaderType === 'DOCUMENT' && cleanBrochureUrl
+        : normalizedHeaderType === 'DOCUMENT' && cleanBrochureUrl
           ? { format: 'DOCUMENT' as const, url: cleanBrochureUrl, filename: safeFilename }
           : undefined;
 
@@ -710,51 +791,24 @@ export async function POST(request: NextRequest) {
         personalizedMessage: personalizeText(rawMessage, r.firstName),
       };
 
-      let sendResult;
-      if (body.templateName) {
-        const defaultSlots = [r.firstName || 'there', businessName, rawMessage.slice(0, 120)];
-        const templateParams = Array.from({ length: templateMaxVar }, (_, i) => defaultSlots[i] || businessName);
-        const built = buildMetaTemplateSendPayload(
-          body.templateName,
-          templateParams,
-          body.templateLanguage || matchedTemplate?.language || 'en',
-          undefined,
-          headerMedia,
-        );
-        sendResult = await sendWhatsAppMessage({
-          tenantId: user.tenantId,
-          to: r.phone,
-          message: preparedItem.personalizedMessage,
-          type: 'template',
-          templateName: built.templateName,
-          templateLanguage: built.templateLanguage,
-          templateComponents: built.templateComponents,
-        });
-      } else if (body.posterUrl) {
-        sendResult = await sendWhatsAppMessage({
-          tenantId: user.tenantId,
-          to: r.phone,
-          message: preparedItem.personalizedMessage,
-          type: 'image',
-          mediaUrl: body.posterUrl,
-        });
-      } else if (cleanBrochureUrl) {
-        sendResult = await sendWhatsAppMessage({
-          tenantId: user.tenantId,
-          to: r.phone,
-          message: preparedItem.personalizedMessage,
-          type: 'document',
-          mediaUrl: cleanBrochureUrl,
-          mediaFilename: safeFilename,
-        });
-      } else {
-        sendResult = await sendWhatsAppMessage({
-          tenantId: user.tenantId,
-          to: r.phone,
-          message: preparedItem.personalizedMessage,
-          type: 'text',
-        });
-      }
+      const defaultSlots = [r.firstName || 'there', businessName, rawMessage.slice(0, 500)];
+      const templateParams = Array.from({ length: templateMaxVar }, (_, i) => defaultSlots[i] || businessName);
+      const built = buildMetaTemplateSendPayload(
+        requestedTemplateName,
+        templateParams,
+        body.templateLanguage || matchedTemplate.language || 'en',
+        undefined,
+        headerMedia,
+      );
+      const sendResult = await sendWhatsAppMessage({
+        tenantId: user.tenantId,
+        to: r.phone,
+        message: preparedItem.personalizedMessage,
+        type: 'template',
+        templateName: built.templateName,
+        templateLanguage: built.templateLanguage,
+        templateComponents: built.templateComponents,
+      });
 
       if (campaignId && (db as any).campaignMessage?.create) {
         await db.campaignMessage

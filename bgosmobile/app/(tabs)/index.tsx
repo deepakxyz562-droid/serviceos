@@ -840,8 +840,6 @@ export default function HomeScreen() {
       { id: 'wa_campaigns', label: 'WA Broadcasts', icon: 'campaign' as const, onPress: () => router.push('/whatsapp-campaigns') },
       { id: 'qr_standee', label: 'QR Standee', icon: 'qr-code-2' as const, onPress: () => router.push('/qr-standee') },
       { id: 'bookings', label: 'Bookings', icon: 'event-available' as const, onPress: () => router.push('/(tabs)/customers?tab=appointments') },
-      { id: 'pickup_delivery', label: 'Ordering', icon: 'local-shipping' as const, onPress: () => router.push('/products-management?tab=fulfillment') },
-      { id: 'advertise', label: 'Advertise', icon: 'trending-up' as const, onPress: () => router.push('/products-management?tab=social') },
     ],
     [router, isFoodBusiness],
   );

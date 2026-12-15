@@ -83,7 +83,12 @@ export function BgosWhatsappCampaignsWorkstation() {
   // Campaign form state
   const [campName, setCampName] = useState('');
   const [campMode, setCampMode] = useState<'one_time' | 'ongoing' | 'triggered'>('one_time');
-  const [templateName, setTemplateName] = useState('utility_booking_confirmation');
+  const [templateName, setTemplateName] = useState('');
+  const [templateLanguage, setTemplateLanguage] = useState('en_US');
+  const [approvedTemplates, setApprovedTemplates] = useState<
+    Array<{ id: string; name: string; content?: string; language?: string }>
+  >([]);
+  const [syncingTemplates, setSyncingTemplates] = useState(false);
   const [audienceType, setAudienceType] = useState('all');
   const [ctaUrl, setCtaUrl] = useState('');
   const [trackClicks, setTrackClicks] = useState(true);
@@ -132,14 +137,60 @@ export function BgosWhatsappCampaignsWorkstation() {
     }
   }, []);
 
+  const loadTemplates = useCallback(async (syncFromMeta = false) => {
+    if (syncFromMeta) setSyncingTemplates(true);
+    try {
+      if (syncFromMeta) {
+        await authFetch('/api/whatsapp/templates', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'sync_status' }),
+        }).catch(() => null);
+      }
+      const res = await authFetch('/api/whatsapp/templates');
+      if (res.ok) {
+        const json = await res.json();
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        const approved = rows.filter(
+          (t: any) => Boolean(t?.isApproved) || String(t?.status || '').toLowerCase() === 'approved',
+        );
+        setApprovedTemplates(approved);
+        if (approved.length > 0) {
+          setTemplateName((prev) => {
+            const matched = approved.find((t: any) => t.name === prev);
+            if (matched) {
+              setTemplateLanguage(matched.language || 'en_US');
+              return prev;
+            }
+            setTemplateLanguage(approved[0].language || 'en_US');
+            return approved[0].name;
+          });
+        } else {
+          setTemplateName('');
+        }
+      }
+    } catch {
+      /* ignore */
+    } finally {
+      if (syncFromMeta) setSyncingTemplates(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadCampaigns();
     void loadFlows();
-  }, [loadCampaigns, loadFlows]);
+    void loadTemplates(false);
+  }, [loadCampaigns, loadFlows, loadTemplates]);
+
+  const hasApprovedSelection = approvedTemplates.some((t) => t.name === templateName.trim());
 
   const handleLaunchCampaign = async () => {
-    if (!campName.trim() || !templateName.trim()) {
-      toast.error('Campaign name and template name are required');
+    if (!campName.trim()) {
+      toast.error('Campaign name is required');
+      return;
+    }
+    if (!templateName.trim() || !hasApprovedSelection) {
+      toast.error('Please select an approved Meta WhatsApp template before launching.');
       return;
     }
     setSubmitting(true);
@@ -151,6 +202,7 @@ export function BgosWhatsappCampaignsWorkstation() {
           name: campName.trim(),
           mode: campMode,
           templateName: templateName.trim(),
+          templateLanguage,
           audienceType,
           ctaUrl: ctaUrl.trim() || undefined,
           trackClicks,
@@ -474,9 +526,86 @@ export function BgosWhatsappCampaignsWorkstation() {
               </div>
             </div>
 
-            <div>
-              <Label className="text-xs font-semibold">Approved Meta Template Name *</Label>
-              <Input value={templateName} onChange={(e) => setTemplateName(e.target.value)} className="mt-1 h-9 rounded-xl text-xs font-mono" />
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-semibold">Approved Meta Template *</Label>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={syncingTemplates}
+                    onClick={() => void loadTemplates(true)}
+                    className="h-6 px-2 text-[10px] rounded-lg gap-1"
+                  >
+                    <RefreshCw className={`size-2.5 ${syncingTemplates ? 'animate-spin' : ''}`} />
+                    Sync Meta
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setCreateOpen(false);
+                      setActiveTab('templates');
+                    }}
+                    className="h-6 px-2 text-[10px] rounded-lg gap-1 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                  >
+                    <Plus className="size-2.5" />
+                    New Template
+                  </Button>
+                </div>
+              </div>
+
+              {approvedTemplates.length > 0 ? (
+                <div className="space-y-1.5">
+                  <Select
+                    value={templateName}
+                    onValueChange={(val) => {
+                      setTemplateName(val);
+                      const chosen = approvedTemplates.find((t) => t.name === val);
+                      if (chosen?.language) setTemplateLanguage(chosen.language);
+                    }}
+                  >
+                    <SelectTrigger className="h-9 rounded-xl text-xs font-mono">
+                      <SelectValue placeholder="Choose an approved Meta template" />
+                    </SelectTrigger>
+                    <SelectContent className="text-xs">
+                      {approvedTemplates.map((tpl) => (
+                        <SelectItem key={tpl.id} value={tpl.name} className="font-mono text-xs">
+                          {tpl.name} ({tpl.language || 'en_US'})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {(() => {
+                    const chosen = approvedTemplates.find((t) => t.name === templateName);
+                    if (!chosen?.content) return null;
+                    return (
+                      <p className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-2 text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
+                        {chosen.content}
+                      </p>
+                    );
+                  })()}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2.5 text-[11px] text-amber-900 space-y-2">
+                  <p>
+                    An approved Meta WhatsApp template is strictly required before launching an API broadcast.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setCreateOpen(false);
+                      setActiveTab('templates');
+                    }}
+                    className="h-7 px-3 text-[11px] font-semibold rounded-lg bg-[#009F50] hover:bg-[#008A45] text-white"
+                  >
+                    Create &amp; Submit Template in Templates Tab
+                  </Button>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -532,7 +661,12 @@ export function BgosWhatsappCampaignsWorkstation() {
 
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setCreateOpen(false)} className="rounded-xl text-xs">Cancel</Button>
-            <Button size="sm" onClick={() => void handleLaunchCampaign()} disabled={submitting} className="rounded-xl text-xs gap-1.5">
+            <Button
+              size="sm"
+              onClick={() => void handleLaunchCampaign()}
+              disabled={submitting || !hasApprovedSelection}
+              className="rounded-xl text-xs gap-1.5"
+            >
               {submitting ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}
               Launch Campaign
             </Button>

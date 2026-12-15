@@ -110,11 +110,50 @@ interface AudiencePreviewResponse {
   groups?: CustomerGroupItem[];
   whatsappConnected: boolean;
   whatsappReason?: string | null;
-  approvedTemplates: Array<{ id: string; name: string; bodyText?: string | null }>;
+  approvedTemplates: Array<{
+    id: string;
+    name: string;
+    bodyText?: string | null;
+    language?: string;
+    templateType?: string;
+    status?: string;
+  }>;
+  pendingTemplates?: Array<{
+    id: string;
+    name: string;
+    bodyText?: string | null;
+    language?: string;
+    status?: string;
+  }>;
+  templateSyncNotice?: string | null;
   recipients: AudienceRecipient[];
   sentCampaigns?: SentCampaignSummary[];
   sentMessages?: SentMessageLogItem[];
 }
+
+const TEMPLATE_STARTER_PRESETS = [
+  {
+    key: 'promo_offer',
+    label: 'Promo Offer',
+    name: 'promo_special_offer',
+    category: 'MARKETING' as const,
+    body: 'Hi {{1}}, {{2}} has a special update for you: {{3}}. Reply anytime to book or ask questions!',
+  },
+  {
+    key: 'comeback',
+    label: 'Comeback',
+    name: 'customer_comeback_offer',
+    category: 'MARKETING' as const,
+    body: 'Hi {{1}}, we noticed it has been a while since your last visit with {{2}}. {{3}} Reply YES to book your priority slot.',
+  },
+  {
+    key: 'service_update',
+    label: 'Service Update',
+    name: 'service_booking_update',
+    category: 'UTILITY' as const,
+    body: 'Hello {{1}}, this is an update from {{2}}: {{3}}. Please reply here if you need any assistance.',
+  },
+] as const;
 
 function formatRelativeSentTime(iso?: string | null): string {
   if (!iso) return '';
@@ -206,25 +245,108 @@ function WhatsAppCampaignsScreen() {
   const [loadingAudience, setLoadingAudience] = useState(false);
   const [audienceData, setAudienceData] = useState<AudiencePreviewResponse | null>(null);
   const [selectedTemplateName, setSelectedTemplateName] = useState<string>('');
+  const [syncingTemplates, setSyncingTemplates] = useState(false);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [customTplName, setCustomTplName] = useState('');
+  const [customTplCategory, setCustomTplCategory] = useState<'MARKETING' | 'UTILITY'>('MARKETING');
+  const [customTplLanguage, setCustomTplLanguage] = useState<'en_US' | 'hi'>('en_US');
+  const [customTplBody, setCustomTplBody] = useState('');
+  const [submittingTemplate, setSubmittingTemplate] = useState(false);
   const [preparedRecipients, setPreparedRecipients] = useState<AudienceRecipient[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  const loadAudience = useCallback(async (seg: string) => {
-    setLoadingAudience(true);
+  const loadAudience = useCallback(async (seg: string, syncTemplates = false) => {
+    if (syncTemplates) setSyncingTemplates(true);
+    else setLoadingAudience(true);
     try {
+      const syncParam = syncTemplates ? '&syncTemplates=1' : '';
       const res = await apiRequest<AudiencePreviewResponse>(
-        `/api/marketing/occasions/send?audience=${encodeURIComponent(seg)}`,
+        `/api/marketing/occasions/send?audience=${encodeURIComponent(seg)}${syncParam}`,
       );
       setAudienceData(res);
-      if (res.approvedTemplates?.length && !selectedTemplateName) {
-        setSelectedTemplateName(res.approvedTemplates[0].name);
+      setSelectedTemplateName((prev) => {
+        if (prev && res.approvedTemplates?.some((t) => t.name === prev)) return prev;
+        return res.approvedTemplates?.[0]?.name || '';
+      });
+      if (syncTemplates && res.templateSyncNotice) {
+        Alert.alert('Meta Sync Notice', res.templateSyncNotice);
       }
     } catch (e) {
       setError((e as Error).message || 'Could not load audience groups');
     } finally {
       setLoadingAudience(false);
+      setSyncingTemplates(false);
     }
-  }, [selectedTemplateName]);
+  }, []);
+
+  const openCreateTemplateModal = () => {
+    const cleanTitle = (campaignTitle || 'promo_special_offer')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    const composed = whatsappMessage.trim().replace(/\{FirstName\}/gi, '{{1}}');
+    const suggestedBody = composed
+      ? /^\{\{\d+\}\}/.test(composed)
+        ? `Hi ${composed}`
+        : composed.includes('{{1}}')
+          ? composed
+          : `Hi {{1}}, ${composed}`
+      : TEMPLATE_STARTER_PRESETS[0].body;
+    setCustomTplName(cleanTitle || TEMPLATE_STARTER_PRESETS[0].name);
+    setCustomTplCategory('MARKETING');
+    setCustomTplLanguage('en_US');
+    setCustomTplBody(suggestedBody);
+    setTemplateModalOpen(true);
+  };
+
+  const handleSubmitCustomTemplate = async () => {
+    const cleanName = customTplName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    const cleanBody = customTplBody.trim();
+    if (!cleanName || !cleanBody) {
+      Alert.alert('Template Details Required', 'Enter both a template name and message body before submitting to Meta.');
+      return;
+    }
+    setSubmittingTemplate(true);
+    try {
+      const res = await apiRequest<{
+        success?: boolean;
+        status?: string;
+        message?: string;
+        template?: { name: string };
+      }>('/api/whatsapp/templates', {
+        method: 'POST',
+        body: {
+          action: 'create',
+          name: cleanName,
+          metaCategory: customTplCategory,
+          language: customTplLanguage,
+          bodyText: cleanBody,
+          submitToMeta: true,
+        },
+      });
+      setTemplateModalOpen(false);
+      await loadAudience(audience, true);
+      if (String(res?.status || '').toUpperCase() === 'APPROVED') {
+        setSelectedTemplateName(res?.template?.name || cleanName);
+      }
+      Alert.alert(
+        String(res?.status || '').toUpperCase() === 'APPROVED'
+          ? 'Template Approved'
+          : 'Submitted to Meta',
+        res?.message ||
+          'Template submitted to Meta for approval (usually 1–15 minutes). Tap "Sync Meta" to refresh its status.',
+      );
+    } catch (e: any) {
+      Alert.alert('Meta Submission Failed', e?.message || 'Could not submit template to Meta.');
+    } finally {
+      setSubmittingTemplate(false);
+    }
+  };
 
   const handleCreateGroup = async () => {
     const trimmed = newGroupName.trim();
@@ -473,16 +595,21 @@ function WhatsAppCampaignsScreen() {
       Alert.alert('Message required', 'Enter a WhatsApp message before sending.');
       return;
     }
-    if (mode === 'whatsapp_api' && !selectedTemplateName) {
-      Alert.alert(
-        'No Approved Template Selected',
-        'Meta blocks freeform WhatsApp broadcasts to contacts who have not messaged you within 24 hours. Choose an approved WhatsApp Template or send freeform anyway?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Send Anyway', onPress: () => void executeDispatch(mode) },
-        ],
+    if (mode === 'whatsapp_api') {
+      const approvedMatch = audienceData?.approvedTemplates?.find(
+        (t) => t.name === selectedTemplateName,
       );
-      return;
+      if (!selectedTemplateName || !approvedMatch) {
+        Alert.alert(
+          'Approved Meta Template Required',
+          'Meta strictly blocks WhatsApp Cloud API broadcasts without an approved template. Select or create & submit a Meta template above, or use "Prepare 1-Tap Queue" below to send right away from your WhatsApp app.',
+          [
+            { text: 'OK', style: 'cancel' },
+            { text: 'Create Template', onPress: openCreateTemplateModal },
+          ],
+        );
+        return;
+      }
     }
     await executeDispatch(mode);
   }
@@ -1236,39 +1363,173 @@ function WhatsAppCampaignsScreen() {
 
               {audienceData?.whatsappConnected ? (
                 <View style={{ gap: 10 }}>
-                  {audienceData.approvedTemplates?.length ? (
-                    <View style={{ gap: 6 }}>
-                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
-                        Approved Meta Template (for cold 24h+ outreach)
+                  <View
+                    style={{
+                      backgroundColor: '#F8FAFC',
+                      borderRadius: 12,
+                      padding: 12,
+                      borderWidth: 1,
+                      borderColor: '#E2E8F0',
+                      gap: 10,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A', flex: 1 }}>
+                        Meta Broadcast Template
                       </Text>
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                        {audienceData.approvedTemplates.map((tpl) => {
-                          const sel = selectedTemplateName === tpl.name;
-                          return (
-                            <Pressable
-                              key={tpl.id}
-                              onPress={() => setSelectedTemplateName(sel ? '' : tpl.name)}
-                              style={{
-                                paddingHorizontal: 11,
-                                paddingVertical: 6,
-                                borderRadius: 999,
-                                borderWidth: 1,
-                                borderColor: sel ? '#009F50' : '#E2E8F0',
-                                backgroundColor: sel ? '#ECFDF5' : '#FFFFFF',
-                              }}
-                            >
-                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: sel ? '#009F50' : '#475569' }}>
-                                {tpl.name}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </ScrollView>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Pressable
+                          disabled={syncingTemplates}
+                          onPress={() => void loadAudience(audience, true)}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            paddingHorizontal: 9,
+                            paddingVertical: 5,
+                            borderRadius: 999,
+                            borderWidth: 1,
+                            borderColor: '#E2E8F0',
+                            backgroundColor: '#FFFFFF',
+                            opacity: syncingTemplates ? 0.6 : 1,
+                          }}
+                        >
+                          {syncingTemplates ? (
+                            <ActivityIndicator size="small" color="#475569" />
+                          ) : (
+                            <MaterialIcons name="sync" size={13} color="#475569" />
+                          )}
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>
+                            Sync Meta
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={openCreateTemplateModal}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 3,
+                            paddingHorizontal: 9,
+                            paddingVertical: 5,
+                            borderRadius: 999,
+                            borderWidth: 1,
+                            borderColor: '#009F50',
+                            backgroundColor: '#ECFDF5',
+                          }}
+                        >
+                          <MaterialIcons name="add" size={13} color="#009F50" />
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50' }}>
+                            New Template
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
-                  ) : null}
+
+                    {audienceData.approvedTemplates?.length ? (
+                      <View style={{ gap: 8 }}>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                          {audienceData.approvedTemplates.map((tpl) => {
+                            const sel = selectedTemplateName === tpl.name;
+                            return (
+                              <Pressable
+                                key={tpl.id}
+                                onPress={() => setSelectedTemplateName(sel ? '' : tpl.name)}
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  paddingHorizontal: 11,
+                                  paddingVertical: 6,
+                                  borderRadius: 999,
+                                  borderWidth: 1,
+                                  borderColor: sel ? '#009F50' : '#E2E8F0',
+                                  backgroundColor: sel ? '#ECFDF5' : '#FFFFFF',
+                                }}
+                              >
+                                {sel ? <MaterialIcons name="check-circle" size={13} color="#009F50" /> : null}
+                                <Text style={{ fontSize: 11.5, fontWeight: '700', color: sel ? '#009F50' : '#475569' }}>
+                                  {tpl.name}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </ScrollView>
+                        {(() => {
+                          const activeTpl = audienceData.approvedTemplates.find((t) => t.name === selectedTemplateName);
+                          if (!activeTpl) return null;
+                          return (
+                            <View style={{ backgroundColor: '#FFFFFF', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#E2E8F0', gap: 3 }}>
+                              <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#009F50' }}>
+                                Approved · {activeTpl.language || 'en_US'}
+                              </Text>
+                              <Text numberOfLines={3} style={{ fontSize: 11.5, color: '#475569', lineHeight: 16 }}>
+                                {activeTpl.bodyText?.trim() || 'Ready to send via WhatsApp Cloud API.'}
+                              </Text>
+                            </View>
+                          );
+                        })()}
+                      </View>
+                    ) : (
+                      <View style={{ backgroundColor: '#FFFBEB', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#FDE68A', gap: 6 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#92400E' }}>
+                          No Approved Meta Template Yet
+                        </Text>
+                        <Text style={{ fontSize: 11.5, color: '#78350F', lineHeight: 16 }}>
+                          Meta requires an approved template to message contacts who haven&apos;t replied within 24h. Create &amp; submit your promo template (usually approved in 1–15 min), or use 1-Tap Queue below right now.
+                        </Text>
+                        <Pressable
+                          onPress={openCreateTemplateModal}
+                          style={{
+                            alignSelf: 'flex-start',
+                            paddingHorizontal: 12,
+                            paddingVertical: 7,
+                            borderRadius: 8,
+                            backgroundColor: '#009F50',
+                            marginTop: 2,
+                          }}
+                        >
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#FFFFFF' }}>
+                            + Create &amp; Submit Template to Meta
+                          </Text>
+                        </Pressable>
+                      </View>
+                    )}
+
+                    {audienceData.pendingTemplates?.length ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>
+                          Pending Meta review:
+                        </Text>
+                        {audienceData.pendingTemplates.slice(0, 4).map((pt) => (
+                          <View
+                            key={pt.id}
+                            style={{
+                              paddingHorizontal: 8,
+                              paddingVertical: 3,
+                              borderRadius: 999,
+                              backgroundColor: '#FEF3C7',
+                              borderWidth: 1,
+                              borderColor: '#FDE68A',
+                            }}
+                          >
+                            <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#92400E' }}>
+                              {pt.name}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+
                   <Action
-                    label={sending ? 'Sending Broadcast…' : `Send via WhatsApp API (${targetableCount})`}
-                    disabled={sending}
+                    label={
+                      sending
+                        ? 'Sending Broadcast…'
+                        : !selectedTemplateName
+                          ? 'Select Approved Template to Send via API'
+                          : `Send via WhatsApp API (${targetableCount})`
+                    }
+                    disabled={sending || !selectedTemplateName}
                     onPress={() => void handleDispatch('whatsapp_api')}
                   />
                 </View>
@@ -1884,6 +2145,215 @@ function WhatsAppCampaignsScreen() {
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
                   <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>Create Group</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Create & Submit Custom Meta Template Modal */}
+      <Modal
+        visible={templateModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTemplateModalOpen(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.4)', justifyContent: 'center', padding: 16 }}>
+          <View style={{ backgroundColor: '#FFFFFF', borderRadius: 18, padding: 18, gap: 12, maxHeight: '88%', maxWidth: 460, width: '100%', alignSelf: 'center' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A' }}>
+                  Create WhatsApp Template
+                </Text>
+                <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }}>
+                  Submit directly to Meta for automated review (usually 1–15 min).
+                </Text>
+              </View>
+              <Pressable onPress={() => setTemplateModalOpen(false)} hitSlop={8}>
+                <MaterialIcons name="close" size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+              <View style={{ gap: 6 }}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Quick Starter Presets</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {TEMPLATE_STARTER_PRESETS.map((preset) => (
+                    <Pressable
+                      key={preset.key}
+                      onPress={() => {
+                        setCustomTplName(preset.name);
+                        setCustomTplCategory(preset.category);
+                        setCustomTplBody(preset.body);
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                        backgroundColor: '#F8FAFC',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>{preset.label}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+
+              <View style={{ gap: 5 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Template Name</Text>
+                <TextInput
+                  value={customTplName}
+                  onChangeText={setCustomTplName}
+                  autoCapitalize="none"
+                  placeholder="e.g. diwali_offer_2026"
+                  placeholderTextColor="#94A3B8"
+                  style={{
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    fontSize: 12.5,
+                    color: '#0F172A',
+                    backgroundColor: '#F8FAFC',
+                  }}
+                />
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1, gap: 5 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Category</Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {(['MARKETING', 'UTILITY'] as const).map((cat) => {
+                      const active = customTplCategory === cat;
+                      return (
+                        <Pressable
+                          key={cat}
+                          onPress={() => setCustomTplCategory(cat)}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 7,
+                            borderRadius: 9,
+                            alignItems: 'center',
+                            borderWidth: 1,
+                            borderColor: active ? '#009F50' : '#E2E8F0',
+                            backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#009F50' : '#475569' }}>
+                            {cat === 'MARKETING' ? 'Marketing' : 'Utility'}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={{ flex: 1, gap: 5 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Language</Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {[
+                      { code: 'en_US' as const, label: 'English' },
+                      { code: 'hi' as const, label: 'Hindi' },
+                    ].map((lang) => {
+                      const active = customTplLanguage === lang.code;
+                      return (
+                        <Pressable
+                          key={lang.code}
+                          onPress={() => setCustomTplLanguage(lang.code)}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 7,
+                            borderRadius: 9,
+                            alignItems: 'center',
+                            borderWidth: 1,
+                            borderColor: active ? '#009F50' : '#E2E8F0',
+                            backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#009F50' : '#475569' }}>
+                            {lang.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              </View>
+
+              <View style={{ gap: 5 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Message Body</Text>
+                  <Text style={{ fontSize: 10.5, color: '#64748B' }}>{'{{1}} Name · {{2}} Business'}</Text>
+                </View>
+                <TextInput
+                  multiline
+                  numberOfLines={4}
+                  value={customTplBody}
+                  onChangeText={setCustomTplBody}
+                  placeholder="Hi {{1}}, {{2}} has a special offer for you: {{3}}."
+                  placeholderTextColor="#94A3B8"
+                  style={{
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    minHeight: 92,
+                    textAlignVertical: 'top',
+                    fontSize: 12.5,
+                    color: '#0F172A',
+                    backgroundColor: '#F8FAFC',
+                  }}
+                />
+              </View>
+
+              {customTplBody.trim() ? (
+                <View style={{ backgroundColor: '#ECFDF5', borderRadius: 12, padding: 10, borderWidth: 1, borderColor: '#BBF7D0', gap: 4 }}>
+                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#065F46' }}>WhatsApp Preview</Text>
+                  <Text style={{ fontSize: 12, color: '#0F172A', lineHeight: 17 }}>
+                    {customTplBody
+                      .replace(/\{\{1\}\}/g, 'Priya')
+                      .replace(/\{\{2\}\}/g, workspaceRes.data?.bookingPageConfig?.businessName || 'Our Business')
+                      .replace(/\{\{3\}\}/g, 'Weekend priority offer is live now')}
+                  </Text>
+                </View>
+              ) : null}
+            </ScrollView>
+
+            <View style={{ flexDirection: 'row', gap: 10, paddingTop: 4 }}>
+              <Pressable
+                onPress={() => setTemplateModalOpen(false)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 11,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: '#E2E8F0',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#64748B' }}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={submittingTemplate}
+                onPress={() => void handleSubmitCustomTemplate()}
+                style={{
+                  flex: 2,
+                  paddingVertical: 11,
+                  borderRadius: 10,
+                  backgroundColor: '#009F50',
+                  alignItems: 'center',
+                  opacity: submittingTemplate ? 0.6 : 1,
+                }}
+              >
+                {submittingTemplate ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>Submit to Meta</Text>
                 )}
               </Pressable>
             </View>

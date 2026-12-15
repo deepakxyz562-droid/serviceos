@@ -9,6 +9,11 @@ import {
   stripVariablesFromMetaFooter,
   serializeTemplateTagsWithExtras,
 } from '@/lib/bgos-meta-templates';
+import {
+  mapToMetaCategory,
+  mapMetaStatusToLocal,
+  syncTenantMetaTemplates,
+} from '@/lib/whatsapp/template-sync';
 
 const WHATSAPP_API_BASE = 'https://graph.facebook.com/v25.0';
 
@@ -512,95 +517,18 @@ export async function POST(request: NextRequest) {
 
     // ─── SYNC status from Meta for all templates ──────────────────
     if (action === 'sync_status') {
-      const waConfig = await resolveWhatsAppConfig(tenantId);
-
-      if (!waConfig.accessToken || !waConfig.phoneNumberId) {
-        return NextResponse.json({ error: 'No active WhatsApp provider.' }, { status: 400 });
-      }
-
-      const accessToken = waConfig.accessToken;
-      const wabaId = waConfig.wabaId || '';
-
-      if (!wabaId) {
-        return NextResponse.json({ error: 'Provider missing business account ID.' }, { status: 400 });
-      }
-
-      try {
-        const response = await fetch(
-          `${WHATSAPP_API_BASE}/${wabaId}/message_templates?limit=100`,
-          {
-            headers: { Authorization: `Bearer ${accessToken}` },
-          }
+      const syncResult = await syncTenantMetaTemplates(tenantId);
+      if (!syncResult.ok) {
+        return NextResponse.json(
+          { error: syncResult.error || 'Failed to sync from Meta API' },
+          { status: syncResult.error?.includes('connected') ? 400 : 500 },
         );
-
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          return NextResponse.json({ error: 'Failed to fetch from Meta', details: errData }, { status: 500 });
-        }
-
-        const data = await response.json() as { data: Array<{ id: string; name: string; status: string; category: string; language: string }> };
-        let synced = 0;
-        let created = 0;
-
-        for (const metaTmpl of (data.data || [])) {
-          // First try matching by externalId
-          let local = await db.campaignTemplate.findFirst({
-            where: { externalId: metaTmpl.id, tenantId },
-          });
-
-          // If no match by externalId, try matching by name
-          if (!local) {
-            local = await db.campaignTemplate.findFirst({
-              where: { name: metaTmpl.name, tenantId },
-            });
-          }
-
-          if (local) {
-            // Update existing record with Meta status and externalId
-            await db.campaignTemplate.update({
-              where: { id: local.id },
-              data: {
-                externalId: metaTmpl.id,
-                status: mapMetaStatusToLocal(metaTmpl.status),
-                isApproved: metaTmpl.status === 'APPROVED',
-              },
-            });
-            synced++;
-          } else {
-            // No local match — create a new CampaignTemplate record for this Meta template
-            // Determine a reasonable category from Meta's category
-            const localCategory = mapMetaCategoryToLocal(metaTmpl.category);
-            const metaCategoryLower = metaTmpl.category?.toLowerCase() || 'utility';
-
-            try {
-              await db.campaignTemplate.create({
-                data: {
-                  name: metaTmpl.name,
-                  description: `Template synced from Meta (${metaTmpl.status})`,
-                  category: localCategory,
-                  content: '', // Body text not available from list endpoint
-                  variablesJson: '[]',
-                  isApproved: metaTmpl.status === 'APPROVED',
-                  tenantId,
-                  workspaceId: null,
-                  language: metaTmpl.language || 'en',
-                  templateType: 'text',
-                  externalId: metaTmpl.id,
-                  status: mapMetaStatusToLocal(metaTmpl.status),
-                  tagsJson: JSON.stringify([metaCategoryLower, localCategory]),
-                },
-              });
-              created++;
-            } catch (createErr) {
-              console.error('[WhatsApp Templates] Failed to create record for Meta template:', metaTmpl.name, createErr);
-            }
-          }
-        }
-
-        return NextResponse.json({ synced, created, total: (data.data || []).length });
-      } catch {
-        return NextResponse.json({ error: 'Failed to sync from Meta API' }, { status: 500 });
       }
+      return NextResponse.json({
+        synced: syncResult.synced,
+        created: syncResult.created,
+        total: syncResult.total,
+      });
     }
 
     return NextResponse.json({ error: 'Invalid action. Use: create, import, submit, submit_all, sync_status' }, { status: 400 });
@@ -608,45 +536,4 @@ export async function POST(request: NextRequest) {
     console.error('[WhatsApp Templates] Error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
-}
-
-// ─── Helpers ──────────────────────────────────────────────────────
-
-function mapToMetaCategory(localCategory: string, tagsJson: string): string {
-  // Check tagsJson for meta category hint
-  try {
-    const tags = JSON.parse(tagsJson) as string[];
-    if (tags.includes('authentication')) return 'AUTHENTICATION';
-    if (tags.includes('marketing')) return 'MARKETING';
-    if (tags.includes('utility')) return 'UTILITY';
-  } catch { /* empty */ }
-
-  // Map from business category
-  const marketingCategories = ['promotions', 'leads', 'referrals', 'reviews'];
-  const authCategories = ['auth'];
-
-  if (marketingCategories.includes(localCategory)) return 'MARKETING';
-  if (authCategories.includes(localCategory)) return 'AUTHENTICATION';
-  return 'UTILITY'; // Default to UTILITY (highest approval rate)
-}
-
-function mapMetaCategoryToLocal(metaCategory: string): string {
-  const lower = metaCategory?.toLowerCase() || '';
-  if (lower === 'authentication') return 'auth';
-  if (lower === 'marketing') return 'promotions';
-  return 'general';
-}
-
-function mapMetaStatusToLocal(metaStatus: string): string {
-  const map: Record<string, string> = {
-    PENDING: 'pending',
-    APPROVED: 'approved',
-    REJECTED: 'rejected',
-    PENDING_DELETION: 'disabled',
-    DELETED: 'disabled',
-    DISABLED: 'disabled',
-    IN_APPEAL: 'pending',
-    PAUSED: 'paused',
-  };
-  return map[metaStatus] || 'pending';
 }

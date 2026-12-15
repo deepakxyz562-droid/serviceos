@@ -285,6 +285,8 @@ describe('BGOS WhatsApp AI, Lead Welcome & Brochure Campaign Flows', () => {
       bodyText: 'Hi {{1}}! Special festive package from {{2}}.',
       content: 'Hi {{1}}! Special festive package from {{2}}.',
       language: 'en_US',
+      status: 'approved',
+      isApproved: true,
     });
     mockDb.conversation.findFirst.mockResolvedValue({
       id: 'conv_db_9',

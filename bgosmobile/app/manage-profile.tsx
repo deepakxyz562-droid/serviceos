@@ -1403,16 +1403,16 @@ export default function ManageGoogleProfileScreen() {
                 />
               </View>
 
-              {/* Social Profiles, Products & Ordering Links Shortcut */}
+              {/* Social Profiles & Product Links Shortcut */}
               <Pressable
                 onPress={() => router.push('/products-management?tab=social')}
                 style={[styles.rowItem, { borderBottomWidth: 0 }]}
               >
                 <MaterialIcons name="share" size={20} color="#2563EB" style={styles.rowIcon} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.rowLabel}>Social profiles, Products &amp; Ordering links</Text>
+                  <Text style={styles.rowLabel}>Social profiles &amp; Product links</Text>
                   <Text style={{ fontSize: 12, color: '#64748B' }}>
-                    Instagram, Facebook, Pickup/Delivery &amp; Google Place Action URLs
+                    Instagram, Facebook, Product &amp; Google Place links
                   </Text>
                 </View>
                 <MaterialIcons name="chevron-right" size={20} color="#64748B" />
