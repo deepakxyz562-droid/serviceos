@@ -1311,3 +1311,62 @@ export function buildAgentPersonaDirective(agent?: Partial<FormAgentData> | null
 
   return parts.join('\n\n');
 }
+
+export interface AgentFormFieldDraft {
+  id: string;
+  label: string;
+  type: 'short_answer' | 'long_answer' | 'email' | 'phone' | 'dropdown' | 'checkbox' | 'numerical';
+  required?: boolean;
+  placeholder?: string;
+  options?: string[];
+}
+
+export const AGENT_FORM_PRESETS: Array<{
+  id: string;
+  name: string;
+  description: string;
+  type: string;
+  prompt: string;
+  fields: AgentFormFieldDraft[];
+}> = [
+  {
+    id: 'lead_intake',
+    name: 'Lead Capture Form',
+    description: 'Collect visitor name, phone, email, and service needed',
+    type: 'lead_capture',
+    prompt: 'Lead intake form with Full Name, Phone Number, Email, Service Needed, and Notes',
+    fields: [
+      { id: 'f_name', label: 'Full Name', type: 'short_answer', required: true, placeholder: 'Your name' },
+      { id: 'f_phone', label: 'Phone / WhatsApp Number', type: 'phone', required: true, placeholder: '+91 / +1' },
+      { id: 'f_email', label: 'Email Address', type: 'email', required: false, placeholder: 'you@example.com' },
+      { id: 'f_service', label: 'Service Needed', type: 'short_answer', required: true, placeholder: 'How can we help?' },
+      { id: 'f_notes', label: 'Additional Details', type: 'long_answer', required: false, placeholder: 'Share details or preferred time' },
+    ],
+  },
+  {
+    id: 'quote_request',
+    name: 'Free Quote Request',
+    description: 'Capture project scope, location, timeline, and contact info',
+    type: 'quote',
+    prompt: 'Free quote request with Name, Phone, Service Address, Project Description, and Urgency',
+    fields: [
+      { id: 'f_name', label: 'Full Name', type: 'short_answer', required: true },
+      { id: 'f_phone', label: 'Phone Number', type: 'phone', required: true },
+      { id: 'f_address', label: 'City / Address', type: 'short_answer', required: false },
+      { id: 'f_scope', label: 'What do you need quoted?', type: 'long_answer', required: true },
+    ],
+  },
+  {
+    id: 'appointment_booking',
+    name: 'Consultation Booking Form',
+    description: 'Schedule customer appointments and intake questions',
+    type: 'booking',
+    prompt: 'Consultation booking form with Name, Phone, Preferred Date & Time, and Service',
+    fields: [
+      { id: 'f_name', label: 'Full Name', type: 'short_answer', required: true },
+      { id: 'f_phone', label: 'Phone / WhatsApp', type: 'phone', required: true },
+      { id: 'f_when', label: 'Preferred Date & Time', type: 'short_answer', required: true, placeholder: 'e.g. Tomorrow 3 PM' },
+      { id: 'f_notes', label: 'Visit Notes', type: 'long_answer', required: false },
+    ],
+  },
+];

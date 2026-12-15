@@ -2,12 +2,14 @@
 
 import React, { useState, useRef } from 'react';
 import {
-  FormAgentData,
-  QuickActionButton,
-  ConnectedFormRef,
+  AGENT_FORM_PRESETS,
+  AgentAvatarItem,
   AgentChannelType,
   AVATAR_CATALOG,
-  AgentAvatarItem,
+  ConnectedFormRef,
+  FormAgentData,
+  QuickActionButton,
+  type AgentFormFieldDraft,
 } from '@/features/forms/types/agent-types';
 import {
   Sparkles,
@@ -157,6 +159,85 @@ export function AgentBuildTab({
   const [isGeneratingAiAvatar, setIsGeneratingAiAvatar] = useState<boolean>(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState<boolean>(false);
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Create Form inline state (shared /api/forms + /api/ai/form-generator)
+  const [createFormOpen, setCreateFormOpen] = useState(false);
+  const [newFormName, setNewFormName] = useState<string>(AGENT_FORM_PRESETS[0].name);
+  const [newFormDesc, setNewFormDesc] = useState<string>(AGENT_FORM_PRESETS[0].description);
+  const [newFormType, setNewFormType] = useState<string>(AGENT_FORM_PRESETS[0].type);
+  const [newFormPrompt, setNewFormPrompt] = useState('');
+  const [newFormFields, setNewFormFields] = useState<AgentFormFieldDraft[]>(AGENT_FORM_PRESETS[0].fields);
+  const [creatingForm, setCreatingForm] = useState(false);
+  const [generatingFormFields, setGeneratingFormFields] = useState(false);
+
+  const handleGenerateWebFormFields = async () => {
+    if (!newFormPrompt.trim() || generatingFormFields) return;
+    setGeneratingFormFields(true);
+    try {
+      const res = await fetch('/api/ai/form-generator', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: newFormPrompt.trim(), formType: newFormType }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not generate fields');
+      const mapped = (data.fields || []).map((f: any, idx: number) => ({
+        id: String(f.id || `f_ai_${idx}`),
+        label: String(f.label || `Field ${idx + 1}`),
+        type: (f.type || 'short_answer') as AgentFormFieldDraft['type'],
+        required: Boolean(f.required),
+        placeholder: typeof f.placeholder === 'string' ? f.placeholder : undefined,
+      }));
+      if (mapped.length > 0) {
+        setNewFormFields(mapped);
+        if (!newFormName.trim()) setNewFormName(newFormPrompt.trim().slice(0, 48));
+        toast.success(`Generated ${mapped.length} form fields`);
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to generate form fields');
+    } finally {
+      setGeneratingFormFields(false);
+    }
+  };
+
+  const handleCreateAndAttachForm = async (override?: typeof AGENT_FORM_PRESETS[number]) => {
+    const formName = (override?.name || newFormName).trim();
+    const formDesc = (override?.description || newFormDesc).trim();
+    const formType = override?.type || newFormType || 'lead_capture';
+    const fields = override?.fields || newFormFields;
+    if (!formName || creatingForm) return;
+    setCreatingForm(true);
+    try {
+      const res = await fetch('/api/forms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formName,
+          description: formDesc || 'AI Chatbot Intake Form',
+          type: formType,
+          fieldsJson: JSON.stringify(fields),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.form?.id) throw new Error(data.error || 'Failed to create form');
+      const created: ConnectedFormRef = {
+        id: data.form.id,
+        name: data.form.name,
+        description: data.form.description,
+      };
+      onChange({
+        ...agent,
+        connectedForms: [...(agent.connectedForms || []), created],
+      });
+      setCreateFormOpen(false);
+      setNewFormPrompt('');
+      toast.success(`Created & connected "${created.name}"!`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not create form');
+    } finally {
+      setCreatingForm(false);
+    }
+  };
 
   // Phone channel state
   const [phoneCountry, setPhoneCountry] = useState<string>(agent.channels?.phone?.country || 'US');
@@ -1481,9 +1562,81 @@ export function AgentBuildTab({
                   ) : (agent.connectedForms || []).length === 0 ? (
                     <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-dashed border-slate-200 dark:border-slate-700 text-center space-y-1.5">
                       <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">No forms connected yet</p>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Connect an existing form or attach a 1-click starter form below.</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400">Create a new form or connect an existing form below.</p>
                     </div>
                   ) : null}
+
+                  {/* + Add New Form (Real DB Form via POST /api/forms) */}
+                  <div className="pt-1 space-y-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setCreateFormOpen((prev) => !prev)}
+                      className="w-full h-8 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-xl gap-1.5"
+                    >
+                      <Plus className="size-3.5" />
+                      {createFormOpen ? 'Close New Form Builder' : '+ Add New Form'}
+                    </Button>
+
+                    {createFormOpen && (
+                      <div className="p-3 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/20 space-y-2.5">
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-bold text-slate-700 dark:text-slate-300 block">
+                            Form Name
+                          </label>
+                          <Input
+                            value={newFormName}
+                            onChange={(e) => setNewFormName(e.target.value)}
+                            placeholder="e.g. Free Quote Request"
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-bold text-slate-700 dark:text-slate-300 block">
+                            Or Generate Fields with AI (Optional)
+                          </label>
+                          <div className="flex gap-1.5">
+                            <Input
+                              value={newFormPrompt}
+                              onChange={(e) => setNewFormPrompt(e.target.value)}
+                              placeholder="Ask name, phone, service & preferred time"
+                              className="h-8 text-xs"
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={!newFormPrompt.trim() || generatingFormFields}
+                              onClick={() => void handleGenerateWebFormFields()}
+                              className="h-8 text-[11px] shrink-0"
+                            >
+                              <Sparkles className="size-3 mr-1" />
+                              {generatingFormFields ? 'Generating…' : 'AI Fill'}
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {newFormFields.map((f) => (
+                            <span
+                              key={f.id}
+                              className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-medium"
+                            >
+                              {f.label}{f.required ? ' *' : ''}
+                            </span>
+                          ))}
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={creatingForm || !newFormName.trim()}
+                          onClick={() => void handleCreateAndAttachForm()}
+                          className="w-full h-8 text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white rounded-lg"
+                        >
+                          {creatingForm ? 'Creating…' : 'Create & Connect Form'}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
 
                   {/* Connect Available Forms from Account */}
                   {availableForms.filter((af) => !(agent.connectedForms || []).some((cf) => cf.id === af.id)).length > 0 && (
@@ -1517,26 +1670,22 @@ export function AgentBuildTab({
                   <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
                     <label className="text-[10px] font-bold text-slate-700 dark:text-slate-300 block">✨ 1-Click Starter AI Forms:</label>
                     <div className="grid grid-cols-1 gap-1.5">
-                      {[
-                        { id: `form_booking_${agent.id || 'default'}`, name: `${agent.name} - Consultation Booking Form`, description: 'Collect respondent contact details & appointment timeslot' },
-                        { id: `form_intake_${agent.id || 'default'}`, name: `${agent.name} - Service Intake Form`, description: 'Capture customer requirements, timeline, and budget' },
-                      ].filter((sf) => !(agent.connectedForms || []).some((cf) => cf.id === sf.id)).map((sf) => (
+                      {AGENT_FORM_PRESETS.filter(
+                        (sf) => !(agent.connectedForms || []).some((cf) => cf.name === sf.name),
+                      ).map((sf) => (
                         <button
                           key={sf.id}
                           type="button"
-                          onClick={() => {
-                            const updated = [...(agent.connectedForms || []), sf];
-                            onChange({ ...agent, connectedForms: updated });
-                            toast.success(`Attached "${sf.name}" to AI Agent!`);
-                          }}
+                          disabled={creatingForm}
+                          onClick={() => void handleCreateAndAttachForm(sf)}
                           className="w-full flex items-center justify-between p-2.5 rounded-xl bg-blue-50/80 hover:bg-blue-100/80 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-700/50 text-left text-xs transition-colors"
                         >
                           <div className="min-w-0 pr-2">
-                            <p className="font-semibold text-blue-200 truncate">{sf.name}</p>
-                            <p className="text-[9px] text-blue-300/80 truncate">{sf.description}</p>
+                            <p className="font-semibold text-slate-800 dark:text-blue-200 truncate">{sf.name}</p>
+                            <p className="text-[9px] text-slate-600 dark:text-blue-300/80 truncate">{sf.description}</p>
                           </div>
                           <span className="text-[10px] bg-blue-600 text-white px-2 py-1 rounded-md font-bold shrink-0">
-                            + Connect
+                            {creatingForm ? 'Adding…' : '+ Create'}
                           </span>
                         </button>
                       ))}

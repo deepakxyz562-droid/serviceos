@@ -15,10 +15,12 @@ import { Card, Action, Chip, Badge, SearchPill, ui, colors } from '../ui';
 import { apiRequest } from '../../lib/api';
 import {
   AGENT_DEFAULT_LANGUAGES,
+  AGENT_FORM_PRESETS,
   AGENT_RESPONSE_LENGTHS,
   AGENT_ROLE_CHIPS,
   AGENT_TOOL_DEFINITIONS,
   AGENT_WORKFLOW_TEMPLATES,
+  type AgentFormFieldDraft,
   type ConnectedFormRef,
   type FormAgentData,
 } from '../../../../src/features/forms/types/agent-types';
@@ -621,22 +623,33 @@ export function AgentFormsSection({
   const [forms, setForms] = useState<Array<{ id: string; name: string; description?: string | null }>>([]);
   const [loading, setLoading] = useState(true);
   const [selectedFormId, setSelectedFormId] = useState<string>('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newFormName, setNewFormName] = useState(AGENT_FORM_PRESETS[0].name);
+  const [newFormDesc, setNewFormDesc] = useState(AGENT_FORM_PRESETS[0].description);
+  const [newFormType, setNewFormType] = useState(AGENT_FORM_PRESETS[0].type);
+  const [newFormPrompt, setNewFormPrompt] = useState('');
+  const [newFields, setNewFields] = useState<AgentFormFieldDraft[]>(AGENT_FORM_PRESETS[0].fields);
+  const [customFieldLabel, setCustomFieldLabel] = useState('');
+  const [generatingAiFields, setGeneratingAiFields] = useState(false);
+  const [creatingForm, setCreatingForm] = useState(false);
+
+  const loadForms = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ forms?: Array<{ id: string; name: string; description?: string | null }> }>(
+        '/api/forms',
+      );
+      setForms(res.forms || []);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    apiRequest<{ forms?: Array<{ id: string; name: string; description?: string | null }> }>('/api/forms')
-      .then((res) => {
-        if (!active) return;
-        setForms(res.forms || []);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void loadForms();
+  }, [loadForms]);
 
   const connectedForms = draft.connectedForms || [];
   const availableToConnect = forms.filter((f) => !connectedForms.some((cf) => cf.id === f.id));
@@ -657,8 +670,206 @@ export function AgentFormsSection({
     onEdit({ connectedForms: connectedForms.filter((f) => f.id !== id) });
   };
 
+  const handleGenerateAiFields = async () => {
+    if (!newFormPrompt.trim() || generatingAiFields) return;
+    setGeneratingAiFields(true);
+    try {
+      const res = await apiRequest<{ fields?: Array<Record<string, any>> }>('/api/ai/form-generator', {
+        method: 'POST',
+        body: { prompt: newFormPrompt.trim(), formType: newFormType },
+      });
+      const generated = (res.fields || []).map((f, idx) => ({
+        id: String(f.id || `f_ai_${idx}`),
+        label: String(f.label || `Question ${idx + 1}`),
+        type: (f.type || 'short_answer') as AgentFormFieldDraft['type'],
+        required: Boolean(f.required),
+        placeholder: typeof f.placeholder === 'string' ? f.placeholder : undefined,
+        options: Array.isArray(f.options) ? f.options.map(String) : undefined,
+      }));
+      if (generated.length === 0) throw new Error('No fields generated. Add fields manually below.');
+      setNewFields(generated);
+      if (!newFormName.trim()) {
+        setNewFormName(newFormPrompt.trim().slice(0, 48));
+      }
+      Alert.alert('Fields Ready', `Generated ${generated.length} form fields. Review & tap Create & Connect.`);
+    } catch (e) {
+      Alert.alert('AI Generate Note', (e as Error).message || 'Could not generate fields automatically.');
+    } finally {
+      setGeneratingAiFields(false);
+    }
+  };
+
+  const handleCreateAndConnectForm = async () => {
+    const cleanName = newFormName.trim();
+    if (!cleanName || creatingForm) {
+      Alert.alert('Form Name Required', 'Please enter a name for your new form.');
+      return;
+    }
+    setCreatingForm(true);
+    try {
+      const payloadFields = newFields.map((f, idx) => ({
+        id: f.id || `field_${idx + 1}`,
+        label: f.label,
+        type: f.type,
+        required: Boolean(f.required),
+        ...(f.placeholder ? { placeholder: f.placeholder } : {}),
+        ...(f.options ? { options: f.options } : {}),
+      }));
+      const res = await apiRequest<{ form?: { id: string; name: string; description?: string | null } }>('/api/forms', {
+        method: 'POST',
+        body: {
+          name: cleanName,
+          description: newFormDesc.trim() || 'AI Chatbot Intake Form',
+          type: newFormType || 'lead_capture',
+          fieldsJson: JSON.stringify(payloadFields),
+        },
+      });
+      const created = res?.form;
+      if (!created?.id) throw new Error('Could not create form.');
+      const nextRef: ConnectedFormRef = {
+        id: created.id,
+        name: created.name,
+        description: created.description || null,
+      };
+      onEdit({ connectedForms: [...connectedForms, nextRef] });
+      setForms((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+      setCreateOpen(false);
+      setNewFormPrompt('');
+      Alert.alert('Form Created & Connected', `"${created.name}" is ready for your AI Chatbot. Tap Save changes if prompted.`);
+    } catch (e) {
+      Alert.alert('Create Failed', (e as Error).message || 'Could not create form.');
+    } finally {
+      setCreatingForm(false);
+    }
+  };
+
   return (
     <View style={{ gap: 12 }}>
+      <Action
+        label={createOpen ? 'Close New Form Builder' : '+ Add New Form'}
+        icon={createOpen ? 'close' : 'add'}
+        onPress={() => setCreateOpen((prev) => !prev)}
+      />
+
+      {createOpen && (
+        <Card style={{ gap: 12, borderColor: '#BAE6FD', backgroundColor: '#F8FAFC' }}>
+          <Text style={ui.heading}>Create & Connect New Form</Text>
+
+          <View style={{ gap: 6 }}>
+            <Text style={styles.subLabel}>Quick Starter Presets</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {AGENT_FORM_PRESETS.map((preset) => (
+                <Chip
+                  key={preset.id}
+                  label={preset.name}
+                  selected={newFormName === preset.name && newFormType === preset.type}
+                  onPress={() => {
+                    setNewFormName(preset.name);
+                    setNewFormDesc(preset.description);
+                    setNewFormType(preset.type);
+                    setNewFields(preset.fields);
+                  }}
+                />
+              ))}
+            </ScrollView>
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={styles.subLabel}>Form Name</Text>
+            <TextInput
+              value={newFormName}
+              onChangeText={setNewFormName}
+              placeholder="e.g. Free Estimate Request"
+              placeholderTextColor={colors.muted}
+              style={styles.inlineInput}
+            />
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={styles.subLabel}>Or Describe Fields with AI (Optional)</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput
+                value={newFormPrompt}
+                onChangeText={setNewFormPrompt}
+                placeholder="e.g. Ask name, phone, property size & date"
+                placeholderTextColor={colors.muted}
+                style={[styles.inlineInput, { flex: 1 }]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={!newFormPrompt.trim() || generatingAiFields}
+                onPress={() => void handleGenerateAiFields()}
+                style={[
+                  styles.sendTeachBtn,
+                  (!newFormPrompt.trim() || generatingAiFields) ? { opacity: 0.45 } : null,
+                ]}
+              >
+                {generatingAiFields ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <MaterialIcons name="auto-awesome" size={18} color="#FFFFFF" />
+                )}
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={styles.subLabel}>Form Questions ({newFields.length})</Text>
+            {newFields.map((field, idx) => (
+              <View key={field.id} style={styles.guidelineRow}>
+                <Text style={styles.guidelineText}>
+                  {field.label} {field.required ? '*' : ''}
+                </Text>
+                {newFields.length > 1 && (
+                  <Pressable
+                    onPress={() => setNewFields((prev) => prev.filter((_, i) => i !== idx))}
+                    hitSlop={8}
+                  >
+                    <MaterialIcons name="delete-outline" size={18} color="#DC2626" />
+                  </Pressable>
+                )}
+              </View>
+            ))}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput
+                value={customFieldLabel}
+                onChangeText={setCustomFieldLabel}
+                placeholder="Add another question (e.g. City)"
+                placeholderTextColor={colors.muted}
+                style={[styles.inlineInput, { flex: 1 }]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  const lbl = customFieldLabel.trim();
+                  if (!lbl) return;
+                  setNewFields((prev) => [
+                    ...prev,
+                    { id: `f_${Date.now()}`, label: lbl, type: 'short_answer', required: false },
+                  ]);
+                  setCustomFieldLabel('');
+                }}
+                style={{
+                  paddingHorizontal: 14,
+                  borderRadius: 10,
+                  backgroundColor: '#E2E8F0',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: colors.ink }}>+ Field</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <Action
+            label={creatingForm ? 'Creating Form…' : 'Create & Connect Form'}
+            icon="check-circle"
+            disabled={creatingForm || !newFormName.trim()}
+            onPress={() => void handleCreateAndConnectForm()}
+          />
+        </Card>
+      )}
+
       <Card style={{ gap: 10 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flex: 1 }}>
@@ -694,7 +905,7 @@ export function AgentFormsSection({
         ) : (
           <Text style={ui.caption}>
             {forms.length === 0
-              ? 'No forms created yet. Create an intake form on Web AI Studio to link it here.'
+              ? 'No forms created yet. Tap "+ Add New Form" above to create and link one right here.'
               : 'All workspace forms are already connected to this assistant.'}
           </Text>
         )}
