@@ -123,6 +123,18 @@ interface AudiencePreviewResponse {
     approvedCount: number;
     pendingCount: number;
   } | null;
+  publicSiteUrl?: string;
+  starterBlueprints?: Array<{
+    key: string;
+    name: string;
+    label: string;
+    category: 'MARKETING' | 'UTILITY';
+    language: 'en_US' | 'hi';
+    bodyText: string;
+    ctaLabel?: string;
+    ctaUrl?: string;
+    description?: string;
+  }>;
   recipients: AudienceRecipient[];
   sentCampaigns?: SentCampaignSummary[];
   sentMessages?: SentMessageLogItem[];
@@ -242,11 +254,15 @@ function WhatsAppCampaignsScreen() {
   const [showAttachmentEditor, setShowAttachmentEditor] = useState(false);
   const [syncStatusBanner, setSyncStatusBanner] = useState<string | null>(null);
   const [syncingTemplates, setSyncingTemplates] = useState(false);
+  const [installingStarters, setInstallingStarters] = useState(false);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [templateModalTab, setTemplateModalTab] = useState<'library' | 'custom'>('library');
   const [customTplName, setCustomTplName] = useState('');
   const [customTplCategory, setCustomTplCategory] = useState<'MARKETING' | 'UTILITY'>('MARKETING');
   const [customTplLanguage, setCustomTplLanguage] = useState<'en_US' | 'hi'>('en_US');
   const [customTplBody, setCustomTplBody] = useState('');
+  const [customTplCtaLabel, setCustomTplCtaLabel] = useState('');
+  const [customTplCtaUrl, setCustomTplCtaUrl] = useState('');
   const [submittingTemplate, setSubmittingTemplate] = useState(false);
   const [preparedRecipients, setPreparedRecipients] = useState<AudienceRecipient[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -290,6 +306,21 @@ function WhatsAppCampaignsScreen() {
     }
   }, []);
 
+  const starterLibraryList =
+    audienceData?.starterBlueprints && audienceData.starterBlueprints.length > 0
+      ? audienceData.starterBlueprints
+      : TEMPLATE_STARTER_PRESETS.map((p) => ({
+          key: p.key,
+          name: p.name,
+          label: p.label,
+          category: p.category,
+          language: 'en_US' as const,
+          bodyText: p.body,
+          ctaLabel: 'Visit Website',
+          ctaUrl: audienceData?.publicSiteUrl || 'https://bgos.site',
+          description: 'Generic starter template — customize copy and link before submitting.',
+        }));
+
   const openCreateTemplateModal = () => {
     const cleanTitle = (campaignTitle || 'promo_special_offer')
       .toLowerCase()
@@ -303,12 +334,45 @@ function WhatsAppCampaignsScreen() {
         : composed.includes('{{1}}')
           ? composed
           : `Hi {{1}}, ${composed}`
-      : TEMPLATE_STARTER_PRESETS[0].body;
+      : starterLibraryList[0]?.bodyText || TEMPLATE_STARTER_PRESETS[0].body;
+    setTemplateModalTab('library');
     setCustomTplName(cleanTitle || TEMPLATE_STARTER_PRESETS[0].name);
     setCustomTplCategory('MARKETING');
     setCustomTplLanguage('en_US');
     setCustomTplBody(suggestedBody);
+    setCustomTplCtaLabel('Learn More');
+    setCustomTplCtaUrl(audienceData?.publicSiteUrl || 'https://bgos.site');
     setTemplateModalOpen(true);
+  };
+
+  const handleProvisionStarters = async () => {
+    if (installingStarters) return;
+    setInstallingStarters(true);
+    try {
+      const res = await apiRequest<{
+        success?: boolean;
+        message?: string;
+        provisionedLibrary?: string[];
+        provisionedMarketing?: string[];
+        errors?: string[];
+      }>('/api/whatsapp/templates', {
+        method: 'POST',
+        body: { action: 'provision_starters' },
+      });
+      await loadAudience(audience, true);
+      const summaryMsg =
+        res?.message ||
+        `Installed ${(res?.provisionedLibrary?.length || 0) + (res?.provisionedMarketing?.length || 0)} starter template(s) into your Meta WABA.`;
+      setSyncStatusBanner(summaryMsg);
+      Alert.alert('Starter Templates Installed', summaryMsg);
+    } catch (e: any) {
+      Alert.alert(
+        'Could Not Install Starters',
+        e?.message || 'Failed to provision starter templates on Meta WABA.',
+      );
+    } finally {
+      setInstallingStarters(false);
+    }
   };
 
   const handleSubmitCustomTemplate = async () => {
@@ -318,8 +382,14 @@ function WhatsAppCampaignsScreen() {
       .replace(/[^a-z0-9_]+/g, '_')
       .replace(/^_+|_+$/g, '');
     const cleanBody = customTplBody.trim();
+    const cleanCtaLabel = customTplCtaLabel.trim();
+    const cleanCtaUrl = customTplCtaUrl.trim();
     if (!cleanName || !cleanBody) {
       Alert.alert('Template Details Required', 'Enter both a template name and message body before submitting to Meta.');
+      return;
+    }
+    if (cleanCtaUrl && !/^https?:\/\//i.test(cleanCtaUrl)) {
+      Alert.alert('Invalid Website / App URL', 'CTA link must start with https:// or http:// (or leave URL blank).');
       return;
     }
     setSubmittingTemplate(true);
@@ -337,6 +407,12 @@ function WhatsAppCampaignsScreen() {
           metaCategory: customTplCategory,
           language: customTplLanguage,
           bodyText: cleanBody,
+          ...(cleanCtaUrl
+            ? {
+                ctaLabel: cleanCtaLabel || 'Visit Website',
+                ctaUrl: cleanCtaUrl,
+              }
+            : {}),
           submitToMeta: true,
         },
       });
@@ -1342,20 +1418,45 @@ function WhatsAppCampaignsScreen() {
                         No Approved Meta Templates Found
                       </Text>
                       <Text style={{ fontSize: 11.5, color: '#78350F', lineHeight: 16 }}>
-                        Tap Sync Meta above if you already approved templates in WhatsApp Manager, create a new template, or switch to &ldquo;1-Tap Personal Message&rdquo;.
+                        Install our pre-built BGOS starter pack in 1 tap, tap Sync Meta above if you already have templates, or customize one from the Starter Library.
                       </Text>
-                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                        <Pressable
+                          disabled={installingStarters}
+                          onPress={() => void handleProvisionStarters()}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 7,
+                            borderRadius: 8,
+                            backgroundColor: '#009F50',
+                            opacity: installingStarters ? 0.65 : 1,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                          }}
+                        >
+                          {installingStarters ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <MaterialIcons name="auto-awesome" size={13} color="#FFFFFF" />
+                          )}
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#FFFFFF' }}>
+                            {installingStarters ? 'Installing...' : 'Install Starter Templates'}
+                          </Text>
+                        </Pressable>
                         <Pressable
                           onPress={openCreateTemplateModal}
                           style={{
                             paddingHorizontal: 12,
                             paddingVertical: 7,
                             borderRadius: 8,
-                            backgroundColor: '#009F50',
+                            borderWidth: 1,
+                            borderColor: '#009F50',
+                            backgroundColor: '#FFFFFF',
                           }}
                         >
-                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#FFFFFF' }}>
-                            + Create Template
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#009F50' }}>
+                            Starter Library / Custom
                           </Text>
                         </Pressable>
                         <Pressable
@@ -2411,10 +2512,10 @@ function WhatsAppCampaignsScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A' }}>
-                  Create WhatsApp Template
+                  WhatsApp Template Studio
                 </Text>
                 <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }}>
-                  Submit directly to Meta for automated review (usually 1–15 min).
+                  Pick a BGOS starter pack blueprint or write a custom template for Meta review.
                 </Text>
               </View>
               <Pressable onPress={() => setTemplateModalOpen(false)} hitSlop={8}>
@@ -2422,188 +2523,390 @@ function WhatsAppCampaignsScreen() {
               </Pressable>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
-              <View style={{ gap: 6 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Quick Starter Presets</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                  {TEMPLATE_STARTER_PRESETS.map((preset) => (
-                    <Pressable
-                      key={preset.key}
-                      onPress={() => {
-                        setCustomTplName(preset.name);
-                        setCustomTplCategory(preset.category);
-                        setCustomTplBody(preset.body);
-                      }}
+            <View
+              style={{
+                flexDirection: 'row',
+                backgroundColor: '#F1F5F9',
+                borderRadius: 10,
+                padding: 3,
+                gap: 4,
+              }}
+            >
+              {(
+                [
+                  { id: 'library' as const, label: 'Starter Library' },
+                  { id: 'custom' as const, label: 'Custom Template' },
+                ] as const
+              ).map((tab) => {
+                const active = templateModalTab === tab.id;
+                return (
+                  <Pressable
+                    key={tab.id}
+                    onPress={() => setTemplateModalTab(tab.id)}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 7,
+                      borderRadius: 8,
+                      alignItems: 'center',
+                      backgroundColor: active ? '#FFFFFF' : 'transparent',
+                    }}
+                  >
+                    <Text
                       style={{
-                        paddingHorizontal: 10,
-                        paddingVertical: 6,
-                        borderRadius: 999,
-                        borderWidth: 1,
-                        borderColor: '#E2E8F0',
-                        backgroundColor: '#F8FAFC',
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: active ? '#0F172A' : '#64748B',
                       }}
                     >
-                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>{preset.label}</Text>
-                    </Pressable>
+                      {tab.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {templateModalTab === 'library' ? (
+              <>
+                <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                  {starterLibraryList.map((bp) => (
+                    <View
+                      key={bp.key}
+                      style={{
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                        borderRadius: 12,
+                        padding: 12,
+                        backgroundColor: '#F8FAFC',
+                        gap: 8,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A', flex: 1 }}>
+                          {bp.label}
+                        </Text>
+                        <View
+                          style={{
+                            paddingHorizontal: 8,
+                            paddingVertical: 3,
+                            borderRadius: 999,
+                            backgroundColor: bp.category === 'UTILITY' ? '#EFF6FF' : '#ECFDF5',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontWeight: '800',
+                              color: bp.category === 'UTILITY' ? '#1D4ED8' : '#009F50',
+                            }}
+                          >
+                            {bp.category}
+                          </Text>
+                        </View>
+                      </View>
+                      {bp.description ? (
+                        <Text style={{ fontSize: 11, color: '#64748B', lineHeight: 15 }}>
+                          {bp.description}
+                        </Text>
+                      ) : null}
+                      <Text style={{ fontSize: 12, color: '#334155', lineHeight: 17 }}>
+                        {bp.bodyText}
+                      </Text>
+                      {bp.ctaUrl ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                          <MaterialIcons name="open-in-new" size={12} color="#009F50" />
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#009F50', flex: 1 }} numberOfLines={1}>
+                            {bp.ctaLabel || 'Visit Website'} · {bp.ctaUrl}
+                          </Text>
+                        </View>
+                      ) : null}
+                      <Pressable
+                        onPress={() => {
+                          setCustomTplName(bp.name);
+                          setCustomTplCategory(bp.category);
+                          setCustomTplLanguage(bp.language || 'en_US');
+                          setCustomTplBody(bp.bodyText);
+                          setCustomTplCtaLabel(bp.ctaLabel || '');
+                          setCustomTplCtaUrl(bp.ctaUrl || '');
+                          setTemplateModalTab('custom');
+                        }}
+                        style={{
+                          paddingVertical: 8,
+                          borderRadius: 9,
+                          backgroundColor: '#FFFFFF',
+                          borderWidth: 1,
+                          borderColor: '#009F50',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: '#009F50' }}>
+                          Customize &amp; Use
+                        </Text>
+                      </Pressable>
+                    </View>
                   ))}
                 </ScrollView>
-              </View>
 
-              <View style={{ gap: 5 }}>
-                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Template Name</Text>
-                <TextInput
-                  value={customTplName}
-                  onChangeText={setCustomTplName}
-                  autoCapitalize="none"
-                  placeholder="e.g. diwali_offer_2026"
-                  placeholderTextColor="#94A3B8"
-                  style={{
-                    borderWidth: 1,
-                    borderColor: '#E2E8F0',
-                    borderRadius: 10,
-                    paddingHorizontal: 12,
-                    paddingVertical: 9,
-                    fontSize: 12.5,
-                    color: '#0F172A',
-                    backgroundColor: '#F8FAFC',
-                  }}
-                />
-              </View>
+                <View style={{ flexDirection: 'row', gap: 10, paddingTop: 4 }}>
+                  <Pressable
+                    onPress={() => setTemplateModalOpen(false)}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 11,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: '#E2E8F0',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#64748B' }}>Close</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={installingStarters}
+                    onPress={() => {
+                      setTemplateModalOpen(false);
+                      void handleProvisionStarters();
+                    }}
+                    style={{
+                      flex: 2,
+                      paddingVertical: 11,
+                      borderRadius: 10,
+                      backgroundColor: '#009F50',
+                      alignItems: 'center',
+                      opacity: installingStarters ? 0.6 : 1,
+                    }}
+                  >
+                    {installingStarters ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>
+                        Install All Starters
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <>
+                <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+                  <View style={{ gap: 5 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Template Name</Text>
+                    <TextInput
+                      value={customTplName}
+                      onChangeText={setCustomTplName}
+                      autoCapitalize="none"
+                      placeholder="e.g. business_special_offer"
+                      placeholderTextColor="#94A3B8"
+                      style={{
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                        borderRadius: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 9,
+                        fontSize: 12.5,
+                        color: '#0F172A',
+                        backgroundColor: '#F8FAFC',
+                      }}
+                    />
+                  </View>
 
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <View style={{ flex: 1, gap: 5 }}>
-                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Category</Text>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
-                    {(['MARKETING', 'UTILITY'] as const).map((cat) => {
-                      const active = customTplCategory === cat;
-                      return (
-                        <Pressable
-                          key={cat}
-                          onPress={() => setCustomTplCategory(cat)}
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <View style={{ flex: 1, gap: 5 }}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Category</Text>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        {(['MARKETING', 'UTILITY'] as const).map((cat) => {
+                          const active = customTplCategory === cat;
+                          return (
+                            <Pressable
+                              key={cat}
+                              onPress={() => setCustomTplCategory(cat)}
+                              style={{
+                                flex: 1,
+                                paddingVertical: 7,
+                                borderRadius: 9,
+                                alignItems: 'center',
+                                borderWidth: 1,
+                                borderColor: active ? '#009F50' : '#E2E8F0',
+                                backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
+                              }}
+                            >
+                              <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#009F50' : '#475569' }}>
+                                {cat === 'MARKETING' ? 'Marketing' : 'Utility'}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    <View style={{ flex: 1, gap: 5 }}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Language</Text>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        {[
+                          { code: 'en_US' as const, label: 'English' },
+                          { code: 'hi' as const, label: 'Hindi' },
+                        ].map((lang) => {
+                          const active = customTplLanguage === lang.code;
+                          return (
+                            <Pressable
+                              key={lang.code}
+                              onPress={() => setCustomTplLanguage(lang.code)}
+                              style={{
+                                flex: 1,
+                                paddingVertical: 7,
+                                borderRadius: 9,
+                                alignItems: 'center',
+                                borderWidth: 1,
+                                borderColor: active ? '#009F50' : '#E2E8F0',
+                                backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
+                              }}
+                            >
+                              <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#009F50' : '#475569' }}>
+                                {lang.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </View>
+
+                  <View style={{ gap: 5 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Message Body</Text>
+                      <Text style={{ fontSize: 10.5, color: '#64748B' }}>{'{{1}} Name · {{2}} Business'}</Text>
+                    </View>
+                    <TextInput
+                      multiline
+                      numberOfLines={4}
+                      value={customTplBody}
+                      onChangeText={setCustomTplBody}
+                      placeholder="Hi {{1}}, {{2}} has a special offer for you: {{3}}."
+                      placeholderTextColor="#94A3B8"
+                      style={{
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                        borderRadius: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        minHeight: 92,
+                        textAlignVertical: 'top',
+                        fontSize: 12.5,
+                        color: '#0F172A',
+                        backgroundColor: '#F8FAFC',
+                      }}
+                    />
+                  </View>
+
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>
+                      Website / App CTA Link (Optional)
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TextInput
+                        value={customTplCtaLabel}
+                        onChangeText={setCustomTplCtaLabel}
+                        placeholder="Button Label"
+                        placeholderTextColor="#94A3B8"
+                        style={{
+                          flex: 1,
+                          borderWidth: 1,
+                          borderColor: '#E2E8F0',
+                          borderRadius: 10,
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                          fontSize: 12,
+                          color: '#0F172A',
+                          backgroundColor: '#F8FAFC',
+                        }}
+                      />
+                      <TextInput
+                        value={customTplCtaUrl}
+                        onChangeText={setCustomTplCtaUrl}
+                        autoCapitalize="none"
+                        keyboardType="url"
+                        placeholder="https://bgos.site"
+                        placeholderTextColor="#94A3B8"
+                        style={{
+                          flex: 1.5,
+                          borderWidth: 1,
+                          borderColor: '#E2E8F0',
+                          borderRadius: 10,
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                          fontSize: 12,
+                          color: '#0F172A',
+                          backgroundColor: '#F8FAFC',
+                        }}
+                      />
+                    </View>
+                  </View>
+
+                  {customTplBody.trim() ? (
+                    <View style={{ backgroundColor: '#ECFDF5', borderRadius: 12, padding: 10, borderWidth: 1, borderColor: '#BBF7D0', gap: 6 }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#065F46' }}>WhatsApp Preview</Text>
+                      <Text style={{ fontSize: 12, color: '#0F172A', lineHeight: 17 }}>
+                        {customTplBody
+                          .replace(/\{\{1\}\}/g, 'Priya')
+                          .replace(/\{\{2\}\}/g, workspaceRes.data?.bookingPageConfig?.businessName || 'Our Business')
+                          .replace(/\{\{3\}\}/g, 'Weekend priority offer is live now')}
+                      </Text>
+                      {customTplCtaUrl.trim() ? (
+                        <View
                           style={{
-                            flex: 1,
-                            paddingVertical: 7,
-                            borderRadius: 9,
+                            borderTopWidth: 1,
+                            borderTopColor: '#BBF7D0',
+                            paddingTop: 6,
+                            flexDirection: 'row',
                             alignItems: 'center',
-                            borderWidth: 1,
-                            borderColor: active ? '#009F50' : '#E2E8F0',
-                            backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
+                            justifyContent: 'center',
+                            gap: 5,
                           }}
                         >
-                          <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#009F50' : '#475569' }}>
-                            {cat === 'MARKETING' ? 'Marketing' : 'Utility'}
+                          <MaterialIcons name="open-in-new" size={13} color="#009F50" />
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#009F50' }}>
+                            {customTplCtaLabel.trim() || 'Visit Website'}
                           </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </ScrollView>
 
-                <View style={{ flex: 1, gap: 5 }}>
-                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Language</Text>
-                  <View style={{ flexDirection: 'row', gap: 6 }}>
-                    {[
-                      { code: 'en_US' as const, label: 'English' },
-                      { code: 'hi' as const, label: 'Hindi' },
-                    ].map((lang) => {
-                      const active = customTplLanguage === lang.code;
-                      return (
-                        <Pressable
-                          key={lang.code}
-                          onPress={() => setCustomTplLanguage(lang.code)}
-                          style={{
-                            flex: 1,
-                            paddingVertical: 7,
-                            borderRadius: 9,
-                            alignItems: 'center',
-                            borderWidth: 1,
-                            borderColor: active ? '#009F50' : '#E2E8F0',
-                            backgroundColor: active ? '#ECFDF5' : '#FFFFFF',
-                          }}
-                        >
-                          <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#009F50' : '#475569' }}>
-                            {lang.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+                <View style={{ flexDirection: 'row', gap: 10, paddingTop: 4 }}>
+                  <Pressable
+                    onPress={() => setTemplateModalOpen(false)}
+                    style={{
+                      flex: 1,
+                      paddingVertical: 11,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: '#E2E8F0',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#64748B' }}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={submittingTemplate}
+                    onPress={() => void handleSubmitCustomTemplate()}
+                    style={{
+                      flex: 2,
+                      paddingVertical: 11,
+                      borderRadius: 10,
+                      backgroundColor: '#009F50',
+                      alignItems: 'center',
+                      opacity: submittingTemplate ? 0.6 : 1,
+                    }}
+                  >
+                    {submittingTemplate ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>Submit to Meta</Text>
+                    )}
+                  </Pressable>
                 </View>
-              </View>
-
-              <View style={{ gap: 5 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F172A' }}>Message Body</Text>
-                  <Text style={{ fontSize: 10.5, color: '#64748B' }}>{'{{1}} Name · {{2}} Business'}</Text>
-                </View>
-                <TextInput
-                  multiline
-                  numberOfLines={4}
-                  value={customTplBody}
-                  onChangeText={setCustomTplBody}
-                  placeholder="Hi {{1}}, {{2}} has a special offer for you: {{3}}."
-                  placeholderTextColor="#94A3B8"
-                  style={{
-                    borderWidth: 1,
-                    borderColor: '#E2E8F0',
-                    borderRadius: 10,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    minHeight: 92,
-                    textAlignVertical: 'top',
-                    fontSize: 12.5,
-                    color: '#0F172A',
-                    backgroundColor: '#F8FAFC',
-                  }}
-                />
-              </View>
-
-              {customTplBody.trim() ? (
-                <View style={{ backgroundColor: '#ECFDF5', borderRadius: 12, padding: 10, borderWidth: 1, borderColor: '#BBF7D0', gap: 4 }}>
-                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#065F46' }}>WhatsApp Preview</Text>
-                  <Text style={{ fontSize: 12, color: '#0F172A', lineHeight: 17 }}>
-                    {customTplBody
-                      .replace(/\{\{1\}\}/g, 'Priya')
-                      .replace(/\{\{2\}\}/g, workspaceRes.data?.bookingPageConfig?.businessName || 'Our Business')
-                      .replace(/\{\{3\}\}/g, 'Weekend priority offer is live now')}
-                  </Text>
-                </View>
-              ) : null}
-            </ScrollView>
-
-            <View style={{ flexDirection: 'row', gap: 10, paddingTop: 4 }}>
-              <Pressable
-                onPress={() => setTemplateModalOpen(false)}
-                style={{
-                  flex: 1,
-                  paddingVertical: 11,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: '#E2E8F0',
-                  alignItems: 'center',
-                }}
-              >
-                <Text style={{ fontSize: 13, fontWeight: '700', color: '#64748B' }}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                disabled={submittingTemplate}
-                onPress={() => void handleSubmitCustomTemplate()}
-                style={{
-                  flex: 2,
-                  paddingVertical: 11,
-                  borderRadius: 10,
-                  backgroundColor: '#009F50',
-                  alignItems: 'center',
-                  opacity: submittingTemplate ? 0.6 : 1,
-                }}
-              >
-                {submittingTemplate ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>Submit to Meta</Text>
-                )}
-              </Pressable>
-            </View>
+              </>
+            )}
           </View>
         </View>
       </Modal>

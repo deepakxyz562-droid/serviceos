@@ -6,7 +6,11 @@ import { checkWhatsAppCredits } from '@/lib/credit-management';
 import { requireBgosRepeatCampaignsAccess } from '@/lib/bgos-plan-access';
 import { buildMetaTemplateSendPayload } from '@/lib/bgos-meta-templates';
 import { recordWhatsAppOutboundInboxMessage } from '@/lib/whatsapp/inbox-sync';
-import { syncTenantMetaTemplates } from '@/lib/whatsapp/template-sync';
+import {
+  BGOS_GENERIC_MARKETING_BLUEPRINTS,
+  resolveTenantPublicSiteUrl,
+  syncTenantMetaTemplates,
+} from '@/lib/whatsapp/template-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -446,7 +450,7 @@ export async function GET(request: NextRequest) {
       return { approved, pending };
     };
 
-    const [{ counts, recipients }, waStatus, initialTemplates, tenantGroups] = await Promise.all([
+    const [{ counts, recipients }, waStatus, initialTemplates, tenantGroups, publicSiteUrl] = await Promise.all([
       resolveOccasionRecipients(user.tenantId, audience),
       checkWhatsAppCredits(user.tenantId).catch(() => ({ allowed: false, reason: 'Unavailable' })),
       fetchTenantTemplateBuckets(),
@@ -457,6 +461,7 @@ export async function GET(request: NextRequest) {
           orderBy: { name: 'asc' },
         })
         .catch(() => []),
+      resolveTenantPublicSiteUrl(user.tenantId),
     ]);
 
     let templates = initialTemplates.approved;
@@ -559,6 +564,11 @@ export async function GET(request: NextRequest) {
       whatsappReason: waStatus?.allowed ? null : waStatus?.reason || null,
       approvedTemplates: templates,
       pendingTemplates,
+      publicSiteUrl,
+      starterBlueprints: BGOS_GENERIC_MARKETING_BLUEPRINTS.map((bp) => ({
+        ...bp,
+        ctaUrl: bp.includePublicUrl ? publicSiteUrl : undefined,
+      })),
       ...(templateSyncNotice ? { templateSyncNotice } : {}),
       ...(templateSyncSummary ? { templateSyncSummary } : {}),
       recipients: annotatedRecipients.slice(0, 100),

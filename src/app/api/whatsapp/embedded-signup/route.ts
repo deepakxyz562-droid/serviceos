@@ -3,7 +3,7 @@ import { getAuthUser } from '@/lib/auth';
 import { verifyHandoffTicket } from '@/lib/bgos-mobile-auth';
 import { db } from '@/lib/db';
 import { syncTenantWhatsAppIdentity } from '@/lib/whatsapp/identity-sync';
-import { syncTenantMetaTemplates } from '@/lib/whatsapp/template-sync';
+import { provisionStarterTemplatesForWaba } from '@/lib/whatsapp/template-sync';
 import {
   fetchMetaAccountActivationSnapshot,
   fetchMetaWabaPhoneCandidates,
@@ -362,8 +362,8 @@ async function finalizeActivatedWhatsAppConnection(params: {
   });
 
   if (resolvedWabaId) {
-    void syncTenantMetaTemplates(tenantId).catch((err) => {
-      console.warn('[whatsapp/embedded-signup] Background template sync notice:', err);
+    void provisionStarterTemplatesForWaba(tenantId).catch((err) => {
+      console.warn('[whatsapp/embedded-signup] Background template provisioning notice:', err);
     });
   }
 

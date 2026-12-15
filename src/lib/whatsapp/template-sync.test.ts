@@ -4,8 +4,12 @@ const { mockDb, mockResolveWhatsAppConfig } = vi.hoisted(() => ({
   mockDb: {
     campaignTemplate: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+    },
+    tenant: {
+      findUnique: vi.fn(),
     },
   },
   mockResolveWhatsAppConfig: vi.fn(),
@@ -18,6 +22,7 @@ vi.mock('@/lib/whatsapp-config', () => ({
 
 import {
   extractMetaTemplateComponents,
+  provisionStarterTemplatesForWaba,
   syncTenantMetaTemplates,
 } from '@/lib/whatsapp/template-sync';
 
@@ -186,5 +191,149 @@ describe('WhatsApp Meta template sync', () => {
           headers: { Authorization: 'Bearer pend_tok_abc' },
         }),
       );
+    });
+  });
+
+  describe('provisionStarterTemplatesForWaba', () => {
+    it('clones instant UTILITY library templates, submits generic Marketing starters with tenant URL, and re-syncs', async () => {
+      mockResolveWhatsAppConfig.mockResolvedValue({
+        accessToken: 'tok_live',
+        phoneNumberId: 'pn_1',
+        wabaId: 'waba_starter_1',
+        source: 'db',
+      });
+      mockDb.campaignTemplate.findMany.mockResolvedValue([]);
+      mockDb.campaignTemplate.findFirst.mockResolvedValue(null);
+      mockDb.campaignTemplate.create.mockResolvedValue({ id: 'tpl_created' });
+      mockDb.tenant.findUnique.mockResolvedValue({ slug: 'acme-studio' });
+
+      const postedBodies: Array<{ url: string; body: Record<string, unknown> }> = [];
+      let syncCalls = 0;
+
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const url = String(input);
+        const method = String(init?.method || 'GET').toUpperCase();
+
+        if (url.includes('/message_template_library')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                { name: 'order_confirmation_1', category: 'UTILITY', language: 'en_US' },
+                { name: 'auth_otp_login', category: 'UTILITY', language: 'en_US' },
+                { name: 'appointment_reminder_1', category: 'UTILITY', language: 'en_US' },
+                { name: 'some_marketing_item', category: 'MARKETING', language: 'en_US' },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+
+        if (method === 'POST' && url.includes('/message_templates')) {
+          postedBodies.push({
+            url,
+            body: JSON.parse(String(init?.body || '{}')),
+          });
+          return new Response(JSON.stringify({ id: `meta_${postedBodies.length}` }), { status: 200 });
+        }
+
+        if (method === 'GET' && url.includes('/message_templates')) {
+          syncCalls += 1;
+          return new Response(
+            JSON.stringify({
+              data:
+                syncCalls === 1
+                  ? []
+                  : [
+                      {
+                        id: 'meta_1',
+                        name: 'bgos_lib_order_confirmation_1',
+                        status: 'APPROVED',
+                        category: 'UTILITY',
+                        language: 'en_US',
+                      },
+                      {
+                        id: 'meta_2',
+                        name: 'bgos_lib_appointment_reminder_1',
+                        status: 'APPROVED',
+                        category: 'UTILITY',
+                        language: 'en_US',
+                      },
+                      {
+                        id: 'meta_3',
+                        name: 'business_special_offer',
+                        status: 'PENDING',
+                        category: 'MARKETING',
+                        language: 'en_US',
+                      },
+                    ],
+            }),
+            { status: 200 },
+          );
+        }
+
+        return new Response('{}', { status: 404 });
+      });
+
+      const res = await provisionStarterTemplatesForWaba('ten_starter');
+      expect(res.ok).toBe(true);
+      expect(res.provisionedLibrary).toEqual([
+        'bgos_lib_order_confirmation_1',
+        'bgos_lib_appointment_reminder_1',
+      ]);
+      expect(res.provisionedMarketing).toContain('business_special_offer');
+      expect(res.provisionedMarketing).toContain('customer_comeback_vip');
+      expect(syncCalls).toBe(2);
+
+      const specialOfferPost = postedBodies.find(
+        (p) => p.body.name === 'business_special_offer',
+      );
+      expect(specialOfferPost).toBeDefined();
+      const comps = specialOfferPost?.body.components as Array<{
+        type: string;
+        buttons?: Array<{ type: string; text: string; url: string }>;
+      }>;
+      const btnComp = comps?.find((c) => c.type === 'BUTTONS');
+      expect(btnComp?.buttons?.[0]?.url).toBe('https://bgos.site/p/acme-studio');
+    });
+
+    it('skips library and marketing submissions when starter templates already exist on WABA', async () => {
+      mockResolveWhatsAppConfig.mockResolvedValue({
+        accessToken: 'tok_live',
+        phoneNumberId: 'pn_1',
+        wabaId: 'waba_existing',
+        source: 'db',
+      });
+      mockDb.campaignTemplate.findMany.mockResolvedValue([
+        { name: 'bgos_lib_order_confirmation_1', externalId: 'ext_1' },
+        { name: 'business_special_offer', externalId: 'ext_2' },
+        { name: 'customer_comeback_vip', externalId: 'ext_3' },
+      ]);
+      mockDb.campaignTemplate.findFirst.mockResolvedValue(null);
+      mockDb.tenant.findUnique.mockResolvedValue({ slug: 'acme' });
+
+      const postCalls: string[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const url = String(input);
+        const method = String(init?.method || 'GET').toUpperCase();
+        if (url.includes('/message_template_library')) {
+          return new Response(
+            JSON.stringify({
+              data: [{ name: 'order_confirmation_1', category: 'UTILITY', language: 'en_US' }],
+            }),
+            { status: 200 },
+          );
+        }
+        if (method === 'POST') {
+          postCalls.push(url);
+          return new Response('{}', { status: 200 });
+        }
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      });
+
+      const res = await provisionStarterTemplatesForWaba('ten_existing');
+      expect(res.ok).toBe(true);
+      expect(res.provisionedLibrary).toEqual([]);
+      expect(res.provisionedMarketing).toEqual([]);
+      expect(postCalls).toHaveLength(0);
     });
   });

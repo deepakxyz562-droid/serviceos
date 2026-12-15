@@ -10,8 +10,11 @@ import {
   serializeTemplateTagsWithExtras,
 } from '@/lib/bgos-meta-templates';
 import {
+  BGOS_GENERIC_MARKETING_BLUEPRINTS,
   mapToMetaCategory,
   mapMetaStatusToLocal,
+  provisionStarterTemplatesForWaba,
+  resolveTenantPublicSiteUrl,
   syncTenantMetaTemplates,
 } from '@/lib/whatsapp/template-sync';
 
@@ -33,6 +36,17 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const setupMode = searchParams.get('setup') === 'true';
+
+    if (searchParams.get('library') === '1') {
+      const publicSiteUrl = await resolveTenantPublicSiteUrl(tenantId);
+      return NextResponse.json({
+        blueprints: BGOS_GENERIC_MARKETING_BLUEPRINTS.map((bp) => ({
+          ...bp,
+          ctaUrl: bp.includePublicUrl ? publicSiteUrl : undefined,
+        })),
+        publicSiteUrl,
+      });
+    }
 
     // If setup mode, return connection + template status
     if (setupMode) {
@@ -172,8 +186,14 @@ export async function POST(request: NextRequest) {
         ? stripVariablesFromMetaFooter(body.footerText.trim())
         : null;
       const footerText = rawFooter || null;
-      const buttons = Array.isArray(body.buttons) ? body.buttons.slice(0, 10) : [];
-      const buttonsJson = JSON.stringify(buttons);
+      const ctaUrl = typeof body.ctaUrl === 'string' ? body.ctaUrl.trim() : '';
+      const ctaLabel = typeof body.ctaLabel === 'string' && body.ctaLabel.trim() ? body.ctaLabel.trim() : 'Open Link';
+      const normalizedButtons = Array.isArray(body.buttons)
+        ? body.buttons.slice(0, 10)
+        : /^https?:\/\//i.test(ctaUrl)
+          ? [{ type: 'URL', text: ctaLabel, url: ctaUrl }]
+          : [];
+      const buttonsJson = JSON.stringify(normalizedButtons);
       const tagsJson = serializeTemplateTagsWithExtras(
         [metaCategory.toLowerCase(), businessCategory, templateType],
         {
@@ -513,6 +533,35 @@ export async function POST(request: NextRequest) {
       }
 
       return NextResponse.json(results);
+    }
+
+    // ─── PROVISION starter templates (Meta Library + Marketing) ────
+    if (action === 'provision_starters') {
+      const prov = await provisionStarterTemplatesForWaba(tenantId);
+      if (!prov.ok && prov.provisionedLibrary.length === 0 && prov.provisionedMarketing.length === 0) {
+        return NextResponse.json(
+          { error: prov.errors[0] || prov.syncResult.error || 'Could not install starter templates.' },
+          { status: 400 },
+        );
+      }
+      const libCount = prov.provisionedLibrary.length;
+      const mktCount = prov.provisionedMarketing.length;
+      const parts: string[] = [];
+      if (libCount > 0) parts.push(`${libCount} instant Utility`);
+      if (mktCount > 0) parts.push(`${mktCount} Marketing starter(s) submitted to Meta`);
+      return NextResponse.json({
+        ok: true,
+        provisionedLibrary: prov.provisionedLibrary,
+        provisionedMarketing: prov.provisionedMarketing,
+        total: prov.syncResult.total,
+        approvedCount: prov.syncResult.approvedCount ?? 0,
+        pendingCount: prov.syncResult.pendingCount ?? 0,
+        errors: prov.errors,
+        message:
+          parts.length > 0
+            ? `Installed ${parts.join(' + ')}. Approved templates are ready now; Marketing starters usually clear Meta review in 1–15 min.`
+            : 'Synced existing templates from your Meta WABA.',
+      });
     }
 
     // ─── SYNC status from Meta for all templates ──────────────────
