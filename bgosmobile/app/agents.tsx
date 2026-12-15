@@ -67,6 +67,14 @@ import {
   AgentQuickSheetModal,
   AgentSubViewHeader,
 } from '../src/components/agents/agent-builder-chrome';
+import {
+  AgentFormsSection,
+  AgentKnowledgeActionCards,
+  AgentPersonaExtrasCard,
+  AgentTeachView,
+  AgentToolsGridSection,
+  AgentWorkflowsSection,
+} from '../src/components/agents/agent-train-sections';
 
 function AgentsScreen() {
   const router = useRouter();
@@ -86,7 +94,15 @@ function AgentsScreen() {
   };
   const resolveTrainSection = (raw?: string): AgentTrainSection | null => {
     const clean = (raw || '').toLowerCase();
-    if (clean === 'persona' || clean === 'knowledge' || clean === 'actions' || clean === 'tools') {
+    if (
+      clean === 'persona' ||
+      clean === 'knowledge' ||
+      clean === 'actions' ||
+      clean === 'tools' ||
+      clean === 'forms' ||
+      clean === 'workflows' ||
+      clean === 'teach'
+    ) {
       return clean;
     }
     return null;
@@ -330,6 +346,8 @@ function AgentsScreen() {
           customAvatar: Boolean(draft.avatarUrl),
           welcomeGreeting: draft.welcomeGreeting?.trim() || null,
           knowledge: draft.knowledge || { faqPairs: [] },
+          connectedForms: draft.connectedForms || [],
+          skillsConfig: (draft as any).skillsConfig,
           settings: draft.settings,
           style: {
             ...(draft.style || {}),
@@ -937,6 +955,7 @@ function AgentsScreen() {
   } | null>(null);
   const [allowOwnerHandoff, setAllowOwnerHandoff] = useState(true);
   const [syncingBusiness, setSyncingBusiness] = useState(false);
+  const [resettingChatbot, setResettingChatbot] = useState(false);
   const [unansweredList, setUnansweredList] = useState<
     Array<{ id: string; question: string; sessionId?: string; askedAt: string }>
   >([]);
@@ -1021,6 +1040,55 @@ function AgentsScreen() {
     } finally {
       setSyncingBusiness(false);
     }
+  }
+
+  function handleResetChatbot() {
+    if (resettingChatbot) return;
+    Alert.alert(
+      'Reset Chatbot?',
+      'This will reset custom instructions, Brand Brain overrides, and manual FAQs, then rebuild your assistant strictly from your Google Business Profile and Website. Your WhatsApp connection will stay connected.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset & Sync',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setResettingChatbot(true);
+              try {
+                const res = await apiRequest<{
+                  agent?: FormAgentData;
+                  autoSyncSummary?: typeof syncSummary & { websitePagesCrawled?: number; websiteUrl?: string | null };
+                }>('/api/bgos/chatbot/sync', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    mode: 'reset_gbp_website',
+                    triggerSource: 'mobile_reset_chatbot',
+                    allowOwnerHandoff,
+                  }),
+                });
+                if (res?.agent) {
+                  setDraft(res.agent);
+                  dirtyRef.current = false;
+                  setDirty(false);
+                }
+                if (res?.autoSyncSummary) setSyncSummary(res.autoSyncSummary);
+                await Promise.all([resource.refresh(), refreshSyncAndUnanswered(), loadKnowledgeDocs()]);
+                const pagesCount = res?.autoSyncSummary?.websitePagesCrawled || 0;
+                Alert.alert(
+                  'Chatbot Reset Complete',
+                  `Updated from Google Business Profile${pagesCount > 0 ? ` and ${pagesCount} website page${pagesCount === 1 ? '' : 's'}` : ''}.`,
+                );
+              } catch (e) {
+                Alert.alert('Reset Failed', e instanceof Error ? e.message : 'Could not reset chatbot right now.');
+              } finally {
+                setResettingChatbot(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
   }
 
   async function handleToggleOwnerHandoff(nextValue: boolean) {
@@ -1554,26 +1622,25 @@ function AgentsScreen() {
           <AgentDarkMenuRow
             icon="assignment"
             title="FORMS"
-            subtitle="Integrate intake forms & view lead submissions"
-            onPress={() => router.push('/submissions')}
+            subtitle="Connect forms to use form fields in chat"
+            badge={(draft.connectedForms?.length || 0) > 0 ? `${draft.connectedForms.length} linked` : undefined}
+            badgeTone="success"
+            onPress={() => setTrainSection('forms')}
           />
           <AgentDarkMenuRow
             icon="timeline"
             title="WORKFLOWS"
-            subtitle="WhatsApp Broadcasts & customer win-back blasts"
+            subtitle="Create multi-step chat & alert automations"
             badge="PRO"
             badgeTone="info"
-            onPress={() => router.push('/whatsapp-campaigns' as any)}
+            onPress={() => setTrainSection('workflows')}
           />
           <AgentDarkMenuRow
             icon="chat"
             title="TEACH YOUR AGENT"
-            subtitle="Train & verify answers live with chat"
+            subtitle="Prepare your Agent by simply talking"
             isLast
-            onPress={() => {
-              setTab('build');
-              setBuildMode('test');
-            }}
+            onPress={() => setTrainSection('teach')}
           />
         </View>
       )}
@@ -1581,7 +1648,13 @@ function AgentsScreen() {
       {/* ── TRAIN Sub-View: Tools, Sync & Readiness ── */}
       {tab === 'train' && trainSection === 'tools' && (
         <View style={{ gap: 14 }}>
-          <AgentSubViewHeader title="Tools & Business Sync" onBack={() => setTrainSection(null)} />
+          <AgentSubViewHeader title="Tools" onBack={() => setTrainSection(null)} />
+          <AgentToolsGridSection
+            draft={draft}
+            onEdit={edit}
+            onResetChatbot={handleResetChatbot}
+            resettingChatbot={resettingChatbot}
+          />
           {/* Setup Readiness & Checklist Card */}
           <Card style={{ gap: 12 }}>
             <Pressable
@@ -2091,6 +2164,8 @@ function AgentsScreen() {
             </View>
           </Card>
 
+          <AgentPersonaExtrasCard draft={draft} onEdit={edit} />
+
         </View>
       )}
 
@@ -2194,6 +2269,25 @@ function AgentsScreen() {
               </View>
             </View>
           </Card>
+
+          {/* ── Jotform-Style Knowledge Action Cards ── */}
+          <AgentKnowledgeActionCards
+            unansweredCount={unansweredList.length}
+            docsCount={fileDocs.length}
+            websitesCount={websiteDocs.length}
+            faqsCount={faqs.length}
+            onAnswerUnanswered={() => setKnowledgeSubTab('faqs')}
+            onAddFile={() => void handlePickDocument()}
+            onAddLink={() => {
+              setKnowledgeSubTab('websites');
+              setCrawlModalOpen(true);
+            }}
+            onAddQa={() => {
+              setKnowledgeSubTab('faqs');
+              setFaqModalOpen(true);
+            }}
+            onKnowledgeAdded={() => void loadKnowledgeDocs()}
+          />
 
           {/* ── Segmented Sub-Tab Switcher ── */}
           <View
@@ -3079,6 +3173,38 @@ function AgentsScreen() {
         </View>
       )}
 
+      {/* ── TRAIN Sub-View: Connected Forms ── */}
+      {tab === 'train' && trainSection === 'forms' && (
+        <View style={{ gap: 14 }}>
+          <AgentSubViewHeader title="Forms" onBack={() => setTrainSection(null)} />
+          <AgentFormsSection
+            draft={draft}
+            onEdit={edit}
+            onOpenSubmissions={() => router.push('/submissions')}
+          />
+        </View>
+      )}
+
+      {/* ── TRAIN Sub-View: Agent Workflows ── */}
+      {tab === 'train' && trainSection === 'workflows' && (
+        <View style={{ gap: 14 }}>
+          <AgentSubViewHeader title="Workflows" onBack={() => setTrainSection(null)} />
+          <AgentWorkflowsSection />
+        </View>
+      )}
+
+      {/* ── TRAIN Sub-View: Teach Your Agent ── */}
+      {tab === 'train' && trainSection === 'teach' && (
+        <View style={{ gap: 14 }}>
+          <AgentSubViewHeader title="Teach Your Agent" onBack={() => setTrainSection(null)} />
+          <AgentTeachView
+            draft={draft}
+            onEdit={edit}
+            onTrained={() => void loadKnowledgeDocs()}
+          />
+        </View>
+      )}
+
       {/* ── 5. Tab: PUBLISH (Channel Launcher) ── */}
       {tab === 'publish' && publishSection === null && (
         <View
@@ -3500,6 +3626,7 @@ function AgentsScreen() {
         }}
         onOpenShare={() => void handleSharePublicLink()}
         onToggleLive={() => void handleToggleOwnerHandoff(!allowOwnerHandoff)}
+        onResetChatbot={handleResetChatbot}
       />
 
       {/* ── Modal: Avatar Selection Catalog ── */}

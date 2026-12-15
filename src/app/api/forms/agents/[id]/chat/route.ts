@@ -3,7 +3,7 @@ import { callAI } from '@/lib/ai-client';
 import { searchKnowledgeBaseHybrid } from '@/lib/ai-knowledge';
 import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
-import { DEFAULT_FORM_AGENT, FormAgentData } from '@/features/forms/types/agent-types';
+import { buildAgentPersonaDirective, DEFAULT_FORM_AGENT, FormAgentData } from '@/features/forms/types/agent-types';
 import { isEscalationIntent, requestHumanHandoff } from '@/lib/chat/handoff-service';
 import { tryExecuteChatBooking, extractBookingIntent } from '@/lib/scheduling/chat-booking-helper';
 import { syncChatConversation } from '@/lib/chat/chat-session-sync';
@@ -605,10 +605,12 @@ Instructions: Tell the customer their exact order status and details warmly!`;
     const isBookingOrIntake = intentResult.isBookingOrIntake;
     const isInformationalQuery = intentResult.isInformationalQuery;
 
+    const personaDirective = buildAgentPersonaDirective(agent);
     // Build context from agent knowledge base + session memory
     const knowledgeContext = [
       `Agent Identity: You are ${agent.name}, ${agent.roleTitle}.`,
       `Tone: ${agent.voiceTone}.`,
+      personaDirective,
       businessProfilePrompt,
       productCatalogPrompt,
       serviceAreasList ? `VERIFIED SERVICE AREAS & CITIES SERVED:\n${serviceAreasList}` : '',

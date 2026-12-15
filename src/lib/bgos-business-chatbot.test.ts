@@ -7,6 +7,9 @@ const {
   mockBrandCtx,
   mockSearchKB,
   mockUpsertKB,
+  mockIngestKB,
+  mockCrawlSitemap,
+  mockCrawlSingleUrl,
   mockRequestHandoff,
   mockMirrorInbox,
   mockSyncChat,
@@ -30,6 +33,9 @@ const {
   mockBrandCtx: vi.fn().mockResolvedValue(''),
   mockSearchKB: vi.fn().mockResolvedValue([]),
   mockUpsertKB: vi.fn().mockResolvedValue({ id: 'kb_auto', chunkCount: 2 }),
+  mockIngestKB: vi.fn().mockResolvedValue({ ok: true, documentId: 'kb_web_1', chunkCount: 2 }),
+  mockCrawlSitemap: vi.fn().mockResolvedValue({ ok: true, pagesDiscovered: 0, pages: [] }),
+  mockCrawlSingleUrl: vi.fn().mockResolvedValue(null),
   mockRequestHandoff: vi.fn().mockResolvedValue({ escalated: true, conversationId: 'live_chat_s1' }),
   mockMirrorInbox: vi.fn().mockResolvedValue(undefined),
   mockSyncChat: vi.fn().mockResolvedValue(undefined),
@@ -45,6 +51,11 @@ vi.mock('@/lib/brand-context', () => ({
 vi.mock('@/lib/ai-knowledge', () => ({
   searchKnowledgeBaseHybrid: mockSearchKB,
   upsertManagedKnowledgeDocument: mockUpsertKB,
+  ingestKnowledgeDocument: mockIngestKB,
+}));
+vi.mock('@/lib/ai-crawler', () => ({
+  crawlSitemap: mockCrawlSitemap,
+  crawlSingleUrl: mockCrawlSingleUrl,
 }));
 vi.mock('@/lib/chat/handoff-service', () => ({
   isEscalationIntent: (text: string) => /owner|human|person/i.test(text),
@@ -367,5 +378,99 @@ describe('bgos-business-chatbot & unanswered questions', () => {
 
     const synced = await ensureAndSyncBusinessChatbot('ten_salon', { triggerSource: 'agent_save' });
     expect(synced.agent.avatarUrl).toBe(chosenAvatar);
+  });
+
+  it('reset_gbp_website clears stale overrides/Brand Brain, crawls website & syncs GBP only, while preserving channels', async () => {
+    const { getBgosPublicBusinessProfileUncached } = await import('@/lib/bgos-public-business');
+    vi.mocked(getBgosPublicBusinessProfileUncached).mockResolvedValue({
+      ...SAMPLE_PROFILE,
+      website: 'https://royalsalon.example',
+      logoUrl: 'https://cdn.example.com/gbp-logo.png',
+    });
+
+    mockBrandCtx.mockResolvedValue('STALE BRAND BRAIN TEXT');
+    mockBrandRaw.mockResolvedValue({ tone: 'bold', forbiddenPhrases: '["never"]' });
+    mockCrawlSitemap.mockResolvedValue({
+      ok: true,
+      pagesDiscovered: 1,
+      pages: [
+        {
+          url: 'https://royalsalon.example/services',
+          title: 'Services',
+          text: 'Bridal makeup and keratin salon treatments in Patna.',
+          charCount: 52,
+        },
+      ],
+    });
+    mockDb.aiKnowledgeDocument.deleteMany.mockResolvedValue({ count: 3 });
+
+    mockDb.formAgent.findMany.mockResolvedValue([
+      {
+        id: 'agent_custom',
+        tenantId: 'ten_salon',
+        slug: 'royal-salon-assistant',
+        name: 'Custom Stale Bot',
+        roleTitle: 'Old Role',
+        avatarUrl: 'https://cdn.example.com/old-custom.png',
+        statusText: 'Online',
+        brandColor: '#009F50',
+        voiceTone: 'sales',
+        welcomeGreeting: 'Stale Greeting',
+        greetingSubtitle: 'AI Assistant',
+        status: 'active',
+        configJson: JSON.stringify({
+          isPrimaryBusinessBot: true,
+          customBotName: true,
+          customGreeting: true,
+          customAvatar: true,
+          knowledge: {
+            systemPrompt: 'Old stale instructions',
+            guardrails: ['Old rule'],
+            faqPairs: [{ id: 'f_old', question: 'Old Q', answer: 'Old A' }],
+            crawledUrls: ['https://old-unrelated.example'],
+          },
+          channels: {
+            whatsapp: { enabled: true, paired: true, phoneNumber: '+919876543210' },
+          },
+        }),
+        updatedAt: new Date('2026-12-15T00:00:00.000Z'),
+      },
+    ]);
+    mockDb.formAgent.update.mockImplementation(async ({ data }: any) => ({
+      id: 'agent_custom',
+      tenantId: 'ten_salon',
+      slug: 'royal-salon-assistant',
+      name: data.name,
+      roleTitle: data.roleTitle || 'Customer Assistant',
+      avatarUrl: data.avatarUrl ?? '',
+      statusText: 'Online',
+      brandColor: data.brandColor || '#1E3A5F',
+      voiceTone: data.voiceTone || 'friendly',
+      welcomeGreeting: data.welcomeGreeting,
+      greetingSubtitle: 'AI Assistant',
+      status: 'active',
+      configJson: data.configJson,
+      updatedAt: new Date('2026-12-15T00:00:00.000Z'),
+    }));
+
+    const res = await ensureAndSyncBusinessChatbot('ten_salon', {
+      triggerSource: 'manual_reset',
+      mode: 'reset_gbp_website',
+    });
+
+    expect(mockDb.aiKnowledgeDocument.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 'ten_salon' } });
+    expect(mockBrandCtx).not.toHaveBeenCalled();
+    expect(mockCrawlSitemap).toHaveBeenCalledWith('https://royalsalon.example', 12);
+    expect(mockIngestKB).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: 'ten_salon', title: 'Services' }),
+    );
+    expect(res.agent.name).toBe('Royal Unisex Salon Assistant');
+    expect(res.agent.avatarUrl).toBe('https://cdn.example.com/gbp-logo.png');
+    expect(res.agent.knowledge.systemPrompt).toBe('');
+    expect(res.agent.knowledge.guardrails).toEqual([]);
+    expect(res.agent.knowledge.crawledUrls).toContain('https://royalsalon.example/services');
+    expect(res.agent.channels.whatsapp?.paired).toBe(true);
+    expect(res.autoSyncSummary?.hasBrandBrain).toBe(false);
+    expect(res.autoSyncSummary?.websitePagesCrawled).toBe(1);
   });
 });

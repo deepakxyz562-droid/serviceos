@@ -108,9 +108,16 @@ export const PRESET_GUARDRAIL_RULES: PresetGuardrail[] = [
 interface AgentTrainTabProps {
   agent: FormAgentData;
   onChange: (updated: FormAgentData) => void;
+  onResetChatbot?: () => void;
+  resettingChatbot?: boolean;
 }
 
-export function AgentTrainTab({ agent, onChange }: AgentTrainTabProps) {
+export function AgentTrainTab({
+  agent,
+  onChange,
+  onResetChatbot,
+  resettingChatbot = false,
+}: AgentTrainTabProps) {
   const isBgos = isBgosWorkspace(useAppStore(s => s.auth));
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [retryFile, setRetryFile] = useState<File | null>(null);
@@ -684,6 +691,22 @@ export function AgentTrainTab({ agent, onChange }: AgentTrainTabProps) {
           <Button variant="outline" disabled={isUploadingDoc} onClick={() => fileInputRef.current?.click()}>Upload document</Button>
           <Button variant="outline" onClick={() => setActiveSourceCategory('faq')}>Add question &amp; answer</Button>
           <Button variant="outline" onClick={() => setActiveSourceCategory('facts')}>Business details</Button>
+          {onResetChatbot && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={resettingChatbot}
+              onClick={onResetChatbot}
+              className="border-rose-200 text-rose-700 hover:bg-rose-50 gap-1.5"
+            >
+              {resettingChatbot ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+              {resettingChatbot ? 'Resetting…' : 'Reset Chatbot (GBP & Website)'}
+            </Button>
+          )}
         </div>
         <p className="text-xs text-muted-foreground">Document uploads are processed immediately. FAQ and business-detail edits require Save changes.</p>
         {isUploadingDoc && <p role="status" className="text-sm">Uploading and processing document…</p>}

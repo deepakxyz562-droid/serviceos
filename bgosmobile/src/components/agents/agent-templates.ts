@@ -3,7 +3,7 @@ import type { MaterialIcons } from '@expo/vector-icons';
 import type { FaqPair } from '../../../../src/features/forms/types/agent-types';
 
 export type AgentStudioTab = 'build' | 'train' | 'publish';
-export type AgentTrainSection = 'persona' | 'knowledge' | 'actions' | 'tools';
+export type AgentTrainSection = 'persona' | 'knowledge' | 'actions' | 'tools' | 'forms' | 'workflows' | 'teach';
 export type AgentPublishSection = 'chatbot' | 'standalone';
 
 export const VOICE_TONES = [

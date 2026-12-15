@@ -167,6 +167,7 @@ export function AgentQuickSheetModal({
   onOpenBuild,
   onOpenShare,
   onToggleLive,
+  onResetChatbot,
 }: {
   visible: boolean;
   agentName: string;
@@ -178,6 +179,7 @@ export function AgentQuickSheetModal({
   onOpenBuild: () => void;
   onOpenShare: () => void;
   onToggleLive: () => void;
+  onResetChatbot?: () => void;
 }) {
   const actions: Array<{
     icon: React.ComponentProps<typeof MaterialIcons>['name'];
@@ -189,6 +191,16 @@ export function AgentQuickSheetModal({
     { icon: 'visibility', label: 'View Live Agent', onPress: onViewLive },
     { icon: 'edit', label: 'Edit Persona & Greeting', onPress: onOpenBuild },
     { icon: 'share', label: 'Share Link & QR Code', onPress: onOpenShare },
+    ...(onResetChatbot
+      ? [
+          {
+            icon: 'restart-alt' as const,
+            label: 'Reset Chatbot (GBP & Website)',
+            onPress: onResetChatbot,
+            tone: 'danger' as const,
+          },
+        ]
+      : []),
     {
       icon: isLive ? 'pause-circle-outline' : 'play-circle-outline',
       label: isLive ? 'Pause Live Chat' : 'Enable Live Chat',

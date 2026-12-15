@@ -10,6 +10,7 @@ import {
 import { AgentDeviceSimulator } from './agent-device-simulator';
 import { AgentBuildTab } from './agent-build-tab';
 import { AgentTrainTab } from './agent-train-tab';
+import { AgentPersonaControls, AgentTeachAndWorkflowPanel } from './agent-persona-controls';
 import { AgentSkillsTab } from './agent-skills-tab';
 import { AgentPublishTab } from './agent-publish-tab';
 import { AgentTestLab } from './agent-test-tab';
@@ -191,6 +192,7 @@ export function FormAgentStudio({
   const [previewPage, setPreviewPage] = useState<'conversation' | 'greeting'>('conversation');
   const [isTestMode, setIsTestMode] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [resettingChatbot, setResettingChatbot] = useState(false);
   const [showWizard, setShowWizard] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -359,6 +361,43 @@ export function FormAgentStudio({
     }
   };
 
+  const handleResetChatbot = async () => {
+    if (resettingChatbot) return;
+    const confirmed = window.confirm(
+      'Reset Chatbot to Google Business & Website data? This will clear custom instructions, Brand Brain overrides, and manual FAQs, then rebuild strictly from your Google Business Profile and Website. Channel connections stay active.',
+    );
+    if (!confirmed) return;
+
+    setResettingChatbot(true);
+    try {
+      const res = await fetch('/api/bgos/chatbot/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'reset_gbp_website',
+          triggerSource: 'web_reset_chatbot',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not reset chatbot.');
+
+      if (data.agent) {
+        setAgentState(data.agent);
+        setSavedSnapshot(JSON.stringify(data.agent));
+        setTitleInput(data.agent.name || '');
+        if (onSave) await onSave(data.agent);
+      }
+      const pages = data.autoSyncSummary?.websitePagesCrawled || 0;
+      toast.success(
+        `Chatbot reset from Google Business Profile${pages > 0 ? ` & ${pages} website page${pages === 1 ? '' : 's'}` : ''}!`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to reset chatbot.');
+    } finally {
+      setResettingChatbot(false);
+    }
+  };
+
   const handleTitleSubmit = () => {
     if (titleInput.trim()) {
       setAgent((prev) => ({ ...prev, name: titleInput.trim() }));
@@ -419,6 +458,23 @@ export function FormAgentStudio({
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleResetChatbot()}
+            disabled={resettingChatbot || saving}
+            title="Reset custom overrides and sync strictly from Google Business Profile & Website"
+            className="h-9 text-xs font-semibold px-3 rounded-xl border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 gap-1.5"
+          >
+            {resettingChatbot ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <RotateCcw className="size-3.5" />
+            )}
+            {resettingChatbot ? 'Resetting…' : 'Reset Chatbot'}
+          </Button>
+
           <Button
             type="button"
             variant="outline"
@@ -655,6 +711,8 @@ export function FormAgentStudio({
                     </Button>
                   </div>
                 </div>
+
+                <AgentPersonaControls agent={agent} onChange={setAgent} />
               </div>
 
               {/* Card 2: Widget Behavior, Welcome Actions & Connected Intake Forms */}
@@ -1297,8 +1355,14 @@ export function FormAgentStudio({
       {(studioTab === 'knowledge' || studioTab === 'train') && (
         <div className="flex-1 min-h-0 h-full flex flex-row overflow-hidden bg-slate-50 dark:bg-slate-950">
           <div className="flex-1 min-h-0 h-full overflow-y-auto p-6">
-            <div className="w-full">
-              <AgentTrainTab agent={agent} onChange={setAgent} />
+            <div className="w-full space-y-6">
+              <AgentTrainTab
+                agent={agent}
+                onChange={setAgent}
+                onResetChatbot={handleResetChatbot}
+                resettingChatbot={resettingChatbot}
+              />
+              <AgentTeachAndWorkflowPanel agent={agent} onChange={setAgent} />
             </div>
           </div>
           {showSideSimulator && (

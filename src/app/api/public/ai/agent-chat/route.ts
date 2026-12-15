@@ -12,6 +12,7 @@ import { inputGuardrail, outputGuardrail, checkTenantRateLimit, type GuardrailCo
 import { extractConversationFields, getSessionContext, updateSessionMemory } from '@/lib/agent-memory';
 import { classifyIntent } from '@/lib/agent/intent-router';
 import { rewriteQuery } from '@/lib/agent/query-rewriter';
+import { buildAgentPersonaDirective, type FormAgentData } from '@/features/forms/types/agent-types';
 
 export const runtime = 'nodejs';
 
@@ -158,6 +159,7 @@ export async function POST(req: NextRequest) {
       faqPairs: { question: string; answer: string }[];
       guardrails: string[];
     } | null = null;
+    let agentPersonaDirective = '';
 
     if (agentId && !tenantId) {
       // Check if agentId is a Tenant id or Form id or AiAgent id
@@ -197,6 +199,7 @@ export async function POST(req: NextRequest) {
               guardrails: agentConfig.knowledge.guardrails || [],
             };
           }
+          agentPersonaDirective = buildAgentPersonaDirective(agentConfig as Partial<FormAgentData>);
 
           if (formAgent.tenant) {
             tenantId = formAgent.tenant.id;
@@ -653,6 +656,7 @@ HYPERLINK RULE: When mentioning specific services, service areas, or contact inf
 Business Contact: Phone: ${tenantPhone || 'Available upon booking'}, Email: ${tenantEmail || 'support@' + tenantName.toLowerCase().replace(/\s+/g, '') + '.com'}
 
 ${agentSystemPrompt ? `AGENT INSTRUCTIONS:\n${agentSystemPrompt}\n` : ''}
+${agentPersonaDirective ? `${agentPersonaDirective}\n` : ''}
 ${sessionContext ? sessionContext + '\n' : ''}
 BUSINESS SERVICES & PRICING:
 ${servicesList}

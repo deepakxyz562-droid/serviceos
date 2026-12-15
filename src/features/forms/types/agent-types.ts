@@ -343,6 +343,16 @@ export interface FormAgentData {
       delayMinutes: number;
       languageMode: 'auto' | 'english' | 'hinglish';
     };
+
+    // 10. AI Persona (Language, Channel Style, Response Length, Channel Guidelines)
+    persona?: {
+      defaultLanguage?: string;
+      responseLength?: 'minimal' | 'short' | 'long' | 'chatty';
+      conversationStyleTab?: 'chat' | 'voice' | 'email';
+      chatGuidelines?: string[];
+      voiceGuidelines?: string[];
+      emailGuidelines?: string[];
+    };
   };
 
   // ── Visual Designer & CSS Tokens (Screenshot 2) ──
@@ -1140,4 +1150,164 @@ export function createAgentFromPreset(presetId: string, customOverrides?: Partia
     updatedAt: new Date().toISOString(),
     ...customOverrides,
   };
+}
+
+export const AGENT_ROLE_CHIPS = [
+  'Visitor Support Agent',
+  'Information Guide',
+  'Website Concierge',
+] as const;
+
+export const AGENT_DEFAULT_LANGUAGES = [
+  'English',
+  'Hindi',
+  'Spanish',
+  'French',
+  'German',
+  'Arabic',
+  'Portuguese',
+] as const;
+
+export const AGENT_RESPONSE_LENGTHS = [
+  { key: 'minimal' as const, label: 'Minimal', prompt: 'Keep replies ultra-brief (1 to 2 short sentences max).' },
+  { key: 'short' as const, label: 'Short', prompt: 'Keep replies concise and scannable (2 to 3 crisp sentences).' },
+  { key: 'long' as const, label: 'Long', prompt: 'Provide thorough, helpful explanations with clear bullet points when appropriate.' },
+  { key: 'chatty' as const, label: 'Chatty', prompt: 'Be warm, conversational, and engaging while answering the visitor completely.' },
+] as const;
+
+export interface AgentToolDefinition {
+  id: string;
+  skillKey?: string;
+  name: string;
+  description: string;
+  category: 'Core' | 'Lead & CRM' | 'Commerce' | 'Booking' | 'Knowledge';
+  icon: string;
+  usageLabel: string;
+  defaultEnabled: boolean;
+}
+
+export const AGENT_TOOL_DEFINITIONS: AgentToolDefinition[] = [
+  {
+    id: 'take_note',
+    skillKey: 'leadCapture',
+    name: 'Take Note',
+    description: 'Leave quick notes for context or reminders.',
+    category: 'Lead & CRM',
+    icon: 'edit-note',
+    usageLabel: 'Lead intake active',
+    defaultEnabled: true,
+  },
+  {
+    id: 'escalate_human',
+    skillKey: 'humanTransfer',
+    name: 'Escalate to Human',
+    description: 'Let users connect with live staff when needed.',
+    category: 'Core',
+    icon: 'support-agent',
+    usageLabel: 'Live Inbox handoff',
+    defaultEnabled: true,
+  },
+  {
+    id: 'shopify',
+    skillKey: 'shopify',
+    name: 'Shopify',
+    description: 'Handle store orders, products, and FAQs easily.',
+    category: 'Commerce',
+    icon: 'shopping-bag',
+    usageLabel: 'Store catalog sync',
+    defaultEnabled: false,
+  },
+  {
+    id: 'find_website',
+    skillKey: 'siteSearchAssist',
+    name: 'Find in Website',
+    description: 'Search and recommend matching business pages.',
+    category: 'Knowledge',
+    icon: 'travel-explore',
+    usageLabel: 'Website RAG search',
+    defaultEnabled: true,
+  },
+  {
+    id: 'ask_contact',
+    skillKey: 'appointmentBooking',
+    name: 'Ask for Booking / Info',
+    description: 'Ask user details or schedule appointments naturally.',
+    category: 'Booking',
+    icon: 'calendar-today',
+    usageLabel: 'Booking & lead capture',
+    defaultEnabled: true,
+  },
+  {
+    id: 'show_images',
+    skillKey: 'photoIntake',
+    name: 'Show Images & Intake',
+    description: 'Share visuals and receive customer photos during chat.',
+    category: 'Core',
+    icon: 'photo-library',
+    usageLabel: 'Media-enabled',
+    defaultEnabled: true,
+  },
+];
+
+export const AGENT_WORKFLOW_TEMPLATES = [
+  {
+    id: 'human_handoff',
+    title: 'Human Support Handoff',
+    description: 'Route urgent or complex chats directly to live owner Inbox.',
+    prompt: 'When a visitor asks for a human or expresses frustration twice, escalate to live owner Inbox and send an alert.',
+    icon: 'support-agent',
+  },
+  {
+    id: 'topic_mention_alert',
+    title: 'Topic Mention Alert',
+    description: 'Notify team immediately when high-value keywords are mentioned.',
+    prompt: 'When a visitor mentions bulk order, urgent quote, or VIP booking, tag as Priority Lead and notify the owner.',
+    icon: 'notifications-active',
+  },
+  {
+    id: 'visitor_contact_record',
+    title: 'Visitor Contact Record',
+    description: 'Collect and save visitor name, phone, and email to CRM leads.',
+    prompt: 'After answering a service inquiry, ask for visitor name and phone/email and save them to CRM Leads.',
+    icon: 'person-add',
+  },
+  {
+    id: 'appointment_follow_up',
+    title: 'Appointment Follow-Up',
+    description: 'Send automatic reminder & confirmation message after inquiry.',
+    prompt: 'When a visitor inquires about booking but goes quiet, send a polite follow-up reminder with the booking link.',
+    icon: 'event-available',
+  },
+  {
+    id: 'unanswered_alert',
+    title: 'Unanswered Question Alert',
+    description: 'Log unknown questions and notify owner to train the bot.',
+    prompt: 'When AI cannot find an answer in the knowledge base, save to Unanswered Questions and notify admin by email.',
+    icon: 'help-outline',
+  },
+] as const;
+
+export function buildAgentPersonaDirective(agent?: Partial<FormAgentData> | null): string {
+  if (!agent) return '';
+  const persona = agent.settings?.persona;
+  const parts: string[] = [];
+
+  const lang = persona?.defaultLanguage || agent.settings?.language;
+  if (lang && lang !== 'Auto') {
+    parts.push(
+      `DEFAULT LANGUAGE: Respond primarily in ${lang}${agent.settings?.autoDetectLanguage !== false ? ' (unless the visitor writes in another language, in which case match their language).' : '.'}`,
+    );
+  }
+
+  const lenRule = AGENT_RESPONSE_LENGTHS.find((r) => r.key === persona?.responseLength);
+  if (lenRule) {
+    parts.push(`RESPONSE LENGTH (${lenRule.label.toUpperCase()}): ${lenRule.prompt}`);
+  }
+
+  const guidelines = (persona?.chatGuidelines || []).filter((g) => typeof g === 'string' && g.trim());
+  if (guidelines.length > 0) {
+    parts.push(`CHAT GUIDELINES:\n${guidelines.map((g) => `- ${g.trim()}`).join('\n')}`);
+  }
+
+  return parts.join('\n\n');
 }

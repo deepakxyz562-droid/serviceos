@@ -5,9 +5,11 @@ import { sanitizePublicImageUrl } from '@/lib/bgos-business-sanitizers';
 import { formatCurrency } from '@/lib/currency';
 import { getBrandContext, getBrandContextRaw } from '@/lib/brand-context';
 import {
+  ingestKnowledgeDocument,
   searchKnowledgeBaseHybrid,
   upsertManagedKnowledgeDocument,
 } from '@/lib/ai-knowledge';
+import { crawlSingleUrl, crawlSitemap } from '@/lib/ai-crawler';
 import {
   type BusinessStructuredFacts,
   queryStructuredFacts,
@@ -43,6 +45,7 @@ import {
 } from '@/lib/agent-guardrails';
 import { rewriteQuery } from '@/lib/agent/query-rewriter';
 import {
+  buildAgentPersonaDirective,
   DEFAULT_FORM_AGENT,
   type FaqPair,
   type FormAgentData,
@@ -53,6 +56,7 @@ const AUTO_KB_TITLE = 'Auto-Synced Business Profile & Services';
 export interface BusinessChatbotAutoSyncSummary {
   syncedAt: string;
   triggerSource: string;
+  mode?: 'sync' | 'reset_gbp_website';
   servicesCount: number;
   hoursConfigured: boolean;
   hasLocation: boolean;
@@ -61,6 +65,8 @@ export interface BusinessChatbotAutoSyncSummary {
   faqCount: number;
   unansweredPendingCount: number;
   publicCardSlug: string;
+  websiteUrl?: string | null;
+  websitePagesCrawled?: number;
   kbHash?: string;
 }
 
@@ -345,20 +351,21 @@ async function generateUniqueAgentSlug(baseSlug: string): Promise<string> {
  */
 export async function ensureAndSyncBusinessChatbot(
   tenantId: string,
-  options?: { triggerSource?: string },
+  options?: { triggerSource?: string; mode?: 'sync' | 'reset_gbp_website' },
 ): Promise<{
   agent: FormAgentData;
   profile: BgosPublicBusinessProfile | null;
   autoSyncSummary: BusinessChatbotAutoSyncSummary | null;
 }> {
+  const isResetGbpWebsite = options?.mode === 'reset_gbp_website';
   const profile = await getBgosPublicBusinessProfileUncached(tenantId);
   if (!profile) {
     return { agent: DEFAULT_FORM_AGENT, profile: null, autoSyncSummary: null };
   }
 
   const [brandRaw, brandContext, existingAgents, pendingUnanswered] = await Promise.all([
-    getBrandContextRaw(tenantId),
-    getBrandContext(tenantId),
+    isResetGbpWebsite ? Promise.resolve(null) : getBrandContextRaw(tenantId),
+    isResetGbpWebsite ? Promise.resolve('') : getBrandContext(tenantId),
     db.formAgent
       .findMany({
         where: { tenantId, status: 'active' },
@@ -380,12 +387,55 @@ export async function ensureAndSyncBusinessChatbot(
   const existingCfg = agentRow ? safeParseJson<Record<string, any>>(agentRow.configJson, {}) : {};
   const existingKnowledge = (existingCfg.knowledge || {}) as Partial<FormAgentData['knowledge']>;
 
-  const existingFaqs = Array.isArray(existingKnowledge.faqPairs) ? existingKnowledge.faqPairs : [];
+  let crawledUrls: string[] = isResetGbpWebsite
+    ? []
+    : Array.isArray(existingKnowledge.crawledUrls)
+      ? existingKnowledge.crawledUrls
+      : [];
+  let websitePagesCrawled = 0;
+
+  if (isResetGbpWebsite) {
+    // Clear stale custom/uploaded RAG docs so knowledge strictly matches Google Business + Website
+    await db.aiKnowledgeDocument.deleteMany({ where: { tenantId } }).catch(() => {});
+
+    if (profile.website) {
+      try {
+        const sitemapRes = await crawlSitemap(profile.website, 12);
+        let pages = sitemapRes.pages || [];
+        if (pages.length === 0) {
+          const single = await crawlSingleUrl(profile.website);
+          if (single) pages = [single];
+        }
+        crawledUrls = [profile.website];
+        for (const page of pages) {
+          const ingestRes = await ingestKnowledgeDocument({
+            tenantId,
+            title: page.title || page.url,
+            text: `Source URL: ${page.url}\n\nTitle: ${page.title}\n\n${page.text}`,
+            sourceType: 'file',
+          }).catch(() => ({ ok: false }));
+          if (ingestRes.ok) {
+            websitePagesCrawled += 1;
+            if (!crawledUrls.includes(page.url)) crawledUrls.push(page.url);
+          }
+        }
+      } catch {
+        /* Website may be temporarily unreachable; proceed with Google Business Profile data */
+      }
+    }
+  }
+
+  const existingFaqs = !isResetGbpWebsite && Array.isArray(existingKnowledge.faqPairs)
+    ? existingKnowledge.faqPairs
+    : [];
   const mergedFaqs =
     existingFaqs.length > 0 ? existingFaqs : buildStarterFaqsFromProfile(profile);
 
-  const customInstructions = String(existingKnowledge.systemPrompt || '').trim();
+  const customInstructions = isResetGbpWebsite
+    ? ''
+    : String(existingKnowledge.systemPrompt || '').trim();
   const forbiddenPhrases: string[] = (() => {
+    if (isResetGbpWebsite) return [];
     try {
       const arr = brandRaw?.forbiddenPhrases ? JSON.parse(brandRaw.forbiddenPhrases) : [];
       return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
@@ -394,9 +444,10 @@ export async function ensureAndSyncBusinessChatbot(
     }
   })();
 
-  const existingGuardrails = Array.isArray(existingKnowledge.guardrails)
-    ? existingKnowledge.guardrails
-    : [];
+  const existingGuardrails =
+    !isResetGbpWebsite && Array.isArray(existingKnowledge.guardrails)
+      ? existingKnowledge.guardrails
+      : [];
   const mergedGuardrails = Array.from(
     new Set([
       ...existingGuardrails,
@@ -437,35 +488,39 @@ export async function ensureAndSyncBusinessChatbot(
   const syncedAt = new Date().toISOString();
   const autoSyncSummary: BusinessChatbotAutoSyncSummary = {
     syncedAt,
-    triggerSource: options?.triggerSource || 'auto_sync',
+    triggerSource: options?.triggerSource || (isResetGbpWebsite ? 'reset_gbp_website' : 'auto_sync'),
+    mode: isResetGbpWebsite ? 'reset_gbp_website' : 'sync',
     servicesCount: profile.services.length,
     hoursConfigured: profile.hours.some((h) => h.open),
     hasLocation: Boolean(profile.address || profile.city),
-    hasBrandBrain: Boolean(brandRaw),
+    hasBrandBrain: !isResetGbpWebsite && Boolean(brandRaw),
     hasPhone: Boolean(profile.phone || profile.whatsappPhone),
     faqCount: mergedFaqs.length,
     unansweredPendingCount: pendingUnanswered.length,
     publicCardSlug: profile.slug,
+    websiteUrl: profile.website || null,
+    websitePagesCrawled,
     ...(resolvedKbHash ? { kbHash: resolvedKbHash } : {}),
   };
 
   const defaultBotName = `${profile.businessName} Assistant`;
   const defaultGreeting = `Hi! 👋 Welcome to **${profile.businessName}**. Ask me about our services, timings, pricing, or tap **Chat with Owner** anytime.`;
 
-  // Preserve manual edits if the owner already customized bot name/greeting,
-  // while upgrading untouched legacy template names (`Patient Intake & Consultation Booking Assistant`, etc.).
-  const isCustomName = Boolean(existingCfg.customBotName);
+  // Preserve manual edits unless Reset Chatbot (Google Business & Website only) was triggered.
+  const isCustomName = !isResetGbpWebsite && Boolean(existingCfg.customBotName);
   const existingRawName = (agentRow?.name || '').trim();
   const isLegacyTemplateName =
     !existingRawName || LEGACY_TEMPLATE_BOT_NAMES.has(existingRawName.toLowerCase());
-  const resolvedName =
-    agentRow && isCustomName && existingRawName
+  const resolvedName = isResetGbpWebsite
+    ? defaultBotName
+    : agentRow && isCustomName && existingRawName
       ? existingRawName
       : !isLegacyTemplateName
         ? existingRawName
         : defaultBotName;
-  const resolvedGreeting =
-    agentRow && agentRow.welcomeGreeting && existingCfg.customGreeting
+  const resolvedGreeting = isResetGbpWebsite
+    ? defaultGreeting
+    : agentRow && agentRow.welcomeGreeting && existingCfg.customGreeting
       ? agentRow.welcomeGreeting
       : agentRow?.welcomeGreeting &&
           agentRow.welcomeGreeting !== DEFAULT_FORM_AGENT.welcomeGreeting &&
@@ -473,28 +528,40 @@ export async function ensureAndSyncBusinessChatbot(
         ? agentRow.welcomeGreeting
         : defaultGreeting;
 
-  const resolvedTone =
-    (agentRow?.voiceTone as FormAgentData['voiceTone'] | undefined) ||
-    mapBrandToneToAgentTone(brandRaw?.tone);
+  const resolvedTone: FormAgentData['voiceTone'] = isResetGbpWebsite
+    ? 'friendly'
+    : (agentRow?.voiceTone as FormAgentData['voiceTone'] | undefined) ||
+      mapBrandToneToAgentTone(brandRaw?.tone);
   const resolvedBrandColor = profile.accentColor || agentRow?.brandColor || '#059669';
-  const hasCustomAvatar = Boolean(existingCfg.customAvatar);
+  const hasCustomAvatar = !isResetGbpWebsite && Boolean(existingCfg.customAvatar);
   const sanitizedAgentAvatar = sanitizePublicImageUrl(agentRow?.avatarUrl);
   const safeAgentAvatar =
     sanitizedAgentAvatar && (hasCustomAvatar || !isStockUnsplashAvatar(sanitizedAgentAvatar))
       ? sanitizedAgentAvatar
       : null;
   const safeProfileLogo = sanitizePublicImageUrl(profile.logoUrl);
-  const resolvedAvatar = safeAgentAvatar || safeProfileLogo || '';
+  const resolvedAvatar = isResetGbpWebsite
+    ? safeProfileLogo || ''
+    : safeAgentAvatar || safeProfileLogo || '';
   const allowOwnerHandoff = existingCfg.allowOwnerHandoff !== false;
 
   const nextKnowledge: FormAgentData['knowledge'] = {
-    crawledUrls: existingKnowledge.crawledUrls || [],
-    documents: existingKnowledge.documents || [],
+    crawledUrls,
+    documents: isResetGbpWebsite ? [] : existingKnowledge.documents || [],
     faqPairs: mergedFaqs,
     systemPrompt: customInstructions,
     guardrails: mergedGuardrails,
     serviceAreas: profile.serviceAreas,
     structuredFacts,
+  };
+
+  const resetPersonaDefaults = {
+    defaultLanguage: 'English',
+    responseLength: 'short' as const,
+    conversationStyleTab: 'chat' as const,
+    chatGuidelines: [],
+    voiceGuidelines: [],
+    emailGuidelines: [],
   };
 
   const nextConfigJson: Record<string, any> = {
@@ -503,13 +570,27 @@ export async function ensureAndSyncBusinessChatbot(
     isPrimaryBusinessBot: true,
     allowOwnerHandoff,
     autoSyncSummary,
+    ...(isResetGbpWebsite
+      ? {
+          customBotName: false,
+          customGreeting: false,
+          customAvatar: false,
+        }
+      : {}),
     name: resolvedName,
-    roleTitle: agentRow?.roleTitle || 'Customer Assistant',
+    roleTitle: isResetGbpWebsite ? 'Customer Assistant' : agentRow?.roleTitle || 'Customer Assistant',
     avatarUrl: resolvedAvatar,
     brandColor: resolvedBrandColor,
     voiceTone: resolvedTone,
     welcomeGreeting: resolvedGreeting,
     knowledge: nextKnowledge,
+    settings: {
+      ...(DEFAULT_FORM_AGENT.settings || {}),
+      ...(existingCfg.settings || {}),
+      persona: isResetGbpWebsite
+        ? resetPersonaDefaults
+        : (existingCfg.settings?.persona || resetPersonaDefaults),
+    },
     channels: {
       ...DEFAULT_FORM_AGENT.channels,
       ...(existingCfg.channels || {}),
@@ -540,20 +621,22 @@ export async function ensureAndSyncBusinessChatbot(
       },
     });
   } else {
-    const needsNameUpgrade = agentRow.name !== resolvedName;
-    const needsGreetingUpgrade = agentRow.welcomeGreeting !== resolvedGreeting && isLegacyTemplateName;
+    const needsNameUpgrade = isResetGbpWebsite || agentRow.name !== resolvedName;
+    const needsGreetingUpgrade =
+      isResetGbpWebsite || (agentRow.welcomeGreeting !== resolvedGreeting && isLegacyTemplateName);
     const existingRawAvatar = agentRow.avatarUrl || '';
     const existingAvatarUnsafeOrStock =
       Boolean(existingRawAvatar) &&
       (!sanitizePublicImageUrl(existingRawAvatar) ||
         (!hasCustomAvatar && isStockUnsplashAvatar(existingRawAvatar)));
     const shouldUpdateAvatar =
-      existingAvatarUnsafeOrStock || (!existingRawAvatar && Boolean(resolvedAvatar));
+      isResetGbpWebsite || existingAvatarUnsafeOrStock || (!existingRawAvatar && Boolean(resolvedAvatar));
 
     agentRow = await db.formAgent.update({
       where: { id: agentRow.id },
       data: {
         ...(needsNameUpgrade ? { name: resolvedName } : {}),
+        ...(isResetGbpWebsite ? { roleTitle: 'Customer Assistant', voiceTone: resolvedTone } : {}),
         ...(needsGreetingUpgrade ? { welcomeGreeting: resolvedGreeting } : {}),
         brandColor: resolvedBrandColor,
         ...(shouldUpdateAvatar ? { avatarUrl: resolvedAvatar } : {}),
@@ -1117,9 +1200,11 @@ export async function answerBusinessChatbotMessage(params: {
         ? faqs.slice(0, 20).map((f) => `Q: ${f.question}\nA: ${f.answer}`).join('\n\n')
         : '';
 
+    const personaDirective = buildAgentPersonaDirective(agent);
     const systemPrompt = [
       `You are ${agent.name}, the official AI customer assistant for "${profile.businessName}" (${profile.category}).`,
       `Voice tone: ${agent.voiceTone || 'friendly'}. Be concise, warm, helpful, and accurate.`,
+      personaDirective,
       `CRITICAL RULES:`,
       `- ONLY answer using facts provided below. Never invent prices, hours, addresses, or services not listed here.`,
       `- Never mention Fieseros, marketplace, or third-party SaaS platforms; speak strictly as ${profile.businessName}'s assistant.`,

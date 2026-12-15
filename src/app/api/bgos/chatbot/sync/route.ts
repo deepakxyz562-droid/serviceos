@@ -50,6 +50,7 @@ export async function POST(request: NextRequest) {
 
     const { agent, autoSyncSummary } = await ensureAndSyncBusinessChatbot(user.tenantId, {
       triggerSource: typeof body?.triggerSource === 'string' ? body.triggerSource : 'manual_sync',
+      mode: body?.mode === 'reset_gbp_website' ? 'reset_gbp_website' : 'sync',
     });
 
     return NextResponse.json(
