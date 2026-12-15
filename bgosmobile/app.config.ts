@@ -28,7 +28,7 @@ export default ({ config, projectRoot }: ConfigContext): any => {
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.fieseros.bgos',
-    buildNumber: '1',
+    buildNumber: '2',
     usesAppleSignIn: true,
     associatedDomains: ['applinks:bgos.site'],
     entitlements: {
