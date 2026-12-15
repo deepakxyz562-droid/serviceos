@@ -62,7 +62,7 @@ export interface BgosGrowthCampaignConfig {
 }
 
 export const DEFAULT_BGOS_GROWTH_CONFIG: BgosGrowthCampaignConfig = {
-  pilotLimit: 500,
+  pilotLimit: 100000,
   dailyLimit: 500,
   batchSize: 25,
   stepDelaysDays: [0, 2, 4, 7, 10],
@@ -558,34 +558,11 @@ export async function importGrowthCsvRecipients(
     };
   }
 
-  // Load existing campaign emails for this upload batch in chunks of 500
-  // (scales cleanly to 100k+ contacts on both SQLite and Supabase PostgREST)
-  const existingEmails = new Set<string>();
+  // Load existing campaign emails and suppressed emails without exceeding PostgREST GET URL length
   const allEmails = rows.map((r) => r.email);
-  for (let i = 0; i < allEmails.length; i += 500) {
-    const chunk = allEmails.slice(i, i + 500);
-    const existingMsgs = await db.campaignMessage.findMany({
-      where: { campaignId, recipientEmail: { in: chunk } },
-      select: { recipientEmail: true },
-    });
-    for (const m of existingMsgs) {
-      const em = normalizeEmail(m.recipientEmail || '');
-      if (em) existingEmails.add(em);
-    }
-  }
-
-  // Check suppression list in chunks of 500 for PostgREST/SQLite compatibility
-  const suppressedEmails = new Set<string>();
-  for (let i = 0; i < allEmails.length; i += 500) {
-    const chunk = allEmails.slice(i, i + 500);
-    const suppressedRows = await db.emailSuppression.findMany({
-      where: { email: { in: chunk }, resolvedAt: null },
-      select: { email: true },
-    });
-    for (const s of suppressedRows) {
-      suppressedEmails.add(normalizeEmail(s.email));
-    }
-  }
+  const existingMap = await loadCampaignMessageMapByEmails(campaignId, allEmails);
+  const existingEmails = new Set<string>(existingMap.keys());
+  const suppressedEmails = await loadActiveSuppressedEmailSet(allEmails);
 
   const nowIso = new Date().toISOString();
   const toInsert: Array<{
@@ -1309,18 +1286,11 @@ export async function runBgosGrowthCampaignTick(options?: {
     };
   }
 
-  // Batch check EmailSuppression for selected batch
+  // Batch check EmailSuppression for selected batch using URL-safe chunks
   const selectedEmails = selected
     .map((s) => normalizeEmail(s.row.recipientEmail || ''))
     .filter(Boolean);
-  const suppressedSet = new Set<string>();
-  if (selectedEmails.length > 0) {
-    const supRows = await db.emailSuppression.findMany({
-      where: { email: { in: selectedEmails }, resolvedAt: null },
-      select: { email: true },
-    });
-    for (const r of supRows) suppressedSet.add(normalizeEmail(r.email));
-  }
+  const suppressedSet = await loadActiveSuppressedEmailSet(selectedEmails);
 
   const baseUrl = publicBaseUrl(config.trackingBaseUrl);
   let sent = 0;
@@ -1843,6 +1813,144 @@ function mapUserRowToBaseRecord(
   };
 }
 
+/**
+ * Splits values into PostgREST-safe `in.(...)` batches bounded by both item count
+ * and URL-encoded character length so HTTP GET requests never hit 414 URI too long.
+ */
+export function chunkByPostgrestUrlBudget(
+  values: string[],
+  maxItems = 50,
+  maxEncodedChars = 1800,
+): string[][] {
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  let currentChars = 0;
+
+  for (const val of values) {
+    if (!val) continue;
+    const encodedLen = encodeURIComponent(val).length + 3; // comma + quotes overhead
+    if (
+      current.length > 0 &&
+      (current.length >= maxItems || currentChars + encodedLen > maxEncodedChars)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentChars = 0;
+    }
+    current.push(val);
+    currentChars += encodedLen;
+  }
+
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
+async function loadActiveSuppressedEmailSet(candidateEmails?: string[]): Promise<Set<string>> {
+  const suppressed = new Set<string>();
+  if (candidateEmails && candidateEmails.length === 0) return suppressed;
+
+  if (!candidateEmails || candidateEmails.length > 60) {
+    const rows = await fetchPaginatedRows(
+      (skip, take) =>
+        db.emailSuppression.findMany({
+          where: { resolvedAt: null },
+          select: { email: true },
+          orderBy: { id: 'asc' },
+          skip,
+          take,
+        }),
+      100,
+    );
+    for (const r of rows) {
+      const em = normalizeEmail(r.email || '');
+      if (em) suppressed.add(em);
+    }
+    return suppressed;
+  }
+
+  for (const chunk of chunkByPostgrestUrlBudget(candidateEmails)) {
+    const rows = await db.emailSuppression.findMany({
+      where: { email: { in: chunk }, resolvedAt: null },
+      select: { email: true },
+    });
+    for (const r of rows) {
+      const em = normalizeEmail(r.email || '');
+      if (em) suppressed.add(em);
+    }
+  }
+  return suppressed;
+}
+
+async function loadCampaignMessageMapByEmails(
+  campaignId: string,
+  candidateEmails: string[],
+): Promise<Map<string, { id: string; status: string; currentStep: number; sentAt: Date | string | null; metadataJson: string | null }>> {
+  const existingMap = new Map<
+    string,
+    { id: string; status: string; currentStep: number; sentAt: Date | string | null; metadataJson: string | null }
+  >();
+  if (candidateEmails.length === 0) return existingMap;
+
+  if (candidateEmails.length > 150) {
+    const rows = await fetchPaginatedRows(
+      (skip, take) =>
+        db.campaignMessage.findMany({
+          where: { campaignId },
+          select: {
+            id: true,
+            recipientEmail: true,
+            status: true,
+            sentAt: true,
+            metadataJson: true,
+          },
+          orderBy: { id: 'asc' },
+          skip,
+          take,
+        }),
+      200,
+    );
+    for (const c of rows) {
+      const em = normalizeEmail(c.recipientEmail || '');
+      if (!em) continue;
+      const meta = parseRecipientMetadata(c.metadataJson);
+      existingMap.set(em, {
+        id: c.id,
+        status: c.status,
+        currentStep: meta.currentStep,
+        sentAt: c.sentAt,
+        metadataJson: c.metadataJson,
+      });
+    }
+    return existingMap;
+  }
+
+  for (const chunk of chunkByPostgrestUrlBudget(candidateEmails)) {
+    const rows = await db.campaignMessage.findMany({
+      where: { campaignId, recipientEmail: { in: chunk } },
+      select: {
+        id: true,
+        recipientEmail: true,
+        status: true,
+        sentAt: true,
+        metadataJson: true,
+      },
+    });
+    for (const c of rows) {
+      const em = normalizeEmail(c.recipientEmail || '');
+      if (!em) continue;
+      const meta = parseRecipientMetadata(c.metadataJson);
+      existingMap.set(em, {
+        id: c.id,
+        status: c.status,
+        currentStep: meta.currentStep,
+        sentAt: c.sentAt,
+        metadataJson: c.metadataJson,
+      });
+    }
+  }
+  return existingMap;
+}
+
 async function enrichRecordsWithStatus(
   campaignId: string,
   baseRecords: Array<
@@ -1855,32 +1963,10 @@ async function enrichRecordsWithStatus(
   if (baseRecords.length === 0) return [];
 
   const candidateEmails = baseRecords.map((r) => r.email);
-  const suppressedEmails = new Set<string>();
-  const existingInCampaign = new Map<string, { status: string; currentStep: number }>();
-
-  for (let i = 0; i < candidateEmails.length; i += 500) {
-    const chunk = candidateEmails.slice(i, i + 500);
-    const [supRows, campRows] = await Promise.all([
-      db.emailSuppression.findMany({
-        where: { email: { in: chunk }, resolvedAt: null },
-        select: { email: true },
-      }),
-      db.campaignMessage.findMany({
-        where: { campaignId, recipientEmail: { in: chunk } },
-        select: { recipientEmail: true, status: true, metadataJson: true },
-      }),
-    ]);
-
-    for (const s of supRows) {
-      suppressedEmails.add(normalizeEmail(s.email));
-    }
-    for (const c of campRows) {
-      const em = normalizeEmail(c.recipientEmail || '');
-      if (!em) continue;
-      const meta = parseRecipientMetadata(c.metadataJson);
-      existingInCampaign.set(em, { status: c.status, currentStep: meta.currentStep });
-    }
-  }
+  const [suppressedEmails, existingInCampaign] = await Promise.all([
+    loadActiveSuppressedEmailSet(candidateEmails),
+    loadCampaignMessageMapByEmails(campaignId, candidateEmails),
+  ]);
 
   return baseRecords.map((base) => {
     const isSuppressed = suppressedEmails.has(base.email);
@@ -1968,8 +2054,7 @@ async function loadUsersAndLinkedTenants(includeCustomerUsers: boolean) {
   );
 
   const userTenantMap = new Map<string, AudienceTenantRow>();
-  for (let i = 0; i < linkedTenantIds.length; i += 200) {
-    const chunk = linkedTenantIds.slice(i, i + 200);
+  for (const chunk of chunkByPostgrestUrlBudget(linkedTenantIds, 100, 3600)) {
     const rows = (await db.tenant.findMany({
       where: { id: { in: chunk } },
       select: TENANT_AUDIENCE_SELECT,
@@ -2230,8 +2315,7 @@ export async function importFieserosAudienceToCampaign(input: {
     const matchedTenants: AudienceTenantRow[] = [];
     const matchedUsers: AudienceUserRow[] = [];
 
-    for (let i = 0; i < normalizedTargets.length; i += 200) {
-      const chunk = normalizedTargets.slice(i, i + 200);
+    for (const chunk of chunkByPostgrestUrlBudget(normalizedTargets)) {
       const [tRows, uRows] = await Promise.all([
         db.tenant.findMany({
           where: { email: { in: chunk } },
@@ -2252,11 +2336,13 @@ export async function importFieserosAudienceToCampaign(input: {
     const tenantById = new Map<string, AudienceTenantRow>();
     for (const t of matchedTenants) tenantById.set(t.id, t);
     if (extraTenantIds.length > 0) {
-      const linkedRows = (await db.tenant.findMany({
-        where: { id: { in: extraTenantIds } },
-        select: TENANT_AUDIENCE_SELECT,
-      })) as AudienceTenantRow[];
-      for (const t of linkedRows) tenantById.set(t.id, t);
+      for (const idChunk of chunkByPostgrestUrlBudget(extraTenantIds, 100, 3600)) {
+        const linkedRows = (await db.tenant.findMany({
+          where: { id: { in: idChunk } },
+          select: TENANT_AUDIENCE_SELECT,
+        })) as AudienceTenantRow[];
+        for (const t of linkedRows) tenantById.set(t.id, t);
+      }
     }
 
     const bgosSet = new Set<string>();
@@ -2394,30 +2480,19 @@ export async function sendToSelectedFieserosRecipients(input: {
   });
 
   // Load their CampaignMessage rows and dispatch selected step
-  const messageRows: Array<{
-    id: string;
-    recipientEmail: string | null;
-    sentAt: Date | string | null;
-    metadataJson: string | null;
-  }> = [];
-  for (let i = 0; i < targetEmails.length; i += 500) {
-    const chunk = targetEmails.slice(i, i + 500);
-    const rows = await db.campaignMessage.findMany({
-      where: { campaignId: campaign.id, recipientEmail: { in: chunk } },
-      select: { id: true, recipientEmail: true, sentAt: true, metadataJson: true },
-    });
-    messageRows.push(...rows);
-  }
-
-  const suppressedEmails = new Set<string>();
-  for (let i = 0; i < targetEmails.length; i += 500) {
-    const chunk = targetEmails.slice(i, i + 500);
-    const supRows = await db.emailSuppression.findMany({
-      where: { email: { in: chunk }, resolvedAt: null },
-      select: { email: true },
-    });
-    for (const s of supRows) suppressedEmails.add(normalizeEmail(s.email));
-  }
+  const targetSet = new Set(targetEmails);
+  const [msgMap, suppressedEmails] = await Promise.all([
+    loadCampaignMessageMapByEmails(campaign.id, targetEmails),
+    loadActiveSuppressedEmailSet(targetEmails),
+  ]);
+  const messageRows = Array.from(msgMap.entries())
+    .filter(([em]) => targetSet.has(em))
+    .map(([recipientEmail, v]) => ({
+      id: v.id,
+      recipientEmail,
+      sentAt: v.sentAt,
+      metadataJson: v.metadataJson,
+    }));
 
   const dayAgo = new Date(Date.now() - DAY_MS);
   const [sentLast24h, contactedRecipients] = await Promise.all([

@@ -4,6 +4,10 @@ import { resolveBroadcastAudience, personalizeForRecipient } from '@/lib/broadca
 import { sendEmail, resolveSmtpConfig } from '@/lib/email-send'
 import { hasMarketingConsent } from '@/lib/email-consent'
 import { verifyCronAuth } from '@/lib/cron-auth'
+import { runBgosGrowthCampaignTick } from '@/lib/bgos/growth-campaign'
+
+export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 /**
  * POST /api/cron/campaigns
@@ -172,12 +176,39 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  let bgosGrowthTick: {
+    ok: boolean
+    sent: number
+    failed: number
+    skippedSuppressed: number
+    stoppedReason?: string
+  } | null = null
+  try {
+    const tick = await runBgosGrowthCampaignTick()
+    bgosGrowthTick = {
+      ok: tick.ok,
+      sent: tick.sent,
+      failed: tick.failed,
+      skippedSuppressed: tick.skippedSuppressed,
+      ...(tick.stoppedReason ? { stoppedReason: tick.stoppedReason } : {}),
+    }
+  } catch (err) {
+    bgosGrowthTick = {
+      ok: false,
+      sent: 0,
+      failed: 0,
+      skippedSuppressed: 0,
+      stoppedReason: err instanceof Error ? err.message : 'BGOS growth tick failed',
+    }
+  }
+
   return NextResponse.json({
     ok: true,
     processed,
     sent: sentTotal,
     failed: failedTotal,
     errors: errors.slice(0, 20),
+    bgosGrowthTick,
     ranAt: now.toISOString(),
   })
 }

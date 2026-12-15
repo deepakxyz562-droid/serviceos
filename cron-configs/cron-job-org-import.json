@@ -149,6 +149,17 @@
         "x-cron-secret": "YOUR_CRON_SECRET"
       },
       "_comment": "Scans quiet inbound WhatsApp chats past each tenant's configured delay (10 min / 30 min / 2 hr default) and sends context-aware AI follow-up nudges within the 24h window."
+    },
+    {
+      "name": "bgos-growth-campaign",
+      "url": "https://YOUR-DOMAIN.com/api/cron/bgos-growth-campaign",
+      "schedule": "*/15 * * * *",
+      "scheduleHuman": "Every 15 minutes (auto-stops at configured dailyLimit/24h)",
+      "method": "POST",
+      "headers": {
+        "x-cron-secret": "YOUR_CRON_SECRET"
+      },
+      "_comment": "Advances the BGOS Growth Mailer campaign up to dailyLimit (default 500/24h) in paced batchSize chunks (also triggered by /api/cron/campaigns)."
     }
   ],
   "_daily_subcrons_handled_by_master": [

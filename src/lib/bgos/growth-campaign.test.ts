@@ -82,6 +82,9 @@ vi.mock('@/lib/outreach/db', () => ({
 }));
 
 import {
+  chunkByPostgrestUrlBudget,
+  DEFAULT_BGOS_GROWTH_CONFIG,
+  importGrowthCsvRecipients,
   runBgosGrowthCampaignTick,
   sendToSelectedFieserosRecipients,
 } from '@/lib/bgos/growth-campaign';
@@ -270,5 +273,62 @@ describe('bgos growth mailer reliability & bounce webhooks', () => {
     // readAt may be stamped, but terminal status 'bounced' must NOT become 'read'
     const updateCall = mockDb.campaignMessage.update.mock.calls[0]?.[0];
     expect(updateCall?.data?.status).toBeUndefined();
+  });
+
+  it('chunks PostgREST IN clauses within URL budget and avoids oversized EmailSuppression IN queries on 650+ imports', async () => {
+    expect(DEFAULT_BGOS_GROWTH_CONFIG.pilotLimit).toBe(100000);
+    expect(DEFAULT_BGOS_GROWTH_CONFIG.dailyLimit).toBe(500);
+
+    const longEmails = Array.from({ length: 650 }, (_, i) => `very.long.business.owner.${i}@sunrise-hospitality-group.com`);
+    const chunks = chunkByPostgrestUrlBudget(longEmails);
+    expect(chunks.length).toBeGreaterThan(10);
+    for (const c of chunks) {
+      expect(c.length).toBeLessThanOrEqual(50);
+      expect(c.map((e) => encodeURIComponent(e)).join(',').length).toBeLessThanOrEqual(2100);
+    }
+
+    mockDb.emailSuppression.findMany.mockResolvedValue([{ email: longEmails[0] }]);
+    mockDb.campaignMessage.createMany.mockResolvedValue({ count: 649 });
+
+    const rows = longEmails.map((email, idx) => ({
+      email,
+      businessName: `Biz ${idx}`,
+      category: 'Restaurant',
+      segmentKey: 'restaurants' as const,
+      segmentLabel: 'Restaurants & Cafes',
+      priority: 1,
+      city: 'Austin',
+      state: 'TX',
+      country: 'US',
+      phone: '',
+      website: '',
+      gbpUrl: '',
+    }));
+
+    const summary = await importGrowthCsvRecipients('camp_growth_1', {
+      rows,
+      totalRows: rows.length,
+      invalid: 0,
+      duplicatesInCsv: 0,
+      roleSkipped: 0,
+      segmentCounts: { restaurants: 650 },
+    });
+
+    expect(summary.accepted).toBe(649);
+    expect(summary.suppressed).toBe(1);
+    expect(mockDb.emailSuppression.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { resolvedAt: null },
+        skip: 0,
+        take: 1000,
+      }),
+    );
+    expect(mockDb.campaignMessage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { campaignId: 'camp_growth_1' },
+        skip: 0,
+        take: 1000,
+      }),
+    );
   });
 });

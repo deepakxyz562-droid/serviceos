@@ -1424,14 +1424,14 @@ export function BgosGrowthMailerSection() {
           <CardContent className="space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
-                <Label>Pilot Contact Cap</Label>
+                <Label>Max Unique Contacts Cap (Total)</Label>
                 <Input
                   type="number"
                   min={1}
                   max={100000}
                   value={configDraft.pilotLimit}
                   onChange={(e) =>
-                    setConfigDraft({ ...configDraft, pilotLimit: Number(e.target.value) || 500 })
+                    setConfigDraft({ ...configDraft, pilotLimit: Number(e.target.value) || 100000 })
                   }
                 />
               </div>
@@ -1577,8 +1577,10 @@ export function BgosGrowthMailerSection() {
                 </p>
               )}
               <p className="text-muted-foreground">
-                For hands-free Step 2–5 automation, schedule a periodic cron GET/POST to{' '}
-                <code className="bg-muted px-1 py-0.5 rounded">/api/cron/bgos-growth-campaign</code>.
+                Automatic dispatch runs every 15 minutes via{' '}
+                <code className="bg-muted px-1 py-0.5 rounded">/api/cron/campaigns</code> and{' '}
+                <code className="bg-muted px-1 py-0.5 rounded">/api/cron/bgos-growth-campaign</code> (up to your Daily Send Cap of{' '}
+                <strong>{configDraft.dailyLimit}</strong>/24h when Campaign is Running &amp; Consent is enabled).
               </p>
             </div>
 

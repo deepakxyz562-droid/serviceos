@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
     if (action === 'reset_pilot') {
       await updateGrowthCampaignConfig(campaign.id, {
         status: 'paused',
-        pilotLimit: 500,
+        pilotLimit: 100000,
         dailyLimit: 500,
         autoPausedReason: null,
       });

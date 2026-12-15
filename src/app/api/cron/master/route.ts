@@ -145,6 +145,11 @@ const DAILY_CRONS: Array<{ name: string; path: string; description: string }> = 
     path: '/api/cron/bgos-feature-series',
     description: 'Sends 1 Meet BGOS daily feature playbook email per active BGOS tenant (Day 1..10)',
   },
+  {
+    name: 'bgos-growth-campaign',
+    path: '/api/cron/bgos-growth-campaign',
+    description: 'Advances active BGOS Growth Mailer queue batch and Step 2–5 follow-ups',
+  },
 ]
 
 // ── Monthly cron (only runs on the 1st of each month) ────────────────────
