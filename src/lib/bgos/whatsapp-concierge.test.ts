@@ -13,6 +13,8 @@ const {
   mockFetchGbpDetails,
   mockUpdateGbpProfile,
   mockTenantFindUnique,
+  mockTenantFindFirst,
+  mockTenantUpdate,
 } = vi.hoisted(() => ({
   mockSendWhatsAppMessage: vi.fn(),
   mockConversationFindUnique: vi.fn(),
@@ -26,6 +28,8 @@ const {
   mockFetchGbpDetails: vi.fn(),
   mockUpdateGbpProfile: vi.fn(),
   mockTenantFindUnique: vi.fn(),
+  mockTenantFindFirst: vi.fn(),
+  mockTenantUpdate: vi.fn(),
 }));
 
 vi.mock('@/lib/whatsapp-send', () => ({
@@ -63,6 +67,8 @@ vi.mock('@/lib/db', () => ({
     },
     tenant: {
       findUnique: mockTenantFindUnique,
+      findFirst: mockTenantFindFirst,
+      update: mockTenantUpdate,
     },
   },
 }));
@@ -89,9 +95,13 @@ describe('BGOS WhatsApp Growth Concierge', () => {
     mockInboxMessageCreate.mockResolvedValue({ id: 'im_1' });
     mockConversationUpdate.mockResolvedValue({});
     mockCallAI.mockResolvedValue({
-      content: 'Deepak ji, ye WhatsApp agent free hai, aur auto-optimization ke liye https://bgos.site/pricing par plan dekh sakte hain.',
+      content:
+        'Deepak ji, ye WhatsApp agent free hai, aur auto-optimization ke liye https://bgos.site/pricing par plan dekh sakte hain.',
     });
-    mockPrepareGoogleAccount.mockResolvedValue({ accountId: 'loc_123', accountName: 'Abc Kirana' });
+    mockPrepareGoogleAccount.mockResolvedValue({
+      accountId: 'loc_123',
+      accountName: 'Abc Kirana',
+    });
     mockFetchGbpDetails.mockResolvedValue({
       title: 'Abc Kirana',
       city: 'Patna',
@@ -102,7 +112,9 @@ describe('BGOS WhatsApp Growth Concierge', () => {
       photoCount: 1,
     });
     mockUpdateGbpProfile.mockResolvedValue({ ok: true });
-    mockTenantFindUnique.mockResolvedValue({ name: 'Abc Kirana' });
+    mockTenantFindUnique.mockResolvedValue({ name: 'Abc Kirana', slug: 'old-slug' });
+    mockTenantFindFirst.mockResolvedValue(null);
+    mockTenantUpdate.mockResolvedValue({});
   });
 
   it('matches +91 8210883772 across formatting variants and rejects other numbers', () => {
@@ -119,7 +131,7 @@ describe('BGOS WhatsApp Growth Concierge', () => {
     expect(detectConciergeLanguage('Yes, please proceed', 'english')).toBe('english');
   });
 
-  it('runs the full multi-turn onboarding funnel from greeting to subscription Q&A', async () => {
+  it('enforces GBP-first gate, creates subdomain website after OAuth, and attaches to GBP', async () => {
     let storedMetadata = '{}';
     let conversationExists = false;
 
@@ -138,20 +150,22 @@ describe('BGOS WhatsApp Growth Concierge', () => {
       return {};
     });
 
-    // Turn 1: Greeting
+    // Turn 1: Greeting -> 3 buttons
     const t1 = await handleBgosConciergeInbound({
       senderPhone: '919876543210',
       senderName: 'Deepak Chandra',
-      textBody: 'I want to grow my business.',
+      textBody: 'hi',
       messageId: 'wamid_1',
       tenantId: 'tenant_bgos',
     });
-    expect(t1).toEqual({ handled: true, stage: 'awaiting_business' });
+    expect(t1).toEqual({ handled: true, stage: 'awaiting_gbp_connect' });
     expect(mockSendWhatsAppMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({
         type: 'interactive',
         interactiveButtons: expect.arrayContaining([
           expect.objectContaining({ id: 'concierge_start_hinglish' }),
+          expect.objectContaining({ id: 'concierge_start_english' }),
+          expect.objectContaining({ id: 'concierge_start_hindi' }),
         ]),
       }),
     );
@@ -165,65 +179,70 @@ describe('BGOS WhatsApp Growth Concierge', () => {
       messageId: 'wamid_2',
       tenantId: 'tenant_bgos',
     });
-    expect(t2).toEqual({ handled: true, stage: 'awaiting_business' });
-    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).toContain('/api/bgos/whatsapp-gbp-connect?token=');
+    expect(t2).toEqual({ handled: true, stage: 'awaiting_gbp_connect' });
+    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).toContain(
+      '/api/bgos/whatsapp-gbp-connect?token=',
+    );
 
-    // Turn 3: Enter business name -> audit + website offer
-    const t3 = await handleBgosConciergeInbound({
+    // Turn 2b: Typing "Yes" before GBP connect must NOT create bgos.site/yes
+    const t2b = await handleBgosConciergeInbound({
       senderPhone: '919876543210',
       senderName: 'Deepak Chandra',
-      textBody: 'Abc Kirana, Patna',
-      messageId: 'wamid_3',
+      textBody: 'Yes',
+      messageId: 'wamid_2b',
       tenantId: 'tenant_bgos',
     });
-    expect(t3).toEqual({ handled: true, stage: 'website_offer' });
-    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).toContain('Rank Report');
+    expect(t2b).toEqual({ handled: true, stage: 'awaiting_gbp_connect' });
+    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).not.toContain('bgos.site/yes');
 
-    // Turn 4: Yes -> build free website
+    // Turn 3: Google OAuth completes -> sends Rank Card PNG + subdomain website + attach button
+    await onConciergeGbpConnected({
+      senderPhone: '919876543210',
+      conciergeTenantId: 'tenant_bgos',
+      userTenantId: 'tenant_user_1',
+    });
+
+    const imageCall = mockSendWhatsAppMessage.mock.calls.find((c) => c[0]?.type === 'image');
+    expect(imageCall?.[0]?.mediaUrl).toContain('/api/bgos/rank-card?');
+
+    const lastMsg = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message || '';
+    expect(lastMsg).toContain('Deepak ji');
+    expect(lastMsg).toContain('https://abc-kirana.bgos.site');
+    expect(mockTenantUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'tenant_user_1' },
+        data: expect.objectContaining({ slug: 'abc-kirana' }),
+      }),
+    );
+
+    // Turn 4: Tap "Yes, Attach Karo" -> calls updateGoogleBusinessProfile with subdomain URL
     const t4 = await handleBgosConciergeInbound({
       senderPhone: '919876543210',
       senderName: 'Deepak Chandra',
-      textBody: 'Yes',
-      interactiveId: 'concierge_website_yes',
+      textBody: 'Yes, Attach Karo',
+      interactiveId: 'concierge_attach_yes',
       messageId: 'wamid_4',
       tenantId: 'tenant_bgos',
     });
-    expect(t4).toEqual({ handled: true, stage: 'gbp_attach_offer' });
-    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).toContain('https://bgos.site/abc-kirana');
+    expect(t4).toEqual({ handled: true, stage: 'advanced_report_offer' });
+    expect(mockUpdateGbpProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ accountId: 'loc_123' }),
+      { websiteUri: 'https://abc-kirana.bgos.site' },
+    );
 
-    // Turn 5: Yes -> attach to Google profile + offer advanced report
+    // Turn 5: Tap "Yes, Report Dikhao" -> sends advanced report + growth plan
     const t5 = await handleBgosConciergeInbound({
       senderPhone: '919876543210',
       senderName: 'Deepak Chandra',
-      textBody: 'Yes',
-      interactiveId: 'concierge_attach_yes',
+      textBody: 'Yes, Report Dikhao',
+      interactiveId: 'concierge_report_yes',
       messageId: 'wamid_5',
       tenantId: 'tenant_bgos',
     });
-    expect(t5).toEqual({ handled: true, stage: 'advanced_report_offer' });
-
-    // Turn 6: Yes -> advanced report + growth plan
-    const t6 = await handleBgosConciergeInbound({
-      senderPhone: '919876543210',
-      senderName: 'Deepak Chandra',
-      textBody: 'Yes',
-      interactiveId: 'concierge_report_yes',
-      messageId: 'wamid_6',
-      tenantId: 'tenant_bgos',
-    });
-    expect(t6).toEqual({ handled: true, stage: 'subscription_pitch' });
-    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).toContain('https://bgos.site/tools/gbp-audit');
-
-    // Turn 7: Free-form pricing question
-    const t7 = await handleBgosConciergeInbound({
-      senderPhone: '919876543210',
-      senderName: 'Deepak Chandra',
-      textBody: 'Subscription kaise lena hoga or ye free hai?',
-      messageId: 'wamid_7',
-      tenantId: 'tenant_bgos',
-    });
-    expect(t7).toEqual({ handled: true, stage: 'subscription_pitch' });
-    expect(mockCallAI).toHaveBeenCalledTimes(1);
+    expect(t5).toEqual({ handled: true, stage: 'subscription_pitch' });
+    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).toContain(
+      'https://bgos.site/tools/gbp-audit',
+    );
   });
 
   it('sends +5m timed drip follow-up for quiet prospects and increments dripStep', async () => {
@@ -238,6 +257,7 @@ describe('BGOS WhatsApp Growth Concierge', () => {
           stage: 'subscription_pitch',
           language: 'hinglish',
           dripStep: 0,
+          websiteUrl: 'https://abc-kirana.bgos.site',
           lastInboundAt: tenMinAgo,
           lastOutboundAt: tenMinAgo,
           auditSummary: {
@@ -272,41 +292,17 @@ describe('BGOS WhatsApp Growth Concierge', () => {
     );
   });
 
-  it('verifies HMAC WhatsApp-to-GBP connect tokens and triggers live report on OAuth completion', async () => {
+  it('verifies HMAC WhatsApp-to-GBP connect tokens', () => {
     const token = createWhatsappGbpConnectToken({
       phone: '919876543210',
       name: 'Deepak Chandra',
       conciergeTenantId: 'tenant_bgos',
     });
-    const decoded = verifyWhatsappGbpConnectToken(token);
-    expect(decoded).toMatchObject({
+    expect(verifyWhatsappGbpConnectToken(token)).toMatchObject({
       phone: '919876543210',
       name: 'Deepak Chandra',
       conciergeTenantId: 'tenant_bgos',
     });
     expect(verifyWhatsappGbpConnectToken(`${token}tampered`)).toBeNull();
-
-    mockConversationFindUnique.mockResolvedValue({
-      id: 'conv_gbp_1',
-      metadataJson: JSON.stringify({ stage: 'awaiting_business', language: 'hinglish', dripStep: 0 }),
-      customerName: 'Deepak Chandra',
-    });
-
-    await onConciergeGbpConnected({
-      senderPhone: '919876543210',
-      conciergeTenantId: 'tenant_bgos',
-      userTenantId: 'tenant_user_1',
-    });
-
-    expect(mockPrepareGoogleAccount).toHaveBeenCalledWith('tenant_user_1');
-    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).toContain('Rank Report');
-    expect(mockConversationUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'conv_gbp_1' },
-        data: expect.objectContaining({
-          metadataJson: expect.stringContaining('"gbpConnected":true'),
-        }),
-      }),
-    );
   });
 });

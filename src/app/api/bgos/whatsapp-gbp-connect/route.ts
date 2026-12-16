@@ -43,7 +43,16 @@ export async function GET(request: NextRequest) {
     .catch(() => null);
 
   if (!user || !user.tenantId) {
-    const slug = `${generateSlug(displayName || 'business')}-${digits.slice(-4) || 'bgos'}`;
+    const baseSlug = `${generateSlug(displayName || 'business')}-${digits.slice(-4) || 'bgos'}`;
+    let slug = baseSlug;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const exists = await db.tenant
+        .findUnique({ where: { slug }, select: { id: true } })
+        .catch(() => null);
+      if (!exists) break;
+      slug = `${baseSlug}-${randomBytes(2).toString('hex')}`;
+    }
+
     const tenant = await db.tenant.create({
       data: {
         name: displayName === 'Business Owner' ? `Business ${digits.slice(-4)}` : displayName,
@@ -84,7 +93,14 @@ export async function GET(request: NextRequest) {
     tenantId: user.tenantId,
   });
 
-  const appUrl = getAppUrl(request);
+  const forwardedHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  const forwardedProto =
+    request.headers.get('x-forwarded-proto') ||
+    (forwardedHost?.startsWith('localhost') ? 'http' : 'https');
+  const appUrl = (
+    process.env.BGOS_PUBLIC_URL ||
+    (forwardedHost ? `${forwardedProto}://${forwardedHost}` : getAppUrl(request))
+  ).replace(/\/+$/, '');
   const oauthUrl = new URL('/api/oauth/googlebusiness', appUrl);
   oauthUrl.searchParams.set('token', jwt);
   oauthUrl.searchParams.set('returnProduct', 'bgos');

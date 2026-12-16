@@ -32,16 +32,23 @@ function buildDripMessage(
         ? 'nearby top-ranked competitors'
         : 'aapke nearby top competitors';
   const planUrl = state.planUrl || 'https://bgos.site/pricing';
+  const websiteUrl = state.websiteUrl || 'https://bgos.site';
   const isEn = state.language === 'english';
+
+  if (state.stage === 'awaiting_gbp_connect') {
+    return isEn
+      ? `Hi ${firstName} — just checking in! Once you connect your Google Business Profile, I'll send your free Rank Report Card and subdomain website in under 60 seconds.\n\nReply *"hi"* anytime to get your 1-tap connect link.`
+      : `Namaste ${firstName} ji! Jaise hi aap apna Google Business Profile connect karenge, main aapka free Rank Report Card aur subdomain website 1 minute mein bhej dunga.\n\nFresh link ke liye *"hi"* reply karein.`;
+  }
 
   switch (stepIndex) {
     case 0: // +5 min
       return isEn
-        ? `Hi ${firstName} — quick check! I can explain your missing Google Profile points (${gaps}) in simple steps so you start getting more calls.\n\nWould you like me to walk you through them?`
-        : `Theek hai ${firstName} ji —\n• Aap apna report/plan link check kar lijiye.\n• Agar koi confusion ho, main help kar dunga.\n\nKya main aapke Google Profile ke missing points (${gaps}) simple language mein bataun?`;
+        ? `Hi ${firstName} — your free website (${websiteUrl}) and Rank Report are ready. If you need any help attaching it or checking plans, I'm right here!\n\nWould you like me to explain your missing Google Profile points (${gaps})?`
+        : `Theek hai ${firstName} ji —\n• Aapki free website (${websiteUrl}) aur report ready hai.\n• Agar koi confusion ho, main help kar dunga.\n\nKya main aapke Google Profile ke missing points (${gaps}) simple language mein bataun?`;
     case 1: // +15 min
       return isEn
-        ? `${firstName}, your profile is currently missing ${gaps}. This impacts both Google Maps ranking and customer trust.\n\nReply *"update"* and I'll share the next step.`
+        ? `${firstName}, your profile is currently missing ${gaps}. Filling these improves both Google Maps ranking and customer calls.\n\nReply *"update"* and I'll share the next step.`
         : `${firstName} ji,\n• Aapke profile mein ${gaps} missing hain.\n• Isse Maps par visibility aur trust dono affect hote hain.\n• Main in gaps ko update karne mein help kar sakta hoon.\n\nNext step ke liye *"update"* reply kijiye.`;
     case 2: // +30 min
       return isEn
@@ -49,8 +56,8 @@ function buildDripMessage(
         : `${firstName} ji, aapke competitors jaise *${compText}* in gaps ko fill karke zyada customers le ja rahe hain.\n\nBGOS ka AI Agent ye saare issues automatically fix kar sakta hai taaki aap unse aage nikal sakein:\n👉 ${planUrl}`;
     default: // +60 min
       return isEn
-        ? `${firstName}, imagine your Google Profile reviews, weekly posts, and updates running automatically with BGOS AI while you focus on your business.\n\nYour 7-day free Pro trial is waiting here: ${planUrl}\n\nWant me to check a launch offer for you?`
-        : `${firstName} ji, BGOS AI bina kisi extra mehnat ke aapke Google reviews, posts aur profile updates automate kar deta hai taaki aap sirf apne business par focus karein.\n\nAapka special growth plan wait kar raha hai: ${planUrl}\n\nKya main aapke liye koi launch offer check karoon?`;
+        ? `${firstName}, imagine your Google Profile reviews, weekly posts, and updates running automatically with BGOS AI while you focus on your business.\n\nYour 7-day free Pro trial is waiting here: ${planUrl}`
+        : `${firstName} ji, BGOS AI bina kisi extra mehnat ke aapke Google reviews, posts aur profile updates automate kar deta hai taaki aap sirf apne business par focus karein.\n\nAapka special growth plan wait kar raha hai: ${planUrl}`;
   }
 }
 

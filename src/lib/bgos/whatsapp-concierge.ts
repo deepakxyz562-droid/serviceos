@@ -19,8 +19,9 @@ import {
 import {
   buildConciergeUrls,
   runConciergeAuditAndSummary,
-  searchBusinessesForConcierge,
+  slugifyBusinessName,
 } from './whatsapp-concierge-audit';
+import { randomBytes } from 'crypto';
 
 export interface BgosConciergeInboundInput {
   senderPhone: string;
@@ -35,9 +36,15 @@ export interface BgosConciergeInboundInput {
 function isAffirmative(text: string, interactiveId?: string): boolean {
   if (interactiveId && interactiveId.endsWith('_yes')) return true;
   const lower = (text || '').trim().toLowerCase();
-  return /^(yes|yeah|yep|yup|haan|han|ha|ji|ok|okay|sure|karo|kardo|kar do|shuru|start|update|banao|banaiye)\b/i.test(
+  return /^(yes|yeah|yep|yup|haan|han|ha|ji|ok|okay|sure|karo|kardo|kar do|shuru|start|update)\b/i.test(
     lower,
   );
+}
+
+function isDeclineOrLater(text: string, interactiveId?: string): boolean {
+  if (interactiveId && interactiveId.endsWith('_no')) return true;
+  const lower = (text || '').trim().toLowerCase();
+  return /^(no|nahi|nope|later|baad mein|baad me|not now)\b/i.test(lower);
 }
 
 function isGreetingTrigger(text: string): boolean {
@@ -45,16 +52,24 @@ function isGreetingTrigger(text: string): boolean {
   return (
     lower.includes('grow my business') ||
     lower.includes('grow business') ||
-    /^(hi|hello|hey|namaste|namaskar|start|help|menu)\b/i.test(lower)
+    /^(hi|hello|hey|namaste|namaskar|restart|reset|menu)\b/i.test(lower)
   );
 }
 
 function isStartButton(text: string, interactiveId?: string): boolean {
-  if (interactiveId === 'concierge_start_hinglish' || interactiveId === 'concierge_start_english') {
+  if (
+    interactiveId === 'concierge_start_hinglish' ||
+    interactiveId === 'concierge_start_english' ||
+    interactiveId === 'concierge_start_hindi'
+  ) {
     return true;
   }
   const lower = (text || '').trim().toLowerCase();
-  return /^(shuru karte hain|let'?s start|start now|begin)\b/i.test(lower);
+  return /^(shuru karte hain|let'?s start|चलिए शुरू करें|start now|begin)\b/i.test(lower);
+}
+
+function langButton(lang: BgosConciergeLanguage, en: string, hi: string): string {
+  return (lang === 'english' ? en : hi).slice(0, 20);
 }
 
 async function logConciergeMessage(params: {
@@ -72,7 +87,9 @@ async function logConciergeMessage(params: {
         conversationId: params.conversationDbId,
         channel: 'whatsapp',
         direction: params.direction,
-        senderName: params.senderName || (params.direction === 'outbound' ? 'BGOS Growth AI' : 'Prospect'),
+        senderName:
+          params.senderName ||
+          (params.direction === 'outbound' ? 'BGOS Growth AI' : 'Prospect'),
         content: params.content,
         messageType: 'text',
         externalId: params.externalId || undefined,
@@ -80,7 +97,7 @@ async function logConciergeMessage(params: {
       },
     });
   } catch {
-    // Non-fatal: logging failure must never block reply delivery.
+    // Non-fatal
   }
 }
 
@@ -104,10 +121,12 @@ async function sendAndLog(params: {
   });
 }
 
-function buildGreetingPayload(lang: BgosConciergeLanguage): Omit<SendWhatsAppOptions, 'tenantId' | 'to'> {
+function buildGreetingPayload(
+  lang: BgosConciergeLanguage,
+): Omit<SendWhatsAppOptions, 'tenantId' | 'to'> {
   const body =
     lang === 'english'
-      ? `Hello Business Owner 👋\n\nWant up to 200% more calls from Google? BGOS gives you these 4 things instantly & completely FREE ⬇️\n\n1️⃣ Free SEO Audit\n2️⃣ Your Own Website (Forever Free)\n3️⃣ Free AI Reply to Google Reviews\n4️⃣ Google Review QR Code to get more reviews\n\n🚀 Built with BGOS AI — helping local businesses win more calls from Google Maps!\n\nShould we start?`
+      ? `Hello Business Owner 👋\n\nWant up to 200% more calls from Google? BGOS gives you these 4 things instantly & completely FREE ⬇️\n\n1️⃣ Free SEO Audit\n2️⃣ Your Own Website (Forever Free)\n3️⃣ Free AI Reply to Google Reviews\n4️⃣ Google Review QR Code to get more reviews\n\n🚀 Built by BGOS AI — helping local businesses win more calls from Google Maps!\n\nShould we start?`
       : `Hello Business Owner 👋\n\nWant up to 200% more calls from Google? Hum aapko ye 4 cheezein instantly & completely FREE dete hain ⬇️\n\n1️⃣ Free SEO Audit\n2️⃣ Your Own Website (Forever Free)\n3️⃣ Free AI reply to Google reviews\n4️⃣ Google Review QR Code to increase reviews\n\n🚀 Built by BGOS AI — helping local businesses get more calls from Google Maps!\n\nShould we start?`;
 
   return {
@@ -115,12 +134,13 @@ function buildGreetingPayload(lang: BgosConciergeLanguage): Omit<SendWhatsAppOpt
     message: body,
     interactiveButtons: [
       { id: 'concierge_start_hinglish', title: 'Shuru karte hain' },
-      { id: 'concierge_start_english', title: "Let's Start" },
+      { id: 'concierge_start_english', title: "Let's start" },
+      { id: 'concierge_start_hindi', title: 'चलिए शुरू करें!' },
     ],
   };
 }
 
-function buildBusinessPromptPayload(params: {
+function buildGbpConnectPromptPayload(params: {
   name: string;
   lang: BgosConciergeLanguage;
   connectUrl: string;
@@ -128,27 +148,68 @@ function buildBusinessPromptPayload(params: {
   const displayName = params.name || 'Business Owner';
   const msg =
     params.lang === 'english'
-      ? `Hi ${displayName}! I'm here to help your business get more customers from Google.\n\nTo start, tap below to *connect your Google Business Profile* in 1 click:\n👉 ${params.connectUrl}\n\nOnce connected, I'll automatically generate your live SEO Rank Report, free website, and easy fixes!\n\n_(No Google login handy right now? Just reply with your *Business Name, City* e.g. *Abc Kirana, Patna*.)_`
-      : `Hi ${displayName}! Main aapke business ko zyada customers dilane mein madad karne ke liye yahaan hoon.\n\nShuru karne ke liye, neeche diye link se apna *Google Business Profile* 1-click mein connect karein:\n👉 ${params.connectUrl}\n\nConnect hote hi main aapki live Rank Report, free website aur FREE fixes automatically bhej dunga!\n\n_(Agar abhi Google login available nahi hai, toh aap apna *Business Name, City* bhi reply kar sakte hain — jaise: *Abc Kirana, Patna*.)_`;
+      ? `Hi ${displayName}! I'm here to help your business get more customers from Google.\n\nTo start, tap the link below to *connect your Google Business Profile* in 1 tap:\n👉 ${params.connectUrl}\n\nAs soon as you connect, I'll automatically analyze your profile, send your *Rank Report Card*, and launch your *free subdomain website*!`
+      : `Hi ${displayName}! Main aapke business ko zyada customers dilane mein madad karne ke liye yahaan hoon.\n\nShuru karne ke liye, neeche diye link par tap karke apna *Google Business Profile* 1-tap mein connect karein:\n👉 ${params.connectUrl}\n\nConnect hote hi main aapki profile analyze karke *Rank Report Card* aur aapki *free subdomain website* automatically bhej dunga!`;
 
   return { type: 'text', message: msg };
 }
 
-async function deliverAuditAndWebsiteOffer(params: {
+/**
+ * Assign a clean unique subdomain slug on the user's connected BGOS Tenant
+ * so `https://<slug>.bgos.site` resolves immediately.
+ */
+async function assignSubdomainSlugToTenant(
+  tenantId: string,
+  businessName: string,
+): Promise<string> {
+  const baseSlug = slugifyBusinessName(businessName);
+  let chosen = baseSlug;
+
+  try {
+    const existingTenant = await db.tenant.findUnique({
+      where: { id: tenantId },
+      select: { slug: true },
+    });
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const conflict = await db.tenant.findFirst({
+        where: { slug: chosen, NOT: { id: tenantId } },
+        select: { id: true },
+      });
+      if (!conflict) break;
+      chosen = `${baseSlug}-${randomBytes(2).toString('hex')}`;
+    }
+
+    if (existingTenant?.slug !== chosen) {
+      await db.tenant.update({
+        where: { id: tenantId },
+        data: { slug: chosen, name: businessName },
+      });
+    }
+  } catch {
+    // Keep baseSlug if DB update hits a race; URL still works with fallback
+  }
+
+  return chosen;
+}
+
+async function deliverPostGbpAuditAndWebsite(params: {
   tenantId: string;
   conversationDbId: string;
   senderPhone: string;
   firstName: string;
   candidate: BgosConciergeBusinessCandidate;
+  userTenantId: string;
   state: BgosConciergeSessionState;
 }): Promise<BgosConciergeSessionState> {
-  const { tenantId, conversationDbId, senderPhone, firstName, candidate, state } = params;
+  const { tenantId, conversationDbId, senderPhone, firstName, candidate, userTenantId, state } =
+    params;
   const lang = state.language;
 
   const ackMsg =
     lang === 'english'
-      ? `Sure, ${firstName}! Got the details for *${candidate.name}*.\n\nYour business rank report is getting ready in the background.\n\nMeanwhile, should I generate a free website for you? It helps build customer trust.`
-      : `Zaroor, ${firstName}! *${candidate.name}* ki details mil gayi hain.\n\nAapki business report background mein ready ho rahi hai.\n\nTab tak, kya main aapke liye ek free website generate karoon? Isse customers ka trust badhta hai.`;
+      ? `Awesome, ${firstName}! Connected *${candidate.name}*.\n\nAnalyzing your Google profile and preparing your Rank Report & free website...`
+      : `Zaroor, ${firstName} ji! *${candidate.name}* connect ho gaya hai.\n\nAapki Google profile analyze ho rahi hai — bas kuch seconds mein aapki Rank Report aur free website ready ho jayegi...`;
 
   await sendAndLog({
     tenantId,
@@ -157,26 +218,43 @@ async function deliverAuditAndWebsiteOffer(params: {
     options: { type: 'text', message: ackMsg },
   });
 
-  const [auditSummary, urls] = await Promise.all([
+  const [auditSummary, assignedSlug] = await Promise.all([
     runConciergeAuditAndSummary(candidate),
-    Promise.resolve(
-      buildConciergeUrls({
-        businessName: candidate.name,
-        city: candidate.city,
-        senderPhone,
-      }),
-    ),
+    assignSubdomainSlugToTenant(userTenantId, candidate.name),
   ]);
+
+  const urls = buildConciergeUrls({
+    businessName: candidate.name,
+    city: candidate.city,
+    senderPhone,
+    slugOverride: assignedSlug,
+    address: candidate.address,
+    rank: auditSummary.rank,
+    completion: auditSummary.completenessPct,
+    rating: auditSummary.rating,
+    reviews: auditSummary.reviewCount,
+    missingCount: auditSummary.missingGaps.length,
+  });
+
+  // 1. Send Visual Rank Report Card PNG
+  await sendWhatsAppMessage({
+    tenantId,
+    to: senderPhone,
+    type: 'image',
+    mediaUrl: urls.rankCardUrl,
+    message: "Here's your personalized Rank Report",
+  }).catch(() => null);
 
   const gapsBullet =
     auditSummary.missingGaps.length > 0
       ? auditSummary.missingGaps.join(', ')
       : 'Keywords & weekly updates';
 
-  const reportMsg =
+  // 2. Send Text Rank Summary + Live Subdomain Website + 1-Tap Attach Offer
+  const summaryMsg =
     lang === 'english'
-      ? `📊 *Here's your personalized Rank Report*\n\n${firstName}, your report is ready! *${candidate.name}* is currently around rank *#${auditSummary.rank}* on Google — which means many local customers aren't seeing you on Page 1.\n\n• Profile completeness: *${auditSummary.completenessPct}%*\n• Missing signals: *${gapsBullet}*\n• Missing keywords: *${auditSummary.missingKeywords.slice(0, 2).join(', ')}*\n\nShould I create a *free website* for you so your trust and ranking improve?`
-      : `📊 *Here's your personalized Rank Report*\n\n${firstName} ji, aapki report ready hai! *${candidate.name}* Google par abhi lagbhag *#${auditSummary.rank}* rank par hai — iska matlab bahut saare customers aapko top results mein nahi dekh paa rahe.\n\n• Profile sirf *${auditSummary.completenessPct}%* complete hai\n• Missing gaps: *${gapsBullet}*\n• Missing keywords: *${auditSummary.missingKeywords.slice(0, 2).join(', ')}*\n\nKya main aapke liye ek *free website* banau taaki trust aur ranking behtar ho sake?`;
+      ? `${firstName}, your report & free website are ready! 🥳\n\n• *Google Search Rank:* #${auditSummary.rank}\n• *Profile Completion:* ${auditSummary.completenessPct}%\n• *Missing gaps:* ${gapsBullet}\n• *Missing keywords:* ${auditSummary.missingKeywords.slice(0, 2).join(', ')}\n\n🌐 *Your Free Website:* ${urls.websiteUrl}\n\nShould I attach this website directly to your Google Business Profile?`
+      : `${firstName} ji, aapki report aur free website ready hai! 🥳\n\n• *Google Search Rank:* #${auditSummary.rank}\n• *Profile Completion:* ${auditSummary.completenessPct}%\n• *Missing gaps:* ${gapsBullet}\n• *Missing keywords:* ${auditSummary.missingKeywords.slice(0, 2).join(', ')}\n\n🌐 *Aapki Free Website:* ${urls.websiteUrl}\n\nKya main ise aapke Google profile par attach kar doon? Isse customers direct aap tak pahunch payenge.`;
 
   await sendAndLog({
     tenantId,
@@ -184,26 +262,27 @@ async function deliverAuditAndWebsiteOffer(params: {
     to: senderPhone,
     options: {
       type: 'interactive',
-      message: reportMsg,
+      message: summaryMsg,
       interactiveButtons: [
-        { id: 'concierge_website_yes', title: lang === 'english' ? 'Yes, Create Website' : 'Yes, Website Banao' },
-        { id: 'concierge_website_no', title: lang === 'english' ? 'Later' : 'Baad mein' },
+        { id: 'concierge_attach_yes', title: langButton(lang, 'Yes, Attach Now', 'Yes, Attach Karo') },
+        { id: 'concierge_attach_no', title: langButton(lang, 'Later', 'Baad mein') },
       ],
     },
   });
 
   return {
     ...state,
-    stage: 'website_offer',
+    stage: 'gbp_attach_offer',
     businessName: candidate.name,
     city: candidate.city,
     placeId: candidate.placeId,
+    gbpConnected: true,
+    gbpTenantId: userTenantId,
     websiteSlug: urls.websiteSlug,
     websiteUrl: urls.websiteUrl,
     reportUrl: urls.reportUrl,
     planUrl: urls.planUrl,
     auditSummary,
-    candidates: undefined,
     dripStep: 0,
     lastOutboundAt: new Date().toISOString(),
   };
@@ -220,30 +299,30 @@ async function handleFreeFormAiReply(params: {
   const gaps = state.auditSummary?.missingGaps?.join(', ') || 'keywords, photos, and reviews';
   const langInstruction =
     state.language === 'english'
-      ? 'Reply in clear, friendly English.'
-      : 'Reply in natural, friendly Hinglish (Romanized Hindi + English, polite with "ji").';
+      ? 'Reply in warm, concise English.'
+      : 'Reply in warm, polite Hinglish (Romanized Hindi + English, using "ji").';
 
   try {
     const res = await callAI(
       [
         {
           role: 'system',
-          content: `You are BGOS Growth AI on WhatsApp helping local business owner ${firstName} (${biz}). ${langInstruction} Keep replies under 90 words, WhatsApp-friendly (short paragraphs/bullets). Key facts: This WhatsApp assistant & basic free website/audit are FREE. Full auto-optimization (AI review replies, keyword & description optimization, weekly Google posts, Geo-Grid rank tracking) starts at ₹499/mo (Starter) with a 7-day free Pro trial at ${planUrl}. Current profile gaps for ${biz}: ${gaps}. Never invent fake numbers.`,
+          content: `You are BGOS Growth AI on WhatsApp helping business owner ${firstName} (${biz}). ${langInstruction} Be polite, helpful, and concise (under 75 words). Never scold or sound confused. Key facts: This WhatsApp assistant, SEO audit, and subdomain website are FREE. Full auto-optimization (AI review replies, missing keyword optimization, weekly Google posts, Geo-Grid rank tracking) starts at ₹499/mo with a 7-day free Pro trial at ${planUrl}. Current gaps: ${gaps}.`,
         },
         { role: 'user', content: textBody },
       ],
-      { maxTokens: 220, temperature: 0.4 },
+      { maxTokens: 200, temperature: 0.35 },
     );
     if (res?.content?.trim()) {
       return res.content.trim();
     }
   } catch {
-    // Fallback below if AI provider is unavailable
+    // Fallback below
   }
 
   return state.language === 'english'
-    ? `${firstName}, this WhatsApp assistant and your free website are completely free. For full Google Profile auto-optimization and AI review replies, you can activate your 7-day free Pro trial here: ${planUrl}`
-    : `${firstName} ji, ye WhatsApp agent aur free website bilkul free hai. Full Google Profile auto-optimization aur AI review replies ke liye aap yahan se 7-day free trial start kar sakte hain: ${planUrl}`;
+    ? `${firstName}, this WhatsApp assistant and your free subdomain website are completely free! To activate automated Google SEO & AI review replies (7-day free trial), visit: ${planUrl}`
+    : `${firstName} ji, ye WhatsApp agent aur aapki free website bilkul free hai! Automated Google SEO aur AI review replies shuru karne ke liye aap yahan 7-day free trial dekh sakte hain: ${planUrl}`;
 }
 
 /**
@@ -258,7 +337,6 @@ export async function handleBgosConciergeInbound(
     return { handled: false, stage: 'ignored' };
   }
 
-  // Idempotency check on WhatsApp message ID
   if (input.messageId) {
     const existingMsg = await db.inboxMessage
       .findFirst({
@@ -277,13 +355,16 @@ export async function handleBgosConciergeInbound(
     tenantId: input.tenantId,
   });
 
-  const firstName = (input.senderName || 'Business Owner').trim().split(/\s+/)[0] || 'Business Owner';
+  const resolvedName = input.senderName || session.customerName || 'Business Owner';
+  const firstName = resolvedName.trim().split(/\s+/)[0] || 'Business Owner';
+
   let state: BgosConciergeSessionState = {
     ...session.state,
     language:
       input.interactiveId === 'concierge_start_english'
         ? 'english'
-        : input.interactiveId === 'concierge_start_hinglish'
+        : input.interactiveId === 'concierge_start_hinglish' ||
+            input.interactiveId === 'concierge_start_hindi'
           ? 'hinglish'
           : detectConciergeLanguage(cleanText, session.state.language),
     lastInboundAt: new Date().toISOString(),
@@ -296,38 +377,36 @@ export async function handleBgosConciergeInbound(
     direction: 'inbound',
     content: cleanText,
     externalId: input.messageId || null,
-    senderName: input.senderName || input.senderPhone,
+    senderName: resolvedName,
   });
 
   // Opt-out handling
   if (/^(stop|unsubscribe|opt out|band karo)\b/i.test(cleanText)) {
     state.optedOut = true;
     state.stage = 'completed';
+    const optOutMsg =
+      state.language === 'english'
+        ? 'Got it — we have paused automated updates. Message us anytime if you want help growing your business!'
+        : 'Theek hai ji — humne automated messages band kar diye hain. Jab bhi zaroorat ho, aap humein message kar sakte hain!';
     await sendAndLog({
       tenantId: input.tenantId,
       conversationDbId: session.conversationDbId,
       to: input.senderPhone,
-      options: {
-        type: 'text',
-        message:
-          state.language === 'english'
-            ? 'Got it — we have paused automated updates. Message us anytime if you want help growing your business!'
-            : 'Theek hai ji — humne automated messages band kar diye hain. Jab bhi zaroorat ho, aap humein message kar sakte hain!',
-      },
+      options: { type: 'text', message: optOutMsg },
     });
     state.lastOutboundAt = new Date().toISOString();
     await saveConciergeSessionState({
       conversationDbId: session.conversationDbId,
       state,
       lastDirection: 'outbound',
-      lastMessageBody: cleanText,
-      customerName: input.senderName,
+      lastMessageBody: optOutMsg,
+      customerName: resolvedName,
     });
     return { handled: true, stage: state.stage };
   }
 
-  // Stage 1: Greeting
-  if (session.isNew || (state.stage === 'greeting' && isGreetingTrigger(cleanText))) {
+  // Stage 1: Greeting (on new conversation OR explicit "hi" / "restart" / "grow my business")
+  if (session.isNew || isGreetingTrigger(cleanText)) {
     const payload = buildGreetingPayload(state.language);
     await sendAndLog({
       tenantId: input.tenantId,
@@ -335,212 +414,98 @@ export async function handleBgosConciergeInbound(
       to: input.senderPhone,
       options: payload,
     });
-    state.stage = 'awaiting_business';
+    state.stage = 'awaiting_gbp_connect';
+    state.optedOut = false;
     state.lastOutboundAt = new Date().toISOString();
     await saveConciergeSessionState({
       conversationDbId: session.conversationDbId,
       state,
       lastDirection: 'outbound',
       lastMessageBody: payload.message,
-      customerName: input.senderName,
+      customerName: resolvedName,
     });
     return { handled: true, stage: state.stage };
   }
 
-  // Stage 2: User tapped "Shuru karte hain" / "Let's Start"
-  if (state.stage === 'awaiting_business' && isStartButton(cleanText, input.interactiveId)) {
+  // Stage 2: User tapped Start -> send 1-tap Google Business Profile connect link ONLY
+  if (state.stage === 'awaiting_gbp_connect') {
     const connectUrl = buildWhatsappGbpConnectUrl({
       phone: input.senderPhone,
-      name: input.senderName || firstName,
+      name: resolvedName,
       conciergeTenantId: input.tenantId,
     });
-    const payload = buildBusinessPromptPayload({
-      name: input.senderName || firstName,
-      lang: state.language,
-      connectUrl,
-    });
-    await sendAndLog({
-      tenantId: input.tenantId,
-      conversationDbId: session.conversationDbId,
-      to: input.senderPhone,
-      options: payload,
-    });
-    state.lastOutboundAt = new Date().toISOString();
-    await saveConciergeSessionState({
-      conversationDbId: session.conversationDbId,
-      state,
-      lastDirection: 'outbound',
-      lastMessageBody: payload.message,
-      customerName: input.senderName,
-    });
-    return { handled: true, stage: state.stage };
-  }
 
-  // Stage 2b: User typed Business Name & City -> search Google Places
-  if (state.stage === 'awaiting_business') {
-    const candidates = await searchBusinessesForConcierge(cleanText);
-    if (candidates.length === 0) {
-      const retryMsg =
-        state.language === 'english'
-          ? `I couldn't find a matching Google listing for "${cleanText}". Please reply with your exact *Business Name, City* (e.g. *Abc Kirana, Patna*).`
-          : `Mujhe "${cleanText}" ke liye Google listing nahi mili. Kripya apna exact *Business Name, City* likh kar bhejein (jaise: *Abc Kirana, Patna*).`;
+    if (isStartButton(cleanText, input.interactiveId)) {
+      const payload = buildGbpConnectPromptPayload({
+        name: resolvedName,
+        lang: state.language,
+        connectUrl,
+      });
       await sendAndLog({
         tenantId: input.tenantId,
         conversationDbId: session.conversationDbId,
         to: input.senderPhone,
-        options: { type: 'text', message: retryMsg },
+        options: payload,
       });
       state.lastOutboundAt = new Date().toISOString();
       await saveConciergeSessionState({
         conversationDbId: session.conversationDbId,
         state,
         lastDirection: 'outbound',
-        lastMessageBody: retryMsg,
+        lastMessageBody: payload.message,
+        customerName: resolvedName,
       });
       return { handled: true, stage: state.stage };
     }
 
-    if (candidates.length === 1) {
-      state = await deliverAuditAndWebsiteOffer({
-        tenantId: input.tenantId,
-        conversationDbId: session.conversationDbId,
-        senderPhone: input.senderPhone,
-        firstName,
-        candidate: candidates[0],
-        state,
-      });
-      await saveConciergeSessionState({
-        conversationDbId: session.conversationDbId,
-        state,
-        lastDirection: 'outbound',
-        lastMessageBody: `Audit sent for ${candidates[0].name}`,
-      });
-      return { handled: true, stage: state.stage };
-    }
-
-    // Multiple matches -> send interactive list picker
-    const listMsg =
+    // Strict GBP-first gate: remind user politely to connect GBP first (never create fake bgos.site/yes)
+    const gateMsg =
       state.language === 'english'
-        ? `I found ${candidates.length} matching listings. Tap below to select your business:`
-        : `Mujhe ${candidates.length} matching businesses mile hain. Neeche button se apna business select karein:`;
+        ? `To generate your real Rank Report & free subdomain website, please tap here to connect your Google Business Profile in 1 tap:\n👉 ${connectUrl}\n\nOnce connected, I'll handle everything automatically!`
+        : `Aapki real Rank Report aur free subdomain website banane ke liye, pehle yahan tap karke apna *Google Business Profile* 1-tap mein connect karein:\n👉 ${connectUrl}\n\nConnect hote hi main saari details automatically bhej dunga!`;
+
     await sendAndLog({
       tenantId: input.tenantId,
       conversationDbId: session.conversationDbId,
       to: input.senderPhone,
-      options: {
-        type: 'interactive_list',
-        message: listMsg,
-        interactiveList: {
-          buttonText: 'Select Business',
-          sections: [
-            {
-              title: 'Google Business Listings',
-              rows: candidates.map((c, idx) => ({
-                id: `concierge_biz_${idx}`,
-                title: c.name.slice(0, 24),
-                description: (c.address || c.city).slice(0, 72),
-              })),
-            },
-          ],
-        },
-      },
+      options: { type: 'text', message: gateMsg },
     });
-    state.stage = 'select_business';
-    state.candidates = candidates;
     state.lastOutboundAt = new Date().toISOString();
     await saveConciergeSessionState({
       conversationDbId: session.conversationDbId,
       state,
       lastDirection: 'outbound',
-      lastMessageBody: listMsg,
+      lastMessageBody: gateMsg,
+      customerName: resolvedName,
     });
     return { handled: true, stage: state.stage };
   }
 
-  // Stage 3: Business selected from interactive list or numeric reply
-  if (state.stage === 'select_business' && state.candidates?.length) {
-    let selectedIdx = -1;
-    if (input.interactiveId?.startsWith('concierge_biz_')) {
-      selectedIdx = Number(input.interactiveId.replace('concierge_biz_', ''));
-    } else if (/^[1-5]$/.test(cleanText)) {
-      selectedIdx = Number(cleanText) - 1;
-    } else {
-      selectedIdx = state.candidates.findIndex(
-        (c) => c.name.toLowerCase() === cleanText.toLowerCase(),
-      );
-    }
-
-    const picked = state.candidates[selectedIdx >= 0 ? selectedIdx : 0];
-    state = await deliverAuditAndWebsiteOffer({
-      tenantId: input.tenantId,
-      conversationDbId: session.conversationDbId,
-      senderPhone: input.senderPhone,
-      firstName,
-      candidate: picked,
-      state,
-    });
-    await saveConciergeSessionState({
-      conversationDbId: session.conversationDbId,
-      state,
-      lastDirection: 'outbound',
-      lastMessageBody: `Audit sent for ${picked.name}`,
-    });
-    return { handled: true, stage: state.stage };
-  }
-
-  // Stage 4: Free Website Offer -> generate bgos.site/<slug>
-  if (state.stage === 'website_offer' && isAffirmative(cleanText, input.interactiveId)) {
-    const generatingMsg =
+  // Polite "Later" / "No" handler across button stages
+  if (isDeclineOrLater(cleanText, input.interactiveId)) {
+    const laterMsg =
       state.language === 'english'
-        ? `${firstName}, your free website is being generated. Just a moment...`
-        : `${firstName} ji, aapki free website generate ho rahi hai. Bas ek minute...`;
-    await sendAndLog({
-      tenantId: input.tenantId,
-      conversationDbId: session.conversationDbId,
-      to: input.senderPhone,
-      options: { type: 'text', message: generatingMsg },
-    });
-
-    const websiteUrl =
-      state.websiteUrl ||
-      buildConciergeUrls({
-        businessName: state.businessName || 'my-business',
-        city: state.city || 'India',
-        senderPhone: input.senderPhone,
-      }).websiteUrl;
-
-    const readyMsg =
-      state.language === 'english'
-        ? `${firstName}, your website is ready! 🥳\n\nLink: ${websiteUrl}\n\nThis boosts customer trust right away. Should I help attach it to your Google Business Profile?`
-        : `${firstName} ji, aapki website ready hai! 🥳\n\nLink: ${websiteUrl}\n\nIsse aapke business ki credibility badhegi. Kya main ise aapke Google profile par attach karne mein madad karoon?`;
+        ? `No problem, ${firstName}! Your free website (${state.websiteUrl || 'https://bgos.site'}) and report are saved here whenever you're ready. Just reply *"hi"* anytime to continue!`
+        : `Koi baat nahi ${firstName} ji! Aapki free website (${state.websiteUrl || 'https://bgos.site'}) aur report yahan saved hai. Jab bhi aage badhna ho, bas *"hi"* ya *"yes"* reply kar dijiyega!`;
 
     await sendAndLog({
       tenantId: input.tenantId,
       conversationDbId: session.conversationDbId,
       to: input.senderPhone,
-      options: {
-        type: 'interactive',
-        message: readyMsg,
-        interactiveButtons: [
-          { id: 'concierge_attach_yes', title: langButton(state.language, 'Yes, Attach to Google', 'Yes, Attach Karo') },
-          { id: 'concierge_attach_no', title: langButton(state.language, 'Later', 'Baad mein') },
-        ],
-      },
+      options: { type: 'text', message: laterMsg },
     });
-
-    state.websiteUrl = websiteUrl;
-    state.stage = 'gbp_attach_offer';
     state.lastOutboundAt = new Date().toISOString();
     await saveConciergeSessionState({
       conversationDbId: session.conversationDbId,
       state,
       lastDirection: 'outbound',
-      lastMessageBody: readyMsg,
+      lastMessageBody: laterMsg,
+      customerName: resolvedName,
     });
     return { handled: true, stage: state.stage };
   }
 
-  // Stage 5: Attach website to Google Business Profile + offer Advanced Rank Report
+  // Stage 3: Attach website to Google Business Profile + offer Advanced Rank Report
   if (state.stage === 'gbp_attach_offer' && isAffirmative(cleanText, input.interactiveId)) {
     let attachedLive = false;
     if (state.gbpConnected && state.gbpTenantId && state.websiteUrl) {
@@ -557,18 +522,13 @@ export async function handleBgosConciergeInbound(
       }
     }
 
-    const connectUrl = buildWhatsappGbpConnectUrl({
-      phone: input.senderPhone,
-      name: input.senderName || firstName,
-      conciergeTenantId: input.tenantId,
-    });
     const msg = attachedLive
       ? state.language === 'english'
-        ? `Congratulations! Your website (${state.websiteUrl}) is now attached to your Google Business Profile. 🚀\n\nNext, I have an *Advanced Rank Report* showing your local competitors and the exact issues holding back your rank. Want to see it?`
-        : `Badhai ho! Aapki website (${state.websiteUrl}) aapke Google profile par attach ho gayi hai. 🚀\n\nAb aapki ranking aur visibility badhane ke liye mere paas ek *Advanced Rank Report* hai — jisme competitor data aur rank rokne wale issues ki jaankari hai. Kya aap ise dekhna chahenge?`
+        ? `Congratulations, ${firstName}! Your website (${state.websiteUrl}) is now attached to your Google Business Profile. 🚀\n\nI also have an *Advanced Rank Report* showing your local competitors and the exact issues holding back your rank. Want to see it?`
+        : `Badhai ho ${firstName} ji! Aapki website (${state.websiteUrl}) aapke Google profile par attach ho gayi hai. 🚀\n\nAb aapki ranking aur visibility badhane ke liye mere paas ek *Advanced Rank Report* hai — jisme competitor data aur rank rokne wale issues ki jaankari hai. Kya aap ise dekhna chahenge?`
       : state.language === 'english'
-        ? `Tap here to link your Google Business Profile in 1 click so BGOS can publish ${state.websiteUrl || 'your website'} directly: ${connectUrl}\n\nMeanwhile, I also have an *Advanced Rank Report* showing your local competitors and the exact issues holding back your rank. Want to see it?`
-        : `Apne Google profile par ${state.websiteUrl || 'website'} attach karne ke liye yahan 1-click Google connect karein: ${connectUrl}\n\nAb aapki ranking aur visibility badhane ke liye mere paas ek *Advanced Rank Report* hai — jisme competitor data aur rank rokne wale issues ki jaankari hai. Kya aap ise dekhna chahenge?`;
+        ? `Your website (${state.websiteUrl || 'https://bgos.site'}) is ready! Next, I have an *Advanced Rank Report* showing your local competitors and missing keywords. Want to see it?`
+        : `Aapki website (${state.websiteUrl || 'https://bgos.site'}) ready hai! Ab mere paas ek *Advanced Rank Report* hai jisme aapke competitors aur missing keywords ki jaankari hai. Kya aap ise dekhna chahenge?`;
 
     await sendAndLog({
       tenantId: input.tenantId,
@@ -591,11 +551,12 @@ export async function handleBgosConciergeInbound(
       state,
       lastDirection: 'outbound',
       lastMessageBody: msg,
+      customerName: resolvedName,
     });
     return { handled: true, stage: state.stage };
   }
 
-  // Stage 6: Advanced Rank Report + Competitor Callout
+  // Stage 4: Advanced Rank Report + Competitor Callout + 7-Day Trial
   if (state.stage === 'advanced_report_offer' && isAffirmative(cleanText, input.interactiveId)) {
     const reportUrl = state.reportUrl || 'https://bgos.site/tools/gbp-audit';
     const planUrl = state.planUrl || 'https://bgos.site/pricing';
@@ -609,7 +570,7 @@ export async function handleBgosConciergeInbound(
 
     const msg =
       state.language === 'english'
-        ? `${firstName}, your advanced report & growth plan is ready here: ${reportUrl}${compLine}\n\nBGOS AI Agent can auto-optimize your profile, add high-intent keywords, and boost calls. Want to activate your 7-day free trial?\n👉 ${planUrl}`
+        ? `${firstName}, your advanced report & growth plan is ready here: ${reportUrl}${compLine}\n\nBGOS AI Agent can auto-optimize your profile, add high-intent keywords, and boost calls. Activate your 7-day free trial:\n👉 ${planUrl}`
         : `${firstName} ji, aapki advanced report aur growth plan yahan hai: ${reportUrl}${compLine}\n\nHumara BGOS AI Agent aapke profile ko auto-optimize karega, sahi keywords add karega aur ranking badhayega.\n\nAap yahan se 7-day free Pro trial shuru kar sakte hain: ${planUrl}`;
 
     await sendAndLog({
@@ -626,11 +587,12 @@ export async function handleBgosConciergeInbound(
       state,
       lastDirection: 'outbound',
       lastMessageBody: msg,
+      customerName: resolvedName,
     });
     return { handled: true, stage: state.stage };
   }
 
-  // Stage 7 / Fallback: Free-form AI Q&A grounded in BGOS pricing & audit gaps
+  // Stage 5 / Fallback: Free-form AI Q&A
   const aiReply = await handleFreeFormAiReply({
     textBody: cleanText,
     firstName,
@@ -649,20 +611,17 @@ export async function handleBgosConciergeInbound(
     state,
     lastDirection: 'outbound',
     lastMessageBody: aiReply,
+    customerName: resolvedName,
   });
 
   return { handled: true, stage: state.stage };
 }
 
-function langButton(lang: BgosConciergeLanguage, en: string, hi: string): string {
-  return (lang === 'english' ? en : hi).slice(0, 20);
-}
-
 /**
  * Called automatically by `/api/oauth/googlebusiness/callback` once a WhatsApp
  * prospect completes 1-tap Google Business Profile OAuth. Pulls their live
- * GBP details, runs the audit, and sends their Rank Report + Website offer
- * straight to WhatsApp.
+ * GBP details, runs the audit, creates their subdomain website, and sends
+ * their Rank Report Card + Website + Attach button straight to WhatsApp.
  */
 export async function onConciergeGbpConnected(params: {
   senderPhone: string;
@@ -673,6 +632,9 @@ export async function onConciergeGbpConnected(params: {
     senderPhone: params.senderPhone,
     tenantId: params.conciergeTenantId,
   });
+
+  const firstName =
+    (session.customerName || 'Business Owner').trim().split(/\s+/)[0] || 'Business Owner';
 
   const gbpAccount = await prepareGoogleAccount(params.userTenantId).catch(() => null);
   const details = gbpAccount
@@ -706,12 +668,13 @@ export async function onConciergeGbpConnected(params: {
     photosCount: typeof details?.photoCount === 'number' ? details.photoCount : 0,
   };
 
-  const nextState = await deliverAuditAndWebsiteOffer({
+  const nextState = await deliverPostGbpAuditAndWebsite({
     tenantId: params.conciergeTenantId,
     conversationDbId: session.conversationDbId,
     senderPhone: params.senderPhone,
-    firstName: 'Business Owner',
+    firstName,
     candidate,
+    userTenantId: params.userTenantId,
     state: {
       ...session.state,
       gbpConnected: true,
@@ -723,7 +686,7 @@ export async function onConciergeGbpConnected(params: {
     conversationDbId: session.conversationDbId,
     state: nextState,
     lastDirection: 'outbound',
-    lastMessageBody: `GBP connected & audit sent for ${bizName}`,
+    lastMessageBody: `GBP connected, rank card & subdomain website sent for ${bizName}`,
   });
 }
 

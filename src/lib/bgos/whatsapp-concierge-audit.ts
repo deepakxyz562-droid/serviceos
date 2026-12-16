@@ -233,16 +233,36 @@ export function buildConciergeUrls(params: {
   businessName: string;
   city: string;
   senderPhone: string;
+  slugOverride?: string;
+  address?: string;
+  rank?: number;
+  completion?: number;
+  rating?: number | null;
+  reviews?: number;
+  missingCount?: number;
 }): {
   websiteSlug: string;
   websiteUrl: string;
   reportUrl: string;
   planUrl: string;
+  rankCardUrl: string;
 } {
   const baseOrigin = (process.env.BGOS_PUBLIC_URL || 'https://bgos.site').replace(/\/+$/, '');
-  const websiteSlug = slugifyBusinessName(params.businessName);
-  const websiteUrl = `${baseOrigin}/${websiteSlug}`;
+  const subDomain = (process.env.BGOS_SUBDOMAIN_BASE_DOMAIN || 'bgos.site').replace(/^\.+/, '');
+  const websiteSlug = params.slugOverride || slugifyBusinessName(params.businessName);
+  const websiteUrl = `https://${websiteSlug}.${subDomain}`;
   const reportUrl = `${baseOrigin}/tools/gbp-audit?biz=${encodeURIComponent(params.businessName)}&city=${encodeURIComponent(params.city)}`;
   const planUrl = `${baseOrigin}/pricing?utm_source=whatsapp_concierge&biz=${encodeURIComponent(websiteSlug)}`;
-  return { websiteSlug, websiteUrl, reportUrl, planUrl };
+  const cardParams = new URLSearchParams({
+    biz: params.businessName,
+    address: params.address || params.city || 'Google Business Profile',
+    rank: String(params.rank ?? 21),
+    completion: String(params.completion ?? 42),
+    seo: String(Math.max(3, (params.completion ?? 42) - 25)),
+    rating: String(params.rating ?? 0),
+    reviews: String(params.reviews ?? 0),
+    missing: String(params.missingCount ?? 4),
+  });
+  const rankCardUrl = `${baseOrigin}/api/bgos/rank-card?${cardParams.toString()}`;
+  return { websiteSlug, websiteUrl, reportUrl, planUrl, rankCardUrl };
 }

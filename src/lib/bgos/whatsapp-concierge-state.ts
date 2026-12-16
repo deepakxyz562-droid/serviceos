@@ -7,9 +7,7 @@ export type BgosConciergeLanguage = 'hinglish' | 'english';
 
 export type BgosConciergeStage =
   | 'greeting'
-  | 'awaiting_business'
-  | 'select_business'
-  | 'website_offer'
+  | 'awaiting_gbp_connect'
   | 'gbp_attach_offer'
   | 'advanced_report_offer'
   | 'subscription_pitch'
@@ -168,6 +166,7 @@ export async function loadOrCreateConciergeSession(params: {
 }): Promise<{
   conversationDbId: string;
   conversationId: string;
+  customerName?: string;
   state: BgosConciergeSessionState;
   isNew: boolean;
 }> {
@@ -181,6 +180,7 @@ export async function loadOrCreateConciergeSession(params: {
     return {
       conversationDbId: existing.id,
       conversationId,
+      customerName: existing.customerName || params.senderName,
       state: parseConciergeState(existing.metadataJson),
       isNew: false,
     };
@@ -210,6 +210,7 @@ export async function loadOrCreateConciergeSession(params: {
   return {
     conversationDbId: created.id,
     conversationId,
+    customerName: params.senderName,
     state: initialState,
     isNew: true,
   };
