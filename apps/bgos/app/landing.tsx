@@ -222,6 +222,7 @@ export default function Landing({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showStickyBar, setShowStickyBar] = useState(false);
   const [loadChatEmbed, setLoadChatEmbed] = useState(false);
+  const [chatWidgetOpen, setChatWidgetOpen] = useState(false);
 
   // Modals
   const [demoModalOpen, setDemoModalOpen] = useState(false);
@@ -331,25 +332,48 @@ export default function Landing({
         setQrModalOpen(false);
       }
     };
+    const onChatState = (e: Event) => {
+      const detail = (e as CustomEvent<{ open?: boolean }>).detail;
+      setChatWidgetOpen(Boolean(detail?.open));
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('fieseros-chat-state', onChatState);
     onScroll();
 
     const timer = window.setTimeout(() => setLoadChatEmbed(true), 2200);
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('fieseros-chat-state', onChatState);
       window.clearTimeout(timer);
     };
   }, []);
 
-  const anyModalOpen = demoModalOpen || qrModalOpen;
+  const anyModalOpen = demoModalOpen || qrModalOpen || mobileNavOpen;
   useEffect(() => {
     const widget = document.querySelector<HTMLElement>('.fieseros-widget-container');
     const frameModal = document.querySelector<HTMLElement>('.fieseros-iframe-modal');
     if (widget) widget.style.visibility = anyModalOpen ? 'hidden' : '';
     if (frameModal) frameModal.style.visibility = anyModalOpen ? 'hidden' : '';
   }, [anyModalOpen]);
+
+  const stickyBarVisible = showStickyBar && !anyModalOpen && !chatWidgetOpen;
+  useEffect(() => {
+    const syncWidgetOffset = () => {
+      if (stickyBarVisible && window.innerWidth <= 720) {
+        document.documentElement.style.setProperty('--fieseros-widget-bottom', '88px');
+      } else {
+        document.documentElement.style.removeProperty('--fieseros-widget-bottom');
+      }
+    };
+    syncWidgetOffset();
+    window.addEventListener('resize', syncWidgetOffset, { passive: true });
+    return () => {
+      window.removeEventListener('resize', syncWidgetOffset);
+      document.documentElement.style.removeProperty('--fieseros-widget-bottom');
+    };
+  }, [stickyBarVisible]);
 
   useEffect(() => {
     if (!qrModalOpen || qrDataUrl) return;
@@ -1956,7 +1980,7 @@ export default function Landing({
       </footer>
 
       {/* ── MOBILE STICKY BAR ───────────────────────────────────────────────── */}
-      {showStickyBar && (
+      {stickyBarVisible && (
         <div className={s.mobileStickyBar} role="region" aria-label="Quick start">
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
             <img

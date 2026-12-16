@@ -43,6 +43,8 @@ interface AgentDeviceSimulatorProps {
   agent: FormAgentData;
   isTestMode?: boolean;
   previewPage?: 'conversation' | 'greeting';
+  isEmbedded?: boolean;
+  onCloseEmbed?: () => void;
   onOpenFormInModal?: (form: ConnectedFormRef) => void;
   onRestartSession?: () => void;
   onToggleTestMode?: () => void;
@@ -318,6 +320,8 @@ export function AgentDeviceSimulator({
   agent,
   isTestMode = true,
   previewPage = 'conversation',
+  isEmbedded = false,
+  onCloseEmbed,
   onOpenFormInModal,
   onRestartSession,
   onToggleTestMode,
@@ -988,7 +992,11 @@ export function AgentDeviceSimulator({
       className={cn(
         'flex flex-col h-full w-full overflow-hidden shadow-2xl border transition-all select-none relative',
         isDark ? 'dark border-slate-800 text-slate-100' : 'border-slate-200/80 text-slate-900',
-        isSidebarLayout ? 'rounded-none border-y-0 h-full' : 'rounded-[28px]'
+        isSidebarLayout
+          ? 'rounded-none border-y-0 h-full'
+          : isEmbedded
+            ? 'rounded-none border-0 sm:rounded-[28px] sm:border h-full'
+            : 'rounded-[28px]'
       )}
       style={{
         backgroundColor: chatBg,
@@ -1075,7 +1083,10 @@ export function AgentDeviceSimulator({
               size="icon"
               onClick={resetChat}
               title="Restart Session"
-              className="size-7 rounded-full text-white/80 hover:text-white hover:bg-white/10"
+              className={cn(
+                'size-7 rounded-full',
+                isHeaderDark ? 'text-white/80 hover:text-white hover:bg-white/10' : 'text-slate-700 hover:text-slate-900 hover:bg-black/10'
+              )}
             >
               <RotateCcw className="size-3.5" />
             </Button>
@@ -1087,9 +1098,29 @@ export function AgentDeviceSimulator({
                 size="icon"
                 onClick={() => onSwitchPage('greeting')}
                 title="Minimize Chat"
-                className="size-7 rounded-full text-white/80 hover:text-white hover:bg-white/10"
+                className={cn(
+                  'size-7 rounded-full',
+                  isHeaderDark ? 'text-white/80 hover:text-white hover:bg-white/10' : 'text-slate-700 hover:text-slate-900 hover:bg-black/10'
+                )}
               >
                 <ChevronDown className="size-4" />
+              </Button>
+            )}
+
+            {onCloseEmbed && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onCloseEmbed}
+                aria-label="Close chat"
+                title="Close chat"
+                className={cn(
+                  'size-8 rounded-full',
+                  isHeaderDark ? 'text-white/90 hover:text-white hover:bg-white/15' : 'text-slate-800 hover:text-slate-950 hover:bg-black/10'
+                )}
+              >
+                <X className="size-4" />
               </Button>
             )}
           </div>
@@ -1160,7 +1191,7 @@ export function AgentDeviceSimulator({
       {/* ── TAB 1: CHAT TAB CONTENT ── */}
       {activeTab === 'chat' && (
         <>
-          <div className="flex-1 overflow-y-auto min-h-0 relative flex flex-col p-4 space-y-4">
+          <div className="flex-1 overflow-y-auto overscroll-contain min-h-0 relative flex flex-col p-4 space-y-4">
             {/* Messages Stream */}
             {messages.map((msg, index) => {
               const isUser = msg.sender === 'user';
@@ -1450,7 +1481,7 @@ export function AgentDeviceSimulator({
           {/* ── BOTTOM INPUT BAR ── */}
           <div
             className={cn(
-              'p-2.5 border-t shrink-0 sticky bottom-0 z-20 space-y-2',
+              'p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t shrink-0 sticky bottom-0 z-20 space-y-2',
               isDark ? 'bg-slate-900/95 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
             )}
           >
@@ -1506,7 +1537,7 @@ export function AgentDeviceSimulator({
                 onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleSendMessage())}
                 placeholder={attachedImage ? 'Add a note about this photo...' : placeholderMessage}
                 className={cn(
-                  'text-xs h-7 flex-1 bg-transparent border-0 focus-visible:ring-0 shadow-none px-1',
+                  'text-base sm:text-xs h-9 sm:h-7 flex-1 bg-transparent border-0 focus-visible:ring-0 shadow-none px-1',
                   isDark ? 'text-slate-100 placeholder:text-slate-400' : 'text-slate-900 placeholder:text-slate-500'
                 )}
               />

@@ -346,6 +346,15 @@ export function BgosBusinessChatWidget({
       setUnreadOwnerCount(0);
       scrollToBottom();
     }
+    if (typeof window === 'undefined' || !isOpen || window.innerWidth >= 640) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
   }, [isOpen, scrollToBottom]);
 
   const sendMessageToServer = useCallback(
@@ -536,11 +545,17 @@ export function BgosBusinessChatWidget({
 
       {/* White-label Floating / Slide-up Chat Drawer */}
       {isOpen && (
-        <div
-          role="dialog"
-          aria-label={`Chat with ${profile.businessName}`}
-          className="fixed bottom-0 right-0 z-50 flex h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl ring-1 ring-slate-200 sm:bottom-6 sm:right-6 sm:h-[600px] sm:max-h-[82vh] sm:w-[400px] sm:rounded-2xl"
-        >
+        <>
+          <div
+            aria-hidden="true"
+            onClick={() => setOpen(false)}
+            className="fixed inset-0 z-40 bg-slate-900/45 backdrop-blur-[1px] sm:hidden"
+          />
+          <div
+            role="dialog"
+            aria-label={`Chat with ${profile.businessName}`}
+            className="fixed bottom-0 right-0 z-50 flex h-[88dvh] max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl ring-1 ring-slate-200 sm:bottom-6 sm:right-6 sm:h-[600px] sm:max-h-[82vh] sm:w-[400px] sm:rounded-2xl"
+          >
           {/* Business-branded Header */}
           <div
             className="flex items-center justify-between gap-3 px-4 py-3 text-white"
@@ -712,7 +727,7 @@ export function BgosBusinessChatWidget({
           {/* Message Feed */}
           <div
             ref={scrollRef}
-            className="flex-1 space-y-3 overflow-y-auto bg-slate-50/70 px-3.5 py-3.5"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-slate-50/70 px-3.5 py-3.5"
           >
             {messages.map((msg) => {
               if (msg.role === 'system') {
@@ -937,6 +952,7 @@ export function BgosBusinessChatWidget({
             )}
           </div>
         </div>
+        </>
       )}
     </>
   );

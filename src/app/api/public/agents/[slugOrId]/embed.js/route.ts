@@ -135,7 +135,7 @@ export async function GET(
   style.textContent = \`
     .fieseros-widget-container {
       position: fixed;
-      bottom: 24px;
+      bottom: calc(var(--fieseros-widget-bottom, 24px) + env(safe-area-inset-bottom, 0px));
       \${config.position === 'bottom-left' ? 'left: 24px;' : config.position === 'bottom-center' ? 'left: 50%; transform: translateX(-50%);' : 'right: 24px;'}
       z-index: 2147483640;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -144,6 +144,7 @@ export async function GET(
       align-items: \${config.position === 'bottom-left' ? 'flex-start' : config.position === 'bottom-center' ? 'center' : 'flex-end'};
       gap: 12px;
       pointer-events: none;
+      transition: bottom 0.2s ease, opacity 0.2s ease;
     }
     .fieseros-bubble-prompt {
       background: #ffffff;
@@ -203,12 +204,13 @@ export async function GET(
     }
     .fieseros-iframe-modal {
       position: fixed;
-      bottom: 96px;
+      bottom: calc(var(--fieseros-widget-bottom, 24px) + 72px + env(safe-area-inset-bottom, 0px));
       \${config.position === 'bottom-left' ? 'left: 24px;' : config.position === 'bottom-center' ? 'left: 50%; transform: translateX(-50%);' : 'right: 24px;'}
       width: 420px;
       max-width: calc(100vw - 32px);
       height: 680px;
       max-height: calc(100vh - 120px);
+      max-height: calc(100dvh - 120px);
       border-radius: 24px;
       box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.08);
       z-index: 2147483645;
@@ -223,6 +225,23 @@ export async function GET(
       display: block;
       animation: fieseros-modal-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
+    .fieseros-mobile-close-fallback {
+      position: fixed;
+      top: calc(12px + env(safe-area-inset-top, 0px));
+      right: 12px;
+      z-index: 2147483646;
+      width: 36px;
+      height: 36px;
+      border-radius: 9999px;
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      background: rgba(255, 255, 255, 0.94);
+      color: #0f172a;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
+      cursor: pointer;
+    }
     @keyframes fieseros-slide-up {
       from { opacity: 0; transform: translateY(10px); }
       to { opacity: 1; transform: translateY(0); }
@@ -231,17 +250,34 @@ export async function GET(
       from { opacity: 0; transform: scale(0.92) translateY(16px); }
       to { opacity: 1; transform: scale(1) translateY(0); }
     }
-    @media (max-width: 480px) {
+    @media (max-width: 640px) {
+      .fieseros-widget-container {
+        \${config.position === 'bottom-left' ? 'left: 16px;' : config.position === 'bottom-center' ? 'left: 50%; transform: translateX(-50%);' : 'right: 16px;'}
+      }
+      .fieseros-launcher-btn {
+        width: 54px;
+        height: 54px;
+      }
+      .fieseros-bubble-prompt {
+        max-width: min(250px, calc(100vw - 32px));
+        font-size: 12.5px;
+      }
       .fieseros-iframe-modal {
-        top: 0;
+        top: 0 !important;
         left: 0 !important;
         right: 0 !important;
         bottom: 0 !important;
         width: 100vw !important;
         max-width: 100vw !important;
         height: 100vh !important;
+        height: 100dvh !important;
         max-height: 100vh !important;
+        max-height: 100dvh !important;
         border-radius: 0 !important;
+        transform: none !important;
+      }
+      .fieseros-mobile-close-fallback.visible {
+        display: flex;
       }
     }
   \`;
@@ -296,11 +332,47 @@ export async function GET(
   modal.setAttribute('loading', 'lazy');
   document.body.appendChild(modal);
 
+  var closeFallback = document.createElement('button');
+  closeFallback.type = 'button';
+  closeFallback.className = 'fieseros-mobile-close-fallback';
+  closeFallback.setAttribute('aria-label', 'Close chat');
+  closeFallback.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+  document.body.appendChild(closeFallback);
+
   var isOpen = false;
+  var iframeReady = false;
+  var savedBodyOverflow = '';
+  var savedHtmlOverflow = '';
+
+  function lockMobileScroll() {
+    if (window.innerWidth > 640) return;
+    savedBodyOverflow = document.body.style.overflow;
+    savedHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+  }
+
+  function unlockMobileScroll() {
+    document.body.style.overflow = savedBodyOverflow;
+    document.documentElement.style.overflow = savedHtmlOverflow;
+  }
+
+  function syncFallbackClose() {
+    if (isOpen && !iframeReady) {
+      closeFallback.classList.add('visible');
+    } else {
+      closeFallback.classList.remove('visible');
+    }
+  }
+
   function openWidget() {
     if (isOpen) return;
     isOpen = true;
     modal.classList.add('open');
+    document.documentElement.setAttribute('data-fieseros-chat-open', 'true');
+    window.dispatchEvent(new CustomEvent('fieseros-chat-state', { detail: { open: true } }));
+    lockMobileScroll();
+    syncFallbackClose();
     var chatIcon = launcher.querySelector('.fieseros-chat-icon');
     var closeIcon = launcher.querySelector('.fieseros-close-icon');
     if (chatIcon) chatIcon.style.display = 'none';
@@ -312,6 +384,10 @@ export async function GET(
     if (!isOpen) return;
     isOpen = false;
     modal.classList.remove('open');
+    closeFallback.classList.remove('visible');
+    document.documentElement.removeAttribute('data-fieseros-chat-open');
+    window.dispatchEvent(new CustomEvent('fieseros-chat-state', { detail: { open: false } }));
+    unlockMobileScroll();
     var chatIcon = launcher.querySelector('.fieseros-chat-icon');
     var closeIcon = launcher.querySelector('.fieseros-close-icon');
     if (chatIcon) chatIcon.style.display = 'block';
@@ -326,6 +402,7 @@ export async function GET(
     }
   }
 
+  closeFallback.onclick = closeWidget;
   launcher.onclick = toggleWidget;
   if (promptBubble) {
     promptBubble.onclick = toggleWidget;
@@ -333,7 +410,10 @@ export async function GET(
 
   window.addEventListener('message', function(e) {
     if (!e.data || typeof e.data !== 'object') return;
-    if (e.data.type === 'FIESEROS_CLOSE_INTAKE' || e.data.type === 'FIESEROS_AGENT_COLLAPSE') {
+    if (e.data.type === 'FIESEROS_IFRAME_READY') {
+      iframeReady = true;
+      syncFallbackClose();
+    } else if (e.data.type === 'FIESEROS_CLOSE_INTAKE' || e.data.type === 'FIESEROS_AGENT_COLLAPSE') {
       closeWidget();
     } else if (e.data.type === 'FIESEROS_AGENT_EXPAND') {
       openWidget();

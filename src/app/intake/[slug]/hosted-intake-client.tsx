@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FormAgentData } from '@/features/forms/types/agent-types';
 import { AgentDeviceSimulator } from '@/features/forms/components/agent-builder/agent-device-simulator';
 import { FormRuntimeRenderer } from '@/features/forms/components/runtime/form-runtime-renderer';
 import { normalizeFormSchema, FormSchema } from '@/lib/forms/form-schema-types';
-import { ShieldCheck, Sparkles, Clock, Bot, FileText } from 'lucide-react';
+import { ShieldCheck, Sparkles, Clock, Bot, FileText, ArrowLeft, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
@@ -63,6 +63,20 @@ export function HostedIntakeClient({
 }: HostedIntakeClientProps) {
   const [viewMode, setViewMode] = useState<'concierge' | 'form'>('concierge');
 
+  useEffect(() => {
+    if (!isEmbed || typeof window === 'undefined' || !window.parent) return;
+    try {
+      window.parent.postMessage({ type: 'FIESEROS_IFRAME_READY' }, '*');
+    } catch {}
+  }, [isEmbed]);
+
+  const handleCloseEmbed = () => {
+    if (!isEmbed || typeof window === 'undefined' || !window.parent) return;
+    try {
+      window.parent.postMessage({ type: 'FIESEROS_CLOSE_INTAKE' }, '*');
+    } catch {}
+  };
+
   const resolvedSchema = connectedForm?.schema
     ? normalizeFormSchema(connectedForm.schema)
     : getFallbackSchema(agent);
@@ -73,8 +87,10 @@ export function HostedIntakeClient({
   return (
     <div
       className={cn(
-        'w-full min-h-screen flex flex-col items-center justify-between font-sans select-none',
-        isEmbed ? 'bg-transparent p-0' : 'bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 p-2 sm:p-4 md:p-6'
+        'w-full flex flex-col items-center justify-between font-sans select-none',
+        isEmbed
+          ? 'h-dvh overflow-hidden bg-transparent p-0'
+          : 'min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 p-2 sm:p-4 md:p-6'
       )}
     >
       {!isEmbed && (
@@ -134,11 +150,11 @@ export function HostedIntakeClient({
 
       {/* Main Container */}
       <main className={cn(
-        'w-full flex-1 flex items-center justify-center',
+        'w-full flex-1 min-h-0 flex items-center justify-center',
         isEmbed ? 'h-full max-w-full' : 'max-w-xl my-auto'
       )}>
         <div className={cn(
-          'w-full overflow-hidden flex flex-col transition-all duration-300',
+          'w-full min-h-0 overflow-hidden flex flex-col transition-all duration-300',
           isEmbed
             ? 'h-full bg-background'
             : 'h-[85vh] max-h-[760px] bg-white dark:bg-slate-950 rounded-3xl shadow-2xl border border-border/80'
@@ -148,18 +164,42 @@ export function HostedIntakeClient({
               agent={agent}
               previewPage="conversation"
               isTestMode={false}
+              isEmbedded={isEmbed}
+              onCloseEmbed={isEmbed ? handleCloseEmbed : undefined}
               onOpenFormInModal={() => setViewMode('form')}
             />
           ) : (
-            <div className="w-full h-full overflow-y-auto p-4 sm:p-6 bg-background">
-              <FormRuntimeRenderer
-                formId={formId}
-                formName={formName}
-                formDescription={resolvedSchema.description || `Complete this intake form for ${agent.name}`}
-                schema={resolvedSchema}
-                isEmbed={isEmbed}
-                device="desktop"
-              />
+            <div className="w-full h-full flex flex-col overflow-hidden bg-background">
+              {isEmbed && (
+                <div className="flex items-center justify-between border-b border-border px-3 py-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('concierge')}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground hover:opacity-80"
+                  >
+                    <ArrowLeft className="size-3.5" />
+                    Back to Chat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCloseEmbed}
+                    aria-label="Close chat"
+                    className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              )}
+              <div className="w-full flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">
+                <FormRuntimeRenderer
+                  formId={formId}
+                  formName={formName}
+                  formDescription={resolvedSchema.description || `Complete this intake form for ${agent.name}`}
+                  schema={resolvedSchema}
+                  isEmbed={isEmbed}
+                  device="desktop"
+                />
+              </div>
             </div>
           )}
         </div>

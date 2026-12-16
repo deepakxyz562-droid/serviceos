@@ -27,7 +27,11 @@ export function NativeAgentChatEmbed({ agentSlug }: NativeAgentChatEmbedProps) {
     return () => {
       document.querySelector('.fieseros-widget-container')?.remove();
       document.querySelector('.fieseros-iframe-modal')?.remove();
+      document.querySelector('.fieseros-mobile-close-fallback')?.remove();
       document.getElementById('fieseros-intake-styles')?.remove();
+      document.documentElement.removeAttribute('data-fieseros-chat-open');
+      document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
       (window as any).__FIESEROS_AI_INTAKE_LOADED__ = false;
       script.remove();
     };

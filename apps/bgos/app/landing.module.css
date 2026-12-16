@@ -23,15 +23,6 @@
   -webkit-font-smoothing: antialiased;
 }
 
-.site :global(.fieseros-iframe-modal) {
-  max-height: calc(100vh - 188px);
-  z-index: 45 !important;
-}
-
-.site :global(.fieseros-widget-container) {
-  z-index: 45 !important;
-}
-
 .site *,
 .site *::before,
 .site *::after {
@@ -2532,7 +2523,7 @@
     position: fixed;
     left: 12px;
     right: 12px;
-    bottom: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom, 12px));
     z-index: 50;
     background: var(--navy-deep);
     border: 1px solid rgba(255, 255, 255, 0.14);
