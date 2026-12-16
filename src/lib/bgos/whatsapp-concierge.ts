@@ -8,11 +8,15 @@ import { publishPost } from '@/lib/social/publisher';
 import {
   fetchGoogleBusinessPlaceDetails,
   fetchGoogleBusinessReviews,
+  listGoogleBusinessMedia,
   replyToGoogleBusinessReview,
   updateGoogleBusinessProfile,
 } from '@/lib/social/adapters/googlebusiness';
 import type { SocialAccountData } from '@/lib/social/types';
-import { resolveConciergeEntitlement } from './whatsapp-concierge-entitlement';
+import {
+  resolveConciergeAccountByPhone,
+  resolveConciergeEntitlement,
+} from './whatsapp-concierge-entitlement';
 import {
   BGOS_CONCIERGE_CHANNEL,
   detectConciergeLanguage,
@@ -22,10 +26,12 @@ import {
   type BgosConciergeBusinessCandidate,
   type BgosConciergeGbpLocationOption,
   type BgosConciergeLanguage,
+  type BgosConciergeProfileSnapshot,
   type BgosConciergeSessionState,
 } from './whatsapp-concierge-state';
 import {
   buildConciergeUrls,
+  fetchConciergePlaceSnapshot,
   runConciergeAuditAndSummary,
   slugifyBusinessName,
 } from './whatsapp-concierge-audit';
@@ -225,6 +231,7 @@ async function assignSubdomainSlugToTenant(
     city?: string;
     category?: string;
     phone?: string;
+    website?: string;
     placeId?: string;
   },
 ): Promise<string> {
@@ -271,7 +278,8 @@ async function assignSubdomainSlugToTenant(
       ...prevBookingCfg,
       businessName,
       publicSlug: chosen,
-      website: `https://${chosen}.bgos.site`,
+      website: locationMeta?.website || `https://${chosen}.bgos.site`,
+      ...(locationMeta?.phone ? { phone: locationMeta.phone } : {}),
     };
     if (locationMeta?.locationId) settingsObj.activeGbpLocationId = locationMeta.locationId;
     settingsObj.activeGbpTitle = businessName;
@@ -279,6 +287,8 @@ async function assignSubdomainSlugToTenant(
     if (locationMeta?.city) settingsObj.activeGbpCity = locationMeta.city;
     if (locationMeta?.category) settingsObj.activeGbpCategory = locationMeta.category;
     if (locationMeta?.placeId) settingsObj.activeGbpPlaceId = locationMeta.placeId;
+    if (locationMeta?.phone) settingsObj.activeGbpPhone = locationMeta.phone;
+    if (locationMeta?.website) settingsObj.activeGbpWebsite = locationMeta.website;
 
     const needsUpdate =
       !existingTenant ||
@@ -286,7 +296,9 @@ async function assignSubdomainSlugToTenant(
       existingTenant.publicSlug !== chosen ||
       existingTenant.publicProfileEnabled !== true ||
       existingTenant.signupMode !== 'bgos' ||
-      Boolean(locationMeta?.locationId);
+      Boolean(locationMeta?.locationId) ||
+      Boolean(locationMeta?.phone) ||
+      Boolean(locationMeta?.website);
 
     if (needsUpdate) {
       await db.tenant.update({
@@ -311,6 +323,72 @@ async function assignSubdomainSlugToTenant(
   }
 
   return chosen;
+}
+
+function buildCandidateFromGbpDetails(params: {
+  details: Awaited<ReturnType<typeof fetchGoogleBusinessPlaceDetails>> | null;
+  fallbackName: string;
+  fallbackId: string;
+}): {
+  candidate: BgosConciergeBusinessCandidate;
+  hoursConfigured: boolean;
+} {
+  const { details, fallbackName, fallbackId } = params;
+  const bizName = details?.title || fallbackName || 'Your Business';
+  const city = details?.city || 'India';
+  const legacyWebsite = (details as unknown as { websiteUri?: string } | null)?.websiteUri;
+  const websiteUri = details?.website || legacyWebsite || undefined;
+  const legacyRating = (details as unknown as { rating?: number } | null)?.rating;
+  const legacyReviewCount = (details as unknown as { reviewCount?: number } | null)?.reviewCount;
+  const legacyPhotoCount = (details as unknown as { photoCount?: number } | null)?.photoCount;
+
+  return {
+    candidate: {
+      placeId: details?.placeId || fallbackId,
+      name: bizName,
+      address: details?.address || city,
+      city,
+      category: details?.category || 'Local Business',
+      rating: typeof legacyRating === 'number' ? legacyRating : null,
+      reviewCount: typeof legacyReviewCount === 'number' ? legacyReviewCount : 0,
+      phone: details?.phone || undefined,
+      websiteUri,
+      photosCount: typeof legacyPhotoCount === 'number' ? legacyPhotoCount : 0,
+    },
+    hoursConfigured: Boolean(details?.regularHours?.periods?.length),
+  };
+}
+
+function isPostCreateIntent(cleanText: string, interactiveId?: string): boolean {
+  if (interactiveId === 'concierge_create_post' || interactiveId === 'concierge_publish_post_regen') {
+    return true;
+  }
+  return (
+    /(create|make|write|draft|generate|schedule|banao|likho).{0,25}\bposts?\b/i.test(cleanText) ||
+    /\b(gbp|google|social)\s*post(\s+(create|banao|karo|now))?\b/i.test(cleanText) ||
+    /\b(aaj ki post|kal ki post|new post|post today|post tomorrow|post for tomorrow)\b/i.test(
+      cleanText,
+    )
+  );
+}
+
+function extractPostScheduleOption(
+  cleanText: string,
+  lang: BgosConciergeLanguage,
+): { scheduledAt?: string; scheduleLabel?: string } {
+  if (!/\b(tomorrow|kal|next day|agla din)\b/i.test(cleanText)) {
+    return {};
+  }
+  // Schedule for tomorrow 10:00 AM IST (+05:30)
+  const now = new Date();
+  const istNow = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  const tomorrowUtc = new Date(
+    Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate() + 1, 4, 30, 0),
+  );
+  return {
+    scheduledAt: tomorrowUtc.toISOString(),
+    scheduleLabel: lang === 'english' ? 'Tomorrow 10:00 AM' : 'Kal Subah 10:00 AM',
+  };
 }
 
 /**
@@ -402,29 +480,63 @@ async function deliverPostGbpAuditAndWebsite(params: {
     await activateConciergeGbpLocation(userTenantId, gbpAccount.id);
   }
 
-  // Run real GBP Audit + live Reviews + Places competitor lookup + subdomain slug in parallel
-  const [placesAudit, realAudit, liveReviews, assignedSlug] = await Promise.all([
-    runConciergeAuditAndSummary(candidate),
-    computeGbpAudit(userTenantId).catch(() => null),
+  // Phase 1: Pull live Reviews, Media, Places enrichment, and local Rank Audit in parallel
+  const [liveReviews, liveMedia, placesSnap, placesAudit] = await Promise.all([
     gbpAccount ? fetchGoogleBusinessReviews(gbpAccount).catch(() => null) : Promise.resolve(null),
-    assignSubdomainSlugToTenant(userTenantId, candidate.name, {
-      locationId: gbpAccount?.accountId,
-      address: candidate.address,
-      city: candidate.city,
-      category: candidate.category,
-      phone: candidate.phone,
-      placeId: candidate.placeId,
-    }),
+    gbpAccount && typeof listGoogleBusinessMedia === 'function'
+      ? listGoogleBusinessMedia(gbpAccount, { pageSize: 10 }).catch(() => null)
+      : Promise.resolve(null),
+    typeof fetchConciergePlaceSnapshot === 'function'
+      ? fetchConciergePlaceSnapshot({
+          placeId: candidate.placeId,
+          businessName: candidate.name,
+          city: candidate.city,
+        }).catch(() => null)
+      : Promise.resolve(null),
+    runConciergeAuditAndSummary(candidate),
   ]);
+
+  const samplePhotoUrls = (liveMedia?.mediaItems || [])
+    .map((m) => m.googleUrl || m.thumbnailUrl || '')
+    .filter((u) => Boolean(u))
+    .slice(0, 5);
+
+  const enrichedCandidate: BgosConciergeBusinessCandidate = {
+    ...candidate,
+    phone: candidate.phone || placesSnap?.phone || undefined,
+    websiteUri: candidate.websiteUri || placesSnap?.websiteUri || undefined,
+    photosCount: Math.max(
+      candidate.photosCount || 0,
+      liveMedia?.mediaItems?.length || 0,
+      placesSnap?.photosCount || 0,
+    ),
+  };
+
+  // Phase 2: Persist real GBP profile details onto Tenant BEFORE computeGbpAudit runs
+  const assignedSlug = await assignSubdomainSlugToTenant(userTenantId, enrichedCandidate.name, {
+    locationId: gbpAccount?.accountId,
+    address: enrichedCandidate.address,
+    city: enrichedCandidate.city,
+    category: enrichedCandidate.category,
+    phone: enrichedCandidate.phone,
+    website: enrichedCandidate.websiteUri,
+    placeId: enrichedCandidate.placeId,
+  });
+
+  const realAudit = await computeGbpAudit(userTenantId).catch(() => null);
 
   const realRating =
     typeof liveReviews?.averageRating === 'number' && liveReviews.averageRating > 0
       ? liveReviews.averageRating
-      : candidate.rating ?? placesAudit.rating;
+      : enrichedCandidate.rating ?? placesSnap?.rating ?? placesAudit.rating;
   const realReviews =
     typeof liveReviews?.totalReviewCount === 'number' && liveReviews.totalReviewCount > 0
       ? liveReviews.totalReviewCount
-      : candidate.reviewCount ?? placesAudit.reviewCount;
+      : Math.max(
+          enrichedCandidate.reviewCount || 0,
+          placesSnap?.reviewCount || 0,
+          placesAudit.reviewCount || 0,
+        );
 
   let replyPct = placesAudit.replyPct ?? 0;
   if (liveReviews?.reviews?.length) {
@@ -446,12 +558,43 @@ async function deliverPostGbpAuditAndWebsite(params: {
     ),
   );
 
-  const realMissingGaps = realAudit?.findings?.length
-    ? realAudit.findings
-        .filter((f) => f.status === 'critical' || f.status === 'warning')
-        .slice(0, 4)
-        .map((f) => f.title)
-    : placesAudit.missingGaps;
+  // Build honest missing gaps: never falsely flag fields already confirmed by GBP/Places
+  const hoursConfigured = Boolean(placesSnap?.hoursConfigured);
+  let realMissingGaps: string[] = [];
+  if (realAudit?.findings?.length) {
+    realMissingGaps = realAudit.findings
+      .filter((f) => f.status === 'critical' || f.status === 'warning')
+      .filter((f) => {
+        const t = `${f.title} ${f.id}`.toLowerCase();
+        if (enrichedCandidate.phone && /phone|contact|number/.test(t)) return false;
+        if (enrichedCandidate.websiteUri && /website|url|domain/.test(t)) return false;
+        if ((enrichedCandidate.photosCount || 0) > 0 && /photo|media|image|logo/.test(t)) return false;
+        if ((realReviews || 0) > 0 && /review|rating/.test(t)) return false;
+        if (hoursConfigured && /hour|timing|schedule/.test(t)) return false;
+        return true;
+      })
+      .slice(0, 4)
+      .map((f) => f.title);
+  } else {
+    if (!enrichedCandidate.phone) realMissingGaps.push('Phone number');
+    if (!enrichedCandidate.websiteUri) realMissingGaps.push('Website link');
+    if (!enrichedCandidate.photosCount) realMissingGaps.push('Photos & Logo');
+    if (!realReviews) realMissingGaps.push('Customer reviews');
+    if (placesAudit.missingKeywords.length) realMissingGaps.push('Local keywords');
+  }
+
+  const gbpSnapshot: BgosConciergeProfileSnapshot = {
+    phone: enrichedCandidate.phone,
+    websiteUri: enrichedCandidate.websiteUri,
+    photosCount: enrichedCandidate.photosCount || 0,
+    samplePhotoUrls,
+    rating: realRating,
+    reviewCount: realReviews,
+    hoursConfigured,
+    address: enrichedCandidate.address,
+    category: enrichedCandidate.category,
+    fetchedAt: new Date().toISOString(),
+  };
 
   const auditSummary: BgosConciergeAuditSummary = {
     rank: placesAudit.rank,
@@ -460,17 +603,17 @@ async function deliverPostGbpAuditAndWebsite(params: {
     replyPct,
     rating: realRating,
     reviewCount: realReviews,
-    missingGaps: realMissingGaps.length ? realMissingGaps : placesAudit.missingGaps,
+    missingGaps: realMissingGaps,
     missingKeywords: placesAudit.missingKeywords,
     topCompetitors: placesAudit.topCompetitors,
   };
 
   const urls = buildConciergeUrls({
-    businessName: candidate.name,
-    city: candidate.city,
+    businessName: enrichedCandidate.name,
+    city: enrichedCandidate.city,
     senderPhone,
     slugOverride: assignedSlug,
-    address: candidate.address,
+    address: enrichedCandidate.address,
     rank: auditSummary.rank,
     completion: auditSummary.completenessPct,
     seoScore: auditSummary.seoScore,
@@ -492,13 +635,20 @@ async function deliverPostGbpAuditAndWebsite(params: {
   const gapsBullet =
     auditSummary.missingGaps.length > 0
       ? auditSummary.missingGaps.join(', ')
-      : 'Keywords & weekly updates';
+      : lang === 'english'
+        ? 'All core fields look great! Focus on weekly posts & keywords'
+        : 'Sabhi core details set hain! Ab weekly posts aur keywords par focus karein';
+
+  const loginHint =
+    lang === 'english'
+      ? `\n📱 *BGOS App & Dashboard Login:* Sign in anytime using your WhatsApp mobile number (OTP) — your profile & website are saved.`
+      : `\n📱 *BGOS App & Dashboard Login:* Aap kabhi bhi apne is WhatsApp mobile number (OTP) se login kar sakte hain — aapka profile aur website auto-saved hain.`;
 
   // 2. Send Text Rank Summary + Live Subdomain Website + 1-Tap Attach Offer
   const summaryMsg =
     lang === 'english'
-      ? `${firstName}, your report & free website are ready! 🥳\n\n• *Google Search Rank:* #${auditSummary.rank}\n• *Profile Completion:* ${auditSummary.completenessPct}%\n• *Reviews:* ${auditSummary.rating ? `${auditSummary.rating.toFixed(1)}/5 (${auditSummary.reviewCount})` : `${auditSummary.reviewCount} reviews`}\n• *Missing gaps:* ${gapsBullet}\n\n🌐 *Your Free Website:* ${urls.websiteUrl}\n\nShould I attach this website directly to your Google Business Profile?`
-      : `${firstName} ji, aapki report aur free website ready hai! 🥳\n\n• *Google Search Rank:* #${auditSummary.rank}\n• *Profile Completion:* ${auditSummary.completenessPct}%\n• *Reviews:* ${auditSummary.rating ? `${auditSummary.rating.toFixed(1)}/5 (${auditSummary.reviewCount})` : `${auditSummary.reviewCount} reviews`}\n• *Missing gaps:* ${gapsBullet}\n\n🌐 *Aapki Free Website:* ${urls.websiteUrl}\n\nKya main ise aapke Google profile par attach kar doon? Isse customers direct aap tak pahunch payenge.`;
+      ? `${firstName}, your report & free website are ready! 🥳\n\n• *Google Search Rank:* #${auditSummary.rank}\n• *Profile Completion:* ${auditSummary.completenessPct}%\n• *Reviews:* ${auditSummary.rating ? `${auditSummary.rating.toFixed(1)}/5 (${auditSummary.reviewCount})` : `${auditSummary.reviewCount} reviews`}\n• *Missing gaps:* ${gapsBullet}\n\n🌐 *Your Free Website:* ${urls.websiteUrl}${loginHint}\n\nShould I attach this website directly to your Google Business Profile?`
+      : `${firstName} ji, aapki report aur free website ready hai! 🥳\n\n• *Google Search Rank:* #${auditSummary.rank}\n• *Profile Completion:* ${auditSummary.completenessPct}%\n• *Reviews:* ${auditSummary.rating ? `${auditSummary.rating.toFixed(1)}/5 (${auditSummary.reviewCount})` : `${auditSummary.reviewCount} reviews`}\n• *Missing gaps:* ${gapsBullet}\n\n🌐 *Aapki Free Website:* ${urls.websiteUrl}${loginHint}\n\nKya main ise aapke Google profile par attach kar doon? Isse customers direct aap tak pahunch payenge.`;
 
   await sendAndLog({
     tenantId,
@@ -517,13 +667,14 @@ async function deliverPostGbpAuditAndWebsite(params: {
   return {
     ...state,
     stage: 'gbp_attach_offer',
-    businessName: candidate.name,
-    city: candidate.city,
-    placeId: candidate.placeId,
+    businessName: enrichedCandidate.name,
+    city: enrichedCandidate.city,
+    placeId: enrichedCandidate.placeId,
     gbpConnected: true,
     gbpTenantId: userTenantId,
     selectedSocialAccountId: gbpAccount?.id || state.selectedSocialAccountId,
     gbpLocations: state.gbpLocations,
+    gbpSnapshot,
     websiteSlug: urls.websiteSlug,
     websiteUrl: urls.websiteUrl,
     reportUrl: urls.reportUrl,
@@ -563,7 +714,25 @@ async function handleFreeFormAiReply(params: {
     return { text, checkoutUrl };
   }
 
-  const gaps = state.auditSummary?.missingGaps?.join(', ') || 'keywords, photos, and reviews';
+  const snap = state.gbpSnapshot;
+  const gaps = state.auditSummary?.missingGaps?.length
+    ? state.auditSummary.missingGaps.join(', ')
+    : 'none (all core profile fields are verified)';
+  const verifiedFacts = [
+    `Business: ${biz}`,
+    state.websiteUrl || snap?.websiteUri
+      ? `Website: Already connected (${state.websiteUrl || snap?.websiteUri}) — DO NOT ask for website.`
+      : 'Website: Not linked yet.',
+    snap?.phone
+      ? `Phone Number: Already verified (${snap.phone}) — DO NOT ask for phone number.`
+      : 'Phone Number: Missing.',
+    snap && snap.photosCount > 0
+      ? `Photos & Logo: Already ${snap.photosCount} uploaded — DO NOT say photos are missing.`
+      : 'Photos & Logo: 0 photos uploaded.',
+    `Reviews: ${state.auditSummary?.rating || snap?.rating || 0}/5 (${state.auditSummary?.reviewCount ?? snap?.reviewCount ?? 0} reviews)`,
+    `GBP Connected: ${state.gbpConnected ? 'Yes (Live)' : 'No'}`,
+  ].join(' | ');
+
   const langInstruction =
     state.language === 'english'
       ? 'Reply in warm, concise English.'
@@ -574,7 +743,7 @@ async function handleFreeFormAiReply(params: {
       [
         {
           role: 'system',
-          content: `You are BGOS Growth AI on WhatsApp helping business owner ${firstName} (${biz}). ${langInstruction} Be polite, helpful, and concise (under 75 words). Never scold or sound confused. Key facts: This WhatsApp assistant, SEO audit, and subdomain website are FREE. Full auto-optimization starts at ₹499/mo at ${fallbackPlanUrl}. Current gaps: ${gaps}.`,
+          content: `You are BGOS Growth AI on WhatsApp helping business owner ${firstName} (${biz}). ${langInstruction} Be polite, helpful, and concise (under 75 words). Never scold or sound confused. VERIFIED PROFILE FACTS: ${verifiedFacts}. CRITICAL RULE: NEVER ask the user for any detail marked "Already connected/verified/uploaded" above — we already have it. Actual remaining gaps: ${gaps}. Key facts: This WhatsApp assistant, SEO audit, and subdomain website are FREE; full auto-optimization starts at ₹499/mo at ${fallbackPlanUrl}. Guide with actionable next steps (create post, reply to reviews, or attach website).`,
         },
         { role: 'user', content: textBody },
       ],
@@ -681,13 +850,25 @@ async function handleCreatePostCommand(params: {
 
   const biz = state.businessName || accounts[0].accountName || 'Our Business';
   const city = state.city || '';
+  const schedule = extractPostScheduleOption(topicOrCaption, state.language);
+  const effectiveScheduleAt = schedule.scheduledAt || state.pendingPost?.scheduledAt;
+  const effectiveScheduleLabel = schedule.scheduleLabel || state.pendingPost?.scheduleLabel;
+  const gbpFallbackPhoto = state.gbpSnapshot?.samplePhotoUrls?.[0];
+  const resolvedMediaUrls = mediaUrl
+    ? [mediaUrl]
+    : state.pendingPost?.mediaUrls?.length
+      ? state.pendingPost.mediaUrls
+      : gbpFallbackPhoto
+        ? [gbpFallbackPhoto]
+        : [];
+
   let draftCaption = '';
   try {
     const aiRes = await callAI(
       [
         {
           role: 'system',
-          content: `Write a short, engaging social media post (max 65 words + 3 relevant hashtags) for local business "${biz}"${city ? ` in ${city}` : ''}. Topic: ${topicOrCaption || 'daily customer offer & quality service'}. Output ONLY the post caption.`,
+          content: `Write a short, engaging social media post (max 65 words + 3 relevant hashtags) for local business "${biz}"${city ? ` in ${city}` : ''}${effectiveScheduleLabel ? ` scheduled for ${effectiveScheduleLabel}` : ''}. Topic: ${topicOrCaption || 'daily customer offer & quality service'}. Output ONLY the post caption.`,
         },
         { role: 'user', content: topicOrCaption || `Create today's post for ${biz}` },
       ],
@@ -699,7 +880,7 @@ async function handleCreatePostCommand(params: {
   }
 
   if (!draftCaption) {
-    draftCaption = `Visit ${biz}${city ? ` in ${city}` : ''} today for trusted quality and great service! Book or call us directly. #${slugifyBusinessName(biz).replace(/-/g, '')} #LocalBusiness`;
+    draftCaption = `Visit ${biz}${city ? ` in ${city}` : ''} for trusted quality and great service! Book or call us directly. #${slugifyBusinessName(biz).replace(/-/g, '')} #LocalBusiness`;
   }
 
   const targets = accounts.map((a) => ({
@@ -709,10 +890,26 @@ async function handleCreatePostCommand(params: {
   }));
   const channelLabels = Array.from(new Set(targets.map((t) => t.platform))).join(', ');
 
+  const photoHint = mediaUrl
+    ? state.language === 'english'
+      ? '🖼️ *Photo:* Your image is attached.'
+      : '🖼️ *Photo:* Aapki image attach ho gayi hai.'
+    : resolvedMediaUrls.length > 0
+      ? state.language === 'english'
+        ? '🖼️ *Photo:* Auto-picked from your Google profile *(reply with a photo anytime to replace it)*.'
+        : '🖼️ *Photo:* Google profile ki photo add ki hai *(chahein to apni photo bhej kar replace kar sakte hain)*.'
+      : state.language === 'english'
+        ? '📸 *Photo Tip:* Send/attach an image right here if you want a photo included, or tap below to confirm!'
+        : '📸 *Photo Tip:* Agar photo lagani ho to abhi WhatsApp par bhej dein, warna neeche button se confirm karein!';
+
+  const whenLine = effectiveScheduleLabel
+    ? `\n⏰ *Schedule:* ${effectiveScheduleLabel}`
+    : '';
+
   const previewMsg =
     state.language === 'english'
-      ? `✨ *Post Draft Ready*\n\n${draftCaption}\n\n📣 *Channels:* ${channelLabels}\n\nPublish this across all connected channels now?`
-      : `✨ *Aaj ki Post Ready hai*\n\n${draftCaption}\n\n📣 *Channels:* ${channelLabels}\n\nKya main ise abhi sabhi connected channels par publish kar doon?`;
+      ? `✨ *Post Draft Ready*\n\n${draftCaption}\n\n📣 *Channels:* ${channelLabels}${whenLine}\n${photoHint}\n\n${effectiveScheduleLabel ? 'Schedule this post across connected channels?' : 'Publish this across all connected channels now?'}`
+      : `✨ *Post Draft Ready hai*\n\n${draftCaption}\n\n📣 *Channels:* ${channelLabels}${whenLine}\n${photoHint}\n\n${effectiveScheduleLabel ? 'Kya main is post ko schedule kar doon?' : 'Kya main ise abhi sabhi connected channels par publish kar doon?'}`;
 
   await sendAndLog({
     tenantId,
@@ -722,8 +919,20 @@ async function handleCreatePostCommand(params: {
       type: 'interactive',
       message: previewMsg,
       interactiveButtons: [
-        { id: 'concierge_publish_post_yes', title: langButton(state.language, 'Publish Now', 'Publish Karo') },
-        { id: 'concierge_publish_post_no', title: langButton(state.language, 'Cancel', 'Cancel') },
+        {
+          id: 'concierge_publish_post_yes',
+          title: effectiveScheduleLabel
+            ? langButton(state.language, 'Schedule Post', 'Schedule Karo')
+            : langButton(state.language, 'Publish Now', 'Publish Karo'),
+        },
+        {
+          id: 'concierge_publish_post_regen',
+          title: langButton(state.language, 'Regenerate', 'Naya Likho'),
+        },
+        {
+          id: 'concierge_publish_post_no',
+          title: langButton(state.language, 'Cancel', 'Cancel'),
+        },
       ],
     },
   });
@@ -733,8 +942,11 @@ async function handleCreatePostCommand(params: {
     stage: 'post_preview',
     pendingPost: {
       caption: draftCaption,
-      mediaUrls: mediaUrl ? [mediaUrl] : [],
+      mediaUrls: resolvedMediaUrls,
       targets,
+      scheduledAt: effectiveScheduleAt,
+      scheduleLabel: effectiveScheduleLabel,
+      topic: topicOrCaption,
     },
     lastOutboundAt: new Date().toISOString(),
   };
@@ -887,6 +1099,28 @@ export async function handleBgosConciergeInbound(
     state.subscribed = true;
   }
 
+  // Hydrate unified phone-based account & profile data so existing subscribers aren't duplicated or asked again
+  if (!state.gbpTenantId || !state.businessName || !state.websiteUrl) {
+    const phoneAcct = await resolveConciergeAccountByPhone(input.senderPhone).catch(() => null);
+    if (phoneAcct?.tenantId) {
+      if (!state.gbpTenantId) state.gbpTenantId = phoneAcct.tenantId;
+      if (phoneAcct.businessName && !state.businessName) state.businessName = phoneAcct.businessName;
+      if (phoneAcct.city && !state.city) state.city = phoneAcct.city;
+      if (phoneAcct.websiteSlug && !state.websiteSlug) state.websiteSlug = phoneAcct.websiteSlug;
+      if (phoneAcct.websiteUrl && !state.websiteUrl) state.websiteUrl = phoneAcct.websiteUrl;
+      if (phoneAcct.hasGbp) state.gbpConnected = true;
+      if (!state.gbpSnapshot && (phoneAcct.phone || phoneAcct.websiteUrl)) {
+        state.gbpSnapshot = {
+          phone: phoneAcct.phone || undefined,
+          websiteUri: phoneAcct.websiteUrl || undefined,
+          photosCount: state.gbpSnapshot?.photosCount || 0,
+          reviewCount: state.auditSummary?.reviewCount || 0,
+          fetchedAt: new Date().toISOString(),
+        };
+      }
+    }
+  }
+
   await logConciergeMessage({
     tenantId: input.tenantId,
     conversationDbId: session.conversationDbId,
@@ -896,18 +1130,68 @@ export async function handleBgosConciergeInbound(
     senderName: resolvedName,
   });
 
-  // Publish pending multi-channel post on confirmation
+  // Attach user-uploaded image cleanly if we are already previewing a post draft
+  if (state.stage === 'post_preview' && state.pendingPost && input.mediaUrl) {
+    state.pendingPost = {
+      ...state.pendingPost,
+      mediaUrls: [input.mediaUrl],
+    };
+    const isScheduled = Boolean(state.pendingPost.scheduleLabel);
+    const attachedMsg =
+      state.language === 'english'
+        ? `🖼️ Photo attached to your post draft!\n\n"${state.pendingPost.caption}"\n\n${isScheduled ? `⏰ Scheduled: *${state.pendingPost.scheduleLabel}*\n\nConfirm to schedule now?` : 'Ready to publish across your connected channels?'}`
+        : `🖼️ Aapki photo post draft mein attach ho gayi hai!\n\n"${state.pendingPost.caption}"\n\n${isScheduled ? `⏰ Schedule: *${state.pendingPost.scheduleLabel}*\n\nKya main ise schedule kar doon?` : 'Kya main ise sabhi connected channels par publish kar doon?'}`;
+
+    await sendAndLog({
+      tenantId: input.tenantId,
+      conversationDbId: session.conversationDbId,
+      to: input.senderPhone,
+      options: {
+        type: 'interactive',
+        message: attachedMsg,
+        interactiveButtons: [
+          {
+            id: 'concierge_publish_post_yes',
+            title: isScheduled
+              ? langButton(state.language, 'Schedule Post', 'Schedule Karo')
+              : langButton(state.language, 'Publish Now', 'Publish Karo'),
+          },
+          {
+            id: 'concierge_publish_post_regen',
+            title: langButton(state.language, 'Regenerate', 'Naya Likho'),
+          },
+          {
+            id: 'concierge_publish_post_no',
+            title: langButton(state.language, 'Cancel', 'Cancel'),
+          },
+        ],
+      },
+    });
+    state.lastOutboundAt = new Date().toISOString();
+    await saveConciergeSessionState({
+      conversationDbId: session.conversationDbId,
+      state,
+      lastDirection: 'outbound',
+      lastMessageBody: attachedMsg,
+      customerName: resolvedName,
+    });
+    return { handled: true, stage: state.stage };
+  }
+
+  // Publish or Schedule pending multi-channel post on confirmation
   if (
     state.stage === 'post_preview' &&
     state.pendingPost &&
     isAffirmative(cleanText, input.interactiveId) &&
     state.gbpTenantId
   ) {
+    const isScheduled = Boolean(state.pendingPost.scheduledAt);
     const postRow = await db.socialPost.create({
       data: {
         tenantId: state.gbpTenantId,
         content: state.pendingPost.caption,
         mediaUrls: JSON.stringify(state.pendingPost.mediaUrls || []),
+        scheduledAt: isScheduled && state.pendingPost.scheduledAt ? new Date(state.pendingPost.scheduledAt) : null,
         status: 'scheduled',
         approvalStatus: 'approved',
         publishTargets: JSON.stringify(
@@ -921,10 +1205,17 @@ export async function handleBgosConciergeInbound(
       select: { id: true },
     });
 
-    await publishPost(postRow.id).catch(() => null);
+    if (!isScheduled) {
+      await publishPost(postRow.id).catch(() => null);
+    }
+
     const channels = Array.from(new Set(state.pendingPost.targets.map((t) => t.platform))).join(', ');
-    const doneMsg =
-      state.language === 'english'
+    const whenText = state.pendingPost.scheduleLabel || '';
+    const doneMsg = isScheduled
+      ? state.language === 'english'
+        ? `🗓️ Scheduled your post for *${whenText}* on *${channels}*! Want to reply to pending Google reviews next?`
+        : `🗓️ Aapki post *${whenText}* ke liye *${channels}* par schedule ho gayi hai! Kya main pending Google reviews check karoon?`
+      : state.language === 'english'
         ? `🚀 Published your post to *${channels}*! Want to reply to any pending Google reviews next?`
         : `🚀 Aapki post *${channels}* par publish ho gayi hai! Kya main aapke pending Google reviews check karoon?`;
 
@@ -994,9 +1285,8 @@ export async function handleBgosConciergeInbound(
 
   // On-demand Multi-Channel Post Creator (for paid OR active 7-day trial users)
   if (
-    input.interactiveId === 'concierge_create_post' ||
-    Boolean(input.mediaUrl) ||
-    /\b(create post|new post|make post|post today|aaj ki post|social post)\b/i.test(cleanText)
+    isPostCreateIntent(cleanText, input.interactiveId) ||
+    Boolean(input.mediaUrl)
   ) {
     if (!entitlement.entitled || !state.gbpTenantId) {
       await sendEntitlementUpsell({
@@ -1076,6 +1366,95 @@ export async function handleBgosConciergeInbound(
       state,
       lastDirection: 'outbound',
       lastMessageBody: 'Review reply preview sent',
+      customerName: resolvedName,
+    });
+    return { handled: true, stage: state.stage };
+  }
+
+  // Quick interactive action: Show Report or Switch Business
+  if (input.interactiveId === 'concierge_switch_business' && state.gbpTenantId) {
+    const dbLocs = await db.socialAccount
+      .findMany({
+        where: { tenantId: state.gbpTenantId, platform: 'googlebusiness' },
+        select: { id: true, accountId: true, accountName: true },
+        take: 15,
+      })
+      .catch(() => []);
+    const locations = dbLocs.map((loc) => ({
+      socialAccountId: loc.id,
+      accountId: loc.accountId,
+      accountName: loc.accountName || loc.accountId,
+    }));
+    if (locations.length > 0) {
+      const listMsg =
+        state.language === 'english'
+          ? `${firstName}, choose which Google Business Profile you want to manage:`
+          : `${firstName} ji, jis Google Business Profile ko manage karna hai use select karein:`;
+      await sendAndLog({
+        tenantId: input.tenantId,
+        conversationDbId: session.conversationDbId,
+        to: input.senderPhone,
+        options: {
+          type: 'interactive_list',
+          message: listMsg,
+          interactiveList: {
+            buttonText: 'Select Business',
+            sections: [
+              {
+                title: 'Verified Google Profiles',
+                rows: locations.map((loc, idx) => ({
+                  id: `concierge_gbp_${idx}`,
+                  title: loc.accountName.slice(0, 24),
+                  description: loc.accountId.slice(0, 72),
+                })),
+              },
+            ],
+          },
+        },
+      });
+      state.stage = 'select_gbp_location';
+      state.gbpLocations = locations;
+      state.lastOutboundAt = new Date().toISOString();
+      await saveConciergeSessionState({
+        conversationDbId: session.conversationDbId,
+        state,
+        lastDirection: 'outbound',
+        lastMessageBody: listMsg,
+        customerName: resolvedName,
+      });
+      return { handled: true, stage: state.stage };
+    }
+  }
+
+  if (input.interactiveId === 'concierge_show_report' && state.auditSummary) {
+    const gaps = state.auditSummary.missingGaps.length
+      ? state.auditSummary.missingGaps.join(', ')
+      : state.language === 'english'
+        ? 'All core fields verified!'
+        : 'Sabhi core fields verified hain!';
+    const rptMsg =
+      state.language === 'english'
+        ? `📊 *${state.businessName || 'Your Business'} Summary*\n• Rank: #${state.auditSummary.rank}\n• Profile Score: ${state.auditSummary.completenessPct}%\n• Reviews: ${state.auditSummary.rating || 0}/5 (${state.auditSummary.reviewCount})\n• Focus Areas: ${gaps}\n\n🌐 Website: ${state.websiteUrl || 'https://bgos.site'}\n📄 Full Report: ${state.reportUrl || 'https://bgos.site/tools/gbp-audit'}`
+        : `📊 *${state.businessName || 'Aapke Business'} ki Summary*\n• Rank: #${state.auditSummary.rank}\n• Profile Score: ${state.auditSummary.completenessPct}%\n• Reviews: ${state.auditSummary.rating || 0}/5 (${state.auditSummary.reviewCount})\n• Focus Areas: ${gaps}\n\n🌐 Website: ${state.websiteUrl || 'https://bgos.site'}\n📄 Full Report: ${state.reportUrl || 'https://bgos.site/tools/gbp-audit'}`;
+    await sendAndLog({
+      tenantId: input.tenantId,
+      conversationDbId: session.conversationDbId,
+      to: input.senderPhone,
+      options: {
+        type: 'interactive',
+        message: rptMsg,
+        interactiveButtons: [
+          { id: 'concierge_create_post', title: langButton(state.language, 'Create Post', 'Post Banao') },
+          { id: 'concierge_reply_reviews', title: langButton(state.language, 'Reply Reviews', 'Reviews Reply') },
+        ],
+      },
+    });
+    state.lastOutboundAt = new Date().toISOString();
+    await saveConciergeSessionState({
+      conversationDbId: session.conversationDbId,
+      state,
+      lastDirection: 'outbound',
+      lastMessageBody: rptMsg,
       customerName: resolvedName,
     });
     return { handled: true, stage: state.stage };
@@ -1311,20 +1690,11 @@ export async function handleBgosConciergeInbound(
         ? await fetchGoogleBusinessPlaceDetails(gbpAccount, { forceRefresh: true }).catch(() => null)
         : null;
 
-      const bizName = details?.title || chosen.accountName || 'Your Business';
-      const city = details?.city || 'India';
-      const candidate: BgosConciergeBusinessCandidate = {
-        placeId: details?.placeId || chosen.accountId,
-        name: bizName,
-        address: details?.address || city,
-        city,
-        category: details?.category || 'Local Business',
-        rating: typeof details?.rating === 'number' ? details.rating : null,
-        reviewCount: typeof details?.reviewCount === 'number' ? details.reviewCount : 0,
-        phone: details?.phone || undefined,
-        websiteUri: details?.websiteUri || undefined,
-        photosCount: typeof details?.photoCount === 'number' ? details.photoCount : 0,
-      };
+      const { candidate } = buildCandidateFromGbpDetails({
+        details,
+        fallbackName: chosen.accountName || 'Your Business',
+        fallbackId: chosen.accountId,
+      });
 
       state = await deliverPostGbpAuditAndWebsite({
         tenantId: input.tenantId,
@@ -1341,7 +1711,7 @@ export async function handleBgosConciergeInbound(
         conversationDbId: session.conversationDbId,
         state,
         lastDirection: 'outbound',
-        lastMessageBody: `Selected GBP location ${bizName}`,
+        lastMessageBody: `Selected GBP location ${candidate.name}`,
         customerName: resolvedName,
       });
       return { handled: true, stage: state.stage };
@@ -1566,12 +1936,23 @@ export async function handleBgosConciergeInbound(
     return { handled: true, stage: state.stage };
   }
 
-  // Stage 6 / Fallback: Free-form AI Q&A + direct checkout button on pricing questions
+  // Stage 6 / Fallback: Free-form AI Q&A + direct checkout OR quick-action suggestions when connected
   const aiRes = await handleFreeFormAiReply({
     textBody: cleanText,
     firstName,
     state,
   });
+
+  const suggestionButtons =
+    !aiRes.checkoutUrl && (state.gbpConnected || state.subscribed)
+      ? [
+          { id: 'concierge_create_post', title: langButton(state.language, 'Create Post', 'Post Banao') },
+          { id: 'concierge_reply_reviews', title: langButton(state.language, 'Reply Reviews', 'Reviews Reply') },
+          (state.gbpLocations?.length || 0) > 1
+            ? { id: 'concierge_switch_business', title: langButton(state.language, 'Switch Business', 'Business Badlo') }
+            : { id: 'concierge_show_report', title: langButton(state.language, 'My Report', 'Meri Report') },
+        ]
+      : undefined;
 
   await sendAndLog({
     tenantId: input.tenantId,
@@ -1586,7 +1967,13 @@ export async function handleBgosConciergeInbound(
             url: aiRes.checkoutUrl,
           },
         }
-      : { type: 'text', message: aiRes.text },
+      : suggestionButtons
+        ? {
+            type: 'interactive',
+            message: aiRes.text,
+            interactiveButtons: suggestionButtons,
+          }
+        : { type: 'text', message: aiRes.text },
   });
 
   state.lastOutboundAt = new Date().toISOString();
@@ -1705,25 +2092,11 @@ export async function onConciergeGbpConnected(params: {
     })
     .catch(() => null);
 
-  const bizName =
-    details?.title ||
-    gbpAccount?.accountName ||
-    tenantRow?.name ||
-    'Your Business';
-  const city = details?.city || 'India';
-
-  const candidate: BgosConciergeBusinessCandidate = {
-    placeId: details?.placeId || gbpAccount?.accountId || `gbp_${params.userTenantId}`,
-    name: bizName,
-    address: details?.address || city,
-    city,
-    category: details?.category || 'Local Business',
-    rating: typeof details?.rating === 'number' ? details.rating : null,
-    reviewCount: typeof details?.reviewCount === 'number' ? details.reviewCount : 0,
-    phone: details?.phone || undefined,
-    websiteUri: details?.websiteUri || undefined,
-    photosCount: typeof details?.photoCount === 'number' ? details.photoCount : 0,
-  };
+  const { candidate } = buildCandidateFromGbpDetails({
+    details,
+    fallbackName: gbpAccount?.accountName || tenantRow?.name || 'Your Business',
+    fallbackId: gbpAccount?.accountId || `gbp_${params.userTenantId}`,
+  });
 
   const nextState = await deliverPostGbpAuditAndWebsite({
     tenantId: params.conciergeTenantId,
@@ -1744,7 +2117,7 @@ export async function onConciergeGbpConnected(params: {
     conversationDbId: session.conversationDbId,
     state: nextState,
     lastDirection: 'outbound',
-    lastMessageBody: `GBP connected, rank card & subdomain website sent for ${bizName}`,
+    lastMessageBody: `GBP connected, rank card & subdomain website sent for ${candidate.name}`,
   });
 }
 

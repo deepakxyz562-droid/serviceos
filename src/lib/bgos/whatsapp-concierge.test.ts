@@ -12,10 +12,12 @@ const {
   mockPrepareGoogleAccount,
   mockFetchGbpDetails,
   mockFetchGbpReviews,
+  mockListGbpMedia,
   mockUpdateGbpProfile,
   mockComputeGbpAudit,
   mockTenantFindUnique,
   mockTenantFindFirst,
+  mockTenantFindMany,
   mockTenantUpdate,
   mockSocialAccountFindMany,
   mockSocialAccountFindUnique,
@@ -25,6 +27,7 @@ const {
   mockReplyGbpReview,
   mockGetTenantBgosEntitlement,
   mockUserFindUnique,
+  mockUserFindMany,
 } = vi.hoisted(() => ({
   mockSendWhatsAppMessage: vi.fn(),
   mockConversationFindUnique: vi.fn(),
@@ -37,10 +40,12 @@ const {
   mockPrepareGoogleAccount: vi.fn(),
   mockFetchGbpDetails: vi.fn(),
   mockFetchGbpReviews: vi.fn(),
+  mockListGbpMedia: vi.fn(),
   mockUpdateGbpProfile: vi.fn(),
   mockComputeGbpAudit: vi.fn(),
   mockTenantFindUnique: vi.fn(),
   mockTenantFindFirst: vi.fn(),
+  mockTenantFindMany: vi.fn(),
   mockTenantUpdate: vi.fn(),
   mockSocialAccountFindMany: vi.fn(),
   mockSocialAccountFindUnique: vi.fn(),
@@ -50,6 +55,7 @@ const {
   mockReplyGbpReview: vi.fn(),
   mockGetTenantBgosEntitlement: vi.fn(),
   mockUserFindUnique: vi.fn(),
+  mockUserFindMany: vi.fn(),
 }));
 
 vi.mock('@/lib/whatsapp-send', () => ({
@@ -79,6 +85,7 @@ vi.mock('@/lib/social/crypto', () => ({
 vi.mock('@/lib/social/adapters/googlebusiness', () => ({
   fetchGoogleBusinessPlaceDetails: mockFetchGbpDetails,
   fetchGoogleBusinessReviews: mockFetchGbpReviews,
+  listGoogleBusinessMedia: mockListGbpMedia,
   replyToGoogleBusinessReview: mockReplyGbpReview,
   updateGoogleBusinessProfile: mockUpdateGbpProfile,
 }));
@@ -106,10 +113,12 @@ vi.mock('@/lib/db', () => ({
     tenant: {
       findUnique: mockTenantFindUnique,
       findFirst: mockTenantFindFirst,
+      findMany: mockTenantFindMany,
       update: mockTenantUpdate,
     },
     user: {
       findUnique: mockUserFindUnique,
+      findMany: mockUserFindMany,
     },
     socialAccount: {
       findMany: mockSocialAccountFindMany,
@@ -169,6 +178,7 @@ describe('BGOS WhatsApp Growth Concierge', () => {
         { reviewReply: null },
       ],
     });
+    mockListGbpMedia.mockResolvedValue({ mediaItems: [] });
     mockComputeGbpAudit.mockResolvedValue({
       score: 64,
       findings: [
@@ -179,6 +189,7 @@ describe('BGOS WhatsApp Growth Concierge', () => {
     mockUpdateGbpProfile.mockResolvedValue({ ok: true });
     mockTenantFindUnique.mockResolvedValue({ name: 'Abc Kirana', slug: 'old-slug' });
     mockTenantFindFirst.mockResolvedValue(null);
+    mockTenantFindMany.mockResolvedValue([]);
     mockTenantUpdate.mockResolvedValue({});
     mockSocialAccountFindMany.mockResolvedValue([
       { id: 'sa_1', platform: 'googlebusiness', accountId: 'loc_123', accountName: 'Abc Kirana' },
@@ -188,6 +199,7 @@ describe('BGOS WhatsApp Growth Concierge', () => {
     mockPublishPost.mockResolvedValue(undefined);
     mockReplyGbpReview.mockResolvedValue({ comment: 'Thank you!', updateTime: new Date().toISOString() });
     mockUserFindUnique.mockResolvedValue(null);
+    mockUserFindMany.mockResolvedValue([]);
     mockGetTenantBgosEntitlement.mockResolvedValue({
       entitlement: {
         entitled: false,
@@ -676,5 +688,228 @@ describe('BGOS WhatsApp Growth Concierge', () => {
     });
     expect(switchPrompt).toEqual({ handled: true, stage: 'select_gbp_location' });
     expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.type).toBe('interactive_list');
+  });
+
+  it('eliminates false missing gaps when GBP phone, website, photos, and reviews exist', async () => {
+    let storedMetadata = JSON.stringify({
+      stage: 'awaiting_gbp_connect',
+      language: 'english',
+      dripStep: 0,
+    });
+    mockConversationFindUnique.mockImplementation(async () => ({
+      id: 'conv_accurate',
+      metadataJson: storedMetadata,
+      customerName: 'Deepak Chandra',
+    }));
+    mockConversationUpdate.mockImplementation(async ({ data }: { data: { metadataJson?: string } }) => {
+      if (data.metadataJson) storedMetadata = data.metadataJson;
+      return {};
+    });
+
+    mockFetchGbpDetails.mockResolvedValue({
+      title: 'Siftly',
+      city: 'Patna',
+      address: '80 Murlichak, Jagdeopath, Patna',
+      category: 'Software company',
+      phone: '+91 9876543210',
+      website: 'https://siftly.bgos.site',
+      placeId: 'pl_siftly',
+    });
+    mockListGbpMedia.mockResolvedValue({
+      mediaItems: [
+        { name: 'm1', googleUrl: 'https://cdn.example.com/siftly-1.jpg' },
+        { name: 'm2', googleUrl: 'https://cdn.example.com/siftly-2.jpg' },
+      ],
+    });
+    mockFetchGbpReviews.mockResolvedValue({
+      averageRating: 4.9,
+      totalReviewCount: 12,
+      reviews: [{ reviewReply: { comment: 'Thanks!' } }],
+    });
+    mockComputeGbpAudit.mockResolvedValue({
+      score: 88,
+      findings: [
+        { id: 'phone', title: 'Missing phone number', status: 'critical' },
+        { id: 'website', title: 'Missing website link', status: 'critical' },
+        { id: 'photos', title: 'Add Photos & Logo', status: 'warning' },
+        { id: 'reviews', title: 'Low customer reviews', status: 'warning' },
+        { id: 'posts', title: 'Post weekly updates', status: 'warning' },
+      ],
+    });
+
+    await onConciergeGbpConnected({
+      senderPhone: '919876543210',
+      conciergeTenantId: 'tenant_bgos',
+      userTenantId: 'tenant_siftly',
+    });
+
+    // Verify phone & website were synced to Tenant before computeGbpAudit ran
+    expect(mockTenantUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'tenant_siftly' },
+        data: expect.objectContaining({
+          phone: '+91 9876543210',
+          publicProfileEnabled: true,
+        }),
+      }),
+    );
+
+    const reportMsg = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message || '';
+    expect(reportMsg).not.toContain('Missing phone number');
+    expect(reportMsg).not.toContain('Missing website link');
+    expect(reportMsg).not.toContain('Add Photos & Logo');
+    expect(reportMsg).toContain('Post weekly updates');
+    expect(reportMsg).toContain('4.9/5 (12)');
+
+    // Stored snapshot prevents free-form AI from asking for phone/website again
+    const parsedMeta = JSON.parse(storedMetadata);
+    expect(parsedMeta.gbpSnapshot).toMatchObject({
+      phone: '+91 9876543210',
+      websiteUri: 'https://siftly.bgos.site',
+      photosCount: 2,
+      reviewCount: 12,
+    });
+  });
+
+  it('supports natural "Create the post for tomorrow", photo attachment in post_preview, and scheduled SocialPost creation', async () => {
+    let storedMetadata = JSON.stringify({
+      stage: 'completed',
+      language: 'english',
+      gbpConnected: true,
+      gbpTenantId: 'tenant_sub_1',
+      businessName: 'Siftly',
+      websiteUrl: 'https://siftly.bgos.site',
+      subscribed: true,
+      gbpSnapshot: {
+        phone: '+91 9876543210',
+        websiteUri: 'https://siftly.bgos.site',
+        photosCount: 2,
+        samplePhotoUrls: ['https://cdn.example.com/gbp-hero.jpg'],
+        reviewCount: 10,
+      },
+      dripStep: 0,
+    });
+    mockConversationFindUnique.mockImplementation(async () => ({
+      id: 'conv_post_sched',
+      metadataJson: storedMetadata,
+      customerName: 'Deepak Chandra',
+    }));
+    mockConversationUpdate.mockImplementation(async ({ data }: { data: { metadataJson?: string } }) => {
+      if (data.metadataJson) storedMetadata = data.metadataJson;
+      return {};
+    });
+    mockGetTenantBgosEntitlement.mockResolvedValue({
+      entitlement: { entitled: true, isPaid: true, isTrial: false, trialDaysLeft: 0, plan: 'growth', status: 'active' },
+    });
+
+    // 1. Natural phrasing: "Create the post for tomorrow" -> schedules + auto-picks GBP photo
+    const res1 = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'Create the post for tomorrow',
+      messageId: 'wamid_sched_1',
+      tenantId: 'tenant_bgos',
+    });
+    expect(res1).toEqual({ handled: true, stage: 'post_preview' });
+    const draftPayload = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0];
+    expect(draftPayload?.type).toBe('interactive');
+    expect(draftPayload?.message).toContain('Tomorrow 10:00 AM');
+    expect(draftPayload?.interactiveButtons?.map((b: any) => b.id)).toContain('concierge_publish_post_yes');
+
+    // 2. User attaches an image while in post_preview -> keeps draft + replaces photo without regenerating from scratch
+    mockCallAI.mockClear();
+    const res2 = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: '[Image]',
+      mediaUrl: 'https://user-uploads.example.com/custom-promo.jpg',
+      messageId: 'wamid_sched_2',
+      tenantId: 'tenant_bgos',
+    });
+    expect(res2).toEqual({ handled: true, stage: 'post_preview' });
+    expect(mockCallAI).not.toHaveBeenCalled();
+
+    // 3. Confirm schedule -> creates SocialPost with scheduledAt and does not call immediate publishPost
+    const res3 = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'Schedule Post',
+      interactiveId: 'concierge_publish_post_yes',
+      messageId: 'wamid_sched_3',
+      tenantId: 'tenant_bgos',
+    });
+    expect(res3).toEqual({ handled: true, stage: 'completed' });
+    expect(mockSocialPostCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          tenantId: 'tenant_sub_1',
+          mediaUrls: JSON.stringify(['https://user-uploads.example.com/custom-promo.jpg']),
+          status: 'scheduled',
+          approvalStatus: 'approved',
+        }),
+      }),
+    );
+    const createdScheduledAt = mockSocialPostCreate.mock.calls.at(-1)?.[0]?.data?.scheduledAt;
+    expect(createdScheduledAt).toBeInstanceOf(Date);
+    expect(mockPublishPost).not.toHaveBeenCalled();
+  });
+
+  it('passes verified GBP facts into AI replies and attaches interactive suggestion buttons', async () => {
+    const storedMetadata = JSON.stringify({
+      stage: 'completed',
+      language: 'english',
+      gbpConnected: true,
+      gbpTenantId: 'tenant_siftly',
+      businessName: 'Siftly',
+      websiteUrl: 'https://siftly.bgos.site',
+      gbpLocations: [
+        { socialAccountId: 'sa_1', accountId: 'loc_1', accountName: 'Siftly' },
+        { socialAccountId: 'sa_2', accountId: 'loc_2', accountName: 'Progressive' },
+      ],
+      gbpSnapshot: {
+        phone: '+91 9876543210',
+        websiteUri: 'https://siftly.bgos.site',
+        photosCount: 4,
+        reviewCount: 18,
+      },
+      auditSummary: {
+        rank: 12,
+        completenessPct: 85,
+        seoScore: 70,
+        replyPct: 90,
+        rating: 4.8,
+        reviewCount: 18,
+        missingGaps: ['Weekly GBP posts'],
+        missingKeywords: ['seo services patna'],
+        topCompetitors: [],
+      },
+      dripStep: 0,
+    });
+    mockConversationFindUnique.mockResolvedValue({
+      id: 'conv_aware',
+      metadataJson: storedMetadata,
+      customerName: 'Deepak Chandra',
+    });
+
+    await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'These details are already added',
+      messageId: 'wamid_aware_1',
+      tenantId: 'tenant_bgos',
+    });
+
+    const aiPrompt = mockCallAI.mock.calls.at(-1)?.[0]?.[0]?.content || '';
+    expect(aiPrompt).toContain('Already verified (+91 9876543210)');
+    expect(aiPrompt).toContain('Already connected (https://siftly.bgos.site)');
+    expect(aiPrompt).toContain('Already 4 uploaded');
+
+    const sentPayload = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0];
+    expect(sentPayload?.type).toBe('interactive');
+    expect(sentPayload?.interactiveButtons?.map((b: any) => b.id)).toEqual([
+      'concierge_create_post',
+      'concierge_reply_reviews',
+      'concierge_switch_business',
+    ]);
   });
 });

@@ -12,6 +12,7 @@ export type BgosConciergeStage =
   | 'gbp_attach_offer'
   | 'advanced_report_offer'
   | 'keyword_pitch'
+  | 'post_photo_choice'
   | 'post_preview'
   | 'review_reply_preview'
   | 'subscription_pitch'
@@ -21,6 +22,28 @@ export interface BgosConciergePendingPost {
   caption: string;
   mediaUrls: string[];
   targets: Array<{ platform: string; socialAccountId: string; accountName: string }>;
+  scheduledAt?: string;
+  scheduleLabel?: string;
+  topic?: string;
+}
+
+export interface BgosConciergePendingPostRequest {
+  topic: string;
+  scheduledAt?: string;
+  scheduleLabel?: string;
+}
+
+export interface BgosConciergeProfileSnapshot {
+  phone?: string;
+  website?: string;
+  address?: string;
+  city?: string;
+  category?: string;
+  photosCount?: number;
+  mediaUrls?: string[];
+  hoursConfigured?: boolean;
+  rating?: number | null;
+  reviewCount?: number;
 }
 
 export interface BgosConciergePendingReview {
@@ -78,7 +101,9 @@ export interface BgosConciergeSessionState {
   reportUrl?: string;
   planUrl?: string;
   pendingPost?: BgosConciergePendingPost;
+  pendingPostRequest?: BgosConciergePendingPostRequest;
   pendingReview?: BgosConciergePendingReview;
+  gbpSnapshot?: BgosConciergeProfileSnapshot;
   lastDailyDigestDate?: string;
   candidates?: BgosConciergeBusinessCandidate[];
   auditSummary?: BgosConciergeAuditSummary;
@@ -178,7 +203,9 @@ export function parseConciergeState(metadataJson?: string | null): BgosConcierge
       reportUrl: parsed.reportUrl,
       planUrl: parsed.planUrl,
       pendingPost: parsed.pendingPost,
+      pendingPostRequest: parsed.pendingPostRequest,
       pendingReview: parsed.pendingReview,
+      gbpSnapshot: parsed.gbpSnapshot,
       lastDailyDigestDate: parsed.lastDailyDigestDate,
       candidates: Array.isArray(parsed.candidates) ? parsed.candidates : undefined,
       auditSummary: parsed.auditSummary,

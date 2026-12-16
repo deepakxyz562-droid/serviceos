@@ -117,6 +117,72 @@ export async function searchBusinessesForConcierge(
   }
 }
 
+export async function fetchConciergePlaceSnapshot(params: {
+  placeId?: string | null;
+  businessName: string;
+  city?: string | null;
+}): Promise<Partial<BgosConciergeBusinessCandidate> & { hasHours?: boolean } | null> {
+  const { apiKey } = getGooglePlacesKeyInfo();
+  if (!apiKey) return null;
+
+  const cleanPlaceId = (params.placeId || '')
+    .replace(/^places\//, '')
+    .trim();
+
+  if (
+    cleanPlaceId &&
+    !cleanPlaceId.startsWith('fallback_') &&
+    !cleanPlaceId.startsWith('demo_') &&
+    !cleanPlaceId.startsWith('gbp_') &&
+    !cleanPlaceId.startsWith('place_')
+  ) {
+    try {
+      const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(cleanPlaceId)}`, {
+        headers: {
+          'X-Goog-Api-Key': apiKey,
+          'X-Goog-FieldMask':
+            'displayName,formattedAddress,rating,userRatingCount,nationalPhoneNumber,websiteUri,primaryTypeDisplayName,photos,regularOpeningHours',
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.ok) {
+        const p = (await res.json()) as PlacesTextSearchPlace;
+        return {
+          name: p.displayName?.text || undefined,
+          address: p.formattedAddress || undefined,
+          category: p.primaryTypeDisplayName?.text || undefined,
+          rating: typeof p.rating === 'number' ? p.rating : null,
+          reviewCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : 0,
+          phone: p.nationalPhoneNumber || undefined,
+          websiteUri: p.websiteUri || undefined,
+          photosCount: Array.isArray(p.photos) ? p.photos.length : 0,
+          hasHours: Boolean(p.regularOpeningHours?.weekdayDescriptions?.length),
+        };
+      }
+    } catch {
+      /* fallback to text search */
+    }
+  }
+
+  const query = [params.businessName, params.city].filter(Boolean).join(', ');
+  if (!query) return null;
+  const matches = await searchBusinessesForConcierge(query).catch(() => []);
+  const first = matches[0];
+  if (!first) return null;
+  return {
+    placeId: first.placeId,
+    name: first.name,
+    address: first.address,
+    city: first.city,
+    category: first.category,
+    rating: first.rating,
+    reviewCount: first.reviewCount,
+    phone: first.phone,
+    websiteUri: first.websiteUri,
+    photosCount: first.photosCount,
+  };
+}
+
 /**
  * Compute profile completeness, estimated local rank, missing gaps, missing keywords,
  * and top local competitors for the selected business.
