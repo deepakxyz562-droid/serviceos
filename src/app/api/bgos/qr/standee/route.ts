@@ -501,7 +501,8 @@ export async function GET(request: NextRequest) {
       tenant?.slug ||
       user.tenantId;
     const pageUrl = `https://${encodeURIComponent(publicSlug)}.bgos.site`;
-    const reviewUrl = resolvedPlaceId
+    const smartReviewUrl = `${origin}/r/${encodeURIComponent(publicSlug)}`;
+    const directReviewUrl = resolvedPlaceId
       ? `https://search.google.com/local/writereview?placeid=${resolvedPlaceId}`
       : placeDetails?.mapsUri || pageUrl;
     const mapsUrl =
@@ -511,6 +512,16 @@ export async function GET(request: NextRequest) {
         : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${businessName} ${address}`.trim())}`);
 
     const searchParams = new URL(request.url).searchParams;
+    const reqReviewMode = searchParams.get('reviewMode');
+    const reviewMode: 'ai' | 'direct' =
+      reqReviewMode === 'direct'
+        ? 'direct'
+        : reqReviewMode === 'ai'
+          ? 'ai'
+          : parsedSettings?.reviewQrMode === 'direct'
+            ? 'direct'
+            : 'ai';
+    const reviewUrl = reviewMode === 'direct' ? directReviewUrl : smartReviewUrl;
     const targetParam = searchParams.get('target');
     const target = targetParam === 'page' || targetParam === 'maps' ? targetParam : 'review';
     const formatParam = searchParams.get('format');
@@ -594,6 +605,9 @@ export async function GET(request: NextRequest) {
       phone,
       address,
       reviewUrl: activeTargetUrl,
+      smartReviewUrl,
+      directReviewUrl,
+      reviewMode,
       pageUrl,
       mapsUrl,
       qrDataUrl,
@@ -704,9 +718,34 @@ export async function POST(request: NextRequest) {
       tenant?.slug ||
       user.tenantId;
     const pageUrl = `https://${encodeURIComponent(publicSlug)}.bgos.site`;
-    const reviewUrl = resolvedPlaceId
+    const smartReviewUrl = `${origin}/r/${encodeURIComponent(publicSlug)}`;
+    const directReviewUrl = resolvedPlaceId
       ? `https://search.google.com/local/writereview?placeid=${resolvedPlaceId}`
       : placeDetails?.mapsUri || pageUrl;
+    const reviewMode: 'ai' | 'direct' =
+      body?.reviewMode === 'direct'
+        ? 'direct'
+        : body?.reviewMode === 'ai'
+          ? 'ai'
+          : parsedSettings?.reviewQrMode === 'direct'
+            ? 'direct'
+            : 'ai';
+    if (body?.saveReviewMode === true && (body?.reviewMode === 'ai' || body?.reviewMode === 'direct')) {
+      try {
+        await db.tenant.update({
+          where: { id: user.tenantId },
+          data: {
+            settingsJson: JSON.stringify({
+              ...parsedSettings,
+              reviewQrMode: body.reviewMode,
+            }),
+          },
+        });
+      } catch {
+        /* non-fatal setting save */
+      }
+    }
+    const reviewUrl = reviewMode === 'direct' ? directReviewUrl : smartReviewUrl;
     const mapsUrl =
       placeDetails?.mapsUri ||
       (resolvedPlaceId
@@ -750,7 +789,10 @@ export async function POST(request: NextRequest) {
       businessName,
       rating: avgRating,
       totalReviews,
-      reviewUrl,
+      reviewUrl: chosenUrl,
+      smartReviewUrl,
+      directReviewUrl,
+      reviewMode,
       template,
       size,
     });

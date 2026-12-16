@@ -56,6 +56,9 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
     phone: string;
     address: string;
     reviewUrl: string;
+    smartReviewUrl?: string;
+    directReviewUrl?: string;
+    reviewMode?: 'ai' | 'direct';
     qrDataUrl: string;
     defaultSvg: string;
     templates: StandeeTemplate[];
@@ -65,6 +68,7 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
   // Customization
   const [selectedTemplateId, setSelectedTemplateId] = useState('google_verified');
   const [selectedSize, setSelectedSize] = useState<'a5' | 'table_tent' | 'square_badge'>('a5');
+  const [reviewMode, setReviewMode] = useState<'ai' | 'direct'>('ai');
   const [headline, setHeadline] = useState('Scan to Review Us on Google');
   const [subheadline, setSubheadline] = useState('Your feedback helps our local team grow!');
   const [showRating, setShowRating] = useState(true);
@@ -81,6 +85,9 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
       if (!res.ok) throw new Error('Failed to load standee studio');
       const data = await res.json();
       setStandeeData(data);
+      if (data.reviewMode === 'direct' || data.reviewMode === 'ai') {
+        setReviewMode(data.reviewMode);
+      }
       setPreviewSvg(data.defaultSvg || '');
     } catch (err: unknown) {
       toast.error('Could not load standee details.');
@@ -107,6 +114,8 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
           body: JSON.stringify({
             templateId: selectedTemplateId,
             size: selectedSize,
+            reviewMode,
+            saveReviewMode: true,
             headline,
             subheadline,
             showRating,
@@ -122,7 +131,7 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [selectedTemplateId, selectedSize, headline, subheadline, showRating, showContact, open, standeeData]);
+  }, [selectedTemplateId, selectedSize, reviewMode, headline, subheadline, showRating, showContact, open, standeeData]);
 
   const handlePrint = () => {
     if (!printableHtml && !previewSvg) {
@@ -211,6 +220,47 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
                           style={{ backgroundColor: t.themeColor }}
                         />
                         <span className="truncate">{t.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Scan Experience Mode */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Sparkles className="size-3.5 text-emerald-600" />
+                  QR Scan Behavior
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    {
+                      id: 'ai' as const,
+                      title: 'AI 5★ Pre-Written',
+                      desc: 'Auto-writes positive review + 1-tap Copy & Google',
+                    },
+                    {
+                      id: 'direct' as const,
+                      title: 'Direct Google Link',
+                      desc: 'Opens blank Google Maps review popup directly',
+                    },
+                  ].map((opt) => {
+                    const active = reviewMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setReviewMode(opt.id)}
+                        className={`rounded-xl border p-2.5 text-left transition ${
+                          active
+                            ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className={`text-xs font-bold ${active ? 'text-emerald-800' : 'text-slate-800'}`}>
+                          {opt.title}
+                        </div>
+                        <div className="text-[10px] text-slate-500 leading-snug mt-0.5">{opt.desc}</div>
                       </button>
                     );
                   })}

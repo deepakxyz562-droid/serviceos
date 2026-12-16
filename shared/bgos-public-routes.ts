@@ -84,6 +84,7 @@ export const BGOS_RESERVED_SLUGS = new Set([
   'form',
   'forms',
   'request',
+  'r',
   'tools',
   'blog',
   'ai-agent',

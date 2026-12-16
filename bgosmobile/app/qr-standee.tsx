@@ -52,6 +52,9 @@ interface StandeeData {
   phone: string;
   address: string;
   reviewUrl?: string;
+  smartReviewUrl?: string;
+  directReviewUrl?: string;
+  reviewMode?: 'ai' | 'direct';
   pageUrl?: string;
   mapsUrl?: string;
   qrDataUrl: string;
@@ -126,6 +129,7 @@ export default function QrStandeeScreen() {
   const [selectedTemplateId, setSelectedTemplateId] = useState('google_grexa_standee');
   const [selectedSize, setSelectedSize] = useState<'a5' | 'table_tent' | 'square_badge'>('a5');
   const [qrTarget, setQrTarget] = useState<QrTargetKey>('review');
+  const [reviewMode, setReviewMode] = useState<'ai' | 'direct'>('ai');
   const [headline, setHeadline] = useState('Scan to Rate Us on Google');
   const [subheadline, setSubheadline] = useState('Your feedback helps our team grow!');
   const [showRating, setShowRating] = useState(true);
@@ -147,6 +151,9 @@ export default function QrStandeeScreen() {
         apiRequest<any>('/api/brand-profile').catch(() => null),
       ]);
       setData(res);
+      if (res.reviewMode === 'direct' || res.reviewMode === 'ai') {
+        setReviewMode(res.reviewMode);
+      }
       if (res.headline) setHeadline(res.headline);
       const resolvedLogo = res.logoUrl || brandRes?.brandDetails?.logoUrl || null;
       if (resolvedLogo) setCustomLogoUrl(resolvedLogo);
@@ -218,6 +225,7 @@ export default function QrStandeeScreen() {
         templateId: selectedTemplateId,
         size: selectedSize,
         target: qrTarget,
+        reviewMode,
         headline,
         subheadline,
         showRating: String(showRating),
@@ -270,6 +278,8 @@ export default function QrStandeeScreen() {
           templateId: selectedTemplateId,
           size: selectedSize,
           target: qrTarget,
+          reviewMode,
+          saveReviewMode: true,
           headline,
           subheadline,
           showRating,
@@ -299,14 +309,39 @@ export default function QrStandeeScreen() {
     } catch {}
   };
 
+  const switchReviewMode = async (next: 'ai' | 'direct') => {
+    setReviewMode(next);
+    try {
+      const res = await apiRequest<StandeeData>(`/api/bgos/qr/standee?reviewMode=${next}`);
+      if (res?.qrDataUrl) setData(res);
+      await apiRequest('/api/bgos/qr/standee', {
+        method: 'POST',
+        body: {
+          templateId: selectedTemplateId,
+          size: selectedSize,
+          target: qrTarget,
+          reviewMode: next,
+          saveReviewMode: true,
+          headline,
+          subheadline,
+          showRating,
+          showContact,
+          logoUrl: includeLogo ? customLogoUrl : null,
+        },
+      }).catch(() => null);
+    } catch {
+      /* keep optimistic toggle */
+    }
+  };
+
   const activeTargetEntry = data?.targets?.[qrTarget];
   const activeTargetUrl =
-    activeTargetEntry?.url ||
-    (qrTarget === 'page'
-      ? data?.pageUrl
-      : qrTarget === 'maps'
-        ? data?.mapsUrl
-        : data?.reviewUrl) ||
+    (qrTarget === 'review'
+      ? reviewMode === 'direct'
+        ? data?.directReviewUrl || activeTargetEntry?.url || data?.reviewUrl
+        : data?.smartReviewUrl || activeTargetEntry?.url || data?.reviewUrl
+      : activeTargetEntry?.url ||
+        (qrTarget === 'page' ? data?.pageUrl : data?.mapsUrl)) ||
     data?.reviewUrl ||
     '';
   const activeQrDataUrl = activeTargetEntry?.qrDataUrl || data?.qrDataUrl || '';
@@ -462,6 +497,53 @@ export default function QrStandeeScreen() {
                 );
               })}
             </View>
+
+            {qrTarget === 'review' ? (
+              <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F1F5F9', gap: 8 }}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>
+                  AFTER QR SCAN BEHAVIOR
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {(
+                    [
+                      {
+                        id: 'ai' as const,
+                        label: 'AI 5★ Pre-Written',
+                        sub: 'Instant positive review + Copy & Google',
+                      },
+                      {
+                        id: 'direct' as const,
+                        label: 'Direct Google Link',
+                        sub: 'Blank Google Maps popup',
+                      },
+                    ] as const
+                  ).map((modeOpt) => {
+                    const active = reviewMode === modeOpt.id;
+                    return (
+                      <Pressable
+                        key={modeOpt.id}
+                        onPress={() => void switchReviewMode(modeOpt.id)}
+                        style={{
+                          flex: 1,
+                          padding: 10,
+                          borderRadius: 11,
+                          borderWidth: active ? 1.5 : 1,
+                          borderColor: active ? colors.brand : '#E2E8F0',
+                          backgroundColor: active ? colors.brandSoft : '#F8FAFC',
+                        }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? colors.brand : colors.ink }}>
+                          {modeOpt.label}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: '#64748B', marginTop: 2 }}>
+                          {modeOpt.sub}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
           </Card>
 
           {/* 1. LIVE STANDEE PREVIEW CARD */}
@@ -787,6 +869,53 @@ export default function QrStandeeScreen() {
                 );
               })}
             </View>
+
+            {qrTarget === 'review' ? (
+              <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F1F5F9', gap: 8 }}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>
+                  AFTER QR SCAN BEHAVIOR
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {(
+                    [
+                      {
+                        id: 'ai' as const,
+                        label: 'AI 5★ Pre-Written',
+                        sub: 'Instant positive review + Copy & Google',
+                      },
+                      {
+                        id: 'direct' as const,
+                        label: 'Direct Google Link',
+                        sub: 'Blank Google Maps popup',
+                      },
+                    ] as const
+                  ).map((modeOpt) => {
+                    const active = reviewMode === modeOpt.id;
+                    return (
+                      <Pressable
+                        key={modeOpt.id}
+                        onPress={() => void switchReviewMode(modeOpt.id)}
+                        style={{
+                          flex: 1,
+                          padding: 10,
+                          borderRadius: 11,
+                          borderWidth: active ? 1.5 : 1,
+                          borderColor: active ? colors.brand : '#E2E8F0',
+                          backgroundColor: active ? colors.brandSoft : '#F8FAFC',
+                        }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? colors.brand : colors.ink }}>
+                          {modeOpt.label}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: '#64748B', marginTop: 2 }}>
+                          {modeOpt.sub}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
           </Card>
 
           {/* 3. PRINT SIZE SELECTOR */}
@@ -820,6 +949,53 @@ export default function QrStandeeScreen() {
                 );
               })}
             </View>
+
+            {qrTarget === 'review' ? (
+              <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F1F5F9', gap: 8 }}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>
+                  AFTER QR SCAN BEHAVIOR
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {(
+                    [
+                      {
+                        id: 'ai' as const,
+                        label: 'AI 5★ Pre-Written',
+                        sub: 'Instant positive review + Copy & Google',
+                      },
+                      {
+                        id: 'direct' as const,
+                        label: 'Direct Google Link',
+                        sub: 'Blank Google Maps popup',
+                      },
+                    ] as const
+                  ).map((modeOpt) => {
+                    const active = reviewMode === modeOpt.id;
+                    return (
+                      <Pressable
+                        key={modeOpt.id}
+                        onPress={() => void switchReviewMode(modeOpt.id)}
+                        style={{
+                          flex: 1,
+                          padding: 10,
+                          borderRadius: 11,
+                          borderWidth: active ? 1.5 : 1,
+                          borderColor: active ? colors.brand : '#E2E8F0',
+                          backgroundColor: active ? colors.brandSoft : '#F8FAFC',
+                        }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? colors.brand : colors.ink }}>
+                          {modeOpt.label}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: '#64748B', marginTop: 2 }}>
+                          {modeOpt.sub}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
           </Card>
 
           {/* 4. CUSTOMIZE HEADINGS & TOGGLES */}
