@@ -122,6 +122,8 @@ export async function GET(request: NextRequest) {
     context?: string; // 'SETTINGS_VERIFICATION' | 'CLAIM_BUSINESS'
     claimTenantId?: string | null;
     userTenantId?: string;
+    whatsappPhone?: string | null;
+    conciergeTenantId?: string | null;
   };
   let isMobile = false;
   let mobileReturnUri: string | null = null;
@@ -650,6 +652,47 @@ export async function GET(request: NextRequest) {
   // ── 7. Clear the CSRF cookie + invalidate cached GBP place payload ────
   if (state.tenantId) {
     invalidatePlacePayloadCacheForTenant(state.tenantId);
+  }
+  if (state.whatsappPhone && state.conciergeTenantId && state.tenantId) {
+    const waPhone = state.whatsappPhone;
+    const conciergeTenantId = state.conciergeTenantId;
+    const gbpTenantId = state.tenantId;
+    import('@/lib/bgos/whatsapp-concierge')
+      .then(({ onConciergeGbpConnected }) =>
+        onConciergeGbpConnected({
+          senderPhone: waPhone,
+          conciergeTenantId,
+          userTenantId: gbpTenantId,
+        }),
+      )
+      .catch((err) => {
+        console.error('[oauth/googlebusiness/callback] WhatsApp concierge post-connect error:', err);
+      });
+
+    const waReturnUrl = `https://wa.me/91${(process.env.BGOS_CONCIERGE_WHATSAPP_NUMBER || '8210883772').replace(/\D/g, '').slice(-10)}`;
+    const waRes = new NextResponse(
+      `<!DOCTYPE html>
+<html><head><title>Google Business Connected</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f0fdf4;padding:16px}
+.card{max-width:440px;width:100%;background:#fff;border-radius:20px;padding:28px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,0.08)}
+.btn{display:inline-block;margin-top:18px;padding:13px 22px;background:#16a34a;color:#fff;text-decoration:none;border-radius:12px;font-weight:700;font-size:15px}</style>
+</head><body>
+<div class="card">
+  <div style="font-size:40px;margin-bottom:8px">✅</div>
+  <h2 style="margin:0 0 8px;color:#0f172a">Google Business Profile Connected!</h2>
+  <p style="margin:0;color:#475569;font-size:14px;line-height:1.5">Your live Rank Report &amp; free BGOS website are being sent to your WhatsApp right now.</p>
+  <a class="btn" href="${waReturnUrl}">Open WhatsApp</a>
+</div>
+</body></html>`,
+      {
+        headers: {
+          'Content-Type': 'text/html',
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+        },
+      },
+    );
+    waRes.cookies.delete('gbp_oauth_csrf');
+    return waRes;
   }
   if (isMobile) {
     const mobileTarget = `${mobileReturnUri || 'bgos://gbp-callback'}?google=connected${quotaPendingApproval ? '&gbpPending=1' : ''}`;

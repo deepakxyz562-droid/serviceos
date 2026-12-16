@@ -9,6 +9,10 @@ const {
   mockInboxMessageFindFirst,
   mockInboxMessageCreate,
   mockCallAI,
+  mockPrepareGoogleAccount,
+  mockFetchGbpDetails,
+  mockUpdateGbpProfile,
+  mockTenantFindUnique,
 } = vi.hoisted(() => ({
   mockSendWhatsAppMessage: vi.fn(),
   mockConversationFindUnique: vi.fn(),
@@ -18,6 +22,10 @@ const {
   mockInboxMessageFindFirst: vi.fn(),
   mockInboxMessageCreate: vi.fn(),
   mockCallAI: vi.fn(),
+  mockPrepareGoogleAccount: vi.fn(),
+  mockFetchGbpDetails: vi.fn(),
+  mockUpdateGbpProfile: vi.fn(),
+  mockTenantFindUnique: vi.fn(),
 }));
 
 vi.mock('@/lib/whatsapp-send', () => ({
@@ -32,6 +40,15 @@ vi.mock('@/lib/gbp/keyword-planner-free', () => ({
   getGooglePlacesKeyInfo: () => ({ apiKey: '' }),
 }));
 
+vi.mock('@/lib/social/google-account-helper', () => ({
+  prepareGoogleAccount: mockPrepareGoogleAccount,
+}));
+
+vi.mock('@/lib/social/adapters/googlebusiness', () => ({
+  fetchGoogleBusinessPlaceDetails: mockFetchGbpDetails,
+  updateGoogleBusinessProfile: mockUpdateGbpProfile,
+}));
+
 vi.mock('@/lib/db', () => ({
   db: {
     conversation: {
@@ -44,6 +61,9 @@ vi.mock('@/lib/db', () => ({
       findFirst: mockInboxMessageFindFirst,
       create: mockInboxMessageCreate,
     },
+    tenant: {
+      findUnique: mockTenantFindUnique,
+    },
   },
 }));
 
@@ -51,8 +71,15 @@ import {
   detectConciergeLanguage,
   isBgosConciergeWebhookTarget,
 } from './whatsapp-concierge-state';
-import { handleBgosConciergeInbound } from './whatsapp-concierge';
+import {
+  handleBgosConciergeInbound,
+  onConciergeGbpConnected,
+} from './whatsapp-concierge';
 import { processBgosConciergeDrips } from './whatsapp-concierge-drip';
+import {
+  createWhatsappGbpConnectToken,
+  verifyWhatsappGbpConnectToken,
+} from './whatsapp-gbp-token';
 
 describe('BGOS WhatsApp Growth Concierge', () => {
   beforeEach(() => {
@@ -64,6 +91,18 @@ describe('BGOS WhatsApp Growth Concierge', () => {
     mockCallAI.mockResolvedValue({
       content: 'Deepak ji, ye WhatsApp agent free hai, aur auto-optimization ke liye https://bgos.site/pricing par plan dekh sakte hain.',
     });
+    mockPrepareGoogleAccount.mockResolvedValue({ accountId: 'loc_123', accountName: 'Abc Kirana' });
+    mockFetchGbpDetails.mockResolvedValue({
+      title: 'Abc Kirana',
+      city: 'Patna',
+      address: 'Boring Road, Patna',
+      category: 'Grocery store',
+      rating: 4.3,
+      reviewCount: 12,
+      photoCount: 1,
+    });
+    mockUpdateGbpProfile.mockResolvedValue({ ok: true });
+    mockTenantFindUnique.mockResolvedValue({ name: 'Abc Kirana' });
   });
 
   it('matches +91 8210883772 across formatting variants and rejects other numbers', () => {
@@ -117,7 +156,7 @@ describe('BGOS WhatsApp Growth Concierge', () => {
       }),
     );
 
-    // Turn 2: Tap "Shuru karte hain"
+    // Turn 2: Tap "Shuru karte hain" -> sends 1-tap Google Business Profile connect link
     const t2 = await handleBgosConciergeInbound({
       senderPhone: '919876543210',
       senderName: 'Deepak Chandra',
@@ -127,7 +166,7 @@ describe('BGOS WhatsApp Growth Concierge', () => {
       tenantId: 'tenant_bgos',
     });
     expect(t2).toEqual({ handled: true, stage: 'awaiting_business' });
-    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).toContain('Business Name');
+    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).toContain('/api/bgos/whatsapp-gbp-connect?token=');
 
     // Turn 3: Enter business name -> audit + website offer
     const t3 = await handleBgosConciergeInbound({
@@ -228,6 +267,44 @@ describe('BGOS WhatsApp Growth Concierge', () => {
         where: { id: 'conv_drip_1' },
         data: expect.objectContaining({
           metadataJson: expect.stringContaining('"dripStep":1'),
+        }),
+      }),
+    );
+  });
+
+  it('verifies HMAC WhatsApp-to-GBP connect tokens and triggers live report on OAuth completion', async () => {
+    const token = createWhatsappGbpConnectToken({
+      phone: '919876543210',
+      name: 'Deepak Chandra',
+      conciergeTenantId: 'tenant_bgos',
+    });
+    const decoded = verifyWhatsappGbpConnectToken(token);
+    expect(decoded).toMatchObject({
+      phone: '919876543210',
+      name: 'Deepak Chandra',
+      conciergeTenantId: 'tenant_bgos',
+    });
+    expect(verifyWhatsappGbpConnectToken(`${token}tampered`)).toBeNull();
+
+    mockConversationFindUnique.mockResolvedValue({
+      id: 'conv_gbp_1',
+      metadataJson: JSON.stringify({ stage: 'awaiting_business', language: 'hinglish', dripStep: 0 }),
+      customerName: 'Deepak Chandra',
+    });
+
+    await onConciergeGbpConnected({
+      senderPhone: '919876543210',
+      conciergeTenantId: 'tenant_bgos',
+      userTenantId: 'tenant_user_1',
+    });
+
+    expect(mockPrepareGoogleAccount).toHaveBeenCalledWith('tenant_user_1');
+    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message).toContain('Rank Report');
+    expect(mockConversationUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'conv_gbp_1' },
+        data: expect.objectContaining({
+          metadataJson: expect.stringContaining('"gbpConnected":true'),
         }),
       }),
     );

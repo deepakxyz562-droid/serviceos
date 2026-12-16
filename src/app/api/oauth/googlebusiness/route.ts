@@ -208,6 +208,9 @@ export async function GET(request: NextRequest) {
     queryView ||
     (returnProduct === 'bgos' || originHost.includes('bgos.') ? 'socialMedia' : 'verification');
 
+  const whatsappPhone = searchParams.get('whatsappPhone') || null;
+  const conciergeTenantId = searchParams.get('conciergeTenantId') || null;
+
   const state = Buffer.from(
     JSON.stringify({
       tenantId: targetTenantId, // the target tenant (user's own OR claim target)
@@ -227,6 +230,8 @@ export async function GET(request: NextRequest) {
       // Also store the user's own tenantId (for the claim flow, the user's
       // own tenant is different from the target listing's tenant).
       userTenantId: tenantId,
+      whatsappPhone,
+      conciergeTenantId,
     }),
   ).toString('base64url');
 

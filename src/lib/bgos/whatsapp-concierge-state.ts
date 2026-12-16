@@ -44,6 +44,8 @@ export interface BgosConciergeSessionState {
   businessName?: string;
   city?: string;
   placeId?: string;
+  gbpTenantId?: string;
+  gbpConnected?: boolean;
   websiteSlug?: string;
   websiteUrl?: string;
   reportUrl?: string;
@@ -136,6 +138,8 @@ export function parseConciergeState(metadataJson?: string | null): BgosConcierge
       businessName: parsed.businessName,
       city: parsed.city,
       placeId: parsed.placeId,
+      gbpTenantId: parsed.gbpTenantId,
+      gbpConnected: Boolean(parsed.gbpConnected),
       websiteSlug: parsed.websiteSlug,
       websiteUrl: parsed.websiteUrl,
       reportUrl: parsed.reportUrl,

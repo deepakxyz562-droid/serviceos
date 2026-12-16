@@ -414,6 +414,9 @@ async function handleIncomingMessage(
       id: string;
       context?: { id?: string; forwarded?: boolean };
     };
+    const waContacts = (value as { contacts?: Array<{ wa_id?: string; profile?: { name?: string } }> })?.contacts;
+    const contactProfileName =
+      waContacts?.find((c) => !c.wa_id || c.wa_id === senderPhone)?.profile?.name?.trim() || undefined;
 
     // ─── Template Button Quick Reply branch (Meta sends message.type === 'button') ─
     const messageType = (message as { type?: string }).type;

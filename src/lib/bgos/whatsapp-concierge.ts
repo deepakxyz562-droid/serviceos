@@ -1,6 +1,12 @@
 import { db } from '@/lib/db';
 import { callAI } from '@/lib/ai-client';
 import { sendWhatsAppMessage, type SendWhatsAppOptions } from '@/lib/whatsapp-send';
+import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
+import {
+  fetchGoogleBusinessPlaceDetails,
+  updateGoogleBusinessProfile,
+} from '@/lib/social/adapters/googlebusiness';
+import { buildWhatsappGbpConnectUrl } from './whatsapp-gbp-token';
 import {
   BGOS_CONCIERGE_CHANNEL,
   detectConciergeLanguage,
@@ -114,15 +120,16 @@ function buildGreetingPayload(lang: BgosConciergeLanguage): Omit<SendWhatsAppOpt
   };
 }
 
-function buildBusinessPromptPayload(
-  name: string,
-  lang: BgosConciergeLanguage,
-): Omit<SendWhatsAppOptions, 'tenantId' | 'to'> {
-  const displayName = name || 'Business Owner';
+function buildBusinessPromptPayload(params: {
+  name: string;
+  lang: BgosConciergeLanguage;
+  connectUrl: string;
+}): Omit<SendWhatsAppOptions, 'tenantId' | 'to'> {
+  const displayName = params.name || 'Business Owner';
   const msg =
-    lang === 'english'
-      ? `Hi ${displayName}! I'm here to help your business get more customers from Google.\n\nTo start, please reply with your *Business Name & City* (for example: *Abc Kirana, Patna*).\n\nOnce you share it, I'll inspect your Google profile and suggest easy, FREE fixes to boost your ranking.`
-      : `Hi ${displayName}! Main aapke business ko zyada customers dilane mein madad karne ke liye yahaan hoon.\n\nShuru karne ke liye, apna *Business Name aur City* reply karein (jaise: *Abc Kirana, Patna*).\n\nIske baad main aapki profile dekh kar ranking behtar karne ke liye kuch aasan, FREE fixes suggest kar sakta hoon.`;
+    params.lang === 'english'
+      ? `Hi ${displayName}! I'm here to help your business get more customers from Google.\n\nTo start, tap below to *connect your Google Business Profile* in 1 click:\n👉 ${params.connectUrl}\n\nOnce connected, I'll automatically generate your live SEO Rank Report, free website, and easy fixes!\n\n_(No Google login handy right now? Just reply with your *Business Name, City* e.g. *Abc Kirana, Patna*.)_`
+      : `Hi ${displayName}! Main aapke business ko zyada customers dilane mein madad karne ke liye yahaan hoon.\n\nShuru karne ke liye, neeche diye link se apna *Google Business Profile* 1-click mein connect karein:\n👉 ${params.connectUrl}\n\nConnect hote hi main aapki live Rank Report, free website aur FREE fixes automatically bhej dunga!\n\n_(Agar abhi Google login available nahi hai, toh aap apna *Business Name, City* bhi reply kar sakte hain — jaise: *Abc Kirana, Patna*.)_`;
 
   return { type: 'text', message: msg };
 }
@@ -342,7 +349,16 @@ export async function handleBgosConciergeInbound(
 
   // Stage 2: User tapped "Shuru karte hain" / "Let's Start"
   if (state.stage === 'awaiting_business' && isStartButton(cleanText, input.interactiveId)) {
-    const payload = buildBusinessPromptPayload(input.senderName || firstName, state.language);
+    const connectUrl = buildWhatsappGbpConnectUrl({
+      phone: input.senderPhone,
+      name: input.senderName || firstName,
+      conciergeTenantId: input.tenantId,
+    });
+    const payload = buildBusinessPromptPayload({
+      name: input.senderName || firstName,
+      lang: state.language,
+      connectUrl,
+    });
     await sendAndLog({
       tenantId: input.tenantId,
       conversationDbId: session.conversationDbId,
@@ -526,11 +542,33 @@ export async function handleBgosConciergeInbound(
 
   // Stage 5: Attach website to Google Business Profile + offer Advanced Rank Report
   if (state.stage === 'gbp_attach_offer' && isAffirmative(cleanText, input.interactiveId)) {
-    const connectUrl = `${(process.env.BGOS_PUBLIC_URL || 'https://bgos.site').replace(/\/+$/, '')}/app?product=bgos&connect=gbp`;
-    const msg =
-      state.language === 'english'
-        ? `Awesome! Tap here to link your Google Business Profile in 1 click so BGOS can publish ${state.websiteUrl || 'your website'} directly: ${connectUrl}\n\nMeanwhile, I also have an *Advanced Rank Report* showing your local competitors and the exact issues holding back your rank. Want to see it?`
-        : `Badhai ho! Apne Google profile par ${state.websiteUrl || 'website'} attach karne ke liye yahan 1-click Google connect karein: ${connectUrl}\n\nAb aapki ranking aur visibility badhane ke liye mere paas ek *Advanced Rank Report* hai — jisme competitor data aur rank rokne wale issues ki jaankari hai. Kya aap ise dekhna chahenge?`;
+    let attachedLive = false;
+    if (state.gbpConnected && state.gbpTenantId && state.websiteUrl) {
+      try {
+        const gbpAccount = await prepareGoogleAccount(state.gbpTenantId);
+        if (gbpAccount) {
+          const updateRes = await updateGoogleBusinessProfile(gbpAccount, {
+            websiteUri: state.websiteUrl,
+          });
+          attachedLive = Boolean(updateRes?.ok);
+        }
+      } catch {
+        attachedLive = false;
+      }
+    }
+
+    const connectUrl = buildWhatsappGbpConnectUrl({
+      phone: input.senderPhone,
+      name: input.senderName || firstName,
+      conciergeTenantId: input.tenantId,
+    });
+    const msg = attachedLive
+      ? state.language === 'english'
+        ? `Congratulations! Your website (${state.websiteUrl}) is now attached to your Google Business Profile. 🚀\n\nNext, I have an *Advanced Rank Report* showing your local competitors and the exact issues holding back your rank. Want to see it?`
+        : `Badhai ho! Aapki website (${state.websiteUrl}) aapke Google profile par attach ho gayi hai. 🚀\n\nAb aapki ranking aur visibility badhane ke liye mere paas ek *Advanced Rank Report* hai — jisme competitor data aur rank rokne wale issues ki jaankari hai. Kya aap ise dekhna chahenge?`
+      : state.language === 'english'
+        ? `Tap here to link your Google Business Profile in 1 click so BGOS can publish ${state.websiteUrl || 'your website'} directly: ${connectUrl}\n\nMeanwhile, I also have an *Advanced Rank Report* showing your local competitors and the exact issues holding back your rank. Want to see it?`
+        : `Apne Google profile par ${state.websiteUrl || 'website'} attach karne ke liye yahan 1-click Google connect karein: ${connectUrl}\n\nAb aapki ranking aur visibility badhane ke liye mere paas ek *Advanced Rank Report* hai — jisme competitor data aur rank rokne wale issues ki jaankari hai. Kya aap ise dekhna chahenge?`;
 
     await sendAndLog({
       tenantId: input.tenantId,
@@ -618,6 +656,75 @@ export async function handleBgosConciergeInbound(
 
 function langButton(lang: BgosConciergeLanguage, en: string, hi: string): string {
   return (lang === 'english' ? en : hi).slice(0, 20);
+}
+
+/**
+ * Called automatically by `/api/oauth/googlebusiness/callback` once a WhatsApp
+ * prospect completes 1-tap Google Business Profile OAuth. Pulls their live
+ * GBP details, runs the audit, and sends their Rank Report + Website offer
+ * straight to WhatsApp.
+ */
+export async function onConciergeGbpConnected(params: {
+  senderPhone: string;
+  conciergeTenantId: string;
+  userTenantId: string;
+}): Promise<void> {
+  const session = await loadOrCreateConciergeSession({
+    senderPhone: params.senderPhone,
+    tenantId: params.conciergeTenantId,
+  });
+
+  const gbpAccount = await prepareGoogleAccount(params.userTenantId).catch(() => null);
+  const details = gbpAccount
+    ? await fetchGoogleBusinessPlaceDetails(gbpAccount, { forceRefresh: true }).catch(() => null)
+    : null;
+
+  const tenantRow = await db.tenant
+    .findUnique({
+      where: { id: params.userTenantId },
+      select: { name: true },
+    })
+    .catch(() => null);
+
+  const bizName =
+    details?.title ||
+    gbpAccount?.accountName ||
+    tenantRow?.name ||
+    'Your Business';
+  const city = details?.city || 'India';
+
+  const candidate: BgosConciergeBusinessCandidate = {
+    placeId: details?.placeId || gbpAccount?.accountId || `gbp_${params.userTenantId}`,
+    name: bizName,
+    address: details?.address || city,
+    city,
+    category: details?.category || 'Local Business',
+    rating: typeof details?.rating === 'number' ? details.rating : null,
+    reviewCount: typeof details?.reviewCount === 'number' ? details.reviewCount : 0,
+    phone: details?.phone || undefined,
+    websiteUri: details?.websiteUri || undefined,
+    photosCount: typeof details?.photoCount === 'number' ? details.photoCount : 0,
+  };
+
+  const nextState = await deliverAuditAndWebsiteOffer({
+    tenantId: params.conciergeTenantId,
+    conversationDbId: session.conversationDbId,
+    senderPhone: params.senderPhone,
+    firstName: 'Business Owner',
+    candidate,
+    state: {
+      ...session.state,
+      gbpConnected: true,
+      gbpTenantId: params.userTenantId,
+    },
+  });
+
+  await saveConciergeSessionState({
+    conversationDbId: session.conversationDbId,
+    state: nextState,
+    lastDirection: 'outbound',
+    lastMessageBody: `GBP connected & audit sent for ${bizName}`,
+  });
 }
 
 export { BGOS_CONCIERGE_CHANNEL };
