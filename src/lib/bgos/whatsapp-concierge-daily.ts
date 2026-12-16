@@ -87,7 +87,9 @@ export async function processBgosConciergeDailyDigest(
     const gbpAccount = await prepareGoogleAccount(state.gbpTenantId).catch(() => null);
     if (gbpAccount) {
       const reviews = await fetchGoogleBusinessReviews(gbpAccount).catch(() => null);
-      unrepliedCount = (reviews?.reviews || []).filter((r) => !r.reviewReply?.comment).length;
+      unrepliedCount = (reviews?.reviews || []).filter(
+        (r: any) => !r.reply?.comment && !r.reviewReply?.comment,
+      ).length;
     }
 
     if (postsToday > 0 && unrepliedCount === 0) {

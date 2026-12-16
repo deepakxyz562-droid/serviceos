@@ -19,6 +19,20 @@
 import { db } from '@/lib/db';
 import { extractField, type CatalogProduct, type OrderField, type ExtractionResult } from './field-extractor';
 
+export function parseCommerceFieldsJson(raw: string | null | undefined): OrderField[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { fields?: unknown }).fields)) {
+      return (parsed as { fields: OrderField[] }).fields;
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
 export interface CommerceConfig {
   id: string;
   businessId: string;
@@ -94,9 +108,9 @@ export async function processCommerceMessage(
     });
   }
 
-  // 2. Parse config
+  // 2. Parse config (supports both legacy array fieldsJson and wrapped { fields: [...] } object)
   const catalog: CatalogProduct[] = JSON.parse(config.catalogJson || '[]');
-  const fields: OrderField[] = JSON.parse(config.fieldsJson || '[]');
+  const fields: OrderField[] = parseCommerceFieldsJson(config.fieldsJson);
 
   // 3. Append customer message to conversation log
   await appendMessage(state.id, 'inbound', customerMessage);

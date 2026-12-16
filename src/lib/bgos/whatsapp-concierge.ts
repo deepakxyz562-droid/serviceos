@@ -355,7 +355,45 @@ function buildCandidateFromGbpDetails(params: {
       websiteUri,
       photosCount: typeof legacyPhotoCount === 'number' ? legacyPhotoCount : 0,
     },
-    hoursConfigured: Boolean(details?.regularHours?.periods?.length),
+    hoursConfigured: Boolean(
+      details?.regularHours &&
+        Object.values(details.regularHours).some((entry) => entry && entry.open !== false),
+    ),
+  };
+}
+
+function rowToSocialAccountData(
+  row: {
+    id: string;
+    accountId: string;
+    accountName: string | null;
+    accessToken: string | null;
+    refreshToken: string | null;
+    tokenExpiry: Date | null;
+    metadata: string | null;
+  },
+  fallbackName = '',
+): SocialAccountData {
+  let metadata: Record<string, unknown> | undefined;
+  if (row.metadata) {
+    try {
+      const parsed = JSON.parse(row.metadata);
+      if (parsed && typeof parsed === 'object') {
+        metadata = parsed as Record<string, unknown>;
+      }
+    } catch {
+      /* ignore invalid metadata JSON */
+    }
+  }
+  return {
+    id: row.id,
+    platform: 'googlebusiness',
+    accountId: row.accountId,
+    accountName: row.accountName || fallbackName,
+    accessToken: row.accessToken ? decryptToken(row.accessToken) : '',
+    refreshToken: row.refreshToken ? decryptToken(row.refreshToken) : undefined,
+    tokenExpiry: row.tokenExpiry || undefined,
+    metadata,
   };
 }
 
@@ -540,7 +578,9 @@ async function deliverPostGbpAuditAndWebsite(params: {
 
   let replyPct = placesAudit.replyPct ?? 0;
   if (liveReviews?.reviews?.length) {
-    const replied = liveReviews.reviews.filter((r) => Boolean(r.reviewReply?.comment)).length;
+    const replied = liveReviews.reviews.filter((r: any) =>
+      Boolean(r.reply?.comment || r.reviewReply?.comment),
+    ).length;
     replyPct = Math.round((replied / liveReviews.reviews.length) * 100);
   }
 
@@ -559,11 +599,20 @@ async function deliverPostGbpAuditAndWebsite(params: {
   );
 
   // Build honest missing gaps: never falsely flag fields already confirmed by GBP/Places
-  const hoursConfigured = Boolean(placesSnap?.hoursConfigured);
+  const hoursConfigured = Boolean(placesSnap?.hasHours);
+  const auditChecks = Array.isArray(realAudit?.checks)
+    ? realAudit.checks
+        .filter((c) => !c.passed)
+        .map((c) => ({ id: c.id || '', title: c.label }))
+    : Array.isArray((realAudit as any)?.findings)
+      ? ((realAudit as any).findings as Array<{ id?: string; title: string; status?: string }>)
+          .filter((f) => f.status === 'critical' || f.status === 'warning')
+          .map((f) => ({ id: f.id || '', title: f.title }))
+      : [];
+
   let realMissingGaps: string[] = [];
-  if (realAudit?.findings?.length) {
-    realMissingGaps = realAudit.findings
-      .filter((f) => f.status === 'critical' || f.status === 'warning')
+  if (auditChecks.length) {
+    realMissingGaps = auditChecks
       .filter((f) => {
         const t = `${f.title} ${f.id}`.toLowerCase();
         if (enrichedCandidate.phone && /phone|contact|number/.test(t)) return false;
@@ -585,13 +634,14 @@ async function deliverPostGbpAuditAndWebsite(params: {
 
   const gbpSnapshot: BgosConciergeProfileSnapshot = {
     phone: enrichedCandidate.phone,
-    websiteUri: enrichedCandidate.websiteUri,
+    website: enrichedCandidate.websiteUri,
     photosCount: enrichedCandidate.photosCount || 0,
-    samplePhotoUrls,
+    mediaUrls: samplePhotoUrls,
     rating: realRating,
     reviewCount: realReviews,
     hoursConfigured,
     address: enrichedCandidate.address,
+    city: enrichedCandidate.city,
     category: enrichedCandidate.category,
     fetchedAt: new Date().toISOString(),
   };
@@ -720,13 +770,13 @@ async function handleFreeFormAiReply(params: {
     : 'none (all core profile fields are verified)';
   const verifiedFacts = [
     `Business: ${biz}`,
-    state.websiteUrl || snap?.websiteUri
-      ? `Website: Already connected (${state.websiteUrl || snap?.websiteUri}) — DO NOT ask for website.`
+    state.websiteUrl || snap?.website
+      ? `Website: Already connected (${state.websiteUrl || snap?.website}) — DO NOT ask for website.`
       : 'Website: Not linked yet.',
     snap?.phone
       ? `Phone Number: Already verified (${snap.phone}) — DO NOT ask for phone number.`
       : 'Phone Number: Missing.',
-    snap && snap.photosCount > 0
+    snap && (snap.photosCount || 0) > 0
       ? `Photos & Logo: Already ${snap.photosCount} uploaded — DO NOT say photos are missing.`
       : 'Photos & Logo: 0 photos uploaded.',
     `Reviews: ${state.auditSummary?.rating || snap?.rating || 0}/5 (${state.auditSummary?.reviewCount ?? snap?.reviewCount ?? 0} reviews)`,
@@ -739,16 +789,17 @@ async function handleFreeFormAiReply(params: {
       : 'Reply in warm, polite Hinglish (Romanized Hindi + English, using "ji").';
 
   try {
-    const res = await callAI(
-      [
+    const res = await callAI({
+      messages: [
         {
           role: 'system',
           content: `You are BGOS Growth AI on WhatsApp helping business owner ${firstName} (${biz}). ${langInstruction} Be polite, helpful, and concise (under 75 words). Never scold or sound confused. VERIFIED PROFILE FACTS: ${verifiedFacts}. CRITICAL RULE: NEVER ask the user for any detail marked "Already connected/verified/uploaded" above — we already have it. Actual remaining gaps: ${gaps}. Key facts: This WhatsApp assistant, SEO audit, and subdomain website are FREE; full auto-optimization starts at ₹499/mo at ${fallbackPlanUrl}. Guide with actionable next steps (create post, reply to reviews, or attach website).`,
         },
         { role: 'user', content: textBody },
       ],
-      { maxTokens: 200, temperature: 0.35 },
-    );
+      maxTokens: 200,
+      temperature: 0.35,
+    });
     if (res?.content?.trim()) {
       return { text: res.content.trim() };
     }
@@ -853,7 +904,7 @@ async function handleCreatePostCommand(params: {
   const schedule = extractPostScheduleOption(topicOrCaption, state.language);
   const effectiveScheduleAt = schedule.scheduledAt || state.pendingPost?.scheduledAt;
   const effectiveScheduleLabel = schedule.scheduleLabel || state.pendingPost?.scheduleLabel;
-  const gbpFallbackPhoto = state.gbpSnapshot?.samplePhotoUrls?.[0];
+  const gbpFallbackPhoto = state.gbpSnapshot?.mediaUrls?.[0];
   const resolvedMediaUrls = mediaUrl
     ? [mediaUrl]
     : state.pendingPost?.mediaUrls?.length
@@ -864,16 +915,17 @@ async function handleCreatePostCommand(params: {
 
   let draftCaption = '';
   try {
-    const aiRes = await callAI(
-      [
+    const aiRes = await callAI({
+      messages: [
         {
           role: 'system',
           content: `Write a short, engaging social media post (max 65 words + 3 relevant hashtags) for local business "${biz}"${city ? ` in ${city}` : ''}${effectiveScheduleLabel ? ` scheduled for ${effectiveScheduleLabel}` : ''}. Topic: ${topicOrCaption || 'daily customer offer & quality service'}. Output ONLY the post caption.`,
         },
         { role: 'user', content: topicOrCaption || `Create today's post for ${biz}` },
       ],
-      { maxTokens: 160, temperature: 0.6 },
-    );
+      maxTokens: 160,
+      temperature: 0.6,
+    });
     draftCaption = aiRes?.content?.trim() || '';
   } catch {
     draftCaption = '';
@@ -966,7 +1018,9 @@ async function handleReplyReviewsCommand(params: {
     ? await fetchGoogleBusinessReviews(gbpAccount).catch(() => null)
     : null;
 
-  const unreplied = (reviewsRes?.reviews || []).filter((r) => !r.reviewReply?.comment);
+  const unreplied = (reviewsRes?.reviews || []).filter(
+    (r: any) => !r.reply?.comment && !r.reviewReply?.comment,
+  );
   if (!unreplied.length) {
     const cleanMsg =
       state.language === 'english'
@@ -981,24 +1035,29 @@ async function handleReplyReviewsCommand(params: {
     return { ...state, lastOutboundAt: new Date().toISOString() };
   }
 
-  const targetReview = unreplied[0];
-  const reviewerName = targetReview.reviewer?.displayName || 'Customer';
+  const targetReview = unreplied[0] as any;
+  const reviewerName =
+    targetReview.authorName || targetReview.reviewer?.displayName || 'Customer';
   const ratingMap: Record<string, number> = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };
-  const starRating = ratingMap[String(targetReview.starRating || 'FIVE').toUpperCase()] || 5;
+  const starRating =
+    typeof targetReview.rating === 'number' && targetReview.rating > 0
+      ? targetReview.rating
+      : ratingMap[String(targetReview.starRating || 'FIVE').toUpperCase()] || 5;
   const comment = targetReview.comment || `${starRating}-star rating`;
 
   let suggestedReply = '';
   try {
-    const aiRes = await callAI(
-      [
+    const aiRes = await callAI({
+      messages: [
         {
           role: 'system',
           content: `Write a polite, warm Google review reply (max 45 words) from "${state.businessName || 'our business'}" to ${reviewerName} who left a ${starRating}-star review: "${comment}". Output ONLY the reply.`,
         },
         { role: 'user', content: 'Draft review reply' },
       ],
-      { maxTokens: 120, temperature: 0.4 },
-    );
+      maxTokens: 120,
+      temperature: 0.4,
+    });
     suggestedReply = aiRes?.content?.trim() || '';
   } catch {
     suggestedReply = '';
@@ -1112,8 +1171,8 @@ export async function handleBgosConciergeInbound(
       if (!state.gbpSnapshot && (phoneAcct.phone || phoneAcct.websiteUrl)) {
         state.gbpSnapshot = {
           phone: phoneAcct.phone || undefined,
-          websiteUri: phoneAcct.websiteUrl || undefined,
-          photosCount: state.gbpSnapshot?.photosCount || 0,
+          website: phoneAcct.websiteUrl || undefined,
+          photosCount: 0,
           reviewCount: state.auditSummary?.reviewCount || 0,
           fetchedAt: new Date().toISOString(),
         };
@@ -1186,9 +1245,17 @@ export async function handleBgosConciergeInbound(
     state.gbpTenantId
   ) {
     const isScheduled = Boolean(state.pendingPost.scheduledAt);
+    const ownerRow = await (db.user as any)
+      ?.findFirst?.({
+        where: { tenantId: state.gbpTenantId, role: 'owner' },
+        select: { id: true },
+      })
+      .catch(() => null);
+    const createdById = ownerRow?.id || state.gbpTenantId;
     const postRow = await db.socialPost.create({
       data: {
         tenantId: state.gbpTenantId,
+        createdById,
         content: state.pendingPost.caption,
         mediaUrls: JSON.stringify(state.pendingPost.mediaUrls || []),
         scheduledAt: isScheduled && state.pendingPost.scheduledAt ? new Date(state.pendingPost.scheduledAt) : null,
@@ -1673,17 +1740,7 @@ export async function handleBgosConciergeInbound(
         .findUnique({ where: { id: chosen.socialAccountId } })
         .catch(() => null);
       const gbpAccount: SocialAccountData | null = row
-        ? {
-            id: row.id,
-            tenantId: row.tenantId,
-            platform: 'googlebusiness',
-            accountId: row.accountId,
-            accountName: row.accountName || chosen.accountName,
-            accessToken: row.accessToken ? decryptToken(row.accessToken) : '',
-            refreshToken: row.refreshToken ? decryptToken(row.refreshToken) : undefined,
-            tokenExpiry: row.tokenExpiry || undefined,
-            metadataJson: row.metadataJson || undefined,
-          }
+        ? rowToSocialAccountData(row, chosen.accountName)
         : await prepareGoogleAccount(state.gbpTenantId).catch(() => null);
 
       const details = gbpAccount
@@ -1753,17 +1810,7 @@ export async function handleBgosConciergeInbound(
             .findUnique({ where: { id: state.selectedSocialAccountId } })
             .catch(() => null);
           if (selectedRow) {
-            gbpAccount = {
-              id: selectedRow.id,
-              tenantId: selectedRow.tenantId,
-              platform: 'googlebusiness',
-              accountId: selectedRow.accountId,
-              accountName: selectedRow.accountName || '',
-              accessToken: selectedRow.accessToken ? decryptToken(selectedRow.accessToken) : '',
-              refreshToken: selectedRow.refreshToken ? decryptToken(selectedRow.refreshToken) : undefined,
-              tokenExpiry: selectedRow.tokenExpiry || undefined,
-              metadataJson: selectedRow.metadataJson || undefined,
-            };
+            gbpAccount = rowToSocialAccountData(selectedRow);
           }
         }
         if (!gbpAccount) {
@@ -1773,7 +1820,10 @@ export async function handleBgosConciergeInbound(
           const updateRes = await updateGoogleBusinessProfile(gbpAccount, {
             websiteUri: state.websiteUrl,
           });
-          attachedLive = Boolean(updateRes?.ok);
+          attachedLive = Boolean(
+            updateRes &&
+              ((updateRes.appliedMasks?.length || 0) > 0 || (updateRes as any).ok),
+          );
         }
       } catch {
         attachedLive = false;

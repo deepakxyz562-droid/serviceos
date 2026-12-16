@@ -533,6 +533,29 @@ async function handleIncomingMessage(
         }
       }
 
+      if (selectedId?.startsWith('flow_')) {
+        const tenantId = await resolveTenantIdByPhoneNumberId(listMetadata?.phone_number_id || '', true);
+        if (tenantId) {
+          const conversationId = await upsertWhatsAppInboxConversation({
+            tenantId,
+            customerPhone: senderPhone,
+            direction: 'inbound',
+            previewBody: selectedTitle || selectedId,
+          });
+          const { handleBusinessPlaybookInbound } = await import('@/lib/whatsapp/business-flow-engine');
+          const res = await handleBusinessPlaybookInbound({
+            tenantId,
+            conversationId,
+            senderPhone,
+            senderName: contactProfileName,
+            textBody: selectedTitle || selectedId,
+            interactiveId: selectedId,
+            interactiveTitle: selectedTitle,
+          }).catch(() => ({ handled: false }));
+          if (res.handled) return;
+        }
+      }
+
       // Check if there's a stored message action for the original message
       const originalMessageId = messageContext?.id;
       if (originalMessageId) {
@@ -573,6 +596,29 @@ async function handleIncomingMessage(
             tenantId,
           });
           return;
+        }
+      }
+
+      if (buttonId.startsWith('flow_')) {
+        const tenantId = await resolveTenantIdByPhoneNumberId(btnMetadata?.phone_number_id || '', true);
+        if (tenantId) {
+          const conversationId = await upsertWhatsAppInboxConversation({
+            tenantId,
+            customerPhone: senderPhone,
+            direction: 'inbound',
+            previewBody: buttonTitle || buttonId,
+          });
+          const { handleBusinessPlaybookInbound } = await import('@/lib/whatsapp/business-flow-engine');
+          const res = await handleBusinessPlaybookInbound({
+            tenantId,
+            conversationId,
+            senderPhone,
+            senderName: contactProfileName,
+            textBody: buttonTitle || buttonId,
+            interactiveId: buttonId,
+            interactiveTitle: buttonTitle,
+          }).catch(() => ({ handled: false }));
+          if (res.handled) return;
         }
       }
 
@@ -1231,18 +1277,27 @@ async function handlePlainTextInbound(
       }
     }
 
-    // ── 5.5 Commerce Engine (NEW) ─────────────────────────────────────
-    // Check if this tenant has a commerce config. If so, route the
-    // message through the commerce state machine instead of the
-    // regular auto-reply flow. The state machine handles product
-    // ordering, field extraction, order creation, and payment links.
+    // ── 5.4 Interactive Business Playbook Engine (Menu / Salon / Shopify) ─
+    if (tenantId) {
+      const { handleBusinessPlaybookInbound } = await import('@/lib/whatsapp/business-flow-engine');
+      const playbookRes = await handleBusinessPlaybookInbound({
+        tenantId,
+        conversationId,
+        senderPhone: from,
+        senderName: contactProfileName,
+        textBody,
+      }).catch(() => ({ handled: false }));
+      if (playbookRes.handled) {
+        return;
+      }
+    }
+
+    // ── 5.5 Commerce Engine ───────────────────────────────────────────
+    // Check if this tenant has a commerce config (across tenantId or QuoteFlowBusiness).
     try {
-      const commerceConfig = await db.gptformCommerceConfig.findFirst({
-        where: {
-          businessId: tenantId,
-          isActive: true,
-        },
-      });
+      const { resolveTenantCommerceConfigRow } = await import('@/lib/whatsapp/business-flow-engine');
+      const resolvedCommerce = await resolveTenantCommerceConfigRow(tenantId);
+      const commerceConfig = resolvedCommerce.config;
 
       if (commerceConfig) {
         const { processCommerceMessage } = await import('@/lib/commerce/state-machine');

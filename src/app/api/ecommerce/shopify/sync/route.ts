@@ -260,7 +260,7 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Update Commerce Config catalog if exists
+    // Update or auto-provision Commerce Config & WhatsApp Playbook catalog
     try {
       const existingConfig = await db.gptformCommerceConfig.findFirst({
         where: { businessId: tenantId },
@@ -278,9 +278,44 @@ export async function POST(req: NextRequest) {
           where: { id: existingConfig.id },
           data: {
             catalogJson: JSON.stringify(mergedCatalog),
+            isActive: true,
+          },
+        });
+      } else {
+        await db.gptformCommerceConfig.create({
+          data: {
+            businessId: tenantId,
+            catalogJson: JSON.stringify(catalogJsonItems),
+            fieldsJson: JSON.stringify([]),
+            currency: 'INR',
+            currencySymbol: '₹',
+            isActive: true,
           },
         });
       }
+
+      const { saveTenantWhatsappPlaybook, getTenantWhatsappPlaybook } = await import(
+        '@/lib/whatsapp/business-flow-engine'
+      );
+      const currentPb = await getTenantWhatsappPlaybook(tenantId).catch(() => null);
+      await saveTenantWhatsappPlaybook({
+        tenantId,
+        playbook: {
+          industry: 'shopify',
+          enabled: currentPb?.playbook?.enabled ?? true,
+          items: catalogJsonItems.map((it) => ({
+            id: String(it.id),
+            name: String(it.name),
+            price: Number(it.price || 0),
+            category: String(it.category || 'Shopify'),
+            description: it.description ? String(it.description).slice(0, 140) : undefined,
+            imageUrl: it.imageUrl || undefined,
+            isActive: it.isActive !== false,
+            availableToday: it.isActive !== false,
+            source: 'shopify' as const,
+          })),
+        },
+      }).catch(() => null);
     } catch (confErr) {
       console.warn('[shopify/sync] Could not update commerce config catalog:', confErr);
     }

@@ -83,7 +83,6 @@ export async function GET(request: NextRequest) {
         email: canonicalSyntheticEmail,
         phone: e164,
         whatsappPhone: e164,
-        product: 'bgos',
       },
       select: { id: true },
     });
@@ -136,6 +135,8 @@ export async function GET(request: NextRequest) {
     name: user.name,
     role: user.role,
     tenantId: effectiveTenantId || user.tenantId,
+    workspaceId: (ensured as any)?.workspace?.id || null,
+    avatar: null,
   });
 
   const forwardedHost = request.headers.get('x-forwarded-host') || request.headers.get('host');

@@ -26,6 +26,7 @@ import { toast } from 'sonner';
 import { useRealtime } from '@/hooks/use-realtime';
 import { useDemoPageSize } from '@/hooks/use-demo-page-size';
 import { WhatsAppWorkflowTemplates } from '@/components/whatsapp/whatsapp-workflow-templates';
+import { WhatsAppPlaybookTrainer } from '@/components/whatsapp/whatsapp-playbook-trainer';
 // WhatsAppCreditBanner import removed — component was deleted (Issue 5).
 import { WhatsAppSetupWizard } from '@/components/whatsapp/whatsapp-setup-wizard';
 import { WhatsAppTemplateCatalog } from '@/components/whatsapp/whatsapp-template-catalog';
@@ -1292,6 +1293,9 @@ export function WhatsAppView() {
 
         {/* ═══ Tab 4: Interactive Flows ════════════════════════════════════════ */}
         <TabsContent value="flows" className="space-y-4">
+          {/* Customer Sales & Booking Flow Studio (Restaurant Menu / Salon Rate Card / Shopify) */}
+          <WhatsAppPlaybookTrainer />
+
           {/* Notification tracking stats */}
           <div className="grid gap-4 md:grid-cols-4">
             <Card>

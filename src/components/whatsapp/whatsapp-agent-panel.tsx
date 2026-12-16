@@ -48,6 +48,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { WhatsAppEmbeddedSignupButton } from './whatsapp-embedded-signup-button';
 import { WhatsAppHeroBanner } from './whatsapp-hero-banner';
+import { WhatsAppPlaybookTrainer } from './whatsapp-playbook-trainer';
 
 interface OwnedPhoneNumberItem {
   id: string;
@@ -162,6 +163,7 @@ export function WhatsAppAgentPanel({
   const [buyError, setBuyError] = useState<string | null>(null);
 
   const [abilitiesModalOpen, setAbilitiesModalOpen] = useState(false);
+  const [playbookModalOpen, setPlaybookModalOpen] = useState(false);
   const [embedModalOpen, setEmbedModalOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [disconnectConfirmOpen, setDisconnectConfirmOpen] = useState(false);
@@ -1052,6 +1054,12 @@ export function WhatsAppAgentPanel({
                     {data.paused ? 'Resume Agent' : 'Pause'}
                   </DropdownMenuItem>
                   <DropdownMenuItem
+                    onClick={() => setPlaybookModalOpen(true)}
+                  >
+                    <Bot className="size-4 mr-2" />
+                    Sales Menu, Rate Card &amp; Flow Trainer
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
                     onClick={() => {
                       if (onOpenKnowledgeBase) onOpenKnowledgeBase();
                       else toast.info('Open AI Assistant → Knowledge Base to train answers.');
@@ -1228,6 +1236,25 @@ export function WhatsAppAgentPanel({
                 <ChevronRight className="size-4" />
               </button>
             </div>
+
+            <div className="border-t border-[#ECEDF7] dark:border-slate-800 pt-2.5 flex items-center justify-between gap-2.5">
+              <div>
+                <h4 className="text-xs font-bold text-[#1D2452] dark:text-slate-200">
+                  Sales Menu, Rate Card &amp; Flows
+                </h4>
+                <p className="text-[11px] text-[#646D8A] dark:text-slate-400">
+                  Train Today&apos;s Menu, Salon Services, or Shopify Catalog on WhatsApp
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Open Sales Menu & Flow Trainer"
+                onClick={() => setPlaybookModalOpen(true)}
+                className="inline-flex size-7 items-center justify-center rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition shrink-0"
+              >
+                <ChevronRight className="size-4" />
+              </button>
+            </div>
           </div>
 
           {/* Card 4: Agent Summary + View Conversations */}
@@ -1292,6 +1319,19 @@ export function WhatsAppAgentPanel({
           </div>
         </div>
       )}
+
+      {/* Sales Menu, Rate Card & Flow Trainer Dialog */}
+      <Dialog open={playbookModalOpen} onOpenChange={setPlaybookModalOpen}>
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Train Your WhatsApp Sales &amp; Booking Flow</DialogTitle>
+            <DialogDescription>
+              Configure Restaurant Today&apos;s Menu, Salon Service Prices, or Shopify Catalog and test it in the live WhatsApp simulator.
+            </DialogDescription>
+          </DialogHeader>
+          <WhatsAppPlaybookTrainer />
+        </DialogContent>
+      </Dialog>
 
       {/* Automated Message Settings Modal */}
       <Dialog open={abilitiesModalOpen} onOpenChange={setAbilitiesModalOpen}>

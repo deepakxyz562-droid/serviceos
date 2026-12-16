@@ -765,7 +765,7 @@ describe('BGOS WhatsApp Growth Concierge', () => {
     const parsedMeta = JSON.parse(storedMetadata);
     expect(parsedMeta.gbpSnapshot).toMatchObject({
       phone: '+91 9876543210',
-      websiteUri: 'https://siftly.bgos.site',
+      website: 'https://siftly.bgos.site',
       photosCount: 2,
       reviewCount: 12,
     });
@@ -782,9 +782,9 @@ describe('BGOS WhatsApp Growth Concierge', () => {
       subscribed: true,
       gbpSnapshot: {
         phone: '+91 9876543210',
-        websiteUri: 'https://siftly.bgos.site',
+        website: 'https://siftly.bgos.site',
         photosCount: 2,
-        samplePhotoUrls: ['https://cdn.example.com/gbp-hero.jpg'],
+        mediaUrls: ['https://cdn.example.com/gbp-hero.jpg'],
         reviewCount: 10,
       },
       dripStep: 0,
@@ -868,7 +868,7 @@ describe('BGOS WhatsApp Growth Concierge', () => {
       ],
       gbpSnapshot: {
         phone: '+91 9876543210',
-        websiteUri: 'https://siftly.bgos.site',
+        website: 'https://siftly.bgos.site',
         photosCount: 4,
         reviewCount: 18,
       },
@@ -899,7 +899,7 @@ describe('BGOS WhatsApp Growth Concierge', () => {
       tenantId: 'tenant_bgos',
     });
 
-    const aiPrompt = mockCallAI.mock.calls.at(-1)?.[0]?.[0]?.content || '';
+    const aiPrompt = mockCallAI.mock.calls.at(-1)?.[0]?.messages?.[0]?.content || '';
     expect(aiPrompt).toContain('Already verified (+91 9876543210)');
     expect(aiPrompt).toContain('Already connected (https://siftly.bgos.site)');
     expect(aiPrompt).toContain('Already 4 uploaded');

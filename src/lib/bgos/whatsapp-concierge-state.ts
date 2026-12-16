@@ -44,6 +44,7 @@ export interface BgosConciergeProfileSnapshot {
   hoursConfigured?: boolean;
   rating?: number | null;
   reviewCount?: number;
+  fetchedAt?: string;
 }
 
 export interface BgosConciergePendingReview {

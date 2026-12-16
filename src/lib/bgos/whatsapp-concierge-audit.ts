@@ -55,7 +55,7 @@ export async function searchBusinessesForConcierge(
   const cleanQuery = (query || '').trim();
   if (!cleanQuery) return [];
 
-  const { apiKey } = getGooglePlacesKeyInfo();
+  const { key: apiKey } = getGooglePlacesKeyInfo();
   if (!apiKey) {
     // Graceful fallback when Google Places key is absent in dev/test.
     const parts = cleanQuery.split(',').map((s) => s.trim()).filter(Boolean);
@@ -122,7 +122,7 @@ export async function fetchConciergePlaceSnapshot(params: {
   businessName: string;
   city?: string | null;
 }): Promise<Partial<BgosConciergeBusinessCandidate> & { hasHours?: boolean } | null> {
-  const { apiKey } = getGooglePlacesKeyInfo();
+  const { key: apiKey } = getGooglePlacesKeyInfo();
   if (!apiKey) return null;
 
   const cleanPlaceId = (params.placeId || '')
@@ -240,7 +240,7 @@ export async function runConciergeAuditAndSummary(
   let topCompetitors: string[] = [];
   let rank = completeness >= 80 ? 4 : completeness >= 60 ? 11 : 21;
 
-  const { apiKey } = getGooglePlacesKeyInfo();
+  const { key: apiKey } = getGooglePlacesKeyInfo();
   if (apiKey) {
     try {
       const compRes = await fetch('https://places.googleapis.com/v1/places:searchText', {
