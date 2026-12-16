@@ -1466,6 +1466,7 @@ export function ExploreCategoryInCity({ business }: EvergreenProps) {
                 <li key={link.href}>
                   <Link
                     href={link.href}
+                    rel="nofollow"
                     className="group inline-flex items-center gap-1.5 text-sm text-foreground hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors"
                   >
                     <ChevronRight className="h-3.5 w-3.5 text-muted-foreground group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors" />

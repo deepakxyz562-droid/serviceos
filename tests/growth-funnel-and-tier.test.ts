@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { trackFunnelEvent } from '@/lib/analytics/consent';
 import { computeProfileTier, isIndexableByTier } from '@/lib/marketplace/profile-tier';
+import { getSiteNavigationSchema } from '@/lib/seo/schemas';
 
 describe('GA4 funnel events & SEO quality tiering', () => {
   beforeEach(() => {
@@ -102,5 +103,15 @@ describe('GA4 funnel events & SEO quality tiering', () => {
     });
     expect(richClaimed).toBe('A');
     expect(isIndexableByTier(richClaimed)).toBe(true);
+  });
+
+  it('emits SiteNavigationElement schema for primary menu pages', () => {
+    const nav = getSiteNavigationSchema();
+    expect(nav['@type']).toBe('ItemList');
+    expect(nav.itemListElement.length).toBeGreaterThanOrEqual(5);
+    expect(nav.itemListElement.every((item) => item['@type'] === 'SiteNavigationElement')).toBe(true);
+    expect(nav.itemListElement.map((i) => i.name)).toEqual(
+      expect.arrayContaining(['Features', 'Pricing', 'Marketplace', 'AI Receptionist', 'Templates', 'Log In']),
+    );
   });
 });

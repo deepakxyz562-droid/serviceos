@@ -10,7 +10,7 @@ import { WebVitalsReporter } from "@/components/seo/web-vitals-reporter";
 import { Analytics } from "@/components/analytics/analytics";
 import { LazyLaunchSpecialModal } from "@/components/landing/lazy-launch-special-modal";
 import { ChunkLoadRecovery } from "@/components/common/chunk-load-recovery";
-import { getOrganizationSchema, getWebsiteSchema } from "@/lib/seo/schemas";
+import { getOrganizationSchema, getWebsiteSchema, getSiteNavigationSchema } from "@/lib/seo/schemas";
 import { BRAND } from "@/lib/brand";
 
 // P5 (Font CLS fix): Poppins with `display: "swap"` causes a FOUT (flash of
@@ -204,10 +204,10 @@ export default function RootLayout({
         >
           Skip to main content
         </a>
-        {/* Site-wide structured data: Organization + WebSite schema.
-            Injected on every page so Google can understand the entity. */}
+        {/* Site-wide structured data: Organization + WebSite + SiteNavigationElement schema.
+            Injected on every page so Google can understand the entity and primary menu. */}
         <StructuredData
-          data={[getOrganizationSchema(), getWebsiteSchema()]}
+          data={[getOrganizationSchema(), getWebsiteSchema(), getSiteNavigationSchema()]}
         />
         <ThemeProvider
           attribute="class"

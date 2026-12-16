@@ -24,6 +24,9 @@ export default function robots(): MetadataRoute.Robots {
           "/*/customer",
           "/*/employee",
           "/*/accept-invite",
+          // Query-parameter filter/auth variants — prevent crawl budget waste.
+          "/*?*service=",
+          "/*?*auth=",
         ],
       },
     ],

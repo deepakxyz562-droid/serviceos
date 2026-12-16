@@ -93,6 +93,56 @@ export function getWebsiteSchema() {
   };
 }
 
+// ─── SiteNavigationElement schema (reinforces primary menu for Google Sitelinks) ──
+
+const PRIMARY_SITE_NAV_ITEMS: Array<{ name: string; path: string; description: string }> = [
+  {
+    name: "Features",
+    path: "/features",
+    description: "Explore Fieseros CRM, quoting, scheduling, invoicing, and field service automation.",
+  },
+  {
+    name: "Pricing",
+    path: "/pricing",
+    description: "Simple plans for solo operators, growing teams, and multi-location service businesses.",
+  },
+  {
+    name: "Marketplace",
+    path: "/marketplace",
+    description: "Find and book verified local plumbers, electricians, HVAC, and home service pros.",
+  },
+  {
+    name: "AI Receptionist",
+    path: "/ai-receptionist",
+    description: "24/7 AI call answering, lead capture, and instant appointment booking for service pros.",
+  },
+  {
+    name: "Templates",
+    path: "/templates",
+    description: "Free quote, invoice, checklist, and service intake form templates.",
+  },
+  {
+    name: "Log In",
+    path: "/login",
+    description: "Sign in to your Fieseros workspace to manage leads, jobs, quotes, and invoices.",
+  },
+];
+
+export function getSiteNavigationSchema() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: "Fieseros Primary Navigation",
+    itemListElement: PRIMARY_SITE_NAV_ITEMS.map((item, idx) => ({
+      "@type": "SiteNavigationElement",
+      position: idx + 1,
+      name: item.name,
+      description: item.description,
+      url: `${SITE_URL}${item.path}`,
+    })),
+  };
+}
+
 export interface BreadcrumbItem {
   name?: string;
   url?: string;
