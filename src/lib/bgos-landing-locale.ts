@@ -1,13 +1,20 @@
 import type { NextRequest } from 'next/server';
 import { BGOS_PLANS } from '../../shared/bgos-plans';
 import { BGOS_USD_PRICES } from './bgos-billing';
-import { DEFAULT_BGOS_PLAY_STORE_URL } from './bgos/open-handoff';
+import {
+  DEFAULT_BGOS_DOWNLOAD_URL,
+  DEFAULT_BGOS_IOS_APP_STORE_URL,
+  DEFAULT_BGOS_PLAY_STORE_URL,
+  type MobilePlatform,
+} from './bgos/open-handoff';
 import { getIpLocation } from './ip-geolocation';
 import { inferCountryFromTimeZone } from './locale-timezone';
 
 export type BgosLandingRegion = 'india' | 'international';
 
 export const BGOS_PLAY_STORE_URL = DEFAULT_BGOS_PLAY_STORE_URL;
+export const BGOS_IOS_APP_STORE_URL = DEFAULT_BGOS_IOS_APP_STORE_URL;
+export const BGOS_DOWNLOAD_URL = DEFAULT_BGOS_DOWNLOAD_URL;
 
 export type BgosAgentKey =
   | 'reviews'
@@ -273,6 +280,31 @@ export function buildBgosPlayStoreTrialUrl(params?: {
   } catch {
     return BGOS_PLAY_STORE_URL;
   }
+}
+
+/**
+ * Builds the platform-aware BGOS download/trial URL:
+ *   - iOS     -> Apple App Store
+ *   - Android -> Google Play Store (with Install Referrer attribution)
+ *   - Desktop -> Universal /download page (auto-routes mobile scans, shows both stores on desktop)
+ */
+export function buildBgosStoreTrialUrl(params?: {
+  platform?: MobilePlatform;
+  plan?: string;
+  source?: string;
+  region?: BgosLandingRegion;
+}): string {
+  if (params?.platform === 'ios') {
+    return BGOS_IOS_APP_STORE_URL;
+  }
+  if (params?.platform === 'android') {
+    return buildBgosPlayStoreTrialUrl({
+      plan: params.plan,
+      source: params.source,
+      region: params.region,
+    });
+  }
+  return '/download';
 }
 
 export function getBgosLandingPlans(

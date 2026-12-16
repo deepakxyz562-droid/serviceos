@@ -97,6 +97,10 @@ export function InstantBookingDialog({
     setErrorMsg('');
 
     try {
+      const utmSource =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('utm_source') || undefined
+          : undefined;
       const res = await fetch(mpUrl('/api/marketplace/book/instant'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -111,6 +115,7 @@ export function InstantBookingDialog({
           notes: notes.trim() || undefined,
           amount: estimatedPrice ?? undefined,
           currency: currencyCode,
+          utmSource,
         }),
       });
 

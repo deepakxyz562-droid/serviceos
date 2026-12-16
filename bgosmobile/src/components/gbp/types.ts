@@ -140,6 +140,17 @@ export type GbpPlaceActionLinkItem = {
   uri: string;
 };
 
+export type GoogleAiModeReadiness = {
+  ready: boolean;
+  enabled: boolean;
+  gbpConnected: boolean;
+  addressMatched: boolean;
+  bookingPageActive: boolean;
+  bookingLinkSynced: boolean;
+  aiModeBookingUrl: string;
+  syncedUrl: string | null;
+};
+
 export type GbpPlaceResult = {
   isConnected: boolean;
   connectionState?: GbpConnectionState;
@@ -187,6 +198,7 @@ export type GbpPlaceResult = {
     defaultBookingUrl?: string | null;
     placeActionLinks?: GbpPlaceActionLinkItem[];
     pendingGoogleUpdate?: PendingGoogleUpdate | null;
+    aiModeReadiness?: GoogleAiModeReadiness | null;
   } | null;
   tenantFallback?: {
     name?: string;
@@ -222,6 +234,7 @@ export type GbpPlaceResult = {
     bookingUrl?: string | null;
     defaultBookingUrl?: string | null;
     placeActionLinks?: GbpPlaceActionLinkItem[];
+    aiModeReadiness?: GoogleAiModeReadiness | null;
   } | null;
   metrics?: {
     totalViews: number;

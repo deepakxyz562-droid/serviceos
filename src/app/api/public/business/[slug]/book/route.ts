@@ -42,6 +42,11 @@ import { notifyOwner } from '@/lib/owner-notifications'
 import { sendEmail } from '@/lib/email-send'
 import { issueCustomerMagicLink } from '@/lib/customer-magic-link'
 import { checkLifetimeJobLimit, incrementTenantJobCount } from '@/lib/plan-gate'
+import {
+  GOOGLE_AI_MODE_NOTIFICATION_TITLE,
+  GOOGLE_AI_MODE_SOURCE,
+  normalizeGoogleAiModeSource,
+} from '@/lib/google-ai-mode'
 
 export const runtime = 'nodejs'
 
@@ -130,6 +135,8 @@ export async function POST(
   const serviceId = typeof body.serviceId === 'string' ? body.serviceId || undefined : undefined
   const preferredDate = typeof body.preferredDate === 'string' ? body.preferredDate || undefined : undefined
   const message = typeof body.message === 'string' ? body.message.trim() || undefined : undefined
+  const aiModeSource = normalizeGoogleAiModeSource(body.utmSource ?? body.source)
+  const isAiMode = aiModeSource === GOOGLE_AI_MODE_SOURCE
 
   // Validate required fields.
   if (!name || name.length < 2 || name.length > 200) {
@@ -230,8 +237,10 @@ export async function POST(
   const lineItemsJson = JSON.stringify(lineItems);
 
   // Build the lead title and description.
-  const source = SOURCE_BY_INTENT[intent]
-  const title = `[${INTENT_TITLE[intent]}] ${name}${service ? ` — ${service.name}` : ''}`
+  const source = aiModeSource || SOURCE_BY_INTENT[intent]
+  const title = isAiMode
+    ? `[Google AI Mode] ${name}${service ? ` — ${service.name}` : ''}`
+    : `[${INTENT_TITLE[intent]}] ${name}${service ? ` — ${service.name}` : ''}`
   const descriptionParts: string[] = []
   if (message) descriptionParts.push(message)
   if (preferredDate) descriptionParts.push(`Preferred date: ${preferredDate}`)
@@ -389,10 +398,11 @@ export async function POST(
     // bell on mobile/desktop — harmless if not configured).
     //
     // Don't block the response — the visitor shouldn't wait for email delivery.
-    const intentLabel =
-      intent === 'book' ? 'New Online Booking' :
-      intent === 'quote' ? 'New Quote Request' :
-      'New Service Request'
+    const intentLabel = isAiMode
+      ? GOOGLE_AI_MODE_NOTIFICATION_TITLE
+      : intent === 'book' ? 'New Online Booking' :
+        intent === 'quote' ? 'New Quote Request' :
+        'New Service Request'
 
     const emailLines = [
       `${intentLabel} from your public business hub (${tenant.name}).`,
@@ -428,12 +438,14 @@ export async function POST(
       emailText,
       emailHtml,
       pushTitle: intentLabel,
-      pushBody: `${name} (${phone}) submitted a ${intent} from your public page.`,
+      pushBody: isAiMode
+        ? `${name} (${phone})${service ? ` requested ${service.name}` : ' submitted a request'} via Google AI Mode.`
+        : `${name} (${phone}) submitted a ${intent} from your public page.`,
       contactName: name,
       contactEmail: email || null,
       contactPhone: phone || null,
       pageUrl: `https://bgos.site/${slug}`,
-      sourceLabel: `public_business_hub (${intent})`,
+      sourceLabel: isAiMode ? GOOGLE_AI_MODE_SOURCE : `public_business_hub (${intent})`,
       replyTo: email || undefined,
     }).catch((err) => {
       console.error('[public-business/book] notification error:', err)

@@ -1322,6 +1322,11 @@ export default function ManageGoogleProfileScreen() {
                         <Text style={{ fontSize: 10, fontWeight: '800', color: '#15803D' }}>Live on Google</Text>
                       </View>
                     ) : null}
+                    {place?.aiModeReadiness?.ready ? (
+                      <View style={{ backgroundColor: '#ECFEFF', paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6 }}>
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: '#0E7490' }}>AI Mode Ready</Text>
+                      </View>
+                    ) : null}
                   </View>
                   {googleBookingUrl ? (
                     <Pressable onPress={() => Linking.openURL(googleBookingUrl).catch(() => {})}>

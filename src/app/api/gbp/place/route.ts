@@ -14,7 +14,10 @@ import {
   listGooglePlaceActions,
   updateGoogleBusinessProfile,
 } from '@/lib/social/adapters/googlebusiness';
-import { resolveTenantPublicUrls } from '@/lib/gbp/place-actions-sync';
+import {
+  computeGoogleAiModeReadiness,
+  resolveTenantPublicUrls,
+} from '@/lib/gbp/place-actions-sync';
 import {
   mergeStructuredServices,
   upsertTenantStructuredServices,
@@ -355,10 +358,11 @@ export async function GET(request: NextRequest) {
     const hasOpeningDate = Boolean(tenantSettings.openingDate);
     const hasAttributes = Boolean(tenantSettings.attributes && Object.keys(tenantSettings.attributes).length > 0);
 
-    const defaultBookingUrl = resolveTenantPublicUrls(
+    const publicUrls = resolveTenantPublicUrls(
       tenant ? { name: fallbackName, slug: tenant.slug, publicSlug: (tenant as any).publicSlug } : { name: fallbackName },
       { ...tenantSettings, bookingLink: undefined },
-    ).bookingUrl;
+    );
+    const defaultBookingUrl = publicUrls.bookingUrl;
     const savedBookingUrl =
       (typeof tenantSettings.googlePlaceActions?.appointmentUri === 'string' &&
       tenantSettings.googlePlaceActions.appointmentUri.trim()
@@ -368,6 +372,9 @@ export async function GET(request: NextRequest) {
         ? tenantSettings.bookingLink.trim()
         : '') ||
       null;
+    const isBookingPageActive =
+      (tenant as any)?.publicProfileEnabled !== false &&
+      tenantSettings?.bookingPageConfig?.onlineBookingEnabled !== false;
 
     if (!googleAccount) {
       const placesBackfill = await fetchPublicPlacesBackfill(fallbackPlaceId);
@@ -445,6 +452,16 @@ export async function GET(request: NextRequest) {
           bookingUrl: savedBookingUrl,
           defaultBookingUrl,
           placeActionLinks: [],
+          aiModeReadiness: computeGoogleAiModeReadiness({
+            gbpConnected: false,
+            address: resolvedFallbackAddress,
+            publicProfileEnabled: (tenant as any)?.publicProfileEnabled,
+            bookingEnabled: tenantSettings?.bookingPageConfig?.onlineBookingEnabled,
+            aiModeEnabled: tenantSettings?.googleAiModeEnabled,
+            liveGoogleAppointmentLink: null,
+            savedBookingUrl,
+            aiModeBookingUrl: publicUrls.aiModeBookingUrl,
+          }),
         },
         metrics: {
           totalViews: 0,
@@ -778,6 +795,16 @@ export async function GET(request: NextRequest) {
         defaultBookingUrl,
         placeActionLinks,
         pendingGoogleUpdate: pendingGoogleUpdate || null,
+        aiModeReadiness: computeGoogleAiModeReadiness({
+          gbpConnected: !isPendingApproval,
+          address: resolvedAddress,
+          publicProfileEnabled: (tenant as any)?.publicProfileEnabled,
+          bookingEnabled: tenantSettings?.bookingPageConfig?.onlineBookingEnabled,
+          aiModeEnabled: tenantSettings?.googleAiModeEnabled,
+          liveGoogleAppointmentLink,
+          savedBookingUrl,
+          aiModeBookingUrl: publicUrls.aiModeBookingUrl,
+        }),
       },
       metrics: {
         totalViews,

@@ -328,6 +328,17 @@ export default async function ShortBusinessUrlPage({
       profile.latitude !== null && profile.longitude !== null
         ? { latitude: profile.latitude, longitude: profile.longitude }
         : undefined,
+    bookingUrl: `${profile.canonicalUrl}?book=1&utm_source=google_ai_mode`,
+    services:
+      profile.pageVisibility.showServices !== false
+        ? profile.services.map((s) => ({
+            name: s.name,
+            description: s.description || null,
+            price: s.price ?? null,
+            currency: profile.currency || 'INR',
+            category: s.category || null,
+          }))
+        : undefined,
   });
 
   const catalogSchemas = getBusinessCatalogSchemas({

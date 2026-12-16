@@ -5,6 +5,8 @@ export const BRAND = {
   accentColor: '#34D399',  // Emerald glow
   heroColor: '#043B26',    // Deep Emerald
   inkColor: '#070B2D',     // Ink Navy
+  poweredByName: 'smart10x.in',
+  poweredByUrl: 'https://smart10x.in',
 };
 
 export const CLOUD_FALLBACK_API_URL = 'https://bgos.site';

@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import {
   resolveBgosLandingRegionFromRequestAsync,
 } from '@/lib/bgos-landing-locale';
+import { detectMobilePlatform } from '@/lib/bgos/open-handoff';
 import Landing from './landing';
 
 export const metadata: Metadata = {
@@ -68,6 +69,7 @@ export default async function Page({ searchParams }: {
     searchRegion: params.region,
     headers: hdrs,
   });
+  const initialPlatform = detectMobilePlatform(hdrs?.get('user-agent') || '');
   const isIntl = initialRegion === 'international';
 
   const structuredData = [
@@ -99,7 +101,7 @@ export default async function Page({ searchParams }: {
       '@type': 'SoftwareApplication',
       name: 'BGOS — Business Growth OS',
       applicationCategory: 'BusinessApplication',
-      operatingSystem: 'Web, Android',
+      operatingSystem: 'Web, iOS, Android',
       url: 'https://bgos.site/',
       offers: {
         '@type': 'AggregateOffer',
@@ -144,10 +146,10 @@ export default async function Page({ searchParams }: {
         },
         {
           '@type': 'Question',
-          name: 'Can I manage BGOS from Android, web, and across multiple branches?',
+          name: 'Can I manage BGOS from iPhone, Android, web, and across multiple branches?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Yes. Manage one storefront or multiple branches from Google Play Android and the web studio dashboard.',
+            text: 'Yes. Manage one storefront or multiple branches from the iOS App Store, Google Play Android, and the web studio dashboard.',
           },
         },
         {
@@ -182,7 +184,11 @@ export default async function Page({ searchParams }: {
           __html: JSON.stringify(structuredData).replace(/</g, '\\u003c'),
         }}
       />
-      <Landing initialRegion={initialRegion} resolvedFromGeo={resolvedFromGeo} />
+      <Landing
+        initialRegion={initialRegion}
+        resolvedFromGeo={resolvedFromGeo}
+        initialPlatform={initialPlatform}
+      />
     </div>
   );
 }

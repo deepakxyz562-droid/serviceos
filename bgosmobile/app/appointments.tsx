@@ -442,7 +442,12 @@ export function AppointmentsView({ embedded = false }: { embedded?: boolean }) {
                 <Text style={ui.caption}>{b.customerPhone}</Text>
               ) : null}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                {(b.source === 'ai_chat_widget' || b.source === 'whatsapp') ? (
+                {b.source === 'google_ai_mode' ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#ECFEFF', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
+                    <MaterialIcons name="auto-awesome" size={12} color="#0E7490" />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#0E7490' }}>From Google AI Mode</Text>
+                  </View>
+                ) : (b.source === 'ai_chat_widget' || b.source === 'whatsapp') ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EEF2FF', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 }}>
                     <MaterialIcons name="smart-toy" size={12} color="#4338CA" />
                     <Text style={{ fontSize: 11, fontWeight: '700', color: '#4338CA' }}>Booked by Chat Agent</Text>

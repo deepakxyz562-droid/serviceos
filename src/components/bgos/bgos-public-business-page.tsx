@@ -80,6 +80,7 @@ import {
   getBgosThemeTokens,
 } from '@/components/bgos/public-page/smart-links-sections';
 import { parseUpiDeepLink } from '@/lib/upi-qr';
+import { GOOGLE_AI_MODE_SOURCE, isGoogleAiModeSource } from '@/lib/google-ai-mode';
 import type { BgosCustomLink, BgosPagePaymentConfig } from '../../../shared/bgos-contracts';
 
 interface BgosPublicBusinessPageProps {
@@ -343,10 +344,28 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
     [profile.slug],
   );
 
-  // Record anonymous page_view once per page visit
+  // Record anonymous page_view once per page visit + honor ?book=1 deep link
+  const initialDeepLinkHandledRef = React.useRef(false);
+  const [inboundUtmSource, setInboundUtmSource] = useState<string | undefined>(undefined);
   useEffect(() => {
     trackEvent('page_view');
-  }, [trackEvent]);
+    if (typeof window === 'undefined' || initialDeepLinkHandledRef.current) return;
+    initialDeepLinkHandledRef.current = true;
+    const sp = new URLSearchParams(window.location.search);
+    const src = sp.get('utm_source') || sp.get('src') || undefined;
+    if (src) setInboundUtmSource(src);
+    const bookFlag = sp.get('book');
+    if ((bookFlag === '1' || bookFlag === 'true') && profile.bookingEnabled) {
+      const requestedSvc = sp.get('service');
+      const matched = requestedSvc
+        ? profile.services.find((s) => s.id === requestedSvc || s.slug === requestedSvc)
+        : undefined;
+      if (matched) setSelectedServiceId(matched.id);
+      setBookSuccess(null);
+      setBookError(null);
+      setBookingOpen(true);
+    }
+  }, [profile.bookingEnabled, profile.services, trackEvent]);
 
   // Ensure document head icons and theme-color stay white-labeled to this business
   useEffect(() => {
@@ -608,6 +627,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
               matchedSvc && !matchedSvc.id.startsWith('seo-') ? matchedSvc.id : undefined,
             serviceName: matchedSvc?.name || undefined,
             message: inqMessage.trim() || undefined,
+            utmSource: inboundUtmSource,
           }),
         },
       );
@@ -651,6 +671,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
               serviceId:
                 matchedSvc && !matchedSvc.id.startsWith('seo-') ? matchedSvc.id : undefined,
               serviceName: matchedSvc?.name || undefined,
+              utmSource: inboundUtmSource,
               message: [
                 `Requested date: ${bookingDate}`,
                 bookNotes.trim() || null,
@@ -688,7 +709,10 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         body: JSON.stringify({
           tenantId: profile.tenantId,
           tenantSlug: profile.slug,
-          source: 'bgos_business_page',
+          source: isGoogleAiModeSource(inboundUtmSource)
+            ? GOOGLE_AI_MODE_SOURCE
+            : 'bgos_business_page',
+          utmSource: inboundUtmSource,
           date: bookingDate,
           time: selectedSlot || '10:00',
           timezone: profile.timeZone,

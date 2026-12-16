@@ -11,12 +11,17 @@ import {
 } from '@/lib/bgos-store-catalog';
 import type { SocialAccountData } from '@/lib/social/types';
 import type { BgosProduct, BgosStoreSettings } from '../../../shared/bgos-contracts';
+import {
+  appendGoogleAiModeParam,
+  type GoogleAiModeReadiness,
+} from '@/lib/google-ai-mode';
 
 export interface TenantPublicUrls {
   slug: string;
   origin: string;
   profileUrl: string;
   bookingUrl: string;
+  aiModeBookingUrl: string;
   productsFeedUrl: string;
   defaultOrderUrl: string;
 }
@@ -62,10 +67,53 @@ export function resolveTenantPublicUrls(
     typeof settings?.bookingLink === 'string' && /^https?:\/\//i.test(settings.bookingLink.trim())
       ? settings.bookingLink.trim()
       : '';
-  const bookingUrl = customBooking || `${origin}/${encodeURIComponent(slug)}/book`;
+  const aiModeBookingUrl = `${origin}/${encodeURIComponent(slug)}/book?utm_source=google_ai_mode`;
+  const bookingUrl = customBooking || aiModeBookingUrl;
   const productsFeedUrl = `${origin}/api/public/business/${encodeURIComponent(slug)}/products-feed`;
   const defaultOrderUrl = `${profileUrl}#products`;
-  return { slug, origin, profileUrl, bookingUrl, productsFeedUrl, defaultOrderUrl };
+  return { slug, origin, profileUrl, bookingUrl, aiModeBookingUrl, productsFeedUrl, defaultOrderUrl };
+}
+
+/**
+ * Evaluate whether a tenant meets all Google AI Mode booking discovery prerequisites.
+ */
+export function computeGoogleAiModeReadiness(params: {
+  gbpConnected: boolean;
+  address?: string | null;
+  publicProfileEnabled?: boolean | null;
+  bookingEnabled?: boolean | null;
+  aiModeEnabled?: boolean | null;
+  liveGoogleAppointmentLink?: string | null;
+  savedBookingUrl?: string | null;
+  aiModeBookingUrl: string;
+}): GoogleAiModeReadiness {
+  const syncedUrl =
+    (params.liveGoogleAppointmentLink || '').trim() ||
+    (params.savedBookingUrl || '').trim() ||
+    null;
+  const addressMatched = Boolean(params.address && params.address.trim().length > 4);
+  const bookingPageActive =
+    params.publicProfileEnabled !== false && params.bookingEnabled !== false;
+  const hasGoogleAiTag = Boolean(
+    syncedUrl &&
+      (syncedUrl.includes('utm_source=google_ai') || syncedUrl === params.aiModeBookingUrl),
+  );
+  const bookingLinkSynced = Boolean(params.gbpConnected && hasGoogleAiTag);
+  const enabled = Boolean(params.aiModeEnabled) || hasGoogleAiTag;
+  const ready = Boolean(
+    params.gbpConnected && addressMatched && bookingPageActive && bookingLinkSynced,
+  );
+
+  return {
+    ready,
+    enabled,
+    gbpConnected: Boolean(params.gbpConnected),
+    addressMatched,
+    bookingPageActive,
+    bookingLinkSynced,
+    aiModeBookingUrl: appendGoogleAiModeParam(params.aiModeBookingUrl),
+    syncedUrl,
+  };
 }
 
 /**

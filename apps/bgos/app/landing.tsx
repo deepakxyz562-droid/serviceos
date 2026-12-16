@@ -37,8 +37,11 @@ import {
 } from 'lucide-react';
 import s from './landing.module.css';
 import {
+  BGOS_DOWNLOAD_URL,
+  BGOS_IOS_APP_STORE_URL,
   BGOS_PLAY_STORE_URL,
   buildBgosPlayStoreTrialUrl,
+  buildBgosStoreTrialUrl,
   detectClientBgosLandingRegion,
   getBgosLandingCopy,
   getBgosLandingPlans,
@@ -46,6 +49,7 @@ import {
   type BgosAuditPreset,
   type BgosLandingRegion,
 } from '@/lib/bgos-landing-locale';
+import { detectMobilePlatform, type MobilePlatform } from '@/lib/bgos/open-handoff';
 import { BGOS_BLOG_ARTICLES } from '@/lib/bgos-blog';
 import type { PublicAuditResponse } from '@/app/api/bgos/public-audit/route';
 
@@ -64,6 +68,14 @@ function GooglePlayIcon({ size = 20 }: { size?: number }) {
       <path d="M47 0C34 6.8 25.3 19.2 25.3 35.3v441.3c0 16.1 8.7 28.5 21.7 35.4l256.7-256L47 0z" fill="#34A853" />
       <path d="M405.4 186.2L325.3 234.3l60.1 60.1 20-11.6c23.6-13.6 23.6-35.8 0-49.4l-20-11.6z" fill="#FBBC04" />
       <path d="M325.3 277.7l-220.7 221.3 280.8-161.2-60.1-60.1z" fill="#EA4335" />
+    </svg>
+  );
+}
+
+function AppleStoreIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.08-.52 2.72-1.3z" />
     </svg>
   );
 }
@@ -213,11 +225,14 @@ const AGENT_GROUP_DEFAULT: Record<'seo' | 'reputation' | 'conversion', BgosAgent
 export default function Landing({
   initialRegion = 'india',
   resolvedFromGeo = false,
+  initialPlatform = 'desktop',
 }: {
   initialRegion?: BgosLandingRegion;
   resolvedFromGeo?: boolean;
+  initialPlatform?: MobilePlatform;
 }) {
   const [region, setRegion] = useState<BgosLandingRegion>(initialRegion);
+  const [platform, setPlatform] = useState<MobilePlatform>(initialPlatform);
   const copy = getBgosLandingCopy(region);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showStickyBar, setShowStickyBar] = useState(false);
@@ -376,11 +391,30 @@ export default function Landing({
   }, [stickyBarVisible]);
 
   useEffect(() => {
-    if (!qrModalOpen || qrDataUrl) return;
+    if (typeof navigator === 'undefined') return;
+    const ua = navigator.userAgent || '';
+    const isIpadDesktopMode =
+      navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1;
+    const detected: MobilePlatform = isIpadDesktopMode
+      ? 'ios'
+      : detectMobilePlatform(ua);
+    if (detected !== platform) {
+      setPlatform(detected);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!qrModalOpen) return;
     let active = true;
+    const qrTargetUrl =
+      platform === 'ios'
+        ? BGOS_IOS_APP_STORE_URL
+        : platform === 'android'
+          ? PLAY_STORE_URL
+          : BGOS_DOWNLOAD_URL;
     import('qrcode')
       .then(({ default: QRCode }) =>
-        QRCode.toDataURL(PLAY_STORE_URL, {
+        QRCode.toDataURL(qrTargetUrl, {
           width: 170,
           margin: 1,
           color: { dark: '#1a2b3c', light: '#ffffff' },
@@ -393,7 +427,7 @@ export default function Landing({
     return () => {
       active = false;
     };
-  }, [qrModalOpen, qrDataUrl]);
+  }, [qrModalOpen, platform]);
 
   const runLiveOrPresetAudit = async (rawBiz: string, rawCity: string, preset?: BgosAuditPreset) => {
     setAuditDirty(true);
@@ -483,8 +517,11 @@ export default function Landing({
     }
   };
 
+  const isIos = platform === 'ios';
+  const isAndroid = platform === 'android';
+
   const trialHref = (plan = 'growth', source = 'landing_cta') =>
-    buildBgosPlayStoreTrialUrl({ plan, source, region });
+    buildBgosStoreTrialUrl({ platform, plan, source, region });
 
   const gaugeOffset = RING_CIRCUMFERENCE - (RING_CIRCUMFERENCE * auditState.score) / 100;
   const gaugeColor = auditState.score >= 75 ? '#00a854' : auditState.score >= 65 ? '#f59e0b' : '#ef4444';
@@ -659,7 +696,13 @@ export default function Landing({
 
                 <div className={s.heroTrust}>
                   <Check size={14} color="#00a854" />
-                  <span>No credit card required • Free browser SEO tools + 7-day Pro trial on Google Play</span>
+                  <span>
+                    {isIos
+                      ? 'No credit card required • Free browser SEO tools + 7-day Pro trial on the App Store'
+                      : isAndroid
+                        ? 'No credit card required • Free browser SEO tools + 7-day Pro trial on Google Play'
+                        : 'No credit card required • Free browser SEO tools + 7-day Pro trial on iOS & Android'}
+                  </span>
                 </div>
               </div>
 
@@ -880,7 +923,19 @@ export default function Landing({
                 <ShieldCheck size={15} color="#00a854" /> Official Google Business OAuth API
               </span>
               <span className={s.trustBadgePill}>
-                <GooglePlayIcon size={15} /> Android App Live on Google Play
+                {isIos ? (
+                  <>
+                    <AppleStoreIcon size={15} /> iOS App Live on App Store
+                  </>
+                ) : isAndroid ? (
+                  <>
+                    <GooglePlayIcon size={15} /> Android App Live on Google Play
+                  </>
+                ) : (
+                  <>
+                    <AppleStoreIcon size={14} /> <GooglePlayIcon size={14} /> Live on iOS &amp; Google Play
+                  </>
+                )}
               </span>
               <span className={s.trustBadgePill}>
                 <Zap size={15} color="#00a854" /> 0% DataForSEO Fees (Live Google Places)
@@ -1897,20 +1952,38 @@ export default function Landing({
                 >
                   Start Free Trial →
                 </a>
-                <a
-                  href={trialHref('growth', 'bottom_play_badge')}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={s.ctaPlayBtn}
-                >
-                  <GooglePlayIcon size={18} />
-                  <div style={{ textAlign: 'left', lineHeight: 1.15 }}>
-                    <div className={s.ctaPlayEyebrow}>
-                      Get it on
+                {!isAndroid && (
+                  <a
+                    href={BGOS_IOS_APP_STORE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={s.ctaPlayBtn}
+                  >
+                    <AppleStoreIcon size={18} />
+                    <div style={{ textAlign: 'left', lineHeight: 1.15 }}>
+                      <div className={s.ctaPlayEyebrow}>
+                        Download on the
+                      </div>
+                      <div style={{ fontSize: 12.5, fontWeight: 800 }}>App Store</div>
                     </div>
-                    <div style={{ fontSize: 12.5, fontWeight: 800 }}>Google Play App</div>
-                  </div>
-                </a>
+                  </a>
+                )}
+                {!isIos && (
+                  <a
+                    href={buildBgosPlayStoreTrialUrl({ plan: 'growth', source: 'bottom_play_badge', region })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={s.ctaPlayBtn}
+                  >
+                    <GooglePlayIcon size={18} />
+                    <div style={{ textAlign: 'left', lineHeight: 1.15 }}>
+                      <div className={s.ctaPlayEyebrow}>
+                        Get it on
+                      </div>
+                      <div style={{ fontSize: 12.5, fontWeight: 800 }}>Google Play App</div>
+                    </div>
+                  </a>
+                )}
               </div>
             </div>
           </div>
@@ -1949,7 +2022,7 @@ export default function Landing({
                 <a href="/industries#restaurants">Restaurants (Food Menu)</a>
                 <a href="/blog">Local SEO Blog</a>
                 <button type="button" className={s.footerLinkBtn} onClick={() => setQrModalOpen(true)}>
-                  Scan Android App QR
+                  {isIos ? 'Scan iOS App QR' : isAndroid ? 'Scan Android App QR' : 'Scan Mobile App QR'}
                 </button>
               </div>
             </div>
@@ -2105,25 +2178,70 @@ export default function Landing({
               Scan to Install BGOS
             </h3>
             <p className={s.modalSub} style={{ marginBottom: 8 }}>
-              Point your phone camera at the QR code to get BGOS on Google Play.
+              {isIos
+                ? 'Point your iPhone camera at the QR code to get BGOS on the App Store.'
+                : isAndroid
+                  ? 'Point your phone camera at the QR code to get BGOS on Google Play.'
+                  : 'Point your iPhone or Android camera at the QR code to open the right store automatically.'}
             </p>
             <div className={s.qrModalFrame}>
               {qrDataUrl ? (
-                <img src={qrDataUrl} alt="QR code for BGOS on Google Play" width={160} height={160} />
+                <img
+                  src={qrDataUrl}
+                  alt={isIos ? 'QR code for BGOS on App Store' : isAndroid ? 'QR code for BGOS on Google Play' : 'QR code to download BGOS'}
+                  width={160}
+                  height={160}
+                />
               ) : (
                 <QrCode size={110} color="#1a2b3c" />
               )}
             </div>
-            <a
-              href={PLAY_STORE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={s.primaryBtn}
-              style={{ width: '100%' }}
-            >
-              <GooglePlayIcon size={18} />
-              <span>Open Google Play Store</span>
-            </a>
+            {isIos ? (
+              <a
+                href={BGOS_IOS_APP_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={s.primaryBtn}
+                style={{ width: '100%' }}
+              >
+                <AppleStoreIcon size={18} />
+                <span>Open Apple App Store</span>
+              </a>
+            ) : isAndroid ? (
+              <a
+                href={PLAY_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={s.primaryBtn}
+                style={{ width: '100%' }}
+              >
+                <GooglePlayIcon size={18} />
+                <span>Open Google Play Store</span>
+              </a>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <a
+                  href={BGOS_IOS_APP_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={s.primaryBtn}
+                  style={{ width: '100%', padding: '11px 12px', fontSize: 13 }}
+                >
+                  <AppleStoreIcon size={16} />
+                  <span>App Store</span>
+                </a>
+                <a
+                  href={PLAY_STORE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={s.primaryBtn}
+                  style={{ width: '100%', padding: '11px 12px', fontSize: 13 }}
+                >
+                  <GooglePlayIcon size={16} />
+                  <span>Google Play</span>
+                </a>
+              </div>
+            )}
             <div style={{ marginTop: 12 }}>
               <a href="/open?next=dashboard" style={{ fontSize: 12.5, fontWeight: 700, color: '#1a2b3c' }}>
                 Already have the app? Open now →

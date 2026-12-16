@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { GOOGLE_AI_MODE_SOURCE, isGoogleAiModeSource } from '@/lib/google-ai-mode';
 
 interface Service {
   id: string;
@@ -58,6 +59,14 @@ export default function PublicBookingPage() {
   const [customer, setCustomer] = useState({ name: '', email: '', phone: '', notes: '' });
   const [submitting, setSubmitting] = useState(false);
   const [bookingConfirmed, setBookingConfirmed] = useState(false);
+  const [utmSource, setUtmSource] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const rawSource = sp.get('utm_source') || sp.get('src');
+    if (rawSource) setUtmSource(rawSource);
+  }, []);
 
   // Fetch tenant + services
   useEffect(() => {
@@ -141,7 +150,8 @@ export default function PublicBookingPage() {
           date: selectedDate,
           time: selectedSlot.label,
           notes: customer.notes || undefined,
-          source: 'scheduling_link',
+          source: isGoogleAiModeSource(utmSource) ? GOOGLE_AI_MODE_SOURCE : 'scheduling_link',
+          utmSource: utmSource || undefined,
         }),
       });
       const data = await res.json();

@@ -17,6 +17,11 @@ import { parseBgosProducts } from '@/lib/bgos-store-catalog';
 import { formatOrderNumber, resolveOrderItemsForSubmission } from '@/lib/bgos-orders';
 import { evaluateBgosEntitlement } from '@/lib/bgos-entitlement';
 import { recordBgosPublicPageEvent } from '@/lib/bgos-page-analytics';
+import {
+  GOOGLE_AI_MODE_NOTIFICATION_TITLE,
+  GOOGLE_AI_MODE_SOURCE,
+  normalizeGoogleAiModeSource,
+} from '@/lib/google-ai-mode';
 
 export const runtime = 'nodejs';
 
@@ -45,6 +50,7 @@ const inquirySchema = z.object({
   serviceName: z.string().trim().max(160).optional(),
   address: z.string().trim().max(300).optional(),
   message: z.string().trim().max(2000).optional(),
+  utmSource: z.string().trim().max(80).optional(),
   order: z
     .object({
       fulfillment: z.enum(['pickup', 'delivery', 'food_order', 'in_store']).optional(),
@@ -125,8 +131,11 @@ export async function POST(
       serviceName,
       address,
       message,
+      utmSource,
       order,
     } = parsed.data;
+    const aiModeSource = normalizeGoogleAiModeSource(utmSource);
+    const isAiMode = aiModeSource === GOOGLE_AI_MODE_SOURCE;
     const isVipSignup = mode === 'vip_signup';
     const cleanPhone = (rawPhone || '').trim();
     const cleanEmail = (rawEmail || '').trim() || undefined;
@@ -306,7 +315,7 @@ export async function POST(
         name,
         phone,
         email: cleanEmail,
-        source: 'bgos_business_page',
+        source: aiModeSource || 'bgos_business_page',
         status: 'new',
         priority: isProductOrder ? 'high' : 'medium',
         description,
@@ -368,7 +377,11 @@ export async function POST(
 
     notifyOwner(tenant.id, {
       eventType: 'lead.created',
-      eventLabel: isProductOrder ? `New Product Order ${orderNumber}` : 'New Business Page Inquiry',
+      eventLabel: isProductOrder
+        ? `New Product Order ${orderNumber}`
+        : isAiMode
+          ? GOOGLE_AI_MODE_NOTIFICATION_TITLE
+          : 'New Business Page Inquiry',
       leadId: lead.id,
       customerId: customer?.id,
       actionUrl: '/leads',
@@ -376,18 +389,32 @@ export async function POST(
       smsMessage: false,
       emailSubject: isProductOrder
         ? `New Order ${orderNumber} from ${name} — ${tenant.name}`
-        : `New Inquiry from ${name} — ${tenant.name}`,
+        : isAiMode
+          ? `${GOOGLE_AI_MODE_NOTIFICATION_TITLE}: ${name} — ${tenant.name}`
+          : `New Inquiry from ${name} — ${tenant.name}`,
       emailText: summaryLines.join('\n'),
       emailHtml,
-      pushTitle: isProductOrder ? `New Order ${orderNumber}: ${name}` : `New Inquiry: ${name}`,
+      pushTitle: isProductOrder
+        ? `New Order ${orderNumber}: ${name}`
+        : isAiMode
+          ? GOOGLE_AI_MODE_NOTIFICATION_TITLE
+          : `New Inquiry: ${name}`,
       pushBody: isProductOrder
         ? `${name}: ${orderItemsText}${resolvedOrder && resolvedOrder.totalAmount > 0 ? ` (${currencySymbol}${resolvedOrder.totalAmount})` : ''}`
-        : `${name} (${phone})${effectiveServiceName ? ` asked about ${effectiveServiceName}` : ''}`,
+        : isAiMode
+          ? `${name} (${phone})${effectiveServiceName ? ` requested ${effectiveServiceName}` : ''} via Google AI Mode`
+          : `${name} (${phone})${effectiveServiceName ? ` asked about ${effectiveServiceName}` : ''}`,
       contactName: name,
       contactEmail: cleanEmail || null,
       contactPhone: hasValidPhone ? cleanPhone : null,
       pageUrl: `https://bgos.site/${slug}`,
-      sourceLabel: isProductOrder ? 'public_store_order' : isVipSignup ? 'public_vip_signup' : 'public_inquiry',
+      sourceLabel: isProductOrder
+        ? 'public_store_order'
+        : isVipSignup
+          ? 'public_vip_signup'
+          : isAiMode
+            ? GOOGLE_AI_MODE_SOURCE
+            : 'public_inquiry',
       replyTo: cleanEmail || undefined,
     }).catch((err) => {
       console.error('[bgos/inquiry] notifyOwner failed:', err);

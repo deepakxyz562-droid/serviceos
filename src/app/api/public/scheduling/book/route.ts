@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { createAppointmentBooking } from '@/lib/scheduling/booking-service';
 import { getTenantEventTypes } from '@/features/scheduling/services/event-type-service';
+import { notifyOwner } from '@/lib/owner-notifications';
+import {
+  GOOGLE_AI_MODE_NOTIFICATION_TITLE,
+  GOOGLE_AI_MODE_SOURCE,
+  isGoogleAiModeSource,
+} from '@/lib/google-ai-mode';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,15 +45,18 @@ export async function POST(request: NextRequest) {
       notes: rawNotes,
       serviceName: rawServiceName,
       source: rawSource,
+      utmSource: rawUtmSource,
       price = 0,
       currency = 'USD',
     } = body;
 
-    const ALLOWED_BOOKING_SOURCES = ['bgos_business_page', 'website', 'scheduling_link', 'form'] as const;
+    const ALLOWED_BOOKING_SOURCES = ['bgos_business_page', 'website', 'scheduling_link', 'form', 'google_ai_mode'] as const;
     type AllowedBookingSource = (typeof ALLOWED_BOOKING_SOURCES)[number];
-    const resolvedSource: AllowedBookingSource =
-      typeof rawSource === 'string' &&
-      (ALLOWED_BOOKING_SOURCES as readonly string[]).includes(rawSource)
+    const isAiModeRequest = isGoogleAiModeSource(rawUtmSource) || isGoogleAiModeSource(rawSource);
+    const resolvedSource: AllowedBookingSource = isAiModeRequest
+      ? GOOGLE_AI_MODE_SOURCE
+      : typeof rawSource === 'string' &&
+          (ALLOWED_BOOKING_SOURCES as readonly string[]).includes(rawSource)
         ? (rawSource as AllowedBookingSource)
         : 'scheduling_link';
 
@@ -169,7 +178,12 @@ export async function POST(request: NextRequest) {
               name: customerName,
               email: customerEmail,
               phone: customerPhone || null,
-              source: resolvedSource === 'bgos_business_page' ? 'bgos_business_page' : 'scheduling',
+              source:
+                resolvedSource === GOOGLE_AI_MODE_SOURCE
+                  ? GOOGLE_AI_MODE_SOURCE
+                  : resolvedSource === 'bgos_business_page'
+                    ? 'bgos_business_page'
+                    : 'scheduling',
             },
           });
         }
@@ -201,6 +215,38 @@ export async function POST(request: NextRequest) {
       } catch (crmErr) {
         console.warn('[public-scheduling] CRM sync notice:', crmErr);
       }
+    }
+
+    if (tenantId && resolvedSource === GOOGLE_AI_MODE_SOURCE) {
+      const publicSlug = tenant.publicSlug || tenant.slug || tenantSlug || '';
+      const bookingTitle = `${GOOGLE_AI_MODE_NOTIFICATION_TITLE}: ${serviceName}`;
+      notifyOwner(tenantId, {
+        eventType: 'booking.created',
+        eventLabel: GOOGLE_AI_MODE_NOTIFICATION_TITLE,
+        leadId: result.lead?.id,
+        bookingId: result.booking?.id,
+        actionUrl: '/appointments',
+        smsMessage: false,
+        emailSubject: bookingTitle,
+        emailText: [
+          `${GOOGLE_AI_MODE_NOTIFICATION_TITLE} for ${tenant.name}.`,
+          `Service: ${serviceName}`,
+          `Customer: ${customerName}`,
+          customerPhone ? `Phone: ${customerPhone}` : null,
+          customerEmail ? `Email: ${customerEmail}` : null,
+          `Scheduled: ${result.dateStr || date} ${result.timeStr || time}`,
+        ].filter(Boolean).join('\n'),
+        pushTitle: GOOGLE_AI_MODE_NOTIFICATION_TITLE,
+        pushBody: `${customerName} booked ${serviceName} (${result.dateStr || date} ${result.timeStr || time})`,
+        contactName: customerName,
+        contactEmail: customerEmail || null,
+        contactPhone: customerPhone || null,
+        pageUrl: publicSlug ? `https://bgos.site/${publicSlug}` : undefined,
+        sourceLabel: GOOGLE_AI_MODE_SOURCE,
+        replyTo: customerEmail && !customerEmail.endsWith('.local') ? customerEmail : undefined,
+      }).catch((err) => {
+        console.warn('[public-scheduling] Google AI Mode notifyOwner warning:', err);
+      });
     }
 
     return NextResponse.json(

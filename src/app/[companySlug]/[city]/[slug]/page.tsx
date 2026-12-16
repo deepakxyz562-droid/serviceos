@@ -446,6 +446,14 @@ export default async function PublicBusinessHubPage({
       typeof business.latitude === 'number' && typeof business.longitude === 'number'
         ? { latitude: business.latitude, longitude: business.longitude }
         : undefined,
+    bookingUrl: `${business.canonicalUrl}?book=1&utm_source=google_ai`,
+    services: services.map((s) => ({
+      name: s.name,
+      description: s.longDescription || s.description || null,
+      price: s.basePrice > 0 ? s.basePrice : null,
+      currency: business.currency || 'USD',
+      category: s.category || null,
+    })),
   })
 
   // ── FAQ schema (claimed listings only) ──────────────────────────────────

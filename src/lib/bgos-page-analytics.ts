@@ -48,7 +48,15 @@ export function classifyTrafficSource(opts: {
   if (src === 'ig' || src === 'instagram') return 'instagram';
   if (src === 'wa' || src === 'whatsapp') return 'whatsapp';
   if (src === 'fb' || src === 'facebook') return 'facebook';
-  if (src === 'gbp' || src === 'google' || src === 'maps') return 'google';
+  if (
+    src === 'gbp' ||
+    src === 'google' ||
+    src === 'maps' ||
+    src === 'google_ai' ||
+    src === 'google_ai_mode'
+  ) {
+    return 'google';
+  }
 
   const ref = String(opts.referer || '').trim().toLowerCase();
   if (!ref) return 'direct';

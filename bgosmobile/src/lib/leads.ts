@@ -4,6 +4,8 @@ export const leadLabels: Record<string, string> = { new_lead: 'New', contacted: 
 export function leadStage(status: string) { return ({ new: 'new_lead', proposal: 'quote_sent' } as Record<string, string>)[status] || status; }
 
 const LEAD_SOURCE_LABELS: Record<string, string> = {
+  google_ai_mode: 'Google AI Mode',
+  google_ai: 'Google AI Mode',
   bgos_business_page: 'Business Page',
   public_booking: 'Business Page',
   public_quote: 'Business Page Quote',

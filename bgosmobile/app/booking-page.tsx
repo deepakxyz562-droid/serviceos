@@ -173,6 +173,7 @@ export default function BusinessPageSettingsScreen() {
   const [busy, setBusy] = useState(false);
   const [aiIdentityField, setAiIdentityField] = useState<'tagline' | 'headline' | 'description' | null>(null);
   const [savingAutoConfirm, setSavingAutoConfirm] = useState(false);
+  const [enablingAiMode, setEnablingAiMode] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState<'cover' | 'logo' | null>(null);
   const [coverLoadError, setCoverLoadError] = useState(false);
   const [logoLoadError, setLogoLoadError] = useState(false);
@@ -600,6 +601,36 @@ export default function BusinessPageSettingsScreen() {
       setError((e as Error).message);
     } finally {
       setSavingAutoConfirm(false);
+    }
+  };
+
+  const enableGoogleAiMode = async () => {
+    setEnablingAiMode(true);
+    setError(null);
+    try {
+      const res = await apiRequest<{
+        success?: boolean;
+        syncedToGoogle?: boolean;
+        message?: string;
+        googleWarnings?: string[];
+      }>('/api/gbp/growth-actions', {
+        method: 'POST',
+        body: { action: 'enable_ai_mode_booking' },
+      });
+      await Promise.all([gbpPlace.refresh(), workspace.refresh()]);
+      const warn = res?.googleWarnings?.length ? `\n\n${res.googleWarnings.join(' ')}` : '';
+      showToast(
+        res?.syncedToGoogle
+          ? 'Google AI Mode booking link synced to Google'
+          : 'Google AI Mode booking link enabled',
+      );
+      if (warn) {
+        Alert.alert('Google Business Profile Notice', `${res?.message || 'Booking link saved.'}${warn}`);
+      }
+    } catch (e) {
+      setError((e as Error).message || 'Could not enable Google AI Mode booking');
+    } finally {
+      setEnablingAiMode(false);
     }
   };
 
@@ -1679,6 +1710,76 @@ export default function BusinessPageSettingsScreen() {
                     onPress={() => setBookingLinkModalOpen(true)}
                   />
                 </View>
+              </Card>
+
+              <Card>
+                {(() => {
+                  const aiReadiness =
+                    gbpPlace.data?.place?.aiModeReadiness ||
+                    gbpPlace.data?.tenantFallback?.aiModeReadiness;
+                  const checks = [
+                    { label: 'Google Business Profile connected', ok: Boolean(aiReadiness?.gbpConnected) },
+                    { label: 'Business address matched & synced', ok: Boolean(aiReadiness?.addressMatched) },
+                    { label: 'Online booking page active', ok: Boolean(aiReadiness?.bookingPageActive ?? (config.onlineBookingEnabled !== false)) },
+                    { label: 'AI Mode booking link live on Google', ok: Boolean(aiReadiness?.bookingLinkSynced) },
+                  ];
+                  return (
+                    <View style={{ gap: 10 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={ui.heading}>Google AI Mode Discovery</Text>
+                          <Text style={styles.toggleDesc}>
+                            Let customers finding you in Google AI Mode book directly with automatic attribution &amp; alerts.
+                          </Text>
+                        </View>
+                        <View
+                          style={{
+                            paddingHorizontal: 9,
+                            paddingVertical: 4,
+                            borderRadius: 999,
+                            backgroundColor: aiReadiness?.ready ? '#DCFCE7' : '#ECFEFF',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: '800',
+                              color: aiReadiness?.ready ? '#15803D' : '#0E7490',
+                            }}
+                          >
+                            {aiReadiness?.ready ? 'AI Mode Active' : 'Setup Ready'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={{ gap: 6 }}>
+                        {checks.map((item) => (
+                          <View key={item.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <MaterialIcons
+                              name={item.ok ? 'check-circle' : 'radio-button-unchecked'}
+                              size={16}
+                              color={item.ok ? '#15803D' : '#94A3B8'}
+                            />
+                            <Text style={{ fontSize: 12.5, color: item.ok ? '#0F172A' : '#64748B', fontWeight: item.ok ? '600' : '400' }}>
+                              {item.label}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                      <Action
+                        label={
+                          enablingAiMode
+                            ? 'Syncing to Google...'
+                            : aiReadiness?.ready
+                              ? 'Re-Sync Google AI Mode Link'
+                              : 'Enable & Sync to Google AI Mode'
+                        }
+                        icon="auto-awesome"
+                        disabled={enablingAiMode}
+                        onPress={() => void enableGoogleAiMode()}
+                      />
+                    </View>
+                  );
+                })()}
               </Card>
 
               <Card>

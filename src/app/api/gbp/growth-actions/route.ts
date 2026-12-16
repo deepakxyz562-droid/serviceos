@@ -16,6 +16,7 @@ import {
   resolveReviewBusinessContext,
 } from '@/lib/reviews/generate-reply';
 import {
+  computeGoogleAiModeReadiness,
   syncGooglePlaceActionsForTenant,
   resolveTenantPublicUrls,
 } from '@/lib/gbp/place-actions-sync';
@@ -1327,15 +1328,24 @@ export async function POST(request: NextRequest) {
     }
 
     // ─── 6. Google Maps Booking / Appointment Place Action Link ───────────────
-    if (action === 'update_booking_button') {
-      const bookingType = String(body?.bookingType || 'bgos');
+    if (action === 'update_booking_button' || action === 'enable_ai_mode_booking') {
+      const isAiModeAction = action === 'enable_ai_mode_booking';
+      const bookingType = isAiModeAction ? 'bgos' : String(body?.bookingType || 'bgos');
       const customUrl = typeof body?.customUrl === 'string'
         ? body.customUrl.trim()
         : (typeof body?.customBookingUrl === 'string' ? body.customBookingUrl.trim() : '');
 
       const tenant = await db.tenant.findUnique({
         where: { id: user.tenantId },
-        select: { id: true, name: true, slug: true, publicSlug: true, settingsJson: true },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          publicSlug: true,
+          address: true,
+          publicProfileEnabled: true,
+          settingsJson: true,
+        },
       });
       if (!tenant) return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
 
@@ -1356,8 +1366,18 @@ export async function POST(request: NextRequest) {
         selectedBookingUrl = customUrl;
         settings.bookingLink = customUrl;
       } else {
-        // Default to BGOS free booking page
+        // Default to BGOS booking page tagged for Google AI Mode attribution
         settings.bookingLink = defaultUrls.bookingUrl;
+      }
+
+      if (isAiModeAction) {
+        settings.googleAiModeEnabled = true;
+        settings.bookingPageConfig = {
+          ...(settings.bookingPageConfig && typeof settings.bookingPageConfig === 'object'
+            ? settings.bookingPageConfig
+            : {}),
+          onlineBookingEnabled: true,
+        };
       }
 
       if (!settings.googlePlaceActions) settings.googlePlaceActions = {};
@@ -1365,7 +1385,10 @@ export async function POST(request: NextRequest) {
 
       await db.tenant.update({
         where: { id: user.tenantId },
-        data: { settingsJson: JSON.stringify(settings) },
+        data: {
+          ...(isAiModeAction && !tenant.publicProfileEnabled ? { publicProfileEnabled: true } : {}),
+          settingsJson: JSON.stringify(settings),
+        },
       });
 
       // Sync to Google GBP Place Actions API if connected
@@ -1380,7 +1403,7 @@ export async function POST(request: NextRequest) {
         const newPending: PendingGoogleUpdate = {
           status: 'PENDING',
           type: 'booking',
-          label: 'Booking / Appointment Link',
+          label: isAiModeAction ? 'Google AI Mode Booking Link' : 'Booking / Appointment Link',
           submittedAt: new Date().toISOString(),
           targetFields: ['placeActions/APPOINTMENT'],
           hasPendingEdits: true,
@@ -1388,7 +1411,7 @@ export async function POST(request: NextRequest) {
         await setPendingGoogleUpdate(user.tenantId, newPending).catch(() => {});
         sendBgosGbpUpdatePendingEmail({
           tenantId: user.tenantId,
-          updateLabel: 'Booking / Appointment Link',
+          updateLabel: isAiModeAction ? 'Google AI Mode Booking Link' : 'Booking / Appointment Link',
           updateType: 'booking',
           requiresVerification: false,
         }).catch((err) => console.warn('[sendBgosGbpUpdatePendingEmail error]:', err));
@@ -1397,13 +1420,27 @@ export async function POST(request: NextRequest) {
       invalidatePlacePayloadCacheForTenant(user.tenantId);
       invalidateBootstrapCache(user.tenantId);
 
+      const aiModeReadiness = computeGoogleAiModeReadiness({
+        gbpConnected: Boolean(syncRes?.connected),
+        address: tenant.address || settings.address || settings.locationAddress || null,
+        publicProfileEnabled: isAiModeAction ? true : tenant.publicProfileEnabled,
+        bookingEnabled: settings?.bookingPageConfig?.onlineBookingEnabled,
+        aiModeEnabled: settings.googleAiModeEnabled,
+        liveGoogleAppointmentLink: syncedToGoogle ? selectedBookingUrl : null,
+        savedBookingUrl: selectedBookingUrl,
+        aiModeBookingUrl: defaultUrls.aiModeBookingUrl,
+      });
+
       return NextResponse.json({
         success: true,
         bookingUrl: selectedBookingUrl,
         syncedToGoogle,
         googleWarnings,
+        aiModeReadiness,
         message: syncedToGoogle
-          ? `Booking button synced to Google Maps (${selectedBookingUrl}).`
+          ? isAiModeAction
+            ? `Google AI Mode booking link synced to Google (${selectedBookingUrl}).`
+            : `Booking button synced to Google Maps (${selectedBookingUrl}).`
           : `Booking URL saved (${selectedBookingUrl}).`,
       });
     }

@@ -342,6 +342,16 @@ export function getLocalBusinessSchema(opts: {
    * emit geo when the business has real geocoded lat/long on the Tenant row.
    */
   geo?: { latitude: number; longitude: number };
+  /** Booking action URL for Google Search / AI Mode ReserveAction */
+  bookingUrl?: string;
+  /** Active services for Schema.org OfferCatalog */
+  services?: Array<{
+    name: string;
+    description?: string | null;
+    price?: number | null;
+    currency?: string | null;
+    category?: string | null;
+  }>;
 }) {
   // Map industry string → schema.org @type (falls back to LocalBusiness)
   const industryType = mapIndustryToSchemaType(opts.industry);
@@ -388,6 +398,51 @@ export function getLocalBusinessSchema(opts: {
       : {}),
     ...(opts.priceRange ? { priceRange: opts.priceRange } : {}),
     ...(opts.sameAs && opts.sameAs.length > 0 ? { sameAs: opts.sameAs } : {}),
+    ...(opts.bookingUrl
+      ? {
+          potentialAction: {
+            '@type': 'ReserveAction',
+            target: {
+              '@type': 'EntryPoint',
+              urlTemplate: opts.bookingUrl,
+              actionPlatform: [
+                'http://schema.org/DesktopWebPlatform',
+                'http://schema.org/MobileWebPlatform',
+              ],
+            },
+            result: {
+              '@type': 'Reservation',
+              name: `Book ${opts.name}`,
+            },
+          },
+        }
+      : {}),
+    ...(opts.services && opts.services.length > 0
+      ? {
+          hasOfferCatalog: {
+            '@type': 'OfferCatalog',
+            name: `${opts.name} Services`,
+            itemListElement: opts.services.slice(0, 20).map((svc) => ({
+              '@type': 'Offer',
+              itemOffered: {
+                '@type': 'Service',
+                name: svc.name,
+                ...(svc.description ? { description: svc.description } : {}),
+                ...(svc.category ? { serviceType: svc.category } : {}),
+              },
+              ...(typeof svc.price === 'number' && svc.price > 0
+                ? {
+                    priceSpecification: {
+                      '@type': 'PriceSpecification',
+                      price: svc.price,
+                      priceCurrency: svc.currency || 'USD',
+                    },
+                  }
+                : {}),
+            })),
+          },
+        }
+      : {}),
   };
 
   // Address → PostalAddress

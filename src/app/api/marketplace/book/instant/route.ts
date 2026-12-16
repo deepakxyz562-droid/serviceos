@@ -89,6 +89,19 @@ export async function POST(request: NextRequest) {
     typeof body.address === 'string' && body.address.trim().length > 0
       ? body.address.trim()
       : null;
+  const rawUtmSource =
+    typeof body.utmSource === 'string' && body.utmSource.trim().length > 0
+      ? body.utmSource.trim().toLowerCase()
+      : typeof body.source === 'string' && body.source.trim().length > 0
+        ? body.source.trim().toLowerCase()
+        : null;
+  const bookingSource =
+    rawUtmSource === 'google_ai' || rawUtmSource === 'google_ai_mode'
+      ? 'google_ai_mode'
+      : rawUtmSource === 'google'
+        ? 'google'
+        : 'website';
+  const isGoogleAiMode = bookingSource === 'google_ai_mode';
   const notes =
     typeof body.notes === 'string' && body.notes.trim().length > 0
       ? body.notes.trim().slice(0, 2000)
@@ -256,7 +269,7 @@ export async function POST(request: NextRequest) {
           description,
           bookingType: 'instant',
           status: 'confirmed', // instant bookings are auto-confirmed
-          source: 'website',
+          source: bookingSource,
           customerName,
           customerPhone,
           customerEmail,
@@ -270,6 +283,8 @@ export async function POST(request: NextRequest) {
           workspaceId,
           metadataJson: JSON.stringify({
             marketplaceFlow: 'instant',
+            bookingSource,
+            utmSource: rawUtmSource,
             providerTenantId: provider.id,
             customerEmail,
             createdAt: new Date().toISOString(),
@@ -373,6 +388,8 @@ export async function POST(request: NextRequest) {
           assignmentStatus: 'accepted',
           metadataJson: JSON.stringify({
             marketplaceFlow: 'instant',
+            bookingSource,
+            utmSource: rawUtmSource,
             bookingId: b.id,
             transactionId: txn.id,
             providerTenantId: provider.id,
@@ -421,14 +438,18 @@ export async function POST(request: NextRequest) {
   // ── 9. Notify the provider (best-effort, fire-and-forget) ───────────
   notifyOwner(provider.id, {
     eventType: 'marketplace.booking.instant',
-    eventLabel: 'Instant Marketplace Booking',
+    eventLabel: isGoogleAiMode ? 'New Request from Google AI Mode' : 'Instant Marketplace Booking',
     bookingId: (booking as { id: string }).id,
     actionUrl: '/bookings',
-    smsMessage: `New instant booking: ${title}, customer: ${customerName}, scheduled: ${scheduledAt ? scheduledAt.toISOString() : 'TBD'}.`,
-    emailSubject: `New Instant Booking: ${title}`,
-    emailText: `New instant marketplace booking.\n\nTitle: ${title}\nCustomer: ${customerName}\nPhone: ${customerPhone}\n${customerEmail ? `Email: ${customerEmail}\n` : ''}${address ? `Address: ${address}\n` : ''}Scheduled: ${scheduledAt ? scheduledAt.toISOString() : 'TBD'}\n\n— Sent from Fieseros`,
-    emailHtml: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px"><h2 style="color:#0f172a">New Instant Booking</h2><p>A marketplace customer just booked you instantly.</p><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><td style="padding:8px;background:#f9fafb;font-weight:600">Title</td><td style="padding:8px">${title}</td></tr><tr><td style="padding:8px;background:#f9fafb;font-weight:600">Customer</td><td style="padding:8px">${customerName}</td></tr><tr><td style="padding:8px;background:#f9fafb;font-weight:600">Phone</td><td style="padding:8px">${customerPhone}</td></tr>${customerEmail ? `<tr><td style="padding:8px;background:#f9fafb;font-weight:600">Email</td><td style="padding:8px">${customerEmail}</td></tr>` : ''}${address ? `<tr><td style="padding:8px;background:#f9fafb;font-weight:600">Address</td><td style="padding:8px">${address}</td></tr>` : ''}</table></div>`,
-    pushTitle: 'New Instant Booking',
+    smsMessage: isGoogleAiMode
+      ? `New request from Google AI Mode: ${title}, customer: ${customerName}, scheduled: ${scheduledAt ? scheduledAt.toISOString() : 'TBD'}.`
+      : `New instant booking: ${title}, customer: ${customerName}, scheduled: ${scheduledAt ? scheduledAt.toISOString() : 'TBD'}.`,
+    emailSubject: isGoogleAiMode
+      ? `New Request from Google AI Mode: ${title}`
+      : `New Instant Booking: ${title}`,
+    emailText: `${isGoogleAiMode ? 'New request from Google AI Mode.' : 'New instant marketplace booking.'}\n\nTitle: ${title}\nCustomer: ${customerName}\nPhone: ${customerPhone}\n${customerEmail ? `Email: ${customerEmail}\n` : ''}${address ? `Address: ${address}\n` : ''}Scheduled: ${scheduledAt ? scheduledAt.toISOString() : 'TBD'}\n\n— Sent from Fieseros`,
+    emailHtml: `<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px"><h2 style="color:#0f172a">${isGoogleAiMode ? 'New Request from Google AI Mode' : 'New Instant Booking'}</h2><p>${isGoogleAiMode ? 'A customer booked you directly from Google AI Mode.' : 'A marketplace customer just booked you instantly.'}</p><table style="width:100%;border-collapse:collapse;font-size:14px"><tr><td style="padding:8px;background:#f9fafb;font-weight:600">Title</td><td style="padding:8px">${title}</td></tr><tr><td style="padding:8px;background:#f9fafb;font-weight:600">Customer</td><td style="padding:8px">${customerName}</td></tr><tr><td style="padding:8px;background:#f9fafb;font-weight:600">Phone</td><td style="padding:8px">${customerPhone}</td></tr>${customerEmail ? `<tr><td style="padding:8px;background:#f9fafb;font-weight:600">Email</td><td style="padding:8px">${customerEmail}</td></tr>` : ''}${address ? `<tr><td style="padding:8px;background:#f9fafb;font-weight:600">Address</td><td style="padding:8px">${address}</td></tr>` : ''}</table></div>`,
+    pushTitle: isGoogleAiMode ? 'New Request from Google AI Mode' : 'New Instant Booking',
     pushBody: `${customerName} booked ${serviceName || 'a service'} — ${scheduledAt ? scheduledAt.toLocaleString() : 'TBD'}`,
   }).catch((err) => {
     log.warn({ err }, 'marketplace/book/instant: provider notification failed');

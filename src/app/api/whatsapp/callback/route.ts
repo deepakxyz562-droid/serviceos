@@ -20,6 +20,8 @@ import {
   resolveTenantIdByPhoneNumberId,
   subscribeWabaToAppWebhooks,
 } from '@/lib/whatsapp/webhook-routing';
+import { handleBgosConciergeInbound } from '@/lib/bgos/whatsapp-concierge';
+import { isBgosConciergeWebhookTarget } from '@/lib/bgos/whatsapp-concierge-state';
 import { ensureAndSyncBusinessChatbot } from '@/lib/bgos-business-chatbot';
 import { getBgosPublicBusinessProfileUncached } from '@/lib/bgos-public-business';
 import { notifyNewConversationByEmail } from '@/lib/emails/bgos/conversation-alert';
@@ -505,6 +507,23 @@ async function handleIncomingMessage(
 
       console.log(`[WhatsApp Callback] List reply: id=${selectedId}, title=${selectedTitle}, from=${senderPhone}`);
 
+      const listMetadata = (value as { metadata?: { display_phone_number?: string; phone_number_id?: string } })?.metadata;
+      if (selectedId?.startsWith('concierge_') || isBgosConciergeWebhookTarget(listMetadata)) {
+        const tenantId = await resolveTenantIdByPhoneNumberId(listMetadata?.phone_number_id || '', true);
+        if (tenantId) {
+          await handleBgosConciergeInbound({
+            senderPhone,
+            senderName: contactProfileName,
+            textBody: selectedTitle || selectedId || '',
+            interactiveId: selectedId,
+            interactiveTitle: selectedTitle,
+            messageId: (message as { id?: string }).id,
+            tenantId,
+          });
+          return;
+        }
+      }
+
       // Check if there's a stored message action for the original message
       const originalMessageId = messageContext?.id;
       if (originalMessageId) {
@@ -530,6 +549,23 @@ async function handleIncomingMessage(
       const buttonTitle = buttonReply?.title || '';
 
       console.log(`[WhatsApp Callback] Button reply: id=${buttonId}, title=${buttonTitle}, from=${senderPhone}`);
+
+      const btnMetadata = (value as { metadata?: { display_phone_number?: string; phone_number_id?: string } })?.metadata;
+      if (buttonId.startsWith('concierge_') || isBgosConciergeWebhookTarget(btnMetadata)) {
+        const tenantId = await resolveTenantIdByPhoneNumberId(btnMetadata?.phone_number_id || '', true);
+        if (tenantId) {
+          await handleBgosConciergeInbound({
+            senderPhone,
+            senderName: contactProfileName,
+            textBody: buttonTitle || buttonId,
+            interactiveId: buttonId,
+            interactiveTitle: buttonTitle,
+            messageId: (message as { id?: string }).id,
+            tenantId,
+          });
+          return;
+        }
+      }
 
       // Check for on-select workflow action
       const originalMessageId = messageContext?.id;
@@ -966,6 +1002,18 @@ async function handlePlainTextInbound(
         phoneNumberId,
         '— skipping auto-reply (message not saved)',
       );
+      return;
+    }
+
+    const inboundMetadata = (value as { metadata?: { display_phone_number?: string; phone_number_id?: string } })?.metadata;
+    if (isBgosConciergeWebhookTarget(inboundMetadata)) {
+      await handleBgosConciergeInbound({
+        senderPhone: from,
+        senderName: contactProfileName,
+        textBody,
+        messageId,
+        tenantId,
+      });
       return;
     }
 

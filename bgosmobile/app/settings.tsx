@@ -25,7 +25,12 @@ import { useResource } from '../src/hooks/use-resource';
 import { apiRequest, refreshSession } from '../src/lib/api';
 import { getToken } from '../src/lib/auth';
 import { loadJson, saveJson } from '../src/lib/device-storage';
-import { API_BASE_URL, BGOS_SUPPORT_EMAIL, BGOS_SUPPORT_WHATSAPP_DIGITS } from '../src/lib/constants';
+import {
+  API_BASE_URL,
+  BGOS_SUPPORT_EMAIL,
+  BGOS_SUPPORT_WHATSAPP_DIGITS,
+  BRAND,
+} from '../src/lib/constants';
 import type { BgosWorkspace } from '../src/types/bgos-contracts';
 import { TutorialVideoModal, type TutorialVideoId } from '../src/components/gbp/tutorial-video-modal';
 
@@ -525,6 +530,21 @@ export default function SettingsScreen() {
           <Text style={styles.appVersionText}>
             Version {Constants.expoConfig?.version || '1.0.0'}
           </Text>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`Powered by ${BRAND.poweredByName}`}
+            hitSlop={8}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              void Linking.openURL(BRAND.poweredByUrl).catch(() => {});
+            }}
+            style={({ pressed }) => [styles.poweredByWrap, pressed && { opacity: 0.7 }]}
+          >
+            <Text style={styles.poweredByText}>
+              Powered by <Text style={styles.poweredByBrand}>{BRAND.poweredByName}</Text>
+            </Text>
+            <MaterialIcons name="open-in-new" size={12} color="#64748B" />
+          </Pressable>
         </View>
       </ScrollView>
 
@@ -1162,6 +1182,28 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: '#94A3B8',
     fontWeight: '500',
+  },
+  poweredByWrap: {
+    marginTop: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  poweredByText: {
+    fontSize: 11.5,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  poweredByBrand: {
+    color: '#0F172A',
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
   modalBackdrop: {
     flex: 1,

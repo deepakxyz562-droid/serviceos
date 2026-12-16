@@ -42,7 +42,7 @@ export interface CreateBookingRequest {
   timezone?: string;
   customer?: CustomerInput;
   notes?: string | null;
-  source?: 'form' | 'website' | 'bgos_business_page' | 'ai_chat_widget' | 'manual' | 'api' | 'scheduling_link';
+  source?: 'form' | 'website' | 'bgos_business_page' | 'ai_chat_widget' | 'manual' | 'api' | 'scheduling_link' | 'google_ai_mode';
   bypassAvailabilityCheck?: boolean;
 }
 
@@ -51,6 +51,7 @@ const BOOKING_LEAD_SOURCE_MAP: Record<NonNullable<CreateBookingRequest['source']
   bgos_business_page: 'bgos_business_page',
   website: 'website',
   scheduling_link: 'scheduling_link',
+  google_ai_mode: 'google_ai_mode',
   ai_chat_widget: 'ai_chat_widget',
   manual: 'manual',
   api: 'api',
