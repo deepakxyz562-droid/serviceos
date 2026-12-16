@@ -8,10 +8,34 @@ export type BgosConciergeLanguage = 'hinglish' | 'english';
 export type BgosConciergeStage =
   | 'greeting'
   | 'awaiting_gbp_connect'
+  | 'select_gbp_location'
   | 'gbp_attach_offer'
   | 'advanced_report_offer'
+  | 'keyword_pitch'
+  | 'post_preview'
+  | 'review_reply_preview'
   | 'subscription_pitch'
   | 'completed';
+
+export interface BgosConciergePendingPost {
+  caption: string;
+  mediaUrls: string[];
+  targets: Array<{ platform: string; socialAccountId: string; accountName: string }>;
+}
+
+export interface BgosConciergePendingReview {
+  reviewName: string;
+  reviewerName: string;
+  starRating: number;
+  comment: string;
+  suggestedReply: string;
+}
+
+export interface BgosConciergeGbpLocationOption {
+  socialAccountId: string;
+  accountId: string;
+  accountName: string;
+}
 
 export interface BgosConciergeBusinessCandidate {
   placeId: string;
@@ -29,6 +53,8 @@ export interface BgosConciergeBusinessCandidate {
 export interface BgosConciergeAuditSummary {
   rank: number;
   completenessPct: number;
+  seoScore?: number;
+  replyPct?: number;
   rating: number | null;
   reviewCount: number;
   missingGaps: string[];
@@ -39,15 +65,20 @@ export interface BgosConciergeAuditSummary {
 export interface BgosConciergeSessionState {
   stage: BgosConciergeStage;
   language: BgosConciergeLanguage;
+  connectCode?: string;
   businessName?: string;
   city?: string;
   placeId?: string;
   gbpTenantId?: string;
   gbpConnected?: boolean;
+  gbpLocations?: BgosConciergeGbpLocationOption[];
   websiteSlug?: string;
   websiteUrl?: string;
   reportUrl?: string;
   planUrl?: string;
+  pendingPost?: BgosConciergePendingPost;
+  pendingReview?: BgosConciergePendingReview;
+  lastDailyDigestDate?: string;
   candidates?: BgosConciergeBusinessCandidate[];
   auditSummary?: BgosConciergeAuditSummary;
   dripStep: number;
@@ -133,15 +164,20 @@ export function parseConciergeState(metadataJson?: string | null): BgosConcierge
     return {
       stage: parsed.stage || 'greeting',
       language: parsed.language === 'english' ? 'english' : 'hinglish',
+      connectCode: parsed.connectCode,
       businessName: parsed.businessName,
       city: parsed.city,
       placeId: parsed.placeId,
       gbpTenantId: parsed.gbpTenantId,
       gbpConnected: Boolean(parsed.gbpConnected),
+      gbpLocations: Array.isArray(parsed.gbpLocations) ? parsed.gbpLocations : undefined,
       websiteSlug: parsed.websiteSlug,
       websiteUrl: parsed.websiteUrl,
       reportUrl: parsed.reportUrl,
       planUrl: parsed.planUrl,
+      pendingPost: parsed.pendingPost,
+      pendingReview: parsed.pendingReview,
+      lastDailyDigestDate: parsed.lastDailyDigestDate,
       candidates: Array.isArray(parsed.candidates) ? parsed.candidates : undefined,
       auditSummary: parsed.auditSummary,
       dripStep: typeof parsed.dripStep === 'number' ? parsed.dripStep : 0,

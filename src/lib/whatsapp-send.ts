@@ -16,6 +16,7 @@ export interface SendWhatsAppOptions {
     | 'video'
     | 'interactive'
     | 'interactive_list'
+    | 'cta_url'
     | 'catalog'
     | 'flow'
     | 'order_details'
@@ -25,6 +26,7 @@ export interface SendWhatsAppOptions {
   templateLanguage?: string
   templateComponents?: Array<Record<string, unknown>>
   interactiveButtons?: Array<{ id: string; title: string }>
+  ctaUrl?: { displayText: string; url: string }
   interactiveHeader?: string
   interactiveFooter?: string
   interactiveList?: {
@@ -526,6 +528,33 @@ export async function sendWhatsAppMessage(options: SendWhatsAppOptions): Promise
               title: String(b.title).slice(0, 20),
             },
           })),
+        },
+      },
+    }
+  } else if (
+    type === 'cta_url' &&
+    options.ctaUrl?.url &&
+    options.ctaUrl?.displayText
+  ) {
+    payload = {
+      messaging_product: 'whatsapp',
+      to: recipientPhone,
+      type: 'interactive',
+      interactive: {
+        type: 'cta_url',
+        ...(options.interactiveHeader
+          ? { header: { type: 'text', text: options.interactiveHeader.slice(0, 60) } }
+          : {}),
+        body: { text: message.slice(0, 1024) },
+        ...(options.interactiveFooter
+          ? { footer: { text: options.interactiveFooter.slice(0, 60) } }
+          : {}),
+        action: {
+          name: 'cta_url',
+          parameters: {
+            display_text: options.ctaUrl.displayText.slice(0, 20),
+            url: options.ctaUrl.url,
+          },
         },
       },
     }

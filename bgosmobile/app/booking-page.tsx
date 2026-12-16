@@ -1783,6 +1783,103 @@ export default function BusinessPageSettingsScreen() {
               </Card>
 
               <Card>
+                {(() => {
+                  const hasCatalog =
+                    (services.data?.services?.length ?? 0) > 0 ||
+                    (workspace.data?.gbpServices?.length ?? 0) > 0;
+                  const pagePublished = visibility.published !== false;
+                  const faqsActive = visibility.showFaqs !== false;
+                  const llmsUrl = `${fullPublicUrl}/llms.txt`;
+                  const feedUrl = `${BGOS_PUBLIC_WEB_URL}/api/public/business/${encodeURIComponent(slugCandidate)}/products-feed`;
+                  const aiSearchChecks = [
+                    { label: 'Public BGOS business profile live', ok: pagePublished },
+                    { label: 'Services / catalog published for AI search', ok: hasCatalog },
+                    { label: 'FAQPage JSON-LD schema enabled', ok: faqsActive },
+                    { label: 'llms.txt crawler feed active', ok: pagePublished },
+                  ];
+                  const shareChatGptPack = () => {
+                    const summary = [
+                      `ChatGPT Business Hub & AI Search Summary — ${config.businessName || workspace.data?.name || 'My Business'}`,
+                      `Website & Booking URL: ${fullPublicUrl}?book=1&utm_source=chatgpt`,
+                      `AI Crawler Feed (llms.txt): ${llmsUrl}`,
+                      `Products Feed JSON: ${feedUrl}`,
+                      config.address ? `Address: ${config.address}` : null,
+                      config.phone ? `Phone: ${config.phone}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join('\n');
+                    void Share.share({
+                      title: 'AI Search & ChatGPT Business Hub Pack',
+                      message: summary,
+                    });
+                  };
+                  return (
+                    <View style={{ gap: 10 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={ui.heading}>AI Search &amp; ChatGPT Hub</Text>
+                          <Text style={styles.toggleDesc}>
+                            Publish structured FAQPage schema &amp; llms.txt so ChatGPT, Gemini &amp; Perplexity recommend you.
+                          </Text>
+                        </View>
+                        <View
+                          style={{
+                            paddingHorizontal: 9,
+                            paddingVertical: 4,
+                            borderRadius: 999,
+                            backgroundColor: pagePublished && faqsActive ? '#EEF2FF' : '#F1F5F9',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: '800',
+                              color: pagePublished && faqsActive ? '#4338CA' : '#64748B',
+                            }}
+                          >
+                            {pagePublished && faqsActive ? 'AI Indexed' : 'Draft'}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={{ gap: 6 }}>
+                        {aiSearchChecks.map((item) => (
+                          <View key={item.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <MaterialIcons
+                              name={item.ok ? 'check-circle' : 'radio-button-unchecked'}
+                              size={16}
+                              color={item.ok ? '#4338CA' : '#94A3B8'}
+                            />
+                            <Text style={{ fontSize: 12.5, color: item.ok ? '#0F172A' : '#64748B', fontWeight: item.ok ? '600' : '400' }}>
+                              {item.label}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <Action
+                            label="Copy Hub Pack"
+                            icon="share"
+                            compact
+                            onPress={shareChatGptPack}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Action
+                            label="View llms.txt"
+                            icon="description"
+                            secondary
+                            compact
+                            onPress={() => void Linking.openURL(llmsUrl).catch(() => {})}
+                          />
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })()}
+              </Card>
+
+              <Card>
                 <Text style={ui.heading}>Share &amp; Chatbot Training</Text>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <View style={{ flex: 1 }}>

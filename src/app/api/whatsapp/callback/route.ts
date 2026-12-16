@@ -25,6 +25,12 @@ import { isBgosConciergeWebhookTarget } from '@/lib/bgos/whatsapp-concierge-stat
 import { ensureAndSyncBusinessChatbot } from '@/lib/bgos-business-chatbot';
 import { getBgosPublicBusinessProfileUncached } from '@/lib/bgos-public-business';
 import { notifyNewConversationByEmail } from '@/lib/emails/bgos/conversation-alert';
+import {
+  buildAwayModeDirective,
+  buildGuidedOrderPrompt,
+  extractCapturedOrder,
+  persistCapturedAgentOrder,
+} from '@/lib/agent/away-and-order';
 import crypto from 'crypto';
 
 /**
@@ -1394,10 +1400,17 @@ async function handlePlainTextInbound(
             ? `\n\nBUSINESS PROFILE:\n- Business: ${publicProfile.businessName}\n- Category: ${publicProfile.category}${locationSnippet ? `\n- Address: ${locationSnippet}` : ''}${publicProfile.phone ? `\n- Phone: ${publicProfile.phone}` : ''}${serviceSnippet ? `\n- ${serviceSnippet}` : ''}${profileUrl ? `\n- Website & Booking Link: ${profileUrl}` : ''}`
             : '';
 
+          const awayDirective = buildAwayModeDirective(agentConfig?.settings?.awayMode);
+          const orderDirective = buildGuidedOrderPrompt({
+            businessName: publicProfile?.businessName || 'this business',
+            orderIntakeEnabled: agentConfig?.settings?.orderIntakeEnabled,
+          });
           let systemPrompt =
             (agentConfig.knowledge?.systemPrompt ||
               agentConfig.systemPrompt ||
               `You are ${agentName}, an intelligent and friendly assistant for ${publicProfile?.businessName || 'this business'}. Answer concisely and helpfully (1-3 sentences) in natural WhatsApp style. Assist the customer with information, pricing, bookings, and inquiries.`) +
+            (awayDirective ? `\n\n${awayDirective}` : '') +
+            (orderDirective ? `\n\n${orderDirective}` : '') +
             profileContext;
 
           const followUpLangMode = agentConfig?.settings?.followUp?.languageMode;
@@ -1535,8 +1548,24 @@ async function handlePlainTextInbound(
                 return null;
               });
 
+          const rawAiContent = aiResult?.content?.trim() || '';
+          const parsedOrder = rawAiContent ? extractCapturedOrder(rawAiContent) : null;
+          if (parsedOrder?.capturedOrder) {
+            void persistCapturedAgentOrder({
+              tenantId,
+              businessName: publicProfile?.businessName || 'Business',
+              publicSlug: publicProfile?.slug,
+              channel: 'whatsapp',
+              order: parsedOrder.capturedOrder,
+              fallbackCustomerName: contactProfileName,
+              fallbackCustomerPhone: from,
+            }).catch((err) => {
+              console.warn('[WhatsApp Callback] persistCapturedAgentOrder failed:', err);
+            });
+          }
+
           const replyText =
-            aiResult?.content?.trim() ||
+            (parsedOrder ? parsedOrder.cleanReply : rawAiContent) ||
             (publicProfile
               ? `Hi${contactProfileName ? ` ${contactProfileName}` : ''}! Thanks for contacting ${publicProfile.businessName}. Our team received your message and will assist you shortly.${profileUrl ? ` You can also check our services & book here: ${profileUrl}` : ''}`
               : '');

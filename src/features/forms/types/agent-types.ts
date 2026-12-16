@@ -353,6 +353,15 @@ export interface FormAgentData {
       voiceGuidelines?: string[];
       emailGuidelines?: string[];
     };
+
+    // 11. Owner Away / Holiday Rule & Guided Order Intake
+    awayMode?: {
+      enabled: boolean;
+      note?: string;
+      untilDate?: string;
+      presetKey?: 'weekend_leave' | 'holiday' | 'festive_offer' | 'custom_orders' | 'custom';
+    };
+    orderIntakeEnabled?: boolean;
   };
 
   // ── Visual Designer & CSS Tokens (Screenshot 2) ──

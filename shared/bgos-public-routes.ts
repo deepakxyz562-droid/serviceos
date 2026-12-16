@@ -132,6 +132,12 @@ export function isBgosBusinessSubdomainHost(hostOrHostname: string): boolean {
 }
 
 export function isBgosStaticAssetPath(pathname: string): boolean {
+  if (
+    pathname.toLowerCase() === '/llms.txt' ||
+    /^\/[a-zA-Z0-9_-]+\/llms\.txt$/i.test(pathname)
+  ) {
+    return false;
+  }
   return (
     pathname.startsWith('/_next/') ||
     pathname.startsWith('/api/') ||

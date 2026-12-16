@@ -155,9 +155,7 @@ export async function resolveCustomerReviewContext(
 
   const rawUsps = Array.isArray(brandBrain?.usps)
     ? brandBrain.usps
-    : Array.isArray(tenant.brandProfile?.uspsJson ? safeParseArray(tenant.brandProfile.uspsJson) : [])
-      ? safeParseArray(tenant.brandProfile?.uspsJson)
-      : [];
+    : safeParseList(tenant.brandProfile?.usps);
   const highlights = rawUsps
     .map((u: unknown) => String(u || '').trim())
     .filter((u: string) => u.length >= 3 && u.length <= 80)
@@ -213,14 +211,18 @@ export async function resolveCustomerReviewContext(
   };
 }
 
-function safeParseArray(raw: unknown): unknown[] {
+function safeParseList(raw: unknown): unknown[] {
   if (typeof raw !== 'string' || !raw.trim()) return [];
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (Array.isArray(parsed)) return parsed;
   } catch {
-    return [];
+    /* plain delimited string fallback below */
   }
+  return raw
+    .split(/[\n,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 function pickSeededIndex(seed: string | number | undefined, length: number): number {
@@ -364,7 +366,7 @@ export async function generateCustomerPositiveReview(
       usageContext: { tenantId: ctx.tenantId, feature: 'review_qr_customer_writer' },
     });
 
-    const cleaned = sanitizeCustomerReviewText(res?.text || '');
+    const cleaned = sanitizeCustomerReviewText(res?.content || '');
     if (
       cleaned.length >= 45 &&
       cleaned.length <= 420 &&

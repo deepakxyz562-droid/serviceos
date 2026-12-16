@@ -11,7 +11,7 @@ import {
 } from '@/lib/bgos-public-business';
 import { buildBgosBusinessIconsMetadata } from '@/lib/bgos/business-favicon-meta';
 import { getCanonicalUrlBySlug } from '@/lib/public-business';
-import { getBusinessCatalogSchemas, getLocalBusinessSchema } from '@/lib/seo/schemas';
+import { getBusinessCatalogSchemas, getFaqSchema, getLocalBusinessSchema } from '@/lib/seo/schemas';
 
 export const dynamic = 'force-dynamic';
 
@@ -350,6 +350,11 @@ export default async function ShortBusinessUrlPage({
     services: profile.pageVisibility.showServices !== false ? profile.services : [],
   });
 
+  const faqSchema =
+    profile.pageVisibility.showFaqs !== false && profile.faqs.length > 0
+      ? getFaqSchema(profile.faqs)
+      : null;
+
   const chatbotMeta =
     profile.pageVisibility.showChatbot !== false
       ? await getPrimaryBusinessChatbotMeta(profile.tenantId).catch(() => null)
@@ -357,7 +362,9 @@ export default async function ShortBusinessUrlPage({
 
   return (
     <>
-      <StructuredData data={[localBusinessSchema, ...catalogSchemas]} />
+      <StructuredData
+        data={[localBusinessSchema, ...catalogSchemas, ...(faqSchema ? [faqSchema] : [])]}
+      />
       <BgosPublicBusinessPage profile={profile} chatbotMeta={chatbotMeta} />
     </>
   );

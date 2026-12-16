@@ -50,6 +50,12 @@ import {
   type FaqPair,
   type FormAgentData,
 } from '@/features/forms/types/agent-types';
+import {
+  buildAwayModeDirective,
+  buildGuidedOrderPrompt,
+  extractCapturedOrder,
+  persistCapturedAgentOrder,
+} from '@/lib/agent/away-and-order';
 
 const AUTO_KB_TITLE = 'Auto-Synced Business Profile & Services';
 
@@ -1203,10 +1209,17 @@ export async function answerBusinessChatbotMessage(params: {
         : '';
 
     const personaDirective = buildAgentPersonaDirective(agent);
+    const awayDirective = buildAwayModeDirective(agent.settings?.awayMode);
+    const orderIntakeDirective = buildGuidedOrderPrompt({
+      businessName: profile.businessName,
+      orderIntakeEnabled: agent.settings?.orderIntakeEnabled,
+    });
     const systemPrompt = [
       `You are ${agent.name}, the official AI customer assistant for "${profile.businessName}" (${profile.category}).`,
       `Voice tone: ${agent.voiceTone || 'friendly'}. Be concise, warm, helpful, and accurate.`,
       personaDirective,
+      awayDirective,
+      orderIntakeDirective,
       `CRITICAL RULES:`,
       `- ONLY answer using facts provided below. Never invent prices, hours, addresses, or services not listed here.`,
       `- Never mention Fieseros, marketplace, or third-party SaaS platforms; speak strictly as ${profile.businessName}'s assistant.`,
@@ -1260,6 +1273,23 @@ export async function answerBusinessChatbotMessage(params: {
     }
 
     if (replyText) {
+      const orderParsed = extractCapturedOrder(replyText);
+      replyText = orderParsed.cleanReply;
+      if (orderParsed.capturedOrder) {
+        void persistCapturedAgentOrder({
+          tenantId: profile.tenantId,
+          businessName: profile.businessName,
+          publicSlug: profile.slug,
+          channel: 'mini_site',
+          order: orderParsed.capturedOrder,
+          fallbackCustomerName: visitor?.name || null,
+          fallbackCustomerPhone: visitor?.phone || null,
+          fallbackCustomerEmail: visitor?.email || null,
+        }).catch((err) => {
+          console.warn('[bgos-business-chatbot] persistCapturedAgentOrder failed:', err);
+        });
+      }
+
       const match = replyText.match(/<<<SUGGESTIONS:\s*(\[[\s\S]*?\])\s*>>>/);
       if (match) {
         try {

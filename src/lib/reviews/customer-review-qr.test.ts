@@ -112,7 +112,7 @@ describe('Zero-Question AI 5★ Review QR Flow', () => {
     };
 
     mockCallAI.mockResolvedValueOnce({
-      text: '"Review: Had a relaxing Deep Tissue Massage at Glow Wellness Spa in New Delhi. The staff was super polite and the rooms were spotless — definitely a 5-star experience!"',
+      content: '"Review: Had a relaxing Deep Tissue Massage at Glow Wellness Spa in New Delhi. The staff was super polite and the rooms were spotless — definitely a 5-star experience!"',
     });
 
     const aiRes = await generateCustomerPositiveReview(ctx, { seed: 's1' });
@@ -148,7 +148,7 @@ describe('Zero-Question AI 5★ Review QR Flow', () => {
     mockDb.service.findMany.mockResolvedValue([{ name: 'Teeth Whitening' }]);
     mockDb.review.findMany.mockResolvedValue([]);
     mockCallAI.mockResolvedValue({
-      text: 'Very gentle and caring visit at Apex Dental Studio! Everything was explained clearly and felt painless. Highly recommend them for a 5-star experience.',
+      content: 'Very gentle and caring visit at Apex Dental Studio! Everything was explained clearly and felt painless. Highly recommend them for a 5-star experience.',
     });
 
     const rewriteReq = new NextRequest('https://bgos.site/api/reviews/ai-write', {

@@ -4529,6 +4529,73 @@ export default function MarketingScreen() {
                       {caption || effectiveCaption}
                     </Text>
                   </View>
+
+                  {/* Click-to-WhatsApp Ad Bar Preview (SOLO Tara-style Sponsored CTA) */}
+                  {(() => {
+                    const waDigits = (
+                      workspace.data?.bookingPageConfig?.whatsapp ||
+                      workspace.data?.bookingPageConfig?.phone ||
+                      effectiveBusinessPhone ||
+                      ''
+                    ).replace(/\D/g, '');
+                    const waPrefill = encodeURIComponent(
+                      `Hi ${businessDisplayName}, I saw your "${headline || effectiveHeadline}" offer and want to book / order.`,
+                    );
+                    const waAdUrl = waDigits
+                      ? `https://wa.me/${waDigits}?text=${waPrefill}`
+                      : null;
+                    return (
+                      <View
+                        style={{
+                          borderTopWidth: 1,
+                          borderTopColor: '#E2E8F0',
+                          backgroundColor: '#F0FDF4',
+                          paddingHorizontal: 12,
+                          paddingVertical: 10,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                        }}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: '#15803D', textTransform: 'uppercase' }}>
+                            Click-to-WhatsApp Ad Preview
+                          </Text>
+                          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '700', color: '#0F172A', marginTop: 1 }}>
+                            {headline || effectiveHeadline}
+                          </Text>
+                        </View>
+                        <Pressable
+                          onPress={() => {
+                            if (waAdUrl) {
+                              setBookingLink(waAdUrl);
+                              setSuccessNotice('Click-to-WhatsApp link added to Booking Link!');
+                            } else {
+                              Alert.alert(
+                                'Add WhatsApp Number',
+                                'Save your WhatsApp number in My Website to generate instant Click-to-WhatsApp ad links.',
+                              );
+                            }
+                          }}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            backgroundColor: '#16A34A',
+                            paddingHorizontal: 10,
+                            paddingVertical: 7,
+                            borderRadius: 8,
+                          }}
+                        >
+                          <MaterialIcons name="chat" size={14} color="#FFFFFF" />
+                          <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>
+                            Chat on WhatsApp &gt;
+                          </Text>
+                        </Pressable>
+                      </View>
+                    );
+                  })()}
                 </View>
 
                 {/* Offer Details Box */}

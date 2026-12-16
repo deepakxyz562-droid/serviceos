@@ -36,14 +36,15 @@ export async function GET(request: NextRequest) {
     const reviewsNum = Math.max(0, Math.round(Number(sp.get('reviews') || 0)));
     const rankNum = Math.max(1, Math.round(Number(sp.get('rank') || 21)));
     const completionNum = Math.min(100, Math.max(0, Math.round(Number(sp.get('completion') || 42))));
-    const seoNum = Math.min(100, Math.max(0, Math.round(Number(sp.get('seo') || Math.max(3, completionNum - 25)))));
+    const seoNum = Math.min(100, Math.max(0, Math.round(Number(sp.get('seo') ?? Math.max(3, completionNum - 25)))));
+    const replyPctNum = Math.min(100, Math.max(0, Math.round(Number(sp.get('replyPct') ?? (reviewsNum >= 10 ? 75 : 0)))));
     const missingCount = Math.max(0, Math.round(Number(sp.get('missing') || 4)));
 
     const rankTone = scoreTone(rankNum, true);
     const compTone = scoreTone(completionNum);
     const seoTone = scoreTone(seoNum);
     const reviewTone = scoreTone(reviewsNum >= 15 ? 80 : reviewsNum >= 5 ? 55 : 20);
-    const replyTone = scoreTone(reviewsNum >= 10 ? 75 : 0);
+    const replyTone = scoreTone(replyPctNum);
 
     const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="720" height="820" viewBox="0 0 720 820" xmlns="http://www.w3.org/2000/svg">
@@ -52,7 +53,9 @@ export async function GET(request: NextRequest) {
 
   <!-- Header -->
   <text x="52" y="76" font-family="system-ui,-apple-system,sans-serif" font-size="30" font-weight="800" fill="#0f172a">${biz}</text>
-  <text x="52" y="108" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="600" fill="#64748b">${ratingNum > 0 ? ratingNum.toFixed(1) : '0'}/5  ★  ${reviewsNum} Reviews</text>
+  <text x="52" y="108" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="700" fill="#475569">${ratingNum > 0 ? ratingNum.toFixed(1) : '0.0'}/5</text>
+  <polygon points="108,92 111,99 119,99 113,104 115,111 108,107 101,111 103,104 97,99 105,99" fill="#f59e0b"/>
+  <text x="128" y="108" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="600" fill="#64748b">${reviewsNum} Reviews</text>
   <text x="52" y="136" font-family="system-ui,-apple-system,sans-serif" font-size="15" fill="#94a3b8">${address}</text>
 
   <!-- Google Search Rank Card -->
@@ -94,7 +97,7 @@ export async function GET(request: NextRequest) {
   <!-- Card 4: Review Reply Score -->
   <rect x="372" y="544" width="300" height="164" rx="18" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
   <text x="396" y="582" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="700" fill="#334155">Review Reply Score</text>
-  <text x="396" y="640" font-family="system-ui,-apple-system,sans-serif" font-size="40" font-weight="900" fill="#0f172a">${reviewsNum >= 10 ? 75 : 0}%</text>
+  <text x="396" y="640" font-family="system-ui,-apple-system,sans-serif" font-size="40" font-weight="900" fill="#0f172a">${replyPctNum}%</text>
   <text x="514" y="636" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="700" fill="${replyTone.color}">${replyTone.label}</text>
   <text x="396" y="680" font-family="system-ui,-apple-system,sans-serif" font-size="15" fill="#64748b">Ideal - above 80% AI replies</text>
 

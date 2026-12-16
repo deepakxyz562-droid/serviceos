@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyCronAuth } from '@/lib/cron-auth';
 import { runBgosDailyPushBatch } from '@/lib/bgos-daily-push';
+import { processBgosConciergeDailyDigest } from '@/lib/bgos/whatsapp-concierge-daily';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,16 +33,22 @@ async function handleRequest(request: NextRequest) {
       Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 1000) : 200;
     const tenantIdFilter = searchParams.get('tenantId') || undefined;
 
-    const report = await runBgosDailyPushBatch({
-      dryRun,
-      ignoreTimeWindow,
-      limit,
-      tenantIdFilter,
-    });
+    const [report, whatsappDigest] = await Promise.all([
+      runBgosDailyPushBatch({
+        dryRun,
+        ignoreTimeWindow,
+        limit,
+        tenantIdFilter,
+      }),
+      dryRun
+        ? Promise.resolve({ checkedCount: 0, sentCount: 0, skippedCount: 0 })
+        : processBgosConciergeDailyDigest(),
+    ]);
 
     return NextResponse.json({
       success: true,
       ...report,
+      whatsappDigest,
     });
   } catch (error) {
     console.error('[cron/bgos-daily-push] Failed:', error);

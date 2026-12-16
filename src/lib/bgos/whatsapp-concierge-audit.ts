@@ -237,6 +237,8 @@ export function buildConciergeUrls(params: {
   address?: string;
   rank?: number;
   completion?: number;
+  seoScore?: number;
+  replyPct?: number;
   rating?: number | null;
   reviews?: number;
   missingCount?: number;
@@ -258,7 +260,8 @@ export function buildConciergeUrls(params: {
     address: params.address || params.city || 'Google Business Profile',
     rank: String(params.rank ?? 21),
     completion: String(params.completion ?? 42),
-    seo: String(Math.max(3, (params.completion ?? 42) - 25)),
+    seo: String(params.seoScore ?? Math.max(3, (params.completion ?? 42) - 25)),
+    replyPct: String(params.replyPct ?? 0),
     rating: String(params.rating ?? 0),
     reviews: String(params.reviews ?? 0),
     missing: String(params.missingCount ?? 4),

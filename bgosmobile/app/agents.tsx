@@ -1888,6 +1888,154 @@ function AgentsScreen() {
             />
           </Card>
 
+          {/* Owner Away / Quick Instructions + Guided Order Intake */}
+          {(() => {
+            const away = draft.settings?.awayMode || {
+              enabled: false,
+              note: '',
+              untilDate: '',
+              presetKey: 'custom' as const,
+            };
+            const orderIntakeOn = draft.settings?.orderIntakeEnabled !== false;
+            const updateAway = (
+              patch: Partial<NonNullable<NonNullable<FormAgentData['settings']>['awayMode']>>,
+            ) => {
+              const baseSettings = (draft.settings || {}) as NonNullable<FormAgentData['settings']>;
+              edit({
+                settings: {
+                  ...baseSettings,
+                  awayMode: {
+                    enabled: away.enabled,
+                    note: away.note || '',
+                    untilDate: away.untilDate || '',
+                    presetKey: away.presetKey || 'custom',
+                    ...patch,
+                  },
+                },
+              });
+            };
+            const AWAY_PRESETS = [
+              {
+                key: 'weekend_leave' as const,
+                label: 'Weekend Leave',
+                note: "Owner is on leave this weekend. Politely inform customers, capture their inquiry/order details, and confirm a callback.",
+              },
+              {
+                key: 'holiday' as const,
+                label: 'Closed Today',
+                note: "We are closed today for a holiday. Take the customer's details and schedule or promise follow-up next working day.",
+              },
+              {
+                key: 'festive_offer' as const,
+                label: '10% Festive Offer',
+                note: 'Highlight our special 10% festive offer on bookings and orders placed this week.',
+              },
+              {
+                key: 'custom_orders' as const,
+                label: 'Custom Orders',
+                note: 'Guide buyers step-by-step on customization, variant/size, quantity, and pickup/delivery before confirming.',
+              },
+            ];
+            return (
+              <Card style={{ gap: 12 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={ui.heading}>Owner Away / Quick Temp Rule</Text>
+                    <Text style={ui.caption}>
+                      Temporarily instruct your Web &amp; WhatsApp AI (e.g., weekend leave, holiday notice, promo offer).
+                    </Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="Enable Owner Away or Quick Temp Rule"
+                    value={Boolean(away.enabled)}
+                    onValueChange={(enabled) => {
+                      triggerHaptic();
+                      updateAway({ enabled });
+                    }}
+                    trackColor={{ false: '#E2E8F0', true: '#BBF7D0' }}
+                    thumbColor={away.enabled ? colors.brand : '#94A3B8'}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {AWAY_PRESETS.map((preset) => {
+                    const active = away.enabled && away.presetKey === preset.key;
+                    return (
+                      <Chip
+                        key={preset.key}
+                        label={preset.label}
+                        selected={active}
+                        onPress={() => {
+                          triggerHaptic();
+                          updateAway({
+                            enabled: true,
+                            presetKey: preset.key,
+                            note: preset.note,
+                          });
+                        }}
+                      />
+                    );
+                  })}
+                </View>
+
+                {away.enabled ? (
+                  <View style={{ gap: 10 }}>
+                    <Field
+                      label="Active Temporary Rule for AI"
+                      multiline
+                      value={away.note || ''}
+                      onChangeText={(note) => updateAway({ note, presetKey: 'custom' })}
+                      placeholder="e.g. Tell weekend customers I'm on leave until Monday, but capture orders."
+                    />
+                    <Field
+                      label="Effective Until (optional)"
+                      value={away.untilDate || ''}
+                      onChangeText={(untilDate) => updateAway({ untilDate })}
+                      placeholder="e.g. Monday 9:00 AM"
+                    />
+                  </View>
+                ) : null}
+
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    paddingTop: 10,
+                    borderTopWidth: 1,
+                    borderTopColor: '#F1F5F9',
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.ink }}>
+                      Guided Custom Order Capture
+                    </Text>
+                    <Text style={ui.caption}>
+                      Qualify product variants, size &amp; phone step-by-step and save straight into Leads.
+                    </Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="Enable Guided Custom Order Capture"
+                    value={orderIntakeOn}
+                    onValueChange={(val) => {
+                      triggerHaptic();
+                      const baseSettings = (draft.settings || {}) as NonNullable<FormAgentData['settings']>;
+                      edit({
+                        settings: {
+                          ...baseSettings,
+                          orderIntakeEnabled: val,
+                        },
+                      });
+                    }}
+                    trackColor={{ false: '#E2E8F0', true: '#BBF7D0' }}
+                    thumbColor={orderIntakeOn ? colors.brand : '#94A3B8'}
+                  />
+                </View>
+              </Card>
+            );
+          })()}
+
           {/* WhatsApp Auto Follow-Up & Multilingual Controls */}
           {(() => {
             const fu = draft.settings?.followUp || {
