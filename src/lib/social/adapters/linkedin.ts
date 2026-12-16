@@ -22,10 +22,11 @@
  *   account, the call throws a clear error and the publisher will mark the
  *   account inactive (user must reconnect via OAuth).
  *
- * MVP SUPPORT:
+ * SUPPORT:
  *   - Text posts:        ✅
  *   - Link posts:        ✅ (shareMediaCategory: 'ARTICLE')
- *   - Image posts:       ❌  (requires 3-step upload — throws clear error)
+ *   - Image posts:       ✅ (3-step registerUpload → binary upload → ugcPosts IMAGE)
+ *   - Video posts:       ❌  (throws clear error)
  *
  * Author URN comes from `account.metadata.authorUrn` (stored during OAuth):
  *   - Personal profile:   urn:li:person:{id}
@@ -126,32 +127,124 @@ async function getLinkedinCredentials(): Promise<{
 
 // ─── Adapter ──────────────────────────────────────────────────────────────
 
+function isVideoUrl(url: string): boolean {
+  const clean = url.split('?')[0].toLowerCase();
+  return (
+    clean.endsWith('.mp4') ||
+    clean.endsWith('.mov') ||
+    clean.endsWith('.webm') ||
+    clean.endsWith('.m4v') ||
+    clean.endsWith('.mkv')
+  );
+}
+
+/**
+ * 3-step LinkedIn image upload:
+ *   1. POST /v2/assets?action=registerUpload
+ *   2. Fetch image bytes from public mediaUrl and PUT to uploadUrl
+ *   3. Return the asset URN (`urn:li:digitalmediaAsset:...`)
+ */
+async function uploadLinkedinImage(
+  authorUrn: string,
+  accessToken: string,
+  mediaUrl: string,
+): Promise<string> {
+  const registerRes = await linkedinFetch<{
+    value?: {
+      asset?: string;
+      uploadMechanism?: {
+        'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'?: {
+          uploadUrl?: string;
+        };
+      };
+    };
+  }>('https://api.linkedin.com/v2/assets?action=registerUpload', {
+    method: 'POST',
+    accessToken,
+    body: JSON.stringify({
+      registerUploadRequest: {
+        recipes: ['urn:li:digitalmediaRecipe:feedshare-image'],
+        owner: authorUrn,
+        serviceRelationships: [
+          {
+            relationshipType: 'OWNER',
+            identifier: 'urn:li:userGeneratedContent',
+          },
+        ],
+      },
+    }),
+  });
+
+  const assetUrn = registerRes?.value?.asset;
+  const uploadUrl =
+    registerRes?.value?.uploadMechanism?.[
+      'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'
+    ]?.uploadUrl;
+
+  if (!assetUrn || !uploadUrl) {
+    throw new Error('LinkedIn registerUpload did not return asset URN or uploadUrl.');
+  }
+
+  const imgRes = await fetch(mediaUrl);
+  if (!imgRes.ok) {
+    throw new Error(`Failed to fetch media URL (${imgRes.status}) for LinkedIn upload.`);
+  }
+  const contentType = imgRes.headers.get('content-type') || 'image/jpeg';
+  const bytes = await imgRes.arrayBuffer();
+
+  const uploadRes = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': contentType,
+    },
+    body: bytes,
+  });
+
+  if (!uploadRes.ok) {
+    throw new Error(`LinkedIn binary image upload failed (${uploadRes.status}).`);
+  }
+
+  return assetUrn;
+}
+
 const linkedinAdapter: PlatformAdapter = {
   platform: 'linkedin',
 
   /**
-   * Publish a post to LinkedIn.
-   *
-   * MVP supports:
-   *   - Text-only posts  → shareMediaCategory: 'NONE'
-   *   - Link posts       → shareMediaCategory: 'ARTICLE'
-   *
-   * Image posts are explicitly NOT supported yet — they require a 3-step
-   * upload flow (registerUpload → upload binary → reference media URN in
-   * the ugcPosts body). Throws a clear error if mediaUrls is non-empty so
-   * the publisher records a per-target failure with an actionable message.
+   * Publish a post to LinkedIn (text, link, or image).
    */
   async publish(account, params: PublishParams) {
     const authorUrn = getAuthorUrn(account);
 
-    // MVP guard — LinkedIn image uploads need a 3-step flow that's out of scope.
-    if (params.mediaUrls && params.mediaUrls.length > 0) {
-      throw new Error(
-        'Image posts not yet supported for LinkedIn — text and link posts only for now.',
-      );
+    const mediaUrls = (params.mediaUrls || []).filter((u) => typeof u === 'string' && u.trim());
+    if (mediaUrls.some(isVideoUrl)) {
+      throw new Error('Video posts are not yet supported for LinkedIn — text, link, and image posts are supported.');
     }
 
-    const hasLink = Boolean(params.linkUrl);
+    let shareMediaCategory: 'NONE' | 'ARTICLE' | 'IMAGE' = 'NONE';
+    let media: Array<Record<string, unknown>> | undefined;
+
+    if (mediaUrls.length > 0) {
+      const uploadedAssets: string[] = [];
+      for (const url of mediaUrls.slice(0, 9)) {
+        const assetUrn = await uploadLinkedinImage(authorUrn, account.accessToken, url);
+        uploadedAssets.push(assetUrn);
+      }
+      shareMediaCategory = 'IMAGE';
+      media = uploadedAssets.map((asset) => ({
+        status: 'READY',
+        media: asset,
+      }));
+    } else if (params.linkUrl) {
+      shareMediaCategory = 'ARTICLE';
+      media = [
+        {
+          status: 'READY',
+          originalUrl: params.linkUrl,
+        },
+      ];
+    }
 
     const body = {
       author: authorUrn,
@@ -159,19 +252,8 @@ const linkedinAdapter: PlatformAdapter = {
       specificContent: {
         'com.linkedin.ugc.ShareContent': {
           shareCommentary: { text: params.content || '' },
-          shareMediaCategory: hasLink ? 'ARTICLE' : 'NONE',
-          ...(hasLink
-            ? {
-                media: [
-                  {
-                    status: 'READY',
-                    originalUrl: params.linkUrl,
-                    // title/description are optional — LinkedIn will scrape them
-                    // from the page's OG tags if omitted.
-                  },
-                ],
-              }
-            : {}),
+          shareMediaCategory,
+          ...(media ? { media } : {}),
         },
       },
       visibility: {

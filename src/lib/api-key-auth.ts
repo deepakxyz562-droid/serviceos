@@ -5,14 +5,15 @@ import { createHash, randomInt } from 'crypto';
 /**
  * API Key Authentication
  *
- * Validates API keys sent via the `x-api-key` header.
+ * Validates API keys sent via `x-api-key` or `Authorization: Bearer <key>`.
  * API keys are stored as SHA-256 hashes in the `ApiKey` table.
  *
  * Scopes:
- *   - forms:read — list/get forms
- *   - forms:write — create/update/delete forms + fields
- *   - forms:publish — publish/unpublish forms
- *   - forms:generate — use AI to generate forms
+ *   - forms:read / forms:write / forms:publish / forms:generate
+ *   - social:read — list social accounts, posts, and media library
+ *   - social:write — create/schedule/update social posts and AI drafts
+ *   - social:publish — publish social posts immediately
+ *   - social:analytics — read social post metrics and analytics
  */
 
 export interface ApiKeyUser {
@@ -55,8 +56,21 @@ export function generateApiKey(): string {
  *   if (!user) return NextResponse.json({ error: 'Invalid API key' }, { status: 401 });
  *   if (!user.scopes.includes('forms:write')) return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 });
  */
+export function extractApiKeyFromRequest(request: NextRequest): string | null {
+  const xApiKey = request.headers.get('x-api-key')?.trim();
+  if (xApiKey) return xApiKey;
+
+  const authHeader = request.headers.get('authorization')?.trim();
+  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (token) return token;
+  }
+
+  return null;
+}
+
 export async function validateApiKeyRequest(request: NextRequest): Promise<ApiKeyUser | null> {
-  const apiKey = request.headers.get('x-api-key');
+  const apiKey = extractApiKeyFromRequest(request);
   if (!apiKey) return null;
 
   try {

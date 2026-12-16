@@ -92,8 +92,12 @@ import {
   LayoutTemplate,
   FolderOpen,
   Wand2,
+  Terminal,
+  CalendarClock,
   type LucideIcon,
 } from 'lucide-react';
+import { SocialMcpPanel } from '@/components/bgos/social-mcp-panel';
+import { BulkSchedulerPanel } from '@/components/bgos/bulk-scheduler-panel';
 import { MarketingCanvasStudio } from '@/components/bgos/marketing-canvas-studio';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -161,7 +165,9 @@ type SocialTab =
   | 'analytics'
   | 'templates'
   | 'accounts'
-  | 'autopilot';
+  | 'autopilot'
+  | 'bulk'
+  | 'mcp';
 
 type PostStatusFilter =
   | 'pending'
@@ -3509,6 +3515,8 @@ export function SocialMediaView({
     { id: 'overview', label: 'Calendar', Icon: Calendar },
     { id: 'analytics', label: 'Analytics', Icon: BarChart3 },
     { id: 'templates', label: 'Brand kit', Icon: Palette },
+    { id: 'bulk', label: 'Bulk Scheduler', Icon: CalendarClock },
+    { id: 'mcp', label: 'MCP & API', Icon: Terminal },
   ];
 
   const FILTER_LABELS: Record<PostStatusFilter, string> = {
@@ -3810,6 +3818,12 @@ export function SocialMediaView({
           <BrandBrainView />
         </Suspense>
       )}
+
+      {/* ─── TAB: Bulk Scheduler ────────────────────────────────────────── */}
+      {activeTab === 'bulk' && <BulkSchedulerPanel />}
+
+      {/* ─── TAB: MCP & API ─────────────────────────────────────────────── */}
+      {activeTab === 'mcp' && <SocialMcpPanel />}
 
       {/* ─── TAB: Overview (Dhanda home) ────────────────────────────────── */}
       {activeTab === 'overview' && (

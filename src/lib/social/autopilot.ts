@@ -17,7 +17,7 @@ export interface AutopilotConfig {
   enabled: boolean;
   duration: AutopilotDuration;
   customDays?: number;
-  platforms: Array<'googlebusiness' | 'instagram' | 'facebook'>;
+  platforms: Array<'googlebusiness' | 'instagram' | 'facebook' | 'threads' | 'linkedin'>;
   accountIds?: string[];
   templateIds?: string[];
   postingTime: string;
