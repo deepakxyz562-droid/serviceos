@@ -106,14 +106,13 @@ export function computeProfileTier(inputs: ProfileTierInputs): ProfileTier {
   if (isTierA) return 'A'
 
   // ── Tier B quality gate: prevent indexing 0-signal unclaimed seed pages ──
-  // Unclaimed, 0-review, 0-badge listings with short or templated seed
-  // descriptions remain discoverable (`noindex, follow`) until claimed,
-  // reviewed, verified, or enriched with a custom ≥120-char description.
+  // Unclaimed, 0-review, 0-badge seed listings remain discoverable
+  // (`noindex, follow`) until claimed, reviewed, or verified — even if
+  // they have an auto-generated or scraped >=120-char description.
   const hasQualitySignal =
     inputs.claimed ||
     inputs.reviewCount >= 1 ||
-    inputs.confirmedBadgeCount >= 1 ||
-    (descLen >= 120 && !inputs.isTemplatedDescription)
+    inputs.confirmedBadgeCount >= 1
 
   if (!hasQualitySignal) return 'C'
 

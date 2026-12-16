@@ -44,8 +44,11 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-vi.mock('@/lib/scheduling/booking-service', () => ({
+vi.mock('@/lib/scheduling/ai-tools', () => ({
   checkAvailability: mockCheckAvailability,
+}));
+
+vi.mock('@/lib/scheduling/booking-service', () => ({
   createAppointmentBooking: mockCreateAppointmentBooking,
 }));
 
@@ -81,8 +84,8 @@ describe('WhatsApp Business Playbook Flow Engine', () => {
     mockCheckAvailability.mockResolvedValue({
       success: true,
       slots: [
-        { time: '11:00', label: '11:00 AM' },
-        { time: '15:30', label: '3:30 PM' },
+        { startTime: '11:00', endTime: '11:45', label: '11:00 AM' },
+        { startTime: '15:30', endTime: '16:15', label: '3:30 PM' },
       ],
     });
     mockCreateAppointmentBooking.mockResolvedValue({

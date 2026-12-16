@@ -1,7 +1,8 @@
 import { db } from '@/lib/db';
 import { INDUSTRY_TEMPLATES, type IndustryTemplate } from '@/lib/commerce-templates';
 import { sendWhatsAppMessage, type SendWhatsAppOptions } from '@/lib/whatsapp-send';
-import { checkAvailability, createAppointmentBooking } from '@/lib/scheduling/booking-service';
+import { checkAvailability } from '@/lib/scheduling/ai-tools';
+import { createAppointmentBooking } from '@/lib/scheduling/booking-service';
 import { getBgosPublicBusinessProfileUncached } from '@/lib/bgos-public-business';
 import { normalizeFoodMenuDocument } from '@/lib/gbp/food-menu';
 import { upsertManagedKnowledgeDocument } from '@/lib/ai-knowledge';
@@ -230,12 +231,12 @@ export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
     id: svc.id || `svc_${idx + 1}`,
     name: svc.name,
     price: Number(String(svc.price || '0').replace(/[^0-9.]/g, '')) || 0,
-    category: 'Services',
+    category: svc.category || 'Services',
     description: svc.description || undefined,
-    durationMins: svc.durationMinutes || 30,
+    durationMins: svc.duration || 30,
     isActive: true,
     availableToday: true,
-    source: 'gbp_service',
+    source: 'gbp_service' as const,
   }));
 
   const commerceCatalog = parseJsonSafe<any[]>(commerceRes.config?.catalogJson, []);
@@ -266,7 +267,7 @@ export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
       imageUrl: imgs[0] || undefined,
       isActive: (p.inventoryQuantity ?? 1) > 0,
       availableToday: (p.inventoryQuantity ?? 1) > 0,
-      source: 'shopify',
+      source: 'shopify' as const,
     };
   });
 
@@ -686,7 +687,7 @@ export async function processBusinessPlaybookTurn(params: {
       const slots = avail?.slots?.length
         ? avail.slots.slice(0, 2).map((s) => ({
             dateStr: tomorrowStr,
-            timeStr: s.time,
+            timeStr: s.startTime || '11:00',
             label: `Tomorrow ${s.label}`,
           }))
         : [

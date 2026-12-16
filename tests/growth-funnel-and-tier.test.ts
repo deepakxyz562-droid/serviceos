@@ -48,6 +48,19 @@ describe('GA4 funnel events & SEO quality tiering', () => {
     });
     expect(shortUnclaimed).toBe('C');
     expect(isIndexableByTier(shortUnclaimed)).toBe(false);
+
+    const longUnclaimedSeed = computeProfileTier({
+      claimed: false,
+      description: 'Looking for reliable HVAC services in Dundee? We provide heating, cooling, and ventilation maintenance for homes and businesses across Scotland.',
+      isTemplatedDescription: false,
+      serviceCount: 0,
+      hasImage: true,
+      confirmedBadgeCount: 0,
+      reviewCount: 0,
+      publicProfileEnabled: true,
+    });
+    expect(longUnclaimedSeed).toBe('C');
+    expect(isIndexableByTier(longUnclaimedSeed)).toBe(false);
   });
 
   it('keeps reviewed, claimed, or genuinely enriched listings indexable (Tier B / Tier A)', () => {

@@ -109,12 +109,12 @@ export async function POST(req: NextRequest) {
         id: svc.id || `gbp_svc_${imported.length + 1}`,
         name: svc.name,
         price: Number(String(svc.price || '0').replace(/[^0-9.]/g, '')) || 0,
-        category: 'Services',
+        category: svc.category || 'Services',
         description: svc.description || undefined,
-        durationMins: svc.durationMinutes || 30,
+        durationMins: svc.duration || 30,
         isActive: true,
         availableToday: true,
-        source: 'gbp_service',
+        source: 'gbp_service' as const,
       });
     }
 
@@ -167,7 +167,7 @@ export async function POST(req: NextRequest) {
         imageUrl: imgs[0] || undefined,
         isActive: (p.inventoryQuantity ?? 1) > 0,
         availableToday: (p.inventoryQuantity ?? 1) > 0,
-        source: 'shopify',
+        source: 'shopify' as const,
       };
     });
 
