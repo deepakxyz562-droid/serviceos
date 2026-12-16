@@ -672,13 +672,13 @@ export async function GET(request: NextRequest) {
     const waReturnUrl = `https://wa.me/91${(process.env.BGOS_CONCIERGE_WHATSAPP_NUMBER || '8210883772').replace(/\D/g, '').slice(-10)}`;
     const waRes = new NextResponse(
       `<!DOCTYPE html>
-<html><head><title>Google Business Connected</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<html><head><meta charset="utf-8" /><title>Google Business Connected</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f0fdf4;padding:16px}
 .card{max-width:440px;width:100%;background:#fff;border-radius:20px;padding:28px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,0.08)}
 .btn{display:inline-block;margin-top:18px;padding:13px 22px;background:#16a34a;color:#fff;text-decoration:none;border-radius:12px;font-weight:700;font-size:15px}</style>
 </head><body>
 <div class="card">
-  <div style="font-size:40px;margin-bottom:8px">✅</div>
+  <div style="font-size:40px;margin-bottom:8px">&#x2705;</div>
   <h2 style="margin:0 0 8px;color:#0f172a">Google Business Profile Connected!</h2>
   <p style="margin:0;color:#475569;font-size:14px;line-height:1.5">Your live Rank Report &amp; free BGOS website are being sent to your WhatsApp right now.</p>
   <a class="btn" href="${waReturnUrl}">Open WhatsApp</a>
@@ -686,7 +686,7 @@ export async function GET(request: NextRequest) {
 </body></html>`,
       {
         headers: {
-          'Content-Type': 'text/html',
+          'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store, no-cache, must-revalidate',
         },
       },
@@ -733,8 +733,8 @@ export async function GET(request: NextRequest) {
     ? 'Google granted access, but listing your locations is queued behind Google\'s API access approval (0 QPM quota). Publishing/reviews stay paused until approval — you\'ll see honest empty states until then.'
     : 'Redirecting';
   const res = new NextResponse(
-    `<!html>
-<html><head><title>Redirecting...</title>
+    `<!DOCTYPE html>
+<html><head><meta charset="utf-8" /><title>Redirecting...</title>
 <meta http-equiv="refresh" content="0; url=${safeUrl}">
 <style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:${quotaPendingApproval ? '#fffbeb' : '#f0fdf4'}}</style>
 </head>
@@ -752,7 +752,7 @@ export async function GET(request: NextRequest) {
 </body></html>`,
     {
       headers: {
-        'Content-Type': 'text/html',
+        'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store, no-cache, must-revalidate',
       },
     },
@@ -1118,8 +1118,8 @@ function renderErrorPage(
     : (backUrl || '/?view=verification');
   const returnLabel = isMobile ? 'Return to BGOS App' : 'Back to Dashboard';
   return new NextResponse(
-    `<!html>
-<html><head><title>Connection Failed</title><style>
+    `<!DOCTYPE html>
+<html><head><meta charset="utf-8" /><title>Connection Failed</title><style>
 body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #fef2f2; }
 .card { text-align: center; padding: 2.5rem 1.5rem; background: white; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); max-width: 540px; margin: 16px; }
 .icon { width: 64px; height: 64px; margin: 0 auto 1rem; background: #fee2e2; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 32px; }
@@ -1146,7 +1146,7 @@ a, button { background: #009F50; color: white; border: none; padding: 0.75rem 1.
 </body></html>`,
     {
       headers: {
-        'Content-Type': 'text/html',
+        'Content-Type': 'text/html; charset=utf-8',
         // no-store prevents browsers/CDNs from caching this error page —
         // important because the URL contains the (now-used) auth code.
         'Cache-Control': 'no-store, no-cache, must-revalidate',

@@ -176,13 +176,57 @@ function buildSelectBusinessCtaPayload(params: {
   };
 }
 
+async function activateConciergeGbpLocation(
+  tenantId: string,
+  socialAccountId?: string | null,
+): Promise<void> {
+  if (!socialAccountId) return;
+  try {
+    const saModel = db.socialAccount as unknown as {
+      updateMany?: (args: any) => Promise<any>;
+      update?: (args: any) => Promise<any>;
+    };
+    if (typeof saModel.updateMany === 'function') {
+      await saModel
+        .updateMany({
+          where: {
+            tenantId,
+            platform: 'googlebusiness',
+            id: { not: socialAccountId },
+          },
+          data: { isActive: false },
+        })
+        .catch(() => {});
+    }
+    if (typeof saModel.update === 'function') {
+      await saModel
+        .update({
+          where: { id: socialAccountId },
+          data: { isActive: true },
+        })
+        .catch(() => {});
+    }
+  } catch {
+    /* non-fatal */
+  }
+}
+
 /**
  * Assign a clean unique subdomain slug on the user's connected BGOS Tenant
+ * and ensure publicProfileEnabled + publicSlug + bookingPageConfig are active
  * so `https://<slug>.bgos.site` resolves immediately.
  */
 async function assignSubdomainSlugToTenant(
   tenantId: string,
   businessName: string,
+  locationMeta?: {
+    locationId?: string;
+    address?: string;
+    city?: string;
+    category?: string;
+    phone?: string;
+    placeId?: string;
+  },
 ): Promise<string> {
   const baseSlug = slugifyBusinessName(businessName);
   let chosen = baseSlug;
@@ -190,22 +234,76 @@ async function assignSubdomainSlugToTenant(
   try {
     const existingTenant = await db.tenant.findUnique({
       where: { id: tenantId },
-      select: { slug: true },
+      select: {
+        slug: true,
+        publicSlug: true,
+        publicProfileEnabled: true,
+        signupMode: true,
+        settingsJson: true,
+      },
     });
 
     for (let attempt = 0; attempt < 5; attempt++) {
       const conflict = await db.tenant.findFirst({
-        where: { slug: chosen, NOT: { id: tenantId } },
+        where: {
+          OR: [{ slug: chosen }, { publicSlug: chosen }],
+          NOT: { id: tenantId },
+        },
         select: { id: true },
       });
       if (!conflict) break;
       chosen = `${baseSlug}-${randomBytes(2).toString('hex')}`;
     }
 
-    if (existingTenant?.slug !== chosen) {
+    let settingsObj: Record<string, any> = {};
+    if (existingTenant?.settingsJson) {
+      try {
+        const parsed = JSON.parse(existingTenant.settingsJson);
+        if (parsed && typeof parsed === 'object') settingsObj = parsed;
+      } catch {}
+    }
+
+    const prevBookingCfg =
+      settingsObj.bookingPageConfig && typeof settingsObj.bookingPageConfig === 'object'
+        ? settingsObj.bookingPageConfig
+        : {};
+    settingsObj.bookingPageConfig = {
+      ...prevBookingCfg,
+      businessName,
+      publicSlug: chosen,
+      website: `https://${chosen}.bgos.site`,
+    };
+    if (locationMeta?.locationId) settingsObj.activeGbpLocationId = locationMeta.locationId;
+    settingsObj.activeGbpTitle = businessName;
+    if (locationMeta?.address) settingsObj.activeGbpAddress = locationMeta.address;
+    if (locationMeta?.city) settingsObj.activeGbpCity = locationMeta.city;
+    if (locationMeta?.category) settingsObj.activeGbpCategory = locationMeta.category;
+    if (locationMeta?.placeId) settingsObj.activeGbpPlaceId = locationMeta.placeId;
+
+    const needsUpdate =
+      !existingTenant ||
+      existingTenant.slug !== chosen ||
+      existingTenant.publicSlug !== chosen ||
+      existingTenant.publicProfileEnabled !== true ||
+      existingTenant.signupMode !== 'bgos' ||
+      Boolean(locationMeta?.locationId);
+
+    if (needsUpdate) {
       await db.tenant.update({
         where: { id: tenantId },
-        data: { slug: chosen, name: businessName },
+        data: {
+          slug: chosen,
+          publicSlug: chosen,
+          name: businessName,
+          publicProfileEnabled: true,
+          signupMode: 'bgos',
+          ...(locationMeta?.address ? { address: locationMeta.address } : {}),
+          ...(locationMeta?.city ? { city: locationMeta.city } : {}),
+          ...(locationMeta?.category ? { industry: locationMeta.category } : {}),
+          ...(locationMeta?.phone ? { phone: locationMeta.phone } : {}),
+          ...(locationMeta?.placeId ? { googlePlaceId: locationMeta.placeId } : {}),
+          settingsJson: JSON.stringify(settingsObj),
+        },
       });
     }
   } catch {
@@ -299,12 +397,24 @@ async function deliverPostGbpAuditAndWebsite(params: {
     options: { type: 'text', message: ackMsg },
   });
 
+  // Ensure chosen location is active before computeGbpAudit / reviews run
+  if (gbpAccount?.id) {
+    await activateConciergeGbpLocation(userTenantId, gbpAccount.id);
+  }
+
   // Run real GBP Audit + live Reviews + Places competitor lookup + subdomain slug in parallel
   const [placesAudit, realAudit, liveReviews, assignedSlug] = await Promise.all([
     runConciergeAuditAndSummary(candidate),
     computeGbpAudit(userTenantId).catch(() => null),
     gbpAccount ? fetchGoogleBusinessReviews(gbpAccount).catch(() => null) : Promise.resolve(null),
-    assignSubdomainSlugToTenant(userTenantId, candidate.name),
+    assignSubdomainSlugToTenant(userTenantId, candidate.name, {
+      locationId: gbpAccount?.accountId,
+      address: candidate.address,
+      city: candidate.city,
+      category: candidate.category,
+      phone: candidate.phone,
+      placeId: candidate.placeId,
+    }),
   ]);
 
   const realRating =
@@ -412,7 +522,8 @@ async function deliverPostGbpAuditAndWebsite(params: {
     placeId: candidate.placeId,
     gbpConnected: true,
     gbpTenantId: userTenantId,
-    gbpLocations: undefined,
+    selectedSocialAccountId: gbpAccount?.id || state.selectedSocialAccountId,
+    gbpLocations: state.gbpLocations,
     websiteSlug: urls.websiteSlug,
     websiteUrl: urls.websiteUrl,
     reportUrl: urls.reportUrl,
@@ -1072,75 +1183,169 @@ export async function handleBgosConciergeInbound(
     return { handled: true, stage: state.stage };
   }
 
-  // Stage 2b: Multi-location Google Business Profile selection
-  if (state.stage === 'select_gbp_location' && state.gbpLocations?.length && state.gbpTenantId) {
-    let idx = -1;
-    if (input.interactiveId?.startsWith('concierge_gbp_')) {
-      idx = Number(input.interactiveId.replace('concierge_gbp_', ''));
-    } else if (/^[1-9]$/.test(cleanText)) {
-      idx = Number(cleanText) - 1;
-    } else {
-      idx = state.gbpLocations.findIndex(
-        (l) => l.accountName.toLowerCase() === cleanText.toLowerCase(),
-      );
+  // Explicit "switch business" request when multiple GBP locations exist
+  if (
+    state.gbpTenantId &&
+    /\b(switch business|change business|another business|other business|doosra business|dusra business)\b/i.test(
+      cleanText,
+    )
+  ) {
+    const rawLocations = await db.socialAccount
+      .findMany({
+        where: { tenantId: state.gbpTenantId, platform: 'googlebusiness' },
+        select: { id: true, accountId: true, accountName: true },
+        take: 10,
+      })
+      .catch(() => []);
+    const fallbackLocations =
+      rawLocations.length > 0
+        ? rawLocations.map((loc) => ({
+            socialAccountId: loc.id,
+            accountId: loc.accountId,
+            accountName: loc.accountName || loc.accountId,
+          }))
+        : state.gbpLocations || [];
+
+    if (fallbackLocations.length > 1) {
+      const listMsg =
+        state.language === 'english'
+          ? `${firstName}, select the business you want to audit & generate a website for:`
+          : `${firstName} ji, jis business ki report aur website dekhni hai wo select karein:`;
+      await sendAndLog({
+        tenantId: input.tenantId,
+        conversationDbId: session.conversationDbId,
+        to: input.senderPhone,
+        options: {
+          type: 'interactive_list',
+          message: listMsg,
+          interactiveList: {
+            buttonText: 'Select Business',
+            sections: [
+              {
+                title: 'Verified Google Profiles',
+                rows: fallbackLocations.map((loc, idx) => ({
+                  id: `concierge_gbp_${idx}`,
+                  title: loc.accountName.slice(0, 24),
+                  description: loc.accountId.slice(0, 72),
+                })),
+              },
+            ],
+          },
+        },
+      });
+      state.stage = 'select_gbp_location';
+      state.gbpLocations = fallbackLocations;
+      state.lastOutboundAt = new Date().toISOString();
+      await saveConciergeSessionState({
+        conversationDbId: session.conversationDbId,
+        state,
+        lastDirection: 'outbound',
+        lastMessageBody: listMsg,
+        customerName: resolvedName,
+      });
+      return { handled: true, stage: state.stage };
+    }
+  }
+
+  // Stage 2b: Multi-location Google Business Profile selection (works initially AND if user taps another business later)
+  const isLocationListTap = Boolean(input.interactiveId?.startsWith('concierge_gbp_'));
+  if (
+    state.gbpTenantId &&
+    ((state.stage === 'select_gbp_location' && Boolean(state.gbpLocations?.length)) || isLocationListTap)
+  ) {
+    let availableLocations = state.gbpLocations || [];
+    if (availableLocations.length === 0) {
+      const dbLocs = await db.socialAccount
+        .findMany({
+          where: { tenantId: state.gbpTenantId, platform: 'googlebusiness' },
+          select: { id: true, accountId: true, accountName: true },
+          take: 10,
+        })
+        .catch(() => []);
+      availableLocations = dbLocs.map((loc) => ({
+        socialAccountId: loc.id,
+        accountId: loc.accountId,
+        accountName: loc.accountName || loc.accountId,
+      }));
+      state.gbpLocations = availableLocations;
     }
 
-    const chosen = state.gbpLocations[idx >= 0 ? idx : 0];
-    const row = await db.socialAccount
-      .findUnique({ where: { id: chosen.socialAccountId } })
-      .catch(() => null);
-    const gbpAccount: SocialAccountData | null = row
-      ? {
-          id: row.id,
-          tenantId: row.tenantId,
-          platform: 'googlebusiness',
-          accountId: row.accountId,
-          accountName: row.accountName || chosen.accountName,
-          accessToken: row.accessToken ? decryptToken(row.accessToken) : '',
-          refreshToken: row.refreshToken ? decryptToken(row.refreshToken) : undefined,
-          tokenExpiry: row.tokenExpiry || undefined,
-          metadataJson: row.metadataJson || undefined,
+    if (availableLocations.length > 0) {
+      let idx = -1;
+      if (isLocationListTap && input.interactiveId) {
+        const suffix = input.interactiveId.replace('concierge_gbp_', '');
+        if (/^\d+$/.test(suffix)) {
+          idx = Number(suffix);
+        } else {
+          idx = availableLocations.findIndex((l) => l.socialAccountId === suffix || l.accountId === suffix);
         }
-      : await prepareGoogleAccount(state.gbpTenantId).catch(() => null);
+      } else if (/^[1-9]$/.test(cleanText)) {
+        idx = Number(cleanText) - 1;
+      } else {
+        idx = availableLocations.findIndex(
+          (l) => l.accountName.toLowerCase() === cleanText.toLowerCase(),
+        );
+      }
 
-    const details = gbpAccount
-      ? await fetchGoogleBusinessPlaceDetails(gbpAccount, { forceRefresh: true }).catch(() => null)
-      : null;
+      const chosen = availableLocations[idx >= 0 && idx < availableLocations.length ? idx : 0];
+      await activateConciergeGbpLocation(state.gbpTenantId, chosen.socialAccountId);
 
-    const bizName = details?.title || chosen.accountName || 'Your Business';
-    const city = details?.city || 'India';
-    const candidate: BgosConciergeBusinessCandidate = {
-      placeId: details?.placeId || chosen.accountId,
-      name: bizName,
-      address: details?.address || city,
-      city,
-      category: details?.category || 'Local Business',
-      rating: typeof details?.rating === 'number' ? details.rating : null,
-      reviewCount: typeof details?.reviewCount === 'number' ? details.reviewCount : 0,
-      phone: details?.phone || undefined,
-      websiteUri: details?.websiteUri || undefined,
-      photosCount: typeof details?.photoCount === 'number' ? details.photoCount : 0,
-    };
+      const row = await db.socialAccount
+        .findUnique({ where: { id: chosen.socialAccountId } })
+        .catch(() => null);
+      const gbpAccount: SocialAccountData | null = row
+        ? {
+            id: row.id,
+            tenantId: row.tenantId,
+            platform: 'googlebusiness',
+            accountId: row.accountId,
+            accountName: row.accountName || chosen.accountName,
+            accessToken: row.accessToken ? decryptToken(row.accessToken) : '',
+            refreshToken: row.refreshToken ? decryptToken(row.refreshToken) : undefined,
+            tokenExpiry: row.tokenExpiry || undefined,
+            metadataJson: row.metadataJson || undefined,
+          }
+        : await prepareGoogleAccount(state.gbpTenantId).catch(() => null);
 
-    state = await deliverPostGbpAuditAndWebsite({
-      tenantId: input.tenantId,
-      conversationDbId: session.conversationDbId,
-      senderPhone: input.senderPhone,
-      firstName,
-      candidate,
-      userTenantId: state.gbpTenantId,
-      gbpAccount,
-      state,
-    });
+      const details = gbpAccount
+        ? await fetchGoogleBusinessPlaceDetails(gbpAccount, { forceRefresh: true }).catch(() => null)
+        : null;
 
-    await saveConciergeSessionState({
-      conversationDbId: session.conversationDbId,
-      state,
-      lastDirection: 'outbound',
-      lastMessageBody: `Selected GBP location ${bizName}`,
-      customerName: resolvedName,
-    });
-    return { handled: true, stage: state.stage };
+      const bizName = details?.title || chosen.accountName || 'Your Business';
+      const city = details?.city || 'India';
+      const candidate: BgosConciergeBusinessCandidate = {
+        placeId: details?.placeId || chosen.accountId,
+        name: bizName,
+        address: details?.address || city,
+        city,
+        category: details?.category || 'Local Business',
+        rating: typeof details?.rating === 'number' ? details.rating : null,
+        reviewCount: typeof details?.reviewCount === 'number' ? details.reviewCount : 0,
+        phone: details?.phone || undefined,
+        websiteUri: details?.websiteUri || undefined,
+        photosCount: typeof details?.photoCount === 'number' ? details.photoCount : 0,
+      };
+
+      state = await deliverPostGbpAuditAndWebsite({
+        tenantId: input.tenantId,
+        conversationDbId: session.conversationDbId,
+        senderPhone: input.senderPhone,
+        firstName,
+        candidate,
+        userTenantId: state.gbpTenantId,
+        gbpAccount,
+        state,
+      });
+
+      await saveConciergeSessionState({
+        conversationDbId: session.conversationDbId,
+        state,
+        lastDirection: 'outbound',
+        lastMessageBody: `Selected GBP location ${bizName}`,
+        customerName: resolvedName,
+      });
+      return { handled: true, stage: state.stage };
+    }
   }
 
   // Polite "Later" / "No" handler across button stages
@@ -1172,7 +1377,28 @@ export async function handleBgosConciergeInbound(
     let attachedLive = false;
     if (state.gbpConnected && state.gbpTenantId && state.websiteUrl) {
       try {
-        const gbpAccount = await prepareGoogleAccount(state.gbpTenantId);
+        let gbpAccount: SocialAccountData | null = null;
+        if (state.selectedSocialAccountId) {
+          const selectedRow = await db.socialAccount
+            .findUnique({ where: { id: state.selectedSocialAccountId } })
+            .catch(() => null);
+          if (selectedRow) {
+            gbpAccount = {
+              id: selectedRow.id,
+              tenantId: selectedRow.tenantId,
+              platform: 'googlebusiness',
+              accountId: selectedRow.accountId,
+              accountName: selectedRow.accountName || '',
+              accessToken: selectedRow.accessToken ? decryptToken(selectedRow.accessToken) : '',
+              refreshToken: selectedRow.refreshToken ? decryptToken(selectedRow.refreshToken) : undefined,
+              tokenExpiry: selectedRow.tokenExpiry || undefined,
+              metadataJson: selectedRow.metadataJson || undefined,
+            };
+          }
+        }
+        if (!gbpAccount) {
+          gbpAccount = await prepareGoogleAccount(state.gbpTenantId);
+        }
         if (gbpAccount) {
           const updateRes = await updateGoogleBusinessProfile(gbpAccount, {
             websiteUri: state.websiteUrl,
@@ -1396,18 +1622,25 @@ export async function onConciergeGbpConnected(params: {
   const firstName =
     (session.customerName || 'Business Owner').trim().split(/\s+/)[0] || 'Business Owner';
 
-  // Check if multiple verified Google Business locations were connected
-  const connectedLocations = await db.socialAccount
+  // Check all connected Google Business locations (include inactive secondary locations saved during OAuth)
+  const rawConnectedLocations = await db.socialAccount
     .findMany({
       where: {
         tenantId: params.userTenantId,
         platform: 'googlebusiness',
-        isActive: true,
       },
       select: { id: true, accountId: true, accountName: true },
-      take: 10,
+      take: 15,
     })
     .catch(() => []);
+
+  const seenAccountIds = new Set<string>();
+  const connectedLocations = rawConnectedLocations.filter((loc) => {
+    const key = String(loc.accountId || loc.id);
+    if (seenAccountIds.has(key)) return false;
+    seenAccountIds.add(key);
+    return true;
+  });
 
   if (connectedLocations.length > 1) {
     const locations: BgosConciergeGbpLocationOption[] = connectedLocations.map((loc) => ({

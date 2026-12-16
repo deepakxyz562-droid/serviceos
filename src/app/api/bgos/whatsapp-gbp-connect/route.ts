@@ -20,14 +20,14 @@ export async function GET(request: NextRequest) {
 
   if (!payload) {
     return new NextResponse(
-      `<!DOCTYPE html><html><head><title>Link Expired</title></head>
+      `<!DOCTYPE html><html><head><meta charset="utf-8" /><title>Link Expired</title></head>
       <body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc">
         <div style="max-width:420px;padding:28px;background:#fff;border-radius:16px;box-shadow:0 4px 20px rgba(0,0,0,0.08);text-align:center">
           <h2 style="margin:0 0 8px;color:#0f172a">Link Expired</h2>
           <p style="margin:0;color:#475569;font-size:14px">Please reply <b>"Shuru karte hain"</b> on WhatsApp to get a fresh Google connect link.</p>
         </div>
       </body></html>`,
-      { status: 400, headers: { 'Content-Type': 'text/html' } },
+      { status: 400, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
     );
   }
 
@@ -57,6 +57,9 @@ export async function GET(request: NextRequest) {
       data: {
         name: displayName === 'Business Owner' ? `Business ${digits.slice(-4)}` : displayName,
         slug,
+        publicSlug: slug,
+        publicProfileEnabled: true,
+        signupMode: 'bgos',
         email: syntheticEmail,
         phone: payload.phone,
         product: 'bgos',

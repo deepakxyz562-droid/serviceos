@@ -574,4 +574,107 @@ describe('BGOS WhatsApp Growth Concierge', () => {
       }),
     );
   });
+
+  it('publishes publicProfileEnabled + publicSlug and lets user switch to another business after first report', async () => {
+    let storedMetadata = JSON.stringify({
+      stage: 'awaiting_gbp_connect',
+      language: 'hinglish',
+      dripStep: 0,
+    });
+    mockConversationFindUnique.mockImplementation(async () => ({
+      id: 'conv_switch',
+      metadataJson: storedMetadata,
+      customerName: 'Deepak Chandra',
+    }));
+    mockConversationUpdate.mockImplementation(async ({ data }: { data: { metadataJson?: string } }) => {
+      if (data.metadataJson) storedMetadata = data.metadataJson;
+      return {};
+    });
+
+    mockSocialAccountFindMany.mockResolvedValue([
+      { id: 'sa_1', accountId: 'loc_1', accountName: 'First Mart' },
+      { id: 'sa_2', accountId: 'loc_2', accountName: 'Abc Kirana' },
+    ]);
+    mockSocialAccountFindUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {
+      if (where.id === 'sa_2') {
+        return {
+          id: 'sa_2',
+          tenantId: 'tenant_user_multi',
+          accountId: 'loc_2',
+          accountName: 'Abc Kirana',
+          accessToken: 'tok',
+          refreshToken: 'ref',
+        };
+      }
+      return {
+        id: 'sa_1',
+        tenantId: 'tenant_user_multi',
+        accountId: 'loc_1',
+        accountName: 'First Mart',
+        accessToken: 'tok',
+        refreshToken: 'ref',
+      };
+    });
+    mockFetchGbpDetails.mockImplementation(async (acct: { accountId?: string; accountName?: string }) => ({
+      title: acct?.accountName || 'Business',
+      city: 'Patna',
+      address: 'Patna, Bihar',
+      category: 'Grocery Store',
+      placeId: `pl_${acct?.accountId || '1'}`,
+      rating: 4.7,
+      reviewCount: 15,
+    }));
+
+    await onConciergeGbpConnected({
+      senderPhone: '919876543210',
+      conciergeTenantId: 'tenant_bgos',
+      userTenantId: 'tenant_user_multi',
+    });
+
+    // Pick Business #1
+    const firstPick = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'First Mart',
+      interactiveId: 'concierge_gbp_0',
+      messageId: 'wamid_pick_1',
+      tenantId: 'tenant_bgos',
+    });
+    expect(firstPick).toEqual({ handled: true, stage: 'gbp_attach_offer' });
+
+    // Now tap Business #2 from the list AFTER Business #1 report was already sent
+    const secondPick = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'Abc Kirana',
+      interactiveId: 'concierge_gbp_1',
+      messageId: 'wamid_pick_2',
+      tenantId: 'tenant_bgos',
+    });
+    expect(secondPick).toEqual({ handled: true, stage: 'gbp_attach_offer' });
+    expect(mockTenantUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { id: 'tenant_user_multi' },
+        data: expect.objectContaining({
+          slug: 'abc-kirana',
+          publicSlug: 'abc-kirana',
+          publicProfileEnabled: true,
+          signupMode: 'bgos',
+        }),
+      }),
+    );
+    const secondMsg = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message || '';
+    expect(secondMsg).toContain('https://abc-kirana.bgos.site');
+
+    // Asking "switch business" re-opens interactive list
+    const switchPrompt = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'switch business',
+      messageId: 'wamid_switch',
+      tenantId: 'tenant_bgos',
+    });
+    expect(switchPrompt).toEqual({ handled: true, stage: 'select_gbp_location' });
+    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.type).toBe('interactive_list');
+  });
 });

@@ -71,6 +71,7 @@ export interface BgosConciergeSessionState {
   placeId?: string;
   gbpTenantId?: string;
   gbpConnected?: boolean;
+  selectedSocialAccountId?: string;
   gbpLocations?: BgosConciergeGbpLocationOption[];
   websiteSlug?: string;
   websiteUrl?: string;
@@ -170,6 +171,7 @@ export function parseConciergeState(metadataJson?: string | null): BgosConcierge
       placeId: parsed.placeId,
       gbpTenantId: parsed.gbpTenantId,
       gbpConnected: Boolean(parsed.gbpConnected),
+      selectedSocialAccountId: parsed.selectedSocialAccountId,
       gbpLocations: Array.isArray(parsed.gbpLocations) ? parsed.gbpLocations : undefined,
       websiteSlug: parsed.websiteSlug,
       websiteUrl: parsed.websiteUrl,
