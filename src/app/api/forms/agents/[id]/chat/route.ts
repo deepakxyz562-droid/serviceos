@@ -12,6 +12,11 @@ import { inputGuardrail, outputGuardrail, checkTenantRateLimit, type GuardrailCo
 import { extractConversationFields, getSessionContext, updateSessionMemory } from '@/lib/agent-memory';
 import { classifyIntent } from '@/lib/agent/intent-router';
 import { rewriteQuery } from '@/lib/agent/query-rewriter';
+import {
+  dispatchAgentWebhookAndCrmSync,
+  fetchExternalLookupContext,
+  getExternalBookingConnector,
+} from '@/lib/agent/connectors-runtime';
 
 /**
  * Parse FormAgent.configJson back into a partial config.
@@ -687,13 +692,27 @@ Instructions: Tell the customer their exact order status and details warmly!`;
     let replyText = '';
     let suggestedFormId: string | null = null;
     let bookingCard: any = null;
+    const extBooking = getExternalBookingConnector(agent);
 
     // ── Step 1: Run LLM to generate primary AI response
     try {
-      const bookingIntent = extractBookingIntent(message, history, primaryConnectedForm?.name || agent.roleTitle);
+      const [bookingIntent, extLookupSnippet] = await Promise.all([
+        Promise.resolve(extractBookingIntent(message, history, primaryConnectedForm?.name || agent.roleTitle)),
+        fetchExternalLookupContext({
+          agent,
+          message,
+          visitorEmail: body.visitorEmail || null,
+          visitorPhone: body.visitorPhone || null,
+        }),
+      ]);
       let dynamicMissingPrompt = '';
-      if (bookingIntent.hasIntent && bookingIntent.missingFields.length > 0) {
+      if (bookingIntent.hasIntent && extBooking) {
+        dynamicMissingPrompt += `\n\nEXTERNAL BOOKING LINK:\nThe user wants to schedule an appointment. Share this official ${extBooking.provider} booking link directly: ${extBooking.bookingUrl}`;
+      } else if (bookingIntent.hasIntent && bookingIntent.missingFields.length > 0) {
         dynamicMissingPrompt = `\n\nINTAKE ACTION GUIDANCE:\nThe visitor is interested in scheduling an appointment or estimate. Missing required details: ${bookingIntent.missingFields.join(', ')}. Guide them conversationally to provide their preferred time window and callback phone number so our team can schedule them!`;
+      }
+      if (extLookupSnippet) {
+        dynamicMissingPrompt += `\n\nLIVE EXTERNAL API LOOKUP RESULT:\n${extLookupSnippet}`;
       }
 
       const messages = [
@@ -769,6 +788,16 @@ Instructions: Tell the customer their exact order status and details warmly!`;
       replyText = replyText
         ? `${replyText}\n\n${confirmationLine}`
         : `🎉 Great news, ${bookingResult.lead?.name || 'there'}! ${confirmationLine}`;
+    } else if (extBooking && extractBookingIntent(message, history, primaryConnectedForm?.name || agent.roleTitle).hasIntent) {
+      bookingCard = {
+        type: 'external_booking',
+        provider: extBooking.provider,
+        bookingUrl: extBooking.bookingUrl,
+        embedInChat: extBooking.embedInChat,
+      };
+      if (replyText && !replyText.includes(extBooking.bookingUrl)) {
+        replyText = `${replyText}\n\n📅 **Book directly via ${extBooking.provider}:** [Pick a Time Slot](${extBooking.bookingUrl})`;
+      }
     }
 
     // ── Step 3: Heuristic fallback (only when LLM fails or returns empty)
@@ -951,6 +980,9 @@ Instructions: Tell the customer their exact order status and details warmly!`;
     }
 
     // ── Phase A: Update session memory (extract fields from this turn) ──
+    let extractedVisitorEmail: string | null = body.visitorEmail || null;
+    let extractedVisitorPhone: string | null = body.visitorPhone || null;
+    let extractedVisitorName: string | null = body.visitorName || null;
     if (syncRes?.sessionId) {
       const allMessages = [
         ...(history || []).map((h: any) => ({ sender: h.sender || h.role, text: h.text || h.content })),
@@ -958,7 +990,34 @@ Instructions: Tell the customer their exact order status and details warmly!`;
         { sender: 'ai', text: replyText },
       ];
       const extractedFields = extractConversationFields(allMessages);
+      if (!extractedVisitorEmail && extractedFields?.customerEmail) {
+        extractedVisitorEmail = extractedFields.customerEmail;
+      }
+      if (!extractedVisitorPhone && extractedFields?.customerPhone) {
+        extractedVisitorPhone = extractedFields.customerPhone;
+      }
+      if (!extractedVisitorName && extractedFields?.customerName) {
+        extractedVisitorName = extractedFields.customerName;
+      }
       updateSessionMemory(syncRes.sessionId, extractedFields).catch(() => {});
+    }
+
+    if (bookingResult?.success || extractedVisitorEmail || extractedVisitorPhone) {
+      void dispatchAgentWebhookAndCrmSync({
+        tenantId: effectiveTenantId,
+        agent,
+        event: bookingResult?.success ? 'booking_created' : 'lead_captured',
+        visitorName: bookingResult?.lead?.name || extractedVisitorName,
+        visitorEmail: bookingResult?.lead?.email || extractedVisitorEmail,
+        visitorPhone: bookingResult?.lead?.phone || extractedVisitorPhone,
+        message,
+        replyText,
+        sessionId: syncRes?.sessionId || null,
+        leadId: bookingResult?.lead?.id || null,
+        bookingId: bookingResult?.booking?.id || null,
+        bookingDate: bookingResult?.dateStr || null,
+        bookingTime: bookingResult?.timeStr || null,
+      }).catch(() => null);
     }
 
     if (suggestedQuestions.length === 0) {

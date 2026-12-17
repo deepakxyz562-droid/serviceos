@@ -77,10 +77,11 @@ export default function CampaignPlannerScreen() {
   const fetchPosts = useCallback(async () => {
     try {
       setIsLoading(true);
-      const res = await apiRequest<{ posts: CampaignPost[] }>('/api/social/posts?limit=30');
-      if (res && Array.isArray(res.posts)) {
-        setPosts(res.posts);
-      }
+      const res = await apiRequest<{ data?: CampaignPost[]; posts?: CampaignPost[] }>(
+        '/api/social/posts?limit=100'
+      );
+      const list = Array.isArray(res?.data) ? res.data : Array.isArray(res?.posts) ? res.posts : [];
+      setPosts(list);
     } catch (err) {
       console.warn('[CampaignPlanner] Error fetching posts:', err);
     } finally {

@@ -846,6 +846,31 @@ function IntegrationsScreen() {
               </View>
             );
           })}
+
+          {/* Platform & Data Connectors Card */}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/connectors' as any)}
+            style={({ pressed }) => [
+              styles.summaryCard,
+              { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10, padding: 14 },
+              pressed && { backgroundColor: '#F8FAFC' },
+            ]}
+          >
+            <View style={[styles.channelIconTile, { backgroundColor: '#CCFBF1' }]}>
+              <MaterialIcons name="hub" size={20} color="#0F766E" />
+            </View>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={styles.channelName}>Platform &amp; Data Connectors</Text>
+              <Text style={styles.channelSub} numberOfLines={1}>
+                WordPress, WooCommerce, Calendly, Shopify, CRM &amp; Zapier
+              </Text>
+            </View>
+            <View style={[styles.connectedPill, { backgroundColor: '#F0FDFA' }]}>
+              <Text style={[styles.connectedPillText, { color: '#0F766E' }]}>5 Connectors</Text>
+            </View>
+            <MaterialIcons name="chevron-right" size={18} color="#64748B" />
+          </Pressable>
         </View>
       )}
 

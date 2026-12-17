@@ -63,10 +63,10 @@ export function SocialCalendarView({
     try {
       setLoading(true);
       setError(null);
-      const res = await apiRequest<{ posts: SocialPostRow[] }>(
+      const res = await apiRequest<{ data?: SocialPostRow[]; posts?: SocialPostRow[] }>(
         '/api/social/posts?limit=100'
       );
-      setPosts(res.posts || []);
+      setPosts(Array.isArray(res?.data) ? res.data : Array.isArray(res?.posts) ? res.posts : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load scheduled posts.');
     } finally {
@@ -492,8 +492,10 @@ export function SocialCalendarCard({
   const [posts, setPosts] = useState<SocialPostRow[]>([]);
 
   useEffect(() => {
-    void apiRequest<{ posts: SocialPostRow[] }>('/api/social/posts?limit=50')
-      .then((res) => setPosts(res.posts || []))
+    void apiRequest<{ data?: SocialPostRow[]; posts?: SocialPostRow[] }>('/api/social/posts?limit=100')
+      .then((res) =>
+        setPosts(Array.isArray(res?.data) ? res.data : Array.isArray(res?.posts) ? res.posts : [])
+      )
       .catch(() => {});
   }, []);
 

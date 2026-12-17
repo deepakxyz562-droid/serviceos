@@ -623,6 +623,15 @@ export function AgentBuildTab({
   };
 
   const [isSyncingShopify, setIsSyncingShopify] = useState(false);
+  const [crmTokenInput, setCrmTokenInput] = useState('');
+  const [crmInstanceInput, setCrmInstanceInput] = useState('');
+  const [savingCrmConn, setSavingCrmConn] = useState(false);
+  const [wpVerifyUrl, setWpVerifyUrl] = useState('');
+  const [verifyingWp, setVerifyingWp] = useState(false);
+  const [wooSiteUrl, setWooSiteUrl] = useState('');
+  const [wooConsumerKey, setWooConsumerKey] = useState('');
+  const [wooConsumerSecret, setWooConsumerSecret] = useState('');
+  const [syncingWoo, setSyncingWoo] = useState(false);
   const handleSyncShopify = async () => {
     const shopDomain = agent.channels?.shopify?.shopDomain;
     const accessToken = agent.channels?.shopify?.accessToken;
@@ -2690,18 +2699,8 @@ export function AgentBuildTab({
               <div className="space-y-1 p-2.5 rounded-lg bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                 <Label className="text-xs font-semibold text-slate-800 dark:text-slate-200">CRM Connection</Label>
                 <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Connect your CRM on the Integrations page. HubSpot + Salesforce require
-                  an OAuth connection (client_id / client_secret) configured in SuperAdmin.
-                  The built-in Fieseros CRM needs no external setup.
+                  The built-in BGOS CRM works automatically with zero setup. Select HubSpot or Salesforce to also push AI leads &amp; transcripts to your external CRM.
                 </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => useAppStore.getState().setCurrentView('integrations')}
-                  className="text-[11px] h-6 px-2 text-sky-600 dark:text-sky-400 border-sky-300 dark:border-sky-800 hover:bg-sky-50 dark:hover:bg-sky-950/40 mt-1"
-                >
-                  Connect CRM →
-                </Button>
               </div>
               <div className="space-y-1">
                 <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Target CRM System</Label>
@@ -2718,11 +2717,73 @@ export function AgentBuildTab({
                           : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600',
                       )}
                     >
-                      {crm}
+                      {crm === 'fieseros' ? 'BGOS CRM' : crm}
                     </button>
                   ))}
                 </div>
               </div>
+              {(agent.channels?.crm?.provider === 'hubspot' || agent.channels?.crm?.provider === 'salesforce') && (
+                <div className="space-y-2 p-2.5 rounded-lg bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <Label className="text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                    Connect {agent.channels.crm.provider === 'hubspot' ? 'HubSpot Private App Token' : 'Salesforce Access Token & Instance URL'}
+                  </Label>
+                  {agent.channels.crm.provider === 'salesforce' && (
+                    <Input
+                      placeholder="https://yourorg.my.salesforce.com"
+                      value={crmInstanceInput}
+                      onChange={(e) => setCrmInstanceInput(e.target.value)}
+                      className="h-7 text-xs font-mono"
+                    />
+                  )}
+                  <div className="flex gap-1.5">
+                    <Input
+                      type="password"
+                      placeholder={agent.channels.crm.provider === 'hubspot' ? 'pat-na1-xxxxxxxx...' : 'Salesforce Bearer Token'}
+                      value={crmTokenInput}
+                      onChange={(e) => setCrmTokenInput(e.target.value)}
+                      className="h-7 text-xs font-mono flex-1"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={savingCrmConn}
+                      onClick={async () => {
+                        if (!crmTokenInput.trim()) {
+                          toast.error('Enter your CRM access token first');
+                          return;
+                        }
+                        setSavingCrmConn(true);
+                        try {
+                          const res = await fetch('/api/integrations/hubspot/action', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              action: 'connect_crm',
+                              provider: agent.channels?.crm?.provider,
+                              accessToken: crmTokenInput.trim(),
+                              instanceUrl: crmInstanceInput.trim() || undefined,
+                            }),
+                          });
+                          const data = await res.json().catch(() => ({}));
+                          if (!res.ok) {
+                            toast.error(data.error || 'Could not save CRM credentials');
+                          } else {
+                            toast.success(`${agent.channels?.crm?.provider} CRM connected!`);
+                            setCrmTokenInput('');
+                          }
+                        } catch {
+                          toast.error('Failed to connect CRM');
+                        } finally {
+                          setSavingCrmConn(false);
+                        }
+                      }}
+                      className="h-7 px-2.5 text-[11px] bg-indigo-600 hover:bg-indigo-500 text-white"
+                    >
+                      {savingCrmConn ? <Loader2 className="size-3 animate-spin" /> : 'Save Token'}
+                    </Button>
+                  </div>
+                </div>
+              )}
               <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                 <div className="space-y-0.5">
                   <span className="text-xs font-medium text-slate-800 dark:text-slate-200">Auto-Create Lead on New Inquiries</span>
@@ -2831,6 +2892,116 @@ export function AgentBuildTab({
                   <li>Set code type to <strong>PHP Snippet</strong> and paste the code above.</li>
                   <li>Activate the snippet to engage visitors 24/7!</li>
                 </ol>
+              </div>
+              <div className="space-y-2 p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <Label className="text-xs font-semibold text-slate-800 dark:text-slate-200">Verify Live WordPress Embed</Label>
+                <div className="flex gap-1.5">
+                  <Input
+                    placeholder="https://your-wordpress-site.com"
+                    value={wpVerifyUrl}
+                    onChange={(e) => setWpVerifyUrl(e.target.value)}
+                    className="h-8 text-xs font-mono flex-1"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={verifyingWp}
+                    onClick={async () => {
+                      if (!wpVerifyUrl.trim()) {
+                        toast.error('Enter your WordPress site URL first');
+                        return;
+                      }
+                      setVerifyingWp(true);
+                      try {
+                        const res = await fetch('/api/integrations/test-webhook', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            wordpressUrl: wpVerifyUrl.trim(),
+                            agentSlugOrId: agent.slug || agent.id,
+                          }),
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (res.ok && data.ok) {
+                          toast.success('BGOS AI widget script detected on your WordPress site!');
+                        } else {
+                          toast.error(data.error || 'Embed script not found on that URL yet');
+                        }
+                      } catch {
+                        toast.error('Could not check WordPress URL');
+                      } finally {
+                        setVerifyingWp(false);
+                      }
+                    }}
+                    className="h-8 text-xs shrink-0"
+                  >
+                    {verifyingWp ? <Loader2 className="size-3 animate-spin mr-1" /> : null}
+                    Verify Live
+                  </Button>
+                </div>
+              </div>
+              <div className="space-y-2 p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <Label className="text-xs font-semibold text-slate-800 dark:text-slate-200">Sync WooCommerce Catalog</Label>
+                <Input
+                  placeholder="https://your-woostore.com"
+                  value={wooSiteUrl}
+                  onChange={(e) => setWooSiteUrl(e.target.value)}
+                  className="h-8 text-xs font-mono"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Input
+                    placeholder="Consumer Key (ck_... optional)"
+                    value={wooConsumerKey}
+                    onChange={(e) => setWooConsumerKey(e.target.value)}
+                    className="h-8 text-xs font-mono"
+                  />
+                  <Input
+                    type="password"
+                    placeholder="Consumer Secret (cs_...)"
+                    value={wooConsumerSecret}
+                    onChange={(e) => setWooConsumerSecret(e.target.value)}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={syncingWoo}
+                  onClick={async () => {
+                    if (!wooSiteUrl.trim()) {
+                      toast.error('Enter your WooCommerce Store URL first');
+                      return;
+                    }
+                    setSyncingWoo(true);
+                    try {
+                      const res = await fetch('/api/ecommerce/woocommerce/sync', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          agentId: agent.id,
+                          siteUrl: wooSiteUrl.trim(),
+                          consumerKey: wooConsumerKey.trim() || undefined,
+                          consumerSecret: wooConsumerSecret.trim() || undefined,
+                        }),
+                      });
+                      const data = await res.json().catch(() => ({}));
+                      if (!res.ok) {
+                        toast.error(data.error || 'WooCommerce sync failed');
+                      } else {
+                        toast.success(`Synced ${data.syncedCount || data.count || 0} WooCommerce products!`);
+                      }
+                    } catch {
+                      toast.error('Failed to sync WooCommerce products');
+                    } finally {
+                      setSyncingWoo(false);
+                    }
+                  }}
+                  className="w-full h-8 text-xs bg-sky-600 hover:bg-sky-500 text-white"
+                >
+                  {syncingWoo ? <Loader2 className="size-3 animate-spin mr-1" /> : null}
+                  Sync WooCommerce Products
+                </Button>
               </div>
             </div>
           )}

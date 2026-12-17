@@ -74,12 +74,12 @@ export function CleanCampaignHub({ businessName, onPostUpdated }: CleanCampaignH
     try {
       setIsLoadingPosts(true);
       const res = await apiRequest<{
-        posts: CampaignPost[];
-      }>('/api/social/posts?limit=30');
+        data?: CampaignPost[];
+        posts?: CampaignPost[];
+      }>('/api/social/posts?limit=100');
 
-      if (res && Array.isArray(res.posts)) {
-        setCampaignPosts(res.posts);
-      }
+      const list = Array.isArray(res?.data) ? res.data : Array.isArray(res?.posts) ? res.posts : [];
+      setCampaignPosts(list);
     } catch (err) {
       console.warn('[CleanCampaignHub] Error fetching posts:', err);
     } finally {

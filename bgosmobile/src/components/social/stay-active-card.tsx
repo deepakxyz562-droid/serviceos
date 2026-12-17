@@ -60,6 +60,20 @@ export function StayActiveSocialMediaCard() {
     }
   }
 
+  // ── Loading guard: prevent giant connector card from flashing before accounts resolve ──
+  if (accountsRes.data == null && accountsRes.loading) {
+    return (
+      <View style={styles.compactConnectedStrip}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+          <ActivityIndicator size="small" color="#009F50" />
+          <Text style={styles.compactConnectedText} numberOfLines={1}>
+            Loading connected channels...
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
   // ── When accounts are connected: show a sleek compact status strip (no giant buttons) ──
   const platformLabel = (p: string) =>
     p === 'googlebusiness' ? 'Google' : p.charAt(0).toUpperCase() + p.slice(1);

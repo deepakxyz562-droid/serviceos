@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
 
     const where: {
       tenantId: string;
-      status?: string | { not: string };
+      status?: string | { not: string } | { in: string[] };
       NOT?: any;
       approvalStatus?: string;
       OR?: Array<Record<string, unknown>>;
@@ -92,6 +92,9 @@ export async function GET(request: NextRequest) {
     if (posterDrafts) where.NOT = {designJson:{equals:null}};
     if (status) {
       where.status = status;
+    } else if (approval === 'pending') {
+      // Narrow to un-published candidate statuses so published/failed rows never crowd out pending 30-day plans
+      where.status = { in: ['draft', 'scheduled', 'pending', 'pending_approval'] };
     } else {
       // Exclude soft-deleted / cancelled posts by default
       where.status = { not: 'cancelled' };
@@ -153,9 +156,13 @@ export async function GET(request: NextRequest) {
     const [posts, totalCount] = await Promise.all([
       db.socialPost.findMany({
         where,
-        orderBy: posterDrafts ? { updatedAt: 'desc' } : { createdAt: 'desc' },
+        orderBy: posterDrafts
+          ? { updatedAt: 'desc' }
+          : status === 'scheduled'
+            ? { scheduledAt: 'asc' }
+            : { createdAt: 'desc' },
         skip: approval && approval !== 'any' ? 0 : (page - 1) * limit,
-        take: approval && approval !== 'any' ? 100 : limit,
+        take: approval && approval !== 'any' ? 250 : limit,
         select: {
           id: true,
           status: true,
@@ -245,6 +252,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       data,
+      posts: data,
       pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
     });
   } catch (error) {

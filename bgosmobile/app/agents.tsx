@@ -3486,6 +3486,14 @@ function AgentsScreen() {
               onPress={() => router.push(channelStatus?.phone?.addonActive ? '/integrations' : '/my-plan')}
             />
             <AgentDarkMenuRow
+              icon="hub"
+              title="PLATFORM & DATA CONNECTORS"
+              subtitle="WordPress, Calendly, Shopify, CRM & Zapier"
+              badge="5 Connectors"
+              badgeTone="info"
+              onPress={() => router.push('/connectors' as any)}
+            />
+            <AgentDarkMenuRow
               icon="qr-code-2"
               title="DIGITAL CARD"
               subtitle="Share AI chat via QR standee & digital card"

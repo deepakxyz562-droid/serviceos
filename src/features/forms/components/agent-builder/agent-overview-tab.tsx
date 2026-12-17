@@ -594,7 +594,10 @@ export function AgentOverviewTab({
                   subtitle: 'Auto-create leads & sync transcripts',
                   icon: Layers,
                   colorClass: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
-                  badge: (agent.channels?.crm?.provider || 'fieseros').toUpperCase(),
+                  badge: (() => {
+                    const p = (agent.channels?.crm?.provider || 'fieseros').toLowerCase();
+                    return p === 'fieseros' ? 'BGOS' : p.toUpperCase();
+                  })(),
                   onClick: () => (onSelectChannel ? onSelectChannel('crm') : onNavigateTab('channels')),
                 },
                 {

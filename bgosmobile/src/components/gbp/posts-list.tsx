@@ -1885,19 +1885,23 @@ export function PostsBoard({
   }
 
   async function approveAllPending() {
-    if (!board.rows || board.rows.length === 0 || batchBusy) return;
+    if (batchBusy) return;
     setBatchBusy(true);
     try {
-      const pendingPosts = board.rows.filter((p) => p.approvalStatus === 'pending');
-      await Promise.all(
-        pendingPosts.map((p) =>
-          apiRequest(`/api/social/posts/${p.id}/approval`, {
-            method: 'POST',
-            body: { approvalStatus: 'approved' },
-          })
-        )
+      const res = await apiRequest<{
+        success?: boolean;
+        approvedCount?: number;
+        message?: string;
+      }>('/api/social/posts/batch-approve', {
+        method: 'POST',
+        body: { approveAll: true },
+      });
+      const count = res?.approvedCount ?? 0;
+      Alert.alert(
+        'Approved!',
+        res?.message || `All ${count} posts have been approved and moved to Scheduled.`
       );
-      Alert.alert('Approved!', `All ${pendingPosts.length} posts have been approved and scheduled.`);
+      setPill('scheduled');
       await board.reload();
     } catch (e) {
       Alert.alert('Notice', e instanceof Error ? e.message : 'Failed to approve some posts.');

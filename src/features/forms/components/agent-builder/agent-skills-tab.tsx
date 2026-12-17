@@ -26,6 +26,7 @@ import {
   Zap,
   ArrowRight,
   ExternalLink,
+  Loader2,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -45,6 +46,8 @@ interface AgentSkillsTabProps {
 export function AgentSkillsTab({ agent, onChange }: AgentSkillsTabProps) {
   // Local state for adding new starter questions
   const [newPromptText, setNewPromptText] = useState('');
+  const [verifyingBookingUrl, setVerifyingBookingUrl] = useState(false);
+  const [testingExternalSync, setTestingExternalSync] = useState(false);
   const [newPromoCode, setNewPromoCode] = useState(
     (agent as any).skillsConfig?.discountPromo?.code || 'WELCOME50'
   );
@@ -513,9 +516,37 @@ export function AgentSkillsTab({ agent, onChange }: AgentSkillsTabProps) {
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => toast.success('Booking provider URL verified and synced with AI Assistant')}
+                        disabled={verifyingBookingUrl}
+                        onClick={async () => {
+                          const targetUrl = String(skillsConfig.appointmentBooking.bookingUrl || '').trim();
+                          if (!targetUrl) {
+                            toast.error('Enter your Calendly, Cal.com, or Google Calendar booking URL first');
+                            return;
+                          }
+                          setVerifyingBookingUrl(true);
+                          try {
+                            const res = await fetch('/api/integrations/test-webhook', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ bookingUrl: targetUrl }),
+                            });
+                            const data = await res.json().catch(() => ({}));
+                            if (res.ok && data.ok) {
+                              toast.success(`Verified reachable booking link (${data.checks?.[0]?.latencyMs ?? 0}ms)`);
+                            } else {
+                              toast.error(data.error || 'Could not reach booking URL');
+                            }
+                          } catch {
+                            toast.error('Network error verifying booking link');
+                          } finally {
+                            setVerifyingBookingUrl(false);
+                          }
+                        }}
                         className="h-8 text-xs font-semibold shrink-0"
                       >
+                        {verifyingBookingUrl ? (
+                          <Loader2 className="size-3.5 animate-spin mr-1" />
+                        ) : null}
                         Verify Link
                       </Button>
                     </div>
@@ -845,9 +876,48 @@ export function AgentSkillsTab({ agent, onChange }: AgentSkillsTabProps) {
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => toast.success('Webhook & REST API endpoint connection verified')}
+                disabled={testingExternalSync}
+                onClick={async () => {
+                  const webhookUrl = String(skillsConfig.externalDataSync.webhookUrl || '').trim();
+                  const lookupEndpointUrl = String(
+                    skillsConfig.externalDataSync.lookupEndpointUrl || '',
+                  ).trim();
+                  const lookupApiKey = String(skillsConfig.externalDataSync.lookupApiKey || '').trim();
+                  if (!webhookUrl && !lookupEndpointUrl) {
+                    toast.error('Enter an Outbound Webhook URL or REST Lookup API URL first');
+                    return;
+                  }
+                  setTestingExternalSync(true);
+                  try {
+                    const res = await fetch('/api/integrations/test-webhook', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        webhookUrl: webhookUrl || undefined,
+                        lookupEndpointUrl: lookupEndpointUrl || undefined,
+                        lookupApiKey: lookupApiKey || undefined,
+                      }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok && data.ok) {
+                      const summary = (data.checks || [])
+                        .map((c: any) => `${c.target}: HTTP ${c.status} (${c.latencyMs}ms)`)
+                        .join(' · ');
+                      toast.success(`Connection verified: ${summary}`);
+                    } else {
+                      toast.error(data.error || 'Endpoint verification failed');
+                    }
+                  } catch {
+                    toast.error('Network error testing external endpoint');
+                  } finally {
+                    setTestingExternalSync(false);
+                  }
+                }}
                 className="h-7 text-xs font-semibold"
               >
+                {testingExternalSync ? (
+                  <Loader2 className="size-3 animate-spin mr-1" />
+                ) : null}
                 Test Connection
               </Button>
             </div>
