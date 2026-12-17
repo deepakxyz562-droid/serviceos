@@ -56,7 +56,7 @@ export default async function Page({ searchParams }: {
     headers().catch(() => null),
   ]);
   // Preserve authentication and feature deep links at the old entry point.
-  if (['auth', 'view', 'code', 'token', 'returnUrl', 'error'].some(key => key in params)) {
+  if (['auth', 'view', 'code', 'token', 'returnUrl', 'error', 'google_login'].some(key => key in params)) {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
       for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) query.append(key, item);

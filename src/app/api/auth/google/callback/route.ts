@@ -559,12 +559,12 @@ export async function GET(request: NextRequest) {
           !state.redirect.startsWith('//')
         ) {
           const cleanRedirect = state.redirect.split('?')[0];
-          if (cleanRedirect !== '/login' && cleanRedirect !== '/register') {
+          if (cleanRedirect !== '/' && cleanRedirect !== '/login' && cleanRedirect !== '/register') {
             const sep = state.redirect.includes('?') ? '&' : '?';
             return `${baseUrl}${state.redirect}${sep}google_login=success`;
           }
         }
-        return `${baseUrl}/?google_login=success`;
+        return `${baseUrl}/app?product=bgos&google_login=success`;
       }
       if (isBosApp) {
         const targetPath = state.redirect && state.redirect.startsWith('/') ? state.redirect : '/?app=true';

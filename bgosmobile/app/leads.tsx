@@ -8,6 +8,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   Text,
@@ -32,8 +33,9 @@ import {
   colors,
 } from '../src/components/ui';
 import { useResource } from '../src/hooks/use-resource';
+import * as DocumentPicker from 'expo-document-picker';
 import { apiRequest } from '../src/lib/api';
-import { WEB_URL } from '../src/lib/constants';
+import { API_BASE_URL, WEB_URL } from '../src/lib/constants';
 import { GroupPicker } from '../src/components/crm/group-picker';
 import { formatLeadSourceLabel, leadLabels, leadStage, leadStages } from '../src/lib/leads';
 import { withProtectedRoute } from '../src/components/navigation/protected-route';
@@ -423,6 +425,101 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
     return `${WEB_URL.replace(/\/$/, '')}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
   }
 
+  // ── Lead Import (CSV + Paste + Template Download) ──
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const SAMPLE_TEMPLATE_CSV = [
+    'Name,Phone,Email,Source,Notes',
+    'Rahul Sharma,+919876543210,rahul@example.com,Walk-in,Interested in annual maintenance plan',
+    'Priya Verma,+919811122333,priya@example.com,WhatsApp,Requested callback this week',
+  ].join('\n');
+
+  const parsedImportLeads = useMemo(() => {
+    const lines = importText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const out: Array<{ name: string; phone: string; email?: string; source?: string; notes?: string }> = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (i === 0 && /^name\s*[,;\t]/i.test(line)) continue;
+      const parts = line.split(/[,;\t]/).map((s) => s.trim().replace(/^"|"$/g, ''));
+      if (parts.length === 1) {
+        const val = parts[0];
+        if (!val) continue;
+        out.push({ name: val, phone: val });
+      } else {
+        const [name, phone, email, source, notes] = parts;
+        if (!name && !phone && !email) continue;
+        out.push({
+          name: name || phone || email || 'Lead',
+          phone: phone || '',
+          email: email || undefined,
+          source: source || 'import',
+          notes: notes || undefined,
+        });
+      }
+    }
+    return out.slice(0, 200);
+  }, [importText]);
+
+  async function handlePickCsv() {
+    setImportError(null);
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['text/csv', 'text/comma-separated-values', 'text/plain', '*/*'],
+        copyToCacheDirectory: true,
+      });
+      if (res.canceled || !res.assets?.[0]?.uri) return;
+      const fileResp = await fetch(res.assets[0].uri);
+      const text = await fileResp.text();
+      setImportText(text);
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : 'Could not read CSV file.');
+    }
+  }
+
+  function handleDownloadTemplate() {
+    const templateUrl = `${API_BASE_URL.replace(/\/$/, '')}/api/leads/import/template`;
+    Linking.openURL(templateUrl).catch(() => {
+      void Share.share({
+        title: 'leads-import-template.csv',
+        message: SAMPLE_TEMPLATE_CSV,
+      });
+    });
+  }
+
+  async function handleImportSubmit() {
+    if (parsedImportLeads.length === 0) {
+      setImportError('Paste at least one lead or upload a CSV file first.');
+      return;
+    }
+    setImportBusy(true);
+    setImportError(null);
+    try {
+      const res = await apiRequest<{
+        success?: boolean;
+        importedCount?: number;
+        skippedDuplicates?: number;
+        message?: string;
+      }>('/api/leads/import', {
+        method: 'POST',
+        body: { leads: parsedImportLeads },
+      });
+      setImportOpen(false);
+      setImportText('');
+      await resource.refresh();
+      Alert.alert('Import Complete', res?.message || `Imported ${res?.importedCount ?? 0} leads.`);
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : 'Failed to import leads.');
+    } finally {
+      setImportBusy(false);
+    }
+  }
+
   function sendBrochureOnWhatsApp(lead: Lead, linkType: 'brochure' | 'booking') {
     const links = workspaceRes.data?.links;
     const url =
@@ -488,15 +585,27 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
                 <Text style={{ fontSize: 13, fontWeight: '800', color: colors.ink }}>
                   Customer Pipeline ({leadRows.length})
                 </Text>
-                <Action
-                  compact
-                  label="＋ Add Lead"
-                  icon="add"
-                  onPress={() => {
-                    setError(null);
-                    setOpen(true);
-                  }}
-                />
+                <View style={[ui.row, { gap: 8 }]}>
+                  <Action
+                    compact
+                    secondary
+                    label="Import"
+                    icon="upload-file"
+                    onPress={() => {
+                      setImportError(null);
+                      setImportOpen(true);
+                    }}
+                  />
+                  <Action
+                    compact
+                    label="Add Lead"
+                    icon="add"
+                    onPress={() => {
+                      setError(null);
+                      setOpen(true);
+                    }}
+                  />
+                </View>
               </View>
             ) : null}
             <SearchPill
@@ -621,6 +730,102 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
           </View>
         }
       />
+
+      {/* Import Leads Modal */}
+      <Modal
+        visible={importOpen}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        statusBarTranslucent
+        onRequestClose={() => setImportOpen(false)}
+      >
+        <Screen
+          title="Import Leads"
+          subtitle="Download the CSV template, upload a CSV file, or paste your local leads."
+          showBack
+          onBack={() => setImportOpen(false)}
+          extraTopPadding={12}
+          floatingAction={
+            <Action
+              label={
+                importBusy
+                  ? 'Importing…'
+                  : `Import ${parsedImportLeads.length} Lead${parsedImportLeads.length === 1 ? '' : 's'}`
+              }
+              disabled={importBusy || parsedImportLeads.length === 0}
+              icon="upload-file"
+              onPress={() => void handleImportSubmit()}
+            />
+          }
+        >
+          <ErrorNotice message={importError} />
+
+          <Card style={{ gap: 10 }}>
+            <Text style={ui.heading}>1. Get CSV Template</Text>
+            <Text style={{ fontSize: 12, color: colors.muted, lineHeight: 18 }}>
+              Format: <Text style={{ fontWeight: '700', color: colors.ink }}>Name,Phone,Email,Source,Notes</Text>
+            </Text>
+            <View style={[ui.row, { gap: 8 }]}>
+              <Action
+                compact
+                secondary
+                label="Download CSV Template"
+                icon="download"
+                onPress={handleDownloadTemplate}
+              />
+              <Action
+                compact
+                secondary
+                label="Share Sample"
+                icon="share"
+                onPress={() =>
+                  void Share.share({
+                    title: 'leads-import-template.csv',
+                    message: SAMPLE_TEMPLATE_CSV,
+                  })
+                }
+              />
+            </View>
+          </Card>
+
+          <Card style={{ gap: 10 }}>
+            <View style={[ui.row, { justifyContent: 'space-between', alignItems: 'center' }]}>
+              <Text style={ui.heading}>2. Upload CSV or Paste Leads</Text>
+              <Action
+                compact
+                secondary
+                label="Pick CSV File"
+                icon="folder-open"
+                onPress={() => void handlePickCsv()}
+              />
+            </View>
+            <TextInput
+              value={importText}
+              onChangeText={setImportText}
+              multiline
+              numberOfLines={7}
+              placeholder={SAMPLE_TEMPLATE_CSV}
+              placeholderTextColor={colors.muted}
+              style={{
+                minHeight: 140,
+                borderWidth: 1,
+                borderColor: colors.line,
+                borderRadius: 12,
+                padding: 12,
+                fontSize: 12,
+                color: colors.ink,
+                textAlignVertical: 'top',
+                backgroundColor: '#FFFFFF',
+              }}
+            />
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.muted }}>
+              {parsedImportLeads.length > 0
+                ? `${parsedImportLeads.length} lead${parsedImportLeads.length === 1 ? '' : 's'} ready to import (duplicates skipped automatically).`
+                : 'Paste rows or pick a CSV file (max 200 leads per batch).'}
+            </Text>
+          </Card>
+        </Screen>
+      </Modal>
 
       {/* Add Lead Modal */}
       <Modal
