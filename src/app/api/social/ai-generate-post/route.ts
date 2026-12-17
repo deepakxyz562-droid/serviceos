@@ -7,6 +7,7 @@ import { callAI } from '@/lib/ai-client';
 import { getBrandContext } from '@/lib/brand-context';
 import { uploadFile } from '@/lib/supabase-storage';
 import { getCategoryStorageFolder } from '@/lib/designs/category-image-engine';
+import { resolveTenantBusinessPhone } from '@/lib/social/business-phone';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
     const brandContext = await getBrandContext(tenantId);
     const businessName = intelligence.businessName.value;
     const industry = intelligence.businessCategory.value;
-    const phone = tenant?.phone || '+91 61279 67087';
+    const phone = await resolveTenantBusinessPhone(tenantId, tenant);
     const location =
       intelligence.location.value?.formattedAddress ||
       intelligence.location.value?.city ||
@@ -83,7 +84,7 @@ Do NOT generate images or describe images. Generate TEXT CONTENT ONLY.
 
 Business Name: ${businessName}
 Industry / Category: ${industry}
-Phone / Contact: ${phone}
+${phone ? `Phone / Contact: ${phone}` : 'Phone / Contact: Not provided (do NOT invent or include any phone number; use a general CTA to contact via Google Business Profile)'}
 Location / Service Area: ${location}
 Brand Context: ${brandContext}
 Topic / Goal: ${topic}${targetKeyword ? `\nPriority Search Term to rank for: "${targetKeyword}"` : ''}
@@ -153,7 +154,7 @@ Return a STRICT JSON object with these EXACT keys (no markdown code blocks, just
         headline: topic.length > 50 ? topic.slice(0, 48) + '...' : topic || 'Quality Service You Can Trust',
         subtitle: `Experience top-rated care, verified quality, and trusted service at ${businessName}.`,
         badge: 'SPECIAL OFFER',
-        caption: `Is your business ready to level up? At ${businessName}, our dedicated team is committed to delivering high-performance results.\n\n✓ Verified local expertise in ${location}\n✓ Prompt, dependable service designed for rapid growth\n✓ Transparent pricing with dedicated customer support\n✓ Custom solutions tailored for your business needs\n\nCall us today at ${phone} or visit our page to get started!`,
+        caption: `Is your business ready to level up? At ${businessName}, our dedicated team is committed to delivering high-performance results.\n\n✓ Verified local expertise in ${location}\n✓ Prompt, dependable service designed for rapid growth\n✓ Transparent pricing with dedicated customer support\n✓ Custom solutions tailored for your business needs\n\n${phone ? `Call us today at ${phone} or visit our page to get started!` : 'Contact us today via our Google Business Profile to get started!'}`,
         hashtags: [safeTag ? `#${safeTag}` : '#business', '#localservice', '#quality', '#toprated', '#growth'],
       };
     }
@@ -170,7 +171,7 @@ Return a STRICT JSON object with these EXACT keys (no markdown code blocks, just
 
     const finalCaption = generated.caption
       ? `${generated.caption}\n\n${hashtagsText}`
-      : `${topic}\n\nContact us at ${phone} to learn more.\n\n${hashtagsText}`;
+      : `${topic}\n\n${phone ? `Contact us at ${phone} to learn more.` : 'Contact us via our Google Business Profile to learn more.'}\n\n${hashtagsText}`;
 
     // 3. Handle Media: When an authentic user/business photo is supplied (uploaded or selected from media library),
     // use it directly without creating a synthetic graphic. The AI's role is purely SEO copywriting.
@@ -342,7 +343,7 @@ Return a STRICT JSON object with these EXACT keys (no markdown code blocks, just
                     fontWeight: 800,
                   },
                 },
-                phone
+                phone || 'Contact via Google'
               )
             )
           )

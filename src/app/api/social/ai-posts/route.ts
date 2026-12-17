@@ -5,6 +5,7 @@ import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { ensureOnboardingCategoryPack } from '@/lib/designs/category-image-engine';
 import { resolveTenantVisuals } from '@/lib/designs/ai-visual-engine';
 import { callAI } from '@/lib/ai-client';
+import { resolveTenantBusinessPhone } from '@/lib/social/business-phone';
 
 export const dynamic = 'force-dynamic';
 
@@ -365,7 +366,7 @@ export async function GET(request: NextRequest) {
       brandProfile?.industry || tenant?.industry || 'Services';
     const city =
       brandProfile?.location || tenant?.city || 'Delhi';
-    const phone = tenant?.phone || '+91 98765 43210';
+    const phone = (await resolveTenantBusinessPhone(user.tenantId, tenant)) || '';
     const website =
       brandProfile?.website || tenant?.website || 'https://google.com';
     const services = Array.from(
