@@ -40,9 +40,11 @@ let configError: string | null = null;
 // it does not change any line of the Web Push sending logic.
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+const EXPO_RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';
 
 interface ExpoPushReceipt {
   status: 'ok' | 'error';
+  id?: string;
   message?: string;
   details?: { error?: string };
 }
@@ -52,19 +54,31 @@ interface ExpoPushResponse {
   errors?: { code?: string; message?: string }[];
 }
 
+interface ExpoGetReceiptsResponse {
+  data?: Record<string, ExpoPushReceipt>;
+}
+
+function buildExpoHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'Accept-Encoding': 'gzip, deflate',
+  };
+  const accessToken = (process.env.EXPO_ACCESS_TOKEN || '').trim();
+  if (accessToken) {
+    headers['Authorization'] = `Bearer ${accessToken}`;
+  }
+  return headers;
+}
+
 /**
  * Send a push notification to a single Expo push token via Expo's push API.
- * Returns { success, status, error } — same shape as the Web Push per-device
- * result so the caller can merge them uniformly.
- *
- * Docs: https://docs.expo.dev/push-notifications/sending-notifications/
+ * Returns { success, status, ticketId, error }.
  */
 async function sendExpoPush(
   expoToken: string,
   payload: SendPushPayload
-): Promise<{ success: boolean; status: number; error?: string }> {
-  // Expo accepts an array of messages; we send one at a time for simplicity
-  // and so we can deactivate the specific subscription on 404/410.
+): Promise<{ success: boolean; status: number; ticketId?: string; error?: string }> {
   const body = JSON.stringify([
     {
       to: expoToken,
@@ -74,19 +88,16 @@ async function sendExpoPush(
       sound: 'default',
       priority: 'high',
       channelId: 'default',
+      _contentAvailable: true,
+      mutableContent: true,
+      interruptionLevel: 'active',
     },
   ]);
 
   try {
     const res = await fetch(EXPO_PUSH_URL, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        // Accept-Encoding must be set to avoid Expo returning gzip on some
-        // Node.js versions where gzip decompression isn't automatic.
-        'Accept-Encoding': 'gzip, deflate',
-      },
+      headers: buildExpoHeaders(),
       body,
     });
 
@@ -97,23 +108,46 @@ async function sendExpoPush(
     }
 
     const json = (await res.json().catch(() => ({}))) as ExpoPushResponse;
+    if (Array.isArray(json.errors) && json.errors.length > 0) {
+      const firstErr = json.errors[0];
+      return {
+        success: false,
+        status: 400,
+        error: `${firstErr.code || 'ExpoError'}: ${firstErr.message || 'Expo rejected push request'}`,
+      };
+    }
 
-    // Expo returns 200 even if individual receipts have errors. Check the
-    // first receipt (we only sent one message).
     const receipt = json.data?.[0];
     if (receipt?.status === 'error') {
       const errCode = receipt.details?.error || 'unknown';
       const errMsg = receipt.message || errCode;
-      // Map Expo error codes to HTTP-like status for the deactivation logic.
-      // "DeviceNotRegistered" → 410 (subscription is dead, deactivate it).
       const mappedStatus = errCode === 'DeviceNotRegistered' ? 410 : 400;
       return { success: false, status: mappedStatus, error: `${errCode}: ${errMsg}` };
     }
 
-    return { success: true, status: 200 };
+    return { success: true, status: 200, ticketId: receipt?.id };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Network error';
     return { success: false, status: 0, error: msg.slice(0, 300) };
+  }
+}
+
+async function fetchExpoReceipts(
+  ticketIds: string[],
+): Promise<Record<string, ExpoPushReceipt>> {
+  if (!ticketIds.length) return {};
+  try {
+    const res = await fetch(EXPO_RECEIPTS_URL, {
+      method: 'POST',
+      headers: buildExpoHeaders(),
+      body: JSON.stringify({ ids: ticketIds }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return {};
+    const json = (await res.json().catch(() => ({}))) as ExpoGetReceiptsResponse;
+    return json?.data && typeof json.data === 'object' ? json.data : {};
+  } catch {
+    return {};
   }
 }
 
@@ -190,6 +224,9 @@ export interface PushDeviceResult {
   deactivated: boolean;
   /** Error body/message from the push service, when available. */
   error?: string;
+  /** Optional Expo ticket/receipt status for mobile diagnostics. */
+  ticketId?: string;
+  receiptStatus?: 'ok' | 'error' | 'pending';
 }
 
 export interface SendPushResult {
@@ -241,15 +278,15 @@ async function sendWebPushToUserInternal(
     return { sent: 0, failed: 0, deactivated: 0, notConfigured: false };
   }
 
-  // Load all active subscriptions for this user. tenantId is optional but
-  // lets us scope the query (and avoid a full-table scan on large tenants).
-  const where: { userId: string; isActive: boolean; tenantId?: string } = {
-    userId,
-    isActive: true,
-  };
-  if (tenantId) where.tenantId = tenantId;
-
-  const subs = await db.pushSubscription.findMany({ where });
+  // Load active subscriptions for this user. Include both tenant-matched subs AND any
+  // active mobile `expo://` device tokens belonging to this user so workspace switching
+  // never silently drops mobile push notifications.
+  const allUserSubs = await db.pushSubscription.findMany({
+    where: { userId, isActive: true },
+  });
+  const subs = tenantId
+    ? allUserSubs.filter((s) => s.tenantId === tenantId || s.endpoint.startsWith('expo://'))
+    : allUserSubs;
   if (subs.length === 0) {
     // No subs at all — return the same notConfigured shape as before so
     // callers that check `notConfigured` still work.
@@ -432,11 +469,12 @@ async function sendWebPushToUserInternal(
         });
     }
 
+    const expoTicketMap = new Map<string, { subId: string; deviceIdx: number }>();
+
     await Promise.all(
       Array.from(uniqueExpoSubs.values()).map(async (sub) => {
         const expoToken = extractExpoToken(sub.endpoint);
         if (!expoToken) {
-          // Malformed endpoint — shouldn't happen, but skip gracefully.
           if (collectDiagnostics) {
             devices.push({
               endpointPreview: sub.endpoint.slice(0, 60),
@@ -452,13 +490,12 @@ async function sendWebPushToUserInternal(
 
         const endpointPreview = sub.endpoint.slice(0, 60);
         const result = await sendExpoPush(expoToken, payload);
+        let didDeactivate = false;
 
         if (result.success) {
           sent++;
         } else {
           failed++;
-          // 404 / 410 = device unregistered → deactivate (same logic as Web Push).
-          let didDeactivate = false;
           if (result.status === 404 || result.status === 410) {
             try {
               await db.pushSubscription.update({
@@ -481,16 +518,52 @@ async function sendWebPushToUserInternal(
         }
 
         if (collectDiagnostics) {
-          devices.push({
-            endpointPreview,
-            status: result.status,
-            success: result.success,
-            deactivated: result.status === 404 || result.status === 410,
-            error: result.error,
-          });
+          const deviceIdx =
+            devices.push({
+              endpointPreview,
+              status: result.status,
+              success: result.success,
+              deactivated: didDeactivate || result.status === 404 || result.status === 410,
+              error: result.error,
+              ticketId: result.ticketId,
+              receiptStatus: result.ticketId ? 'pending' : undefined,
+            }) - 1;
+          if (result.success && result.ticketId) {
+            expoTicketMap.set(result.ticketId, { subId: sub.id, deviceIdx });
+          }
         }
       })
     );
+
+    // In diagnostic mode (Test Push), verify Expo Delivery Receipts from APNs / FCM v1
+    // so InvalidCredentials / MismatchSenderId / DeviceNotRegistered surface immediately.
+    if (collectDiagnostics && expoTicketMap.size > 0) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const receipts = await fetchExpoReceipts(Array.from(expoTicketMap.keys()));
+      for (const [ticketId, info] of expoTicketMap.entries()) {
+        const rec = receipts[ticketId];
+        if (!rec) continue;
+        const dev = devices[info.deviceIdx];
+        if (!dev) continue;
+        dev.receiptStatus = rec.status;
+        if (rec.status === 'error') {
+          const errCode = rec.details?.error || 'ReceiptError';
+          const errMsg = rec.message || errCode;
+          dev.success = false;
+          dev.error = `${errCode}: ${errMsg}`;
+          dev.status = errCode === 'DeviceNotRegistered' ? 410 : 400;
+          if (sent > 0) sent--;
+          failed++;
+          if (errCode === 'DeviceNotRegistered') {
+            dev.deactivated = true;
+            deactivated++;
+            await db.pushSubscription
+              .update({ where: { id: info.subId }, data: { isActive: false } })
+              .catch(() => {});
+          }
+        }
+      }
+    }
   }
 
   // Log delivery results so operators can see push outcomes in Vercel logs.

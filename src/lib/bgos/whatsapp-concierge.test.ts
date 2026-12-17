@@ -1070,4 +1070,189 @@ describe('BGOS WhatsApp Growth Concierge', () => {
     expect(built.metaAiUrl.startsWith('https://wa.me/13135550002?text=')).toBe(true);
     expect(built.prompt).toContain('leave open dark space along the bottom 20% edge');
   });
+
+  it('passes connected GBP category, description, and industry into post creation AI prompt so ambiguous names never hallucinate unrelated businesses', async () => {
+    const storedMetadata = JSON.stringify({
+      stage: 'completed',
+      language: 'english',
+      gbpConnected: true,
+      gbpTenantId: 'tenant_siftly_post',
+      businessName: 'Siftly',
+      city: 'Patna',
+      websiteUrl: 'https://siftly.bgos.site',
+      gbpSnapshot: {
+        category: 'Software Company',
+        address: '80 Murlichak, Patna',
+        phone: '+91 9876543210',
+        photosCount: 0,
+        reviewCount: 5,
+      },
+      dripStep: 0,
+    });
+    mockConversationFindUnique.mockResolvedValue({
+      id: 'conv_siftly_cat',
+      metadataJson: storedMetadata,
+      customerName: 'Deepak Chandra',
+    });
+    mockGetTenantBgosEntitlement.mockResolvedValue({
+      entitlement: { entitled: true, isPaid: true, isTrial: false, trialDaysLeft: 0, plan: 'growth', status: 'active' },
+    });
+    mockTenantFindUnique.mockResolvedValue({
+      name: 'Siftly',
+      industry: 'Software & SaaS Automation',
+      description: 'AI business growth & workflow software for local companies.',
+      city: 'Patna',
+      settingsJson: JSON.stringify({ activeGbpCategory: 'Software Company' }),
+    });
+
+    await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'create post',
+      messageId: 'wamid_siftly_cat_1',
+      tenantId: 'tenant_bgos',
+    });
+
+    const systemPrompt = mockCallAI.mock.calls.at(-1)?.[0]?.messages?.[0]?.content || '';
+    expect(systemPrompt).toContain('Exact Industry / Category: Software Company');
+    expect(systemPrompt).toContain('AI business growth & workflow software');
+    expect(systemPrompt).toContain('NEVER guess or invent unrelated industries');
+
+    const sentMsg = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.message || '';
+    expect(sentMsg).toContain('Siftly (Software Company)');
+  });
+
+  it('omits pending review prompt and Reply Reviews button when 0 unreplied Google reviews exist', async () => {
+    let storedMetadata = JSON.stringify({
+      stage: 'post_preview',
+      language: 'english',
+      gbpConnected: true,
+      gbpTenantId: 'tenant_zero_rev',
+      businessName: 'Siftly',
+      city: 'Patna',
+      websiteUrl: 'https://siftly.bgos.site',
+      gbpSnapshot: {
+        category: 'Software Company',
+        reviewCount: 2,
+        unrepliedReviewCount: 2,
+      },
+      pendingPost: {
+        caption: 'Automation made easy with Siftly!',
+        targets: [{ platform: 'googlebusiness', socialAccountId: 'sa_1' }],
+        mediaUrls: [],
+      },
+      dripStep: 0,
+    });
+    mockConversationFindUnique.mockImplementation(async () => ({
+      id: 'conv_zero_rev',
+      metadataJson: storedMetadata,
+      customerName: 'Deepak Chandra',
+    }));
+    mockConversationUpdate.mockImplementation(async ({ data }: { data: { metadataJson: string } }) => {
+      storedMetadata = data.metadataJson;
+      return { id: 'conv_zero_rev', metadataJson: storedMetadata };
+    });
+    mockGetTenantBgosEntitlement.mockResolvedValue({
+      entitlement: { entitled: true, isPaid: true, isTrial: false, trialDaysLeft: 0, plan: 'growth', status: 'active' },
+    });
+    mockFetchGbpReviews.mockResolvedValue({
+      averageRating: 5,
+      totalReviewCount: 2,
+      reviews: [
+        { reviewId: 'r1', reviewReply: { comment: 'Thanks!' } },
+        { reviewId: 'r2', reply: { comment: 'Glad to help!' } },
+      ],
+    });
+
+    const pubRes = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'Publish Now',
+      interactiveId: 'concierge_publish_post_yes',
+      messageId: 'wamid_zero_rev_1',
+      tenantId: 'tenant_bgos',
+    });
+
+    expect(pubRes).toEqual({ handled: true, stage: 'completed' });
+    const doneCall = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0];
+    expect(doneCall?.message).toContain('Published your post');
+    expect(doneCall?.message).toContain('What would you like to do next?');
+    expect(doneCall?.message).not.toContain('pending Google review');
+    expect(doneCall?.message).not.toContain('reviews baaki');
+
+    const btnIds = (doneCall?.interactiveButtons || []).map((b: any) => b.id);
+    expect(btnIds).not.toContain('concierge_reply_reviews');
+    expect(btnIds).toEqual(['concierge_create_post', 'concierge_show_report']);
+    expect(JSON.parse(storedMetadata).gbpSnapshot.unrepliedReviewCount).toBe(0);
+
+    await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'what else can you help with today?',
+      messageId: 'wamid_zero_rev_2',
+      tenantId: 'tenant_bgos',
+    });
+    const fallbackCall = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0];
+    const fallbackBtnIds = (fallbackCall?.interactiveButtons || []).map((b: any) => b.id);
+    expect(fallbackBtnIds).not.toContain('concierge_reply_reviews');
+    expect(fallbackBtnIds).toContain('concierge_create_post');
+  });
+
+  it('shows exact pending review count and Reply Reviews button when unreplied Google reviews exist', async () => {
+    let storedMetadata = JSON.stringify({
+      stage: 'post_preview',
+      language: 'english',
+      gbpConnected: true,
+      gbpTenantId: 'tenant_two_rev',
+      businessName: 'Abc Kirana',
+      city: 'Patna',
+      websiteUrl: 'https://abc-kirana.bgos.site',
+      gbpSnapshot: {
+        category: 'Grocery store',
+        reviewCount: 3,
+      },
+      pendingPost: {
+        caption: 'Fresh groceries delivered in Patna!',
+        targets: [{ platform: 'googlebusiness', socialAccountId: 'sa_1' }],
+        mediaUrls: [],
+      },
+      dripStep: 0,
+    });
+    mockConversationFindUnique.mockImplementation(async () => ({
+      id: 'conv_two_rev',
+      metadataJson: storedMetadata,
+      customerName: 'Deepak Chandra',
+    }));
+    mockConversationUpdate.mockImplementation(async ({ data }: { data: { metadataJson: string } }) => {
+      storedMetadata = data.metadataJson;
+      return { id: 'conv_two_rev', metadataJson: storedMetadata };
+    });
+    mockGetTenantBgosEntitlement.mockResolvedValue({
+      entitlement: { entitled: true, isPaid: true, isTrial: false, trialDaysLeft: 0, plan: 'growth', status: 'active' },
+    });
+    mockFetchGbpReviews.mockResolvedValue({
+      averageRating: 4.5,
+      totalReviewCount: 3,
+      reviews: [
+        { reviewId: 'r1', reviewReply: { comment: 'Thank you!' } },
+        { reviewId: 'r2', reviewReply: null },
+        { reviewId: 'r3' },
+      ],
+    });
+
+    await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'Publish Now',
+      interactiveId: 'concierge_publish_post_yes',
+      messageId: 'wamid_two_rev_1',
+      tenantId: 'tenant_bgos',
+    });
+
+    const doneCall = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0];
+    expect(doneCall?.message).toContain('*2* pending Google reviews');
+    const btnIds = (doneCall?.interactiveButtons || []).map((b: any) => b.id);
+    expect(btnIds).toEqual(['concierge_reply_reviews', 'concierge_create_post']);
+    expect(JSON.parse(storedMetadata).gbpSnapshot.unrepliedReviewCount).toBe(2);
+  });
 });

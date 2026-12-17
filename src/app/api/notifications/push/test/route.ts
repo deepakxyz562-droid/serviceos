@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
     });
     const hasExpoSub = activeSubs.some((s) => s.endpoint.startsWith('expo://'));
 
-    if (!hasExpoSub && !isWebPushConfigured()) {
+    if (activeSubs.length === 0 && !isWebPushConfigured()) {
       return NextResponse.json(
         { error: 'Push notifications are not configured on the server (missing VAPID keys)' },
         { status: 503 }

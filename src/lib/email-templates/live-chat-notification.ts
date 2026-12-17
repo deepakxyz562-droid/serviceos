@@ -328,10 +328,10 @@ export function renderLiveChatNotificationEmail(data: ChatNotificationEmailData)
           <tr>
             <td align="center">
               <p style="margin:0 0 8px;font-size:20px;line-height:26px;font-weight:800;color:#0f172a;letter-spacing:-0.02em;">
-                BGOS Team
+                ${escapeHtml(tenantName)}
               </p>
               <p style="margin:0 0 16px;font-size:12px;line-height:18px;color:#475569;">
-                ${escapeHtml(data.companyAddress?.trim() || `${tenantName} · Powered by BGOS (Fieseros)`)}
+                ${escapeHtml(data.companyAddress?.trim() || `${tenantName} · Powered by BGOS`)}
               </p>
 
               <!-- App Store Badges -->

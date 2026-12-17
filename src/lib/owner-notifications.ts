@@ -510,6 +510,7 @@ export async function notifyOwner(
         subject: payload.emailSubject,
         html: enriched.html,
         text: enriched.text,
+        fromName: owner.tenantName || undefined,
         replyTo: enriched.replyTo,
         usageType: 'transactional',
         tenantId: owner.tenantId || undefined,

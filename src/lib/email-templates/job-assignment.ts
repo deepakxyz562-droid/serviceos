@@ -303,8 +303,8 @@ export function renderJobAssignmentEmail(data: JobAssignmentEmailData): string {
           <!-- Header bar -->
           <tr>
             <td style="padding:28px 36px 20px;border-bottom:1px solid #f1f5f9;">
-              <div style="font-size:20px;font-weight:700;color:#0f172a;letter-spacing:-0.02em;">${esc(BRAND.name)}</div>
-              <div style="font-size:12px;color:#64748b;margin-top:2px;font-weight:500;">${esc(tenantLabel)}</div>
+              <div style="font-size:20px;font-weight:700;color:#0f172a;letter-spacing:-0.02em;">${esc(tenantLabel)}</div>
+              ${tenantName && tenantName.trim() !== BRAND.name ? `<div style="font-size:12px;color:#64748b;margin-top:2px;font-weight:500;">Team Dispatch Notification</div>` : ''}
             </td>
           </tr>
 
@@ -387,7 +387,7 @@ export function renderJobAssignmentEmail(data: JobAssignmentEmailData): string {
                 Questions or issues? Contact support at <a href="mailto:${esc(supportEmail)}" style="color:#0f766e;text-decoration:none;font-weight:600;">${esc(supportEmail)}</a>
               </p>
               <p style="margin:8px 0 0 0;font-size:12px;color:#94a3b8;line-height:1.5;">
-                © ${year} ${esc(BRAND.legalEntity)}. All rights reserved.
+                © ${year} ${esc(tenantName && tenantName.trim() ? tenantName : BRAND.legalEntity)}. All rights reserved.
               </p>
             </td>
           </tr>

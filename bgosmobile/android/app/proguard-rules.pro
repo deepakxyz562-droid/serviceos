@@ -44,8 +44,11 @@
 -dontwarn expo.modules.core.errors.**
 -dontwarn expo.modules.kotlin.types.**
 
-# React Native Firebase JS Bridge (native com.google.firebase.* uses AAR consumer rules)
+# React Native Firebase JS Bridge & Remote Push Receivers (FCM / Expo Notifications)
 -keep class io.invertase.firebase.** { *; }
+-keep class com.google.firebase.messaging.** { *; }
+-keep class com.google.firebase.iid.** { *; }
+-keep class expo.modules.notifications.** { *; }
 -dontwarn io.invertase.firebase.**
 -dontwarn com.google.firebase.**
 

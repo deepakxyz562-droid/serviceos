@@ -853,13 +853,17 @@ export async function sendInvoice(invoiceId: string, opts: SendInvoiceOptions = 
 
     const subject = `Invoice ${invoice.number} from ${invoice.tenant?.name || 'Fieseros'}`
     const businessNameStr = invoice.tenant?.name || 'Fieseros'
+    const tenantBranding = invoice.tenantId
+      ? await import('@/lib/tenant-branding').then((m) => m.loadTenantEmailBranding(invoice.tenantId!)).catch(() => null)
+      : null
+    const hideFieserosFooter = Boolean(tenantBranding?.hideFieserosBranding)
 
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Invoice ${invoice.number}</title>
+  <title>Invoice ${invoice.number} - ${businessNameStr}</title>
 </head>
 <body style="font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background-color:#f1f5f9;margin:0;padding:0;width:100%">
   <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f1f5f9;padding:32px 16px;">
@@ -903,7 +907,7 @@ export async function sendInvoice(invoiceId: string, opts: SendInvoiceOptions = 
           </tr>
           <tr>
             <td style="padding:24px 40px;background-color:#f8fafc;border-top:1px solid #f1f5f9;font-size:12px;color:#94a3b8;text-align:center;">
-              Sent by <strong style="color:#64748b;">${businessNameStr}</strong> • Powered by <a href="https://fieseros.com" style="color:#0f766e;text-decoration:none;font-weight:600">Fieseros</a>
+              Sent by <strong style="color:#64748b;">${businessNameStr}</strong>${hideFieserosFooter ? '' : ' • Powered by <a href="https://fieseros.com" style="color:#0f766e;text-decoration:none;font-weight:600">Fieseros</a>'}
             </td>
           </tr>
         </table>
@@ -912,9 +916,9 @@ export async function sendInvoice(invoiceId: string, opts: SendInvoiceOptions = 
   </table>
 </body>
 </html>`;
-    const text = `Invoice ${invoice.number}\nTotal: ${invoiceTotal}\nDue: ${invoice.dueDate ? new Date(invoice.dueDate).toLocaleDateString() : 'N/A'}\n${magicUrl ? `\nView your invoice: ${magicUrl}\n` : ''}\nItems:\n${itemsText}\n\n— ${invoice.tenant?.name || 'Fieseros'}`
+    const text = `Invoice ${invoice.number}\nTotal: ${invoiceTotal}\nDue: ${invoice.dueDate ? new Date(invoice.dueDate).toLocaleDateString() : 'N/A'}\n${magicUrl ? `\nView your invoice: ${magicUrl}\n` : ''}\nItems:\n${itemsText}\n\n— ${businessNameStr}`
     try {
-      const r = await sendEmail({ to: recipientEmail, subject, html, text, usageType: 'transactional', tenantId: invoice.tenantId || undefined })
+      const r = await sendEmail({ to: recipientEmail, subject, html, text, fromName: businessNameStr, usageType: 'transactional', tenantId: invoice.tenantId || undefined })
       result.email = { success: !!r.success, error: r.error, simulated: r.simulated }
     } catch (err) {
       result.email = { success: false, error: String(err) }

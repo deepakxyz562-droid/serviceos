@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { sendWhatsAppMessage } from '@/lib/whatsapp-send';
-import { sendEmail } from '@/lib/email-send';
+import { resolveTenantEmailFromName, sendEmail } from '@/lib/email-send';
 import { EventBus } from '@/lib/event-bus';
 import { notifyOwner } from '@/lib/owner-notifications';
 import { checkFormSpam, getClientIp } from '@/lib/form-spam-guard';
@@ -619,6 +619,7 @@ export async function POST(
             const customerPhone = String(mappedData.phone || formData.phone || '');
             const customerName = String(mappedData.name || formData.name || 'Unknown');
             const tenantId = validTenantId;
+            const formBusinessName = (tenantId ? await resolveTenantEmailFromName(tenantId) : null) || 'Forms';
             let emailSentTo: string[] = [];
 
             // 1. Email the owner/tenant (form submission alert)
@@ -636,10 +637,10 @@ export async function POST(
                     `<tr><td style="padding:8px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb;width:40%">${k}</td><td style="padding:8px;border:1px solid #e5e7eb">${String(v)}</td></tr>`
                   ),
                   `</table>`,
-                  `<p style="font-size:12px;color:#9ca3af;margin-top:24px">— Sent from Fieseros Forms</p>`,
+                  `<p style="font-size:12px;color:#9ca3af;margin-top:24px">— Sent from ${formBusinessName}</p>`,
                   `</div>`,
                 ].join('\n');
-                const ownerText = `New Form Submission\nForm: ${form.name}\nSubmitter: ${customerName}${customerEmail ? ` (${customerEmail})` : ''}${customerPhone ? ` | ${customerPhone}` : ''}\n\nData:\n${Object.entries(formData).map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n— Fieseros Forms`;
+                const ownerText = `New Form Submission\nForm: ${form.name}\nSubmitter: ${customerName}${customerEmail ? ` (${customerEmail})` : ''}${customerPhone ? ` | ${customerPhone}` : ''}\n\nData:\n${Object.entries(formData).map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n— Sent from ${formBusinessName}`;
 
                 // notifyOwner handles owner email resolution + sendEmail + NotificationLog
                 const r = await notifyOwner(tenantId, {
@@ -669,18 +670,19 @@ export async function POST(
                   `<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:600px;margin:0 auto;padding:24px">`,
                   `<h2 style="color:#059669">✅ Submission Received</h2>`,
                   `<p>Hi ${customerName},</p>`,
-                  `<p>Thank you for submitting the <strong>${form.name}</strong> form. We've received your details and will be in touch shortly.</p>`,
+                  `<p>Thank you for submitting the <strong>${form.name}</strong> form${formBusinessName !== 'Forms' ? ` to <strong>${formBusinessName}</strong>` : ''}. We've received your details and will be in touch shortly.</p>`,
                   form.completionMessage ? `<p>${form.completionMessage}</p>` : '',
-                  `<p style="font-size:12px;color:#9ca3af;margin-top:24px">— Sent from Fieseros</p>`,
+                  `<p style="font-size:12px;color:#9ca3af;margin-top:24px">— Sent from ${formBusinessName}</p>`,
                   `</div>`,
                 ].filter(Boolean).join('\n');
-                const userText = `Hi ${customerName},\n\nThank you for submitting the ${form.name} form. We've received your details and will be in touch shortly.\n${form.completionMessage ? `\n${form.completionMessage}\n` : ''}\n— Sent from Fieseros`;
+                const userText = `Hi ${customerName},\n\nThank you for submitting the ${form.name} form. We've received your details and will be in touch shortly.\n${form.completionMessage ? `\n${form.completionMessage}\n` : ''}\n— Sent from ${formBusinessName}`;
 
                 const r = await sendEmail({
                   to: customerEmail,
                   subject: userSubject,
                   html: userHtml,
                   text: userText,
+                  fromName: formBusinessName !== 'Forms' ? formBusinessName : undefined,
                   usageType: 'transactional',
                   tenantId: tenantId || undefined,
                 });

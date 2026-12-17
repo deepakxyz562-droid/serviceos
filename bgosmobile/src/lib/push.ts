@@ -194,12 +194,19 @@ export async function autoSyncPushToken(retries = 2): Promise<boolean> {
     try {
       const perm = await getPushPermissionDetails();
       if (!perm.granted) {
-        if (Platform.OS === 'ios' && perm.canAskAgain) {
+        if (perm.canAskAgain) {
           const req = await requestPushPermissions();
           if (!req.granted) return false;
         } else {
           return false;
         }
+      } else if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('default', {
+          name: 'Customer & Lead Updates',
+          importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: '#2563EB',
+        }).catch(() => {});
       }
 
       const projectId =
@@ -258,4 +265,20 @@ export function openNotificationSettings(): void {
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
     void Linking.openSettings().catch(() => {});
   }
+}
+
+export function registerPushTokenListener(): () => void {
+  if (isExpoGoRuntime || Platform.OS === 'web') return () => {};
+  const Notifications = getNotificationsModule();
+  if (!Notifications || typeof Notifications.addPushTokenListener !== 'function') {
+    return () => {};
+  }
+  const sub = Notifications.addPushTokenListener(() => {
+    void autoSyncPushToken(1).catch(() => {});
+  });
+  return () => {
+    try {
+      sub.remove();
+    } catch {}
+  };
 }

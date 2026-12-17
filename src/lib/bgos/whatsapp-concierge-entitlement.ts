@@ -16,6 +16,8 @@ export interface ConciergePhoneAccountMatch {
   userId: string | null;
   tenantId: string | null;
   businessName?: string | null;
+  category?: string | null;
+  address?: string | null;
   city?: string | null;
   phone?: string | null;
   websiteSlug?: string | null;
@@ -25,16 +27,50 @@ export interface ConciergePhoneAccountMatch {
 
 async function hydrateTenantProfileSummary(
   tenantId: string,
-  initialTenant?: { name?: string | null; city?: string | null; phone?: string | null; slug?: string | null; publicSlug?: string | null } | null,
+  initialTenant?: {
+    name?: string | null;
+    industry?: string | null;
+    address?: string | null;
+    city?: string | null;
+    phone?: string | null;
+    slug?: string | null;
+    publicSlug?: string | null;
+    settingsJson?: string | null;
+  } | null,
 ): Promise<Omit<ConciergePhoneAccountMatch, 'userId'>> {
   let tenant = initialTenant;
-  if (!tenant) {
-    tenant = await (db.tenant as any)
+  if (!tenant || tenant.industry === undefined || tenant.settingsJson === undefined) {
+    const dbRow = await (db.tenant as any)
       ?.findUnique?.({
         where: { id: tenantId },
-        select: { name: true, city: true, phone: true, slug: true, publicSlug: true },
+        select: {
+          name: true,
+          industry: true,
+          address: true,
+          city: true,
+          phone: true,
+          slug: true,
+          publicSlug: true,
+          settingsJson: true,
+        },
       })
       .catch(() => null);
+    if (dbRow) tenant = dbRow;
+  }
+  let gbpTitle: string | null = null;
+  let gbpCategory: string | null = null;
+  let gbpAddress: string | null = null;
+  let gbpCity: string | null = null;
+  let gbpPhone: string | null = null;
+  if (tenant?.settingsJson) {
+    try {
+      const s = JSON.parse(tenant.settingsJson);
+      gbpTitle = s?.activeGbpTitle || null;
+      gbpCategory = s?.activeGbpCategory || null;
+      gbpAddress = s?.activeGbpAddress || null;
+      gbpCity = s?.activeGbpCity || null;
+      gbpPhone = s?.activeGbpPhone || null;
+    } catch {}
   }
   const slug = tenant?.publicSlug || tenant?.slug || null;
   const gbpAcct = await (db as any).socialAccount
@@ -46,9 +82,11 @@ async function hydrateTenantProfileSummary(
 
   return {
     tenantId,
-    businessName: tenant?.name || null,
-    city: tenant?.city || null,
-    phone: tenant?.phone || null,
+    businessName: gbpTitle || tenant?.name || null,
+    category: gbpCategory || tenant?.industry || null,
+    address: gbpAddress || tenant?.address || null,
+    city: gbpCity || tenant?.city || null,
+    phone: gbpPhone || tenant?.phone || null,
     websiteSlug: slug,
     websiteUrl: slug ? `https://${slug}.bgos.site` : null,
     hasGbp: Boolean(gbpAcct?.id),
@@ -119,7 +157,17 @@ export async function resolveConciergeAccountByPhone(
           OR: [{ phone: { contains: last10 } }, { whatsappPhone: { contains: last10 } }],
         },
         orderBy: { updatedAt: 'desc' },
-        select: { id: true, name: true, city: true, phone: true, slug: true, publicSlug: true },
+        select: {
+          id: true,
+          name: true,
+          industry: true,
+          address: true,
+          city: true,
+          phone: true,
+          slug: true,
+          publicSlug: true,
+          settingsJson: true,
+        },
       })
       .catch(() => null);
     if (tenantByPhone?.id) {

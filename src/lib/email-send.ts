@@ -264,6 +264,68 @@ export function emailProviderToSmtpConfig(
  * 4. Any active EmailProvider
  * 5. Any legacy Credential with type='smtp'
  */
+function isGenericBrandPlaceholder(name: string | null | undefined): boolean {
+  const clean = String(name || '').trim().toLowerCase()
+  return (
+    !clean ||
+    clean === 'fieseros' ||
+    clean === 'fieser os' ||
+    clean === 'fieseros business' ||
+    clean === 'fieseros support' ||
+    clean === 'support workspace' ||
+    clean === 'serviceos' ||
+    clean === 'gptform' ||
+    clean === 'untitled business' ||
+    clean === 'your business'
+  )
+}
+
+export async function resolveTenantEmailFromName(tenantId?: string | null): Promise<string | null> {
+  if (!tenantId) return null
+  try {
+    const [tenant, brandProfile] = await Promise.all([
+      typeof (db as any)?.tenant?.findUnique === 'function'
+        ? (db as any).tenant
+            .findUnique({
+              where: { id: tenantId },
+              select: { name: true, settingsJson: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+      typeof (db as any)?.brandProfile?.findUnique === 'function'
+        ? (db as any).brandProfile
+            .findUnique({
+              where: { tenantId },
+              select: { businessName: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+    ])
+
+    let settings: Record<string, any> = {}
+    if (tenant?.settingsJson && typeof tenant.settingsJson === 'string') {
+      try {
+        const parsed = JSON.parse(tenant.settingsJson)
+        if (parsed && typeof parsed === 'object') settings = parsed
+      } catch {}
+    }
+
+    const candidates = [
+      typeof tenant?.name === 'string' ? tenant.name.trim() : '',
+      typeof brandProfile?.businessName === 'string' ? brandProfile.businessName.trim() : '',
+      typeof settings?.bookingPageConfig?.businessName === 'string'
+        ? settings.bookingPageConfig.businessName.trim()
+        : '',
+      typeof settings?.activeGbpTitle === 'string' ? settings.activeGbpTitle.trim() : '',
+    ].filter(Boolean)
+
+    const nonGeneric = candidates.find((c) => !isGenericBrandPlaceholder(c))
+    return nonGeneric || candidates[0] || null
+  } catch {
+    return null
+  }
+}
+
 export async function resolveSmtpConfig(
   options: {
     providerId?: string
@@ -272,7 +334,14 @@ export async function resolveSmtpConfig(
     tenantId?: string
     platformMarketing?: boolean
   } = {}
-): Promise<{ config: SmtpConfig | null; source: string; providerId?: string; marketingProviderRequired?: boolean }> {
+): Promise<{
+  config: SmtpConfig | null
+  source: string
+  providerId?: string
+  isPlatform?: boolean
+  ownerTenantId?: string | null
+  marketingProviderRequired?: boolean
+}> {
   const { providerId, credentialId, usageType, tenantId, platformMarketing } = options
 
   // 1. Specific EmailProvider by ID
@@ -282,7 +351,13 @@ export async function resolveSmtpConfig(
       if (provider) {
         const config = emailProviderToSmtpConfig(provider)
         if (config) {
-          return { config, source: `emailProvider:${provider.id}(${provider.name})`, providerId: provider.id }
+          return {
+            config,
+            source: `emailProvider:${provider.id}(${provider.name})`,
+            providerId: provider.id,
+            isPlatform: Boolean((provider as any).isPlatform),
+            ownerTenantId: (provider as any).tenantId || null,
+          }
         }
         // Provider found but its config is invalid/incomplete
         const parsedKeys = (() => {
@@ -442,7 +517,13 @@ export async function resolveSmtpConfig(
         const config = emailProviderToSmtpConfig(provider)
         if (config) {
           console.log(`[resolveSmtpConfig] Resolved via ${query.label}: ${provider.name} | fromEmail: ${provider.fromEmail} | tenantId: ${provider.tenantId} | isDefaultTx: ${provider.isDefaultTransactional} | isPlatform: ${provider.isPlatform}`)
-          return { config, source: `emailProvider:${provider.id}(${provider.name})`, providerId: provider.id }
+          return {
+            config,
+            source: `emailProvider:${provider.id}(${provider.name})`,
+            providerId: provider.id,
+            isPlatform: Boolean(provider.isPlatform),
+            ownerTenantId: provider.tenantId || null,
+          }
         }
         // Provider found but config is invalid — log diagnostic info and continue
         const parsedKeys = (() => { try { return Object.keys(JSON.parse(provider.configJson || '{}')) } catch { return [] } })()
@@ -590,7 +671,14 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
     }
   }
 
-  const { config, source, providerId: resolvedProviderId, marketingProviderRequired } = await resolveSmtpConfig({
+  const {
+    config,
+    source,
+    providerId: resolvedProviderId,
+    isPlatform: resolvedIsPlatform,
+    ownerTenantId: resolvedOwnerTenantId,
+    marketingProviderRequired,
+  } = await resolveSmtpConfig({
     providerId,
     credentialId,
     usageType,
@@ -702,7 +790,22 @@ export async function sendEmail(options: SendEmailOptions): Promise<SendEmailRes
       }
     }
 
-    const effectiveFromName = (options.fromName || config.fromName || '').trim()
+    let resolvedFromName = (options.fromName || '').trim()
+    if (!resolvedFromName && !options.from && !platformMarketing && tenantId) {
+      const hasCustomTenantProvider =
+        resolvedOwnerTenantId === tenantId &&
+        resolvedIsPlatform === false &&
+        !isGenericBrandPlaceholder(config.fromName)
+      if (!hasCustomTenantProvider) {
+        const tenantFromName = await resolveTenantEmailFromName(tenantId)
+        if (tenantFromName && !isGenericBrandPlaceholder(tenantFromName)) {
+          resolvedFromName = tenantFromName
+        }
+      }
+    }
+    const effectiveFromName = (resolvedFromName || config.fromName || '')
+      .replace(/["\r\n]+/g, ' ')
+      .trim()
     const fromAddress = options.from
       ? options.from
       : effectiveFromName

@@ -631,6 +631,7 @@ async function sendEmailChannel(
       to: ctx.customer.email,
       subject: ctx.subject || '(no subject)',
       text: ctx.body || '',
+      fromName: ctx.senderName || undefined,
       tenantId: ctx.tenantId,
       usageType: 'transactional',
     });

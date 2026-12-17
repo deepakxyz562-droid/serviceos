@@ -512,17 +512,42 @@ async function sendWhatsApp(
  * All notification emails go through this wrapper so they look consistent
  * and professional (instead of bare unstyled HTML).
  */
-function wrapEmailHtml(body: string, subject: string): string {
+function escapeEmailHtml(val: string): string {
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+export function wrapEmailHtml(
+  body: string,
+  subject: string,
+  branding?: {
+    businessName?: string | null
+    tagline?: string | null
+    hideFieserosBranding?: boolean
+  } | null,
+): string {
   if (body.includes('<!DOCTYPE') || body.includes('<html')) {
     return body;
   }
+
+  const rawBiz = (branding?.businessName || '').trim()
+  const hasCustomBiz = Boolean(rawBiz && rawBiz !== 'Your Business')
+  const headerTitle = hasCustomBiz ? rawBiz : 'Fieseros'
+  const headerSubtitle = hasCustomBiz
+    ? (branding?.tagline || '').trim()
+    : 'The Operating System for Service Businesses'
+  const hideFieserosBranding = Boolean(branding?.hideFieserosBranding)
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${subject}</title>
+<title>${escapeEmailHtml(subject)}</title>
 </head>
 <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:none;">
 <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f1f5f9;padding:32px 16px;">
@@ -534,8 +559,8 @@ function wrapEmailHtml(body: string, subject: string): string {
 </tr>
 <tr>
 <td style="padding:28px 36px 12px 36px;text-align:center;border-bottom:1px solid #f1f5f9;">
-<h1 style="margin:0;color:#0f172a;font-size:22px;font-weight:700;letter-spacing:-0.02em;">Fieseros</h1>
-<p style="margin:4px 0 0;color:#64748b;font-size:13px;font-weight:400;">The Operating System for Service Businesses</p>
+<h1 style="margin:0;color:#0f172a;font-size:22px;font-weight:700;letter-spacing:-0.02em;">${escapeEmailHtml(headerTitle)}</h1>
+${headerSubtitle ? `<p style="margin:4px 0 0;color:#64748b;font-size:13px;font-weight:400;">${escapeEmailHtml(headerSubtitle)}</p>` : ''}
 </td>
 </tr>
 <!-- Body -->
@@ -547,10 +572,10 @@ ${body}
 <!-- Footer -->
 <tr>
 <td style="padding:20px 36px 28px 36px;background-color:#f8fafc;border-top:1px solid #e2e8f0;text-align:center;">
-<p style="color:#94a3b8;font-size:12px;margin:0 0 4px;line-height:1.5;">This is an automated notification from Fieseros.</p>
-<p style="color:#94a3b8;font-size:12px;margin:0;">
+<p style="color:#94a3b8;font-size:12px;margin:0 0 4px;line-height:1.5;">This is an automated notification from ${escapeEmailHtml(headerTitle)}.</p>
+${hideFieserosBranding ? '' : `<p style="color:#94a3b8;font-size:12px;margin:0;">
   Powered by <a href="https://fieseros.com" style="color:#0f766e;text-decoration:none;font-weight:600;">Fieseros</a> &middot; <a href="https://fieseros.com" style="color:#0f766e;text-decoration:none;">fieseros.com</a>
-</p>
+</p>`}
 </td>
 </tr>
 </table>
@@ -572,11 +597,25 @@ async function sendEmail(
   }
 
   try {
-    const { sendEmail: sendEmailCentral } = await import('@/lib/email-send')
+    const [{ sendEmail: sendEmailCentral, resolveTenantEmailFromName }, branding] = await Promise.all([
+      import('@/lib/email-send'),
+      tenantId
+        ? import('@/lib/tenant-branding')
+            .then((m) => m.loadTenantEmailBranding(tenantId))
+            .catch(() => null)
+        : Promise.resolve(null),
+    ])
+    const resolvedBizName =
+      (branding?.businessName && branding.businessName !== 'Your Business' ? branding.businessName : null) ||
+      (tenantId ? await resolveTenantEmailFromName(tenantId) : null)
     const result = await sendEmailCentral({
       to,
       subject,
-      html: wrapEmailHtml(body, subject),
+      html: wrapEmailHtml(body, subject, {
+        businessName: resolvedBizName,
+        hideFieserosBranding: branding?.hideFieserosBranding,
+      }),
+      fromName: resolvedBizName || undefined,
       usageType: 'transactional',
       tenantId,
     })

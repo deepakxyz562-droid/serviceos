@@ -335,6 +335,10 @@ export async function POST(request: NextRequest) {
     // ─── Notify the tenant owner via Email + WhatsApp ──────────────
     if (user.tenantId) {
       try {
+        const tenantRow = await db.tenant
+          .findUnique({ where: { id: user.tenantId }, select: { name: true } })
+          .catch(() => null);
+        const bookingBrandName = tenantRow?.name?.trim() || 'Booking';
         const scheduledStr = booking.scheduledAt
           ? new Date(booking.scheduledAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
           : 'TBD';
@@ -357,7 +361,7 @@ export async function POST(request: NextRequest) {
         const emailHtml = [
           `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:600px;margin:0 auto;padding:24px">`,
           `<h2 style="color:#0f172a">📅 New Booking Created</h2>`,
-          `<p>A new booking has been created. Here are the details:</p>`,
+          `<p>A new booking has been created for <strong>${bookingBrandName}</strong>. Here are the details:</p>`,
           `<table style="width:100%;border-collapse:collapse;margin:20px 0;font-size:14px">`,
           `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb;width:35%">Title</td><td style="padding:10px;border:1px solid #e5e7eb">${booking.title}</td></tr>`,
           `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Customer</td><td style="padding:10px;border:1px solid #e5e7eb">${finalCustomerName || 'N/A'}</td></tr>`,
@@ -368,7 +372,7 @@ export async function POST(request: NextRequest) {
           `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Source</td><td style="padding:10px;border:1px solid #e5e7eb">${finalSource}</td></tr>`,
           `<tr><td style="padding:10px;background:#f9fafb;font-weight:600;border:1px solid #e5e7eb">Status</td><td style="padding:10px;border:1px solid #e5e7eb">${booking.status}</td></tr>`,
           `</table>`,
-          `<p style="font-size:12px;color:#9ca3af">— Sent from GPTForm Booking</p>`,
+          `<p style="font-size:12px;color:#9ca3af">— Sent from ${bookingBrandName}</p>`,
           `</div>`,
         ].filter(Boolean).join('\n');
         const emailText = `New Booking Created\n\nTitle: ${booking.title}\nCustomer: ${finalCustomerName || 'N/A'}\nPhone: ${finalCustomerPhone || 'Not provided'}\nEmail: ${finalCustomerEmail || 'Not provided'}\n${booking.address ? `Address: ${booking.address}\n` : ''}Scheduled: ${scheduledStr}\nSource: ${finalSource}\nStatus: ${booking.status}`;

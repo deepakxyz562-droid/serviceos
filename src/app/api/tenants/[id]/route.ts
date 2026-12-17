@@ -9,6 +9,8 @@ import { computeProfileCompletion } from '@/lib/marketplace-eligibility';
 import { seedTenantDefaults } from '@/lib/seed-tenant-defaults';
 import { markSitemapDirtyForTenant } from '@/lib/sitemap';
 import { cache } from '@/lib/cache';
+import { syncWorkspaceBusinessIdentity } from '@/lib/bgos-workspace-identity-sync';
+import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
 
 // GET /api/tenants/[id] - Get tenant details
 export async function GET(
@@ -383,6 +385,16 @@ export async function PUT(
 
     cache.invalidateByPrefix(`signup-mode:${id}`);
     cache.invalidateByPrefix('product-type:');
+    invalidateBootstrapCache(id);
+
+    if (typeof name === 'string' && name.trim()) {
+      await syncWorkspaceBusinessIdentity({
+        tenantId: id,
+        title: name.trim(),
+        source: 'workspace_settings',
+        syncSocialAccount: false,
+      }).catch(() => {});
+    }
 
     // ── Phase 3: Identity-change trigger ────────────────────────────────
     // If the tenant's name, address, city, phone, or website changed, any

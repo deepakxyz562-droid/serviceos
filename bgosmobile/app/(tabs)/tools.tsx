@@ -1055,10 +1055,28 @@ export default function ToolsScreen() {
               onPress={() =>
                 run(async () => {
                   try {
-                    const res = await apiRequest<{ ok: boolean; result?: { sent: number; failed: number } }>('/api/notifications/push/test', {
+                    const res = await apiRequest<{
+                      ok: boolean;
+                      result?: {
+                        sent: number;
+                        failed: number;
+                        devices?: Array<{
+                          endpointPreview?: string;
+                          success?: boolean;
+                          error?: string;
+                          receiptStatus?: string;
+                        }>;
+                      };
+                    }>('/api/notifications/push/test', {
                       method: 'POST',
                     });
-                    if (res?.result && res.result.sent > 0) {
+                    const failedDev = res?.result?.devices?.find((d) => !d.success && d.error);
+                    if (failedDev) {
+                      Alert.alert(
+                        'Push Delivery Blocked by Apple/Google',
+                        `Push ticket was rejected by Expo/FCM/APNs: ${failedDev.error}`,
+                      );
+                    } else if (res?.result && res.result.sent > 0) {
                       Alert.alert('Test Push Sent', `Dispatched test notification to ${res.result.sent} device(s)! Check your device notification tray.`);
                     } else {
                       Alert.alert('Test Push Notice', 'No active push device registered. Please tap "Enable Push Notifications" first.');

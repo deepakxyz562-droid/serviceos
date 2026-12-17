@@ -16,7 +16,7 @@ import {
   resolveBgosDeepLink,
 } from '../src/lib/notification-routing';
 import { apiRequest } from '../src/lib/api';
-import { autoSyncPushToken, enablePush, isPushPermissionGranted } from '../src/lib/push';
+import { autoSyncPushToken, enablePush, isPushPermissionGranted, registerPushTokenListener } from '../src/lib/push';
 import { useAuthStore } from '../src/stores/auth-store';
 import { RootErrorBoundary } from '../src/components/navigation/error-boundary';
 import { AnimatedSplashOverlay } from '../src/components/navigation/animated-splash-overlay';
@@ -195,10 +195,17 @@ export default function RootLayout() {
       return;
     }
 
-    if (!pushSyncedRef.current && Platform.OS !== 'web' && !isExpoGoRuntime) {
-      pushSyncedRef.current = true;
-      void autoSyncPushToken(2).catch(() => {});
-    }
+    const syncPushIfNeeded = () => {
+      if (!pushSyncedRef.current && Platform.OS !== 'web' && !isExpoGoRuntime) {
+        void autoSyncPushToken(2)
+          .then((ok) => {
+            if (ok) pushSyncedRef.current = true;
+          })
+          .catch(() => {});
+      }
+    };
+    syncPushIfNeeded();
+    const removeTokenListener = registerPushTokenListener();
 
     let cancelled = false;
     const pollUnreadEscalations = async () => {
@@ -356,6 +363,7 @@ export default function RootLayout() {
 
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
+        syncPushIfNeeded();
         void pollUnreadEscalations();
       }
     });
@@ -363,6 +371,7 @@ export default function RootLayout() {
     return () => {
       cancelled = true;
       clearInterval(timer);
+      removeTokenListener();
       sub.remove();
     };
   }, [isLoading, isAuthenticated, onboardingRequired, router]);

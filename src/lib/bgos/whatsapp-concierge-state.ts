@@ -47,6 +47,7 @@ export interface BgosConciergeProfileSnapshot {
   logoUrl?: string;
   rating?: number | null;
   reviewCount?: number;
+  unrepliedReviewCount?: number;
   fetchedAt?: string;
 }
 

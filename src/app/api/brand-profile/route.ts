@@ -5,6 +5,9 @@ import { getBrandContextRaw } from '@/lib/brand-context';
 import { sanitizePublicImageUrl } from '@/lib/bgos-business-sanitizers';
 import { parseBgosEmailPrefs } from '@/lib/emails/bgos/sender';
 import { parseConversationAlertPref } from '@/lib/emails/bgos/conversation-alert';
+import { syncWorkspaceBusinessIdentity } from '@/lib/bgos-workspace-identity-sync';
+import { invalidateBootstrapCache } from '@/lib/bgos/bootstrap-cache';
+import { invalidateAuthCache } from '@/lib/auth-me-cache';
 
 /**
  * Brand Brain — Engine 4
@@ -601,6 +604,24 @@ export async function PUT(request: NextRequest) {
         }).catch((err) => {
           console.warn('[/api/brand-profile PUT] User phone sync notice:', err);
         });
+      }
+    }
+
+    if (businessName) {
+      await syncWorkspaceBusinessIdentity({
+        tenantId,
+        title: businessName,
+        industry,
+        source: 'workspace_settings',
+        syncSocialAccount: false,
+      }).catch((err) => {
+        console.warn('[/api/brand-profile PUT] Identity sync notice:', err);
+      });
+      invalidateBootstrapCache(tenantId);
+      if (user?.id) {
+        try {
+          invalidateAuthCache(user.id);
+        } catch {}
       }
     }
 

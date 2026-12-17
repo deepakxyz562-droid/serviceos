@@ -137,6 +137,10 @@ export async function POST(
       : '';
 
     const businessNameStr = quote.tenant?.name || 'Fieseros';
+    const tenantBranding = quote.tenantId
+      ? await import('@/lib/tenant-branding').then((m) => m.loadTenantEmailBranding(quote.tenantId!)).catch(() => null)
+      : null;
+    const hideFieserosFooter = Boolean(tenantBranding?.hideFieserosBranding);
 
     const emailHtml = `<!DOCTYPE html>
 <html lang="en">
@@ -171,7 +175,7 @@ export async function POST(
           </tr>
           <tr>
             <td style="padding:24px 40px;background-color:#f8fafc;border-top:1px solid #f1f5f9;font-size:12px;color:#94a3b8;text-align:center;">
-              Sent by <strong style="color:#64748b;">${businessNameStr}</strong> • Powered by <a href="https://fieseros.com" style="color:#0f766e;text-decoration:none;font-weight:600">Fieseros</a>
+              Sent by <strong style="color:#64748b;">${businessNameStr}</strong>${hideFieserosFooter ? '' : ' • Powered by <a href="https://fieseros.com" style="color:#0f766e;text-decoration:none;font-weight:600">Fieseros</a>'}
             </td>
           </tr>
         </table>
@@ -182,12 +186,12 @@ export async function POST(
 </html>`;
 
     const textBody = [
-      `Your quote "${quote.title}" from ${quote.tenant?.name || 'Fieseros'} is ready.`,
+      `Your quote "${quote.title}" from ${businessNameStr} is ready.`,
       `Total: $${Number(quote.total).toFixed(2)}`,
       quote.validUntil ? `Valid until: ${new Date(quote.validUntil).toLocaleDateString()}` : '',
       magicUrl ? `View your quote: ${magicUrl}` : '',
       '',
-      `- ${quote.tenant?.name || 'Fieseros'}`,
+      `- ${businessNameStr}`,
     ].filter(Boolean).join('\n');
 
     // Send the email. sendEmail returns { success: false, error:
@@ -195,9 +199,10 @@ export async function POST(
     // surface that to the UI as a real error instead of faking success.
     const emailResult = await sendEmail({
       to: customerEmail,
-      subject: `Your quote from ${quote.tenant?.name || 'Fieseros'}: ${quote.title}`,
+      subject: `Your quote from ${businessNameStr}: ${quote.title}`,
       html: emailHtml,
       text: textBody,
+      fromName: businessNameStr,
       usageType: 'transactional',
       tenantId: quote.tenantId || undefined,
     });

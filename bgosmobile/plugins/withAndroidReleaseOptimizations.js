@@ -146,6 +146,23 @@ function withAndroidReleaseOptimizations(config) {
         }
       }
 
+      // 5. Ensure Firebase Messaging & Expo Notifications classes survive R8 release minification
+      const proguardPath = path.join(modConfig.modRequest.platformProjectRoot, 'app', 'proguard-rules.pro');
+      if (fs.existsSync(proguardPath)) {
+        const currentPro = await fs.promises.readFile(proguardPath, 'utf8');
+        if (!currentPro.includes('expo.modules.notifications.**')) {
+          const pushRules = [
+            '',
+            '# Remote Push Receivers (FCM / Expo Notifications)',
+            '-keep class com.google.firebase.messaging.** { *; }',
+            '-keep class com.google.firebase.iid.** { *; }',
+            '-keep class expo.modules.notifications.** { *; }',
+            '',
+          ].join('\n');
+          await fs.promises.writeFile(proguardPath, `${currentPro.trimEnd()}${pushRules}`, 'utf8');
+        }
+      }
+
       return modConfig;
     },
   ]);
