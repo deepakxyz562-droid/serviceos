@@ -145,6 +145,7 @@ import {
   createWhatsappGbpConnectToken,
   verifyWhatsappGbpConnectToken,
 } from './whatsapp-gbp-token';
+import { buildMetaAiPromptAndUrl } from './whatsapp-post-branding';
 
 describe('BGOS WhatsApp Growth Concierge', () => {
   beforeEach(() => {
@@ -911,5 +912,162 @@ describe('BGOS WhatsApp Growth Concierge', () => {
       'concierge_reply_reviews',
       'concierge_switch_business',
     ]);
+  });
+
+  it('offers Add / AI Image -> opens Free Meta AI wa.me/13135550002?text= link for non-paid users, and gates Pro AI images to subscribers', async () => {
+    let storedMetadata = JSON.stringify({
+      stage: 'completed',
+      language: 'english',
+      gbpConnected: true,
+      gbpTenantId: 'tenant_trial_user',
+      businessName: 'Progressive Computer Centre',
+      city: 'Patna',
+      gbpSnapshot: {
+        category: 'Computer repair service',
+        phone: '+91 9876543210',
+        address: 'Boring Road, Patna',
+        photosCount: 0,
+        reviewCount: 2,
+      },
+      dripStep: 0,
+    });
+    mockConversationFindUnique.mockImplementation(async () => ({
+      id: 'conv_meta_ai',
+      metadataJson: storedMetadata,
+      customerName: 'Deepak Chandra',
+    }));
+    mockConversationUpdate.mockImplementation(async ({ data }: { data: { metadataJson?: string } }) => {
+      if (data.metadataJson) storedMetadata = data.metadataJson;
+      return {};
+    });
+    // Trial user (entitled=true, isPaid=false) -> can draft post, but server AI Image is Paid Subscriber only!
+    mockGetTenantBgosEntitlement.mockResolvedValue({
+      entitlement: {
+        entitled: true,
+        isPaid: false,
+        isTrial: true,
+        trialDaysLeft: 5,
+        plan: 'trial',
+        status: 'trialing',
+      },
+    });
+
+    const draftRes = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'create post',
+      messageId: 'wamid_meta_1',
+      tenantId: 'tenant_bgos',
+    });
+    expect(draftRes).toEqual({ handled: true, stage: 'post_preview' });
+    const draftPayload = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0];
+    expect(draftPayload?.interactiveButtons?.map((b: any) => b.id)).toContain('concierge_post_add_image');
+
+    // Tap "Add / AI Image" -> gets direct Meta AI (Free) cta_url shortcut
+    const addImgRes = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'Add / AI Image',
+      interactiveId: 'concierge_post_add_image',
+      messageId: 'wamid_meta_2',
+      tenantId: 'tenant_bgos',
+    });
+    expect(addImgRes).toEqual({ handled: true, stage: 'post_photo_choice' });
+    const metaPayload = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0];
+    expect(metaPayload?.type).toBe('cta_url');
+    expect(metaPayload?.ctaUrl?.displayText).toBe('Open Meta AI (Free)');
+    expect(metaPayload?.ctaUrl?.url).toContain('https://wa.me/13135550002?text=');
+    expect(decodeURIComponent(metaPayload?.ctaUrl?.url || '')).toContain('Do NOT put any words, phone numbers');
+
+    // Attempting subscriber-only concierge_post_gen_image redirects non-paid user to Meta AI Free cleanly
+    const gateRes = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'AI Image (Pro)',
+      interactiveId: 'concierge_post_gen_image',
+      messageId: 'wamid_meta_3',
+      tenantId: 'tenant_bgos',
+    });
+    expect(gateRes).toEqual({ handled: true, stage: 'post_photo_choice' });
+    expect(mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.ctaUrl?.url).toContain('13135550002');
+  });
+
+  it('saves business logo URL from WhatsApp and presents Pro AI vs Meta AI options to paid subscribers', async () => {
+    let storedMetadata = JSON.stringify({
+      stage: 'completed',
+      language: 'english',
+      gbpConnected: true,
+      gbpTenantId: 'tenant_paid_logo',
+      businessName: 'Progressive Computer Centre',
+      city: 'Patna',
+      pendingPost: {
+        caption: 'Visit Progressive Computer Centre today!',
+        mediaUrls: [],
+        targets: [{ platform: 'googlebusiness', socialAccountId: 'sa_1', accountName: 'Progressive' }],
+      },
+      dripStep: 0,
+    });
+    mockConversationFindUnique.mockImplementation(async () => ({
+      id: 'conv_logo_sub',
+      metadataJson: storedMetadata,
+      customerName: 'Deepak Chandra',
+    }));
+    mockConversationUpdate.mockImplementation(async ({ data }: { data: { metadataJson?: string } }) => {
+      if (data.metadataJson) storedMetadata = data.metadataJson;
+      return {};
+    });
+    mockGetTenantBgosEntitlement.mockResolvedValue({
+      entitlement: {
+        entitled: true,
+        isPaid: true,
+        isTrial: false,
+        trialDaysLeft: 0,
+        plan: 'growth',
+        status: 'active',
+      },
+    });
+
+    // 1. Save logo via WhatsApp URL command
+    await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'logo https://cdn.example.com/pcc-logo.png',
+      messageId: 'wamid_logo_1',
+      tenantId: 'tenant_bgos',
+    });
+    expect(mockTenantUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'tenant_paid_logo' },
+        data: expect.objectContaining({
+          logo: 'https://cdn.example.com/pcc-logo.png',
+        }),
+      }),
+    );
+
+    // 2. Paid subscriber tapping Add / AI Image gets both AI Image (Pro) and Meta AI (Free) buttons
+    const subChoiceRes = await handleBgosConciergeInbound({
+      senderPhone: '919876543210',
+      senderName: 'Deepak Chandra',
+      textBody: 'Add / AI Image',
+      interactiveId: 'concierge_post_add_image',
+      messageId: 'wamid_logo_2',
+      tenantId: 'tenant_bgos',
+    });
+    expect(subChoiceRes).toEqual({ handled: true, stage: 'post_photo_choice' });
+    const choiceBtns = mockSendWhatsAppMessage.mock.calls.at(-1)?.[0]?.interactiveButtons || [];
+    expect(choiceBtns.map((b: any) => b.id)).toEqual([
+      'concierge_post_gen_image',
+      'concierge_post_meta_ai_link',
+      'concierge_post_back_draft',
+    ]);
+
+    const built = buildMetaAiPromptAndUrl({
+      businessName: 'Progressive Computer Centre',
+      category: 'Computer repair',
+      city: 'Patna',
+      topic: 'Laptop repair sale',
+    });
+    expect(built.metaAiUrl.startsWith('https://wa.me/13135550002?text=')).toBe(true);
+    expect(built.prompt).toContain('leave open dark space along the bottom 20% edge');
   });
 });

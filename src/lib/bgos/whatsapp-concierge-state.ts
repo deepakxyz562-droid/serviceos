@@ -21,6 +21,8 @@ export type BgosConciergeStage =
 export interface BgosConciergePendingPost {
   caption: string;
   mediaUrls: string[];
+  originalMediaUrl?: string;
+  brandedMediaUrl?: string;
   targets: Array<{ platform: string; socialAccountId: string; accountName: string }>;
   scheduledAt?: string;
   scheduleLabel?: string;
@@ -42,6 +44,7 @@ export interface BgosConciergeProfileSnapshot {
   photosCount?: number;
   mediaUrls?: string[];
   hoursConfigured?: boolean;
+  logoUrl?: string;
   rating?: number | null;
   reviewCount?: number;
   fetchedAt?: string;

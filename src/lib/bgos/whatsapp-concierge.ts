@@ -35,6 +35,12 @@ import {
   runConciergeAuditAndSummary,
   slugifyBusinessName,
 } from './whatsapp-concierge-audit';
+import {
+  applyBusinessBrandOverlay,
+  buildMetaAiPromptAndUrl,
+  resolveTenantBrandAssets,
+  saveTenantBrandLogo,
+} from './whatsapp-post-branding';
 import { randomBytes } from 'crypto';
 
 export interface BgosConciergeInboundInput {
@@ -534,6 +540,10 @@ async function deliverPostGbpAuditAndWebsite(params: {
     runConciergeAuditAndSummary(candidate),
   ]);
 
+  const gbpLogoItem = (liveMedia?.mediaItems || []).find((m) => {
+    const cat = String(m.category || '').toUpperCase();
+    return cat === 'LOGO' || cat === 'PROFILE';
+  });
   const samplePhotoUrls = (liveMedia?.mediaItems || [])
     .map((m) => m.googleUrl || m.thumbnailUrl || '')
     .filter((u) => Boolean(u))
@@ -640,6 +650,7 @@ async function deliverPostGbpAuditAndWebsite(params: {
     rating: realRating,
     reviewCount: realReviews,
     hoursConfigured,
+    logoUrl: gbpLogoItem?.googleUrl || gbpLogoItem?.thumbnailUrl || undefined,
     address: enrichedCandidate.address,
     city: enrichedCandidate.city,
     category: enrichedCandidate.category,
@@ -960,8 +971,8 @@ async function handleCreatePostCommand(params: {
 
   const previewMsg =
     state.language === 'english'
-      ? `✨ *Post Draft Ready*\n\n${draftCaption}\n\n📣 *Channels:* ${channelLabels}${whenLine}\n${photoHint}\n\n${effectiveScheduleLabel ? 'Schedule this post across connected channels?' : 'Publish this across all connected channels now?'}`
-      : `✨ *Post Draft Ready hai*\n\n${draftCaption}\n\n📣 *Channels:* ${channelLabels}${whenLine}\n${photoHint}\n\n${effectiveScheduleLabel ? 'Kya main is post ko schedule kar doon?' : 'Kya main ise abhi sabhi connected channels par publish kar doon?'}`;
+      ? `✨ *Post Draft Ready*\n\n${draftCaption}\n\n📣 *Channels:* ${channelLabels}${whenLine}\n${photoHint}\n\n_${effectiveScheduleLabel ? 'Tap below to Schedule, Add/Create an Image, or Regenerate' : 'Tap below to Publish, Add/Create an Image, or Regenerate'} (reply "cancel" anytime)_`
+      : `✨ *Post Draft Ready hai*\n\n${draftCaption}\n\n📣 *Channels:* ${channelLabels}${whenLine}\n${photoHint}\n\n_${effectiveScheduleLabel ? 'Neeche se Schedule karein, Photo/Meta AI Image lagayein, ya Naya Likhein' : 'Neeche se Publish karein, Photo/Meta AI Image lagayein, ya Naya Likhein'} (cancel ke liye "cancel" likhein)_`;
 
   await sendAndLog({
     tenantId,
@@ -978,12 +989,12 @@ async function handleCreatePostCommand(params: {
             : langButton(state.language, 'Publish Now', 'Publish Karo'),
         },
         {
-          id: 'concierge_publish_post_regen',
-          title: langButton(state.language, 'Regenerate', 'Naya Likho'),
+          id: 'concierge_post_add_image',
+          title: langButton(state.language, 'Add / AI Image', 'Photo / AI Image'),
         },
         {
-          id: 'concierge_publish_post_no',
-          title: langButton(state.language, 'Cancel', 'Cancel'),
+          id: 'concierge_publish_post_regen',
+          title: langButton(state.language, 'Regenerate', 'Naya Likho'),
         },
       ],
     },
@@ -995,6 +1006,7 @@ async function handleCreatePostCommand(params: {
     pendingPost: {
       caption: draftCaption,
       mediaUrls: resolvedMediaUrls,
+      originalMediaUrl: mediaUrl || resolvedMediaUrls[0],
       targets,
       scheduledAt: effectiveScheduleAt,
       scheduleLabel: effectiveScheduleLabel,
@@ -1189,17 +1201,414 @@ export async function handleBgosConciergeInbound(
     senderName: resolvedName,
   });
 
-  // Attach user-uploaded image cleanly if we are already previewing a post draft
-  if (state.stage === 'post_preview' && state.pendingPost && input.mediaUrl) {
+  // Save user logo directly from WhatsApp ("logo https://..." OR image with "save/set logo" caption)
+  const logoUrlCmdMatch = cleanText.match(/^logo\s+(https?:\/\/\S+)/i);
+  const isSaveLogoImage =
+    Boolean(input.mediaUrl) && /\b(save|set|update|my)\s*logo\b|^logo$/i.test(cleanText);
+  if ((logoUrlCmdMatch?.[1] || (isSaveLogoImage && input.mediaUrl)) && state.gbpTenantId) {
+    const newLogoUrl = (logoUrlCmdMatch?.[1] || input.mediaUrl || '').trim();
+    const ok = await saveTenantBrandLogo({ tenantId: state.gbpTenantId, logoUrl: newLogoUrl });
+    if (ok) {
+      state.gbpSnapshot = {
+        ...(state.gbpSnapshot || {}),
+        logoUrl: newLogoUrl,
+      };
+    }
+    const logoMsg = ok
+      ? state.language === 'english'
+        ? `✅ Saved your business logo! From now on, when you attach a Meta AI or gallery image to a post, I'll automatically stamp your logo, phone & address on it.`
+        : `✅ Aapka business logo save ho gaya hai! Ab jab bhi aap Meta AI ya gallery se photo bhejenge, main us par aapka logo, phone aur address automatically laga doonga.`
+      : state.language === 'english'
+        ? `Please send a valid https:// logo URL or send your logo image with caption *"set logo"*.`
+        : `Kripya sahi https:// logo URL bhejein ya logo image par *"set logo"* likh kar bhejein.`;
+    await sendAndLog({
+      tenantId: input.tenantId,
+      conversationDbId: session.conversationDbId,
+      to: input.senderPhone,
+      options: { type: 'text', message: logoMsg },
+    });
+    state.lastOutboundAt = new Date().toISOString();
+    await saveConciergeSessionState({
+      conversationDbId: session.conversationDbId,
+      state,
+      lastDirection: 'outbound',
+      lastMessageBody: logoMsg,
+      customerName: resolvedName,
+    });
+    return { handled: true, stage: state.stage };
+  }
+
+  // Open Image Options for active Post Draft ("Add / AI Image" button)
+  if (
+    (input.interactiveId === 'concierge_post_add_image' ||
+      /\b(add|attach|create|generate).{0,15}\b(image|photo|poster)\b/i.test(cleanText)) &&
+    state.pendingPost &&
+    state.gbpTenantId
+  ) {
+    const { prompt, metaAiUrl } = buildMetaAiPromptAndUrl({
+      businessName: state.businessName || 'Your Business',
+      category: state.gbpSnapshot?.category,
+      city: state.city,
+      topic: state.pendingPost.topic,
+      caption: state.pendingPost.caption,
+    });
+
+    if (entitlement.isPaid) {
+      const choiceMsg =
+        state.language === 'english'
+          ? `🎨 *Choose how to add an image:*\n\n• *AI Image (Pro):* Generates an image on our server & automatically adds your Logo, Phone & Address.\n• *Meta AI (Free):* Opens WhatsApp Meta AI with a pre-filled prompt — forward that photo back here and I'll stamp your Logo, Phone & Address!`
+          : `🎨 *Photo add karne ka option chunein:*\n\n• *AI Image (Pro):* Humara server image banakar uspe aapka Logo, Phone aur Address lagayega.\n• *Meta AI (Free):* Free Meta AI chat open karein, image banayein aur yahan forward kar dein — main Logo & details stamp kar doonga!`;
+
+      await sendAndLog({
+        tenantId: input.tenantId,
+        conversationDbId: session.conversationDbId,
+        to: input.senderPhone,
+        options: {
+          type: 'interactive',
+          message: choiceMsg,
+          interactiveButtons: [
+            { id: 'concierge_post_gen_image', title: langButton(state.language, 'AI Image (Pro)', 'AI Image (Pro)') },
+            { id: 'concierge_post_meta_ai_link', title: langButton(state.language, 'Meta AI (Free)', 'Meta AI (Free)') },
+            { id: 'concierge_post_back_draft', title: langButton(state.language, 'Back to Post', 'Wapas Post Par') },
+          ],
+        },
+      });
+    } else {
+      const metaMsg =
+        state.language === 'english'
+          ? `✨ *Create Free Poster Background in Meta AI*\n\n1️⃣ Tap *"Open Meta AI (Free)"* below & hit Send.\n2️⃣ Forward the generated image right back here!\n3️⃣ I'll automatically add your *Logo, Phone & Address* cleanly onto the image.\n\n_Prompt ready:_ "${prompt.slice(0, 140)}..."`
+          : `✨ *Meta AI se Free Poster Background Banayein*\n\n1️⃣ Neeche *"Open Meta AI (Free)"* par tap karke prompt bhejein.\n2️⃣ Jo image bane use yahan forward kar dein!\n3️⃣ Main uspe aapka *Logo, Phone Number aur Address* automatically laga doonga.`;
+
+      await sendAndLog({
+        tenantId: input.tenantId,
+        conversationDbId: session.conversationDbId,
+        to: input.senderPhone,
+        options: {
+          type: 'cta_url',
+          message: metaMsg,
+          interactiveFooter: 'Free Meta AI + Auto Logo & Contact Branding',
+          ctaUrl: {
+            displayText: 'Open Meta AI (Free)',
+            url: metaAiUrl,
+          },
+        },
+      });
+    }
+
+    state.stage = 'post_photo_choice';
+    state.lastOutboundAt = new Date().toISOString();
+    await saveConciergeSessionState({
+      conversationDbId: session.conversationDbId,
+      state,
+      lastDirection: 'outbound',
+      lastMessageBody: 'Post photo options sent',
+      customerName: resolvedName,
+    });
+    return { handled: true, stage: state.stage };
+  }
+
+  // Send direct Meta AI Free cta_url button when requested
+  if (input.interactiveId === 'concierge_post_meta_ai_link' && state.pendingPost) {
+    const { metaAiUrl } = buildMetaAiPromptAndUrl({
+      businessName: state.businessName || 'Your Business',
+      category: state.gbpSnapshot?.category,
+      city: state.city,
+      topic: state.pendingPost.topic,
+      caption: state.pendingPost.caption,
+    });
+    const metaMsg =
+      state.language === 'english'
+        ? `Tap *"Open Meta AI (Free)"* below -> hit Send in Meta AI -> forward the generated image back here so I can stamp your *Logo, Phone & Address*!`
+        : `Neeche *"Open Meta AI (Free)"* tap karein -> Meta AI mein Send dabayein -> image banne par yahan forward kar dein, main aapka *Logo, Phone aur Address* laga doonga!`;
+
+    await sendAndLog({
+      tenantId: input.tenantId,
+      conversationDbId: session.conversationDbId,
+      to: input.senderPhone,
+      options: {
+        type: 'cta_url',
+        message: metaMsg,
+        ctaUrl: {
+          displayText: 'Open Meta AI (Free)',
+          url: metaAiUrl,
+        },
+      },
+    });
+    state.stage = 'post_photo_choice';
+    state.lastOutboundAt = new Date().toISOString();
+    await saveConciergeSessionState({
+      conversationDbId: session.conversationDbId,
+      state,
+      lastDirection: 'outbound',
+      lastMessageBody: metaMsg,
+      customerName: resolvedName,
+    });
+    return { handled: true, stage: state.stage };
+  }
+
+  // Subscriber-only server AI Image generation + automatic Brand Overlay
+  if (input.interactiveId === 'concierge_post_gen_image' && state.pendingPost && state.gbpTenantId) {
+    if (!entitlement.isPaid) {
+      const { metaAiUrl } = buildMetaAiPromptAndUrl({
+        businessName: state.businessName || 'Your Business',
+        category: state.gbpSnapshot?.category,
+        city: state.city,
+        topic: state.pendingPost.topic,
+        caption: state.pendingPost.caption,
+      });
+      const gateMsg =
+        state.language === 'english'
+          ? `🔒 Built-in Pro AI Image Generation is exclusive to paid BGOS Subscribers & App Studio.\n\nGood news: You can use *Meta AI for FREE* right now — tap below, generate the visual, and forward it here to auto-add your Logo, Phone & Address!`
+          : `🔒 Built-in AI Image Generation sirf BGOS Paid Subscribers aur App ke liye hai.\n\nAap *Meta AI (Free)* button se free mein image banakar yahan forward kar sakte hain — hum us par aapka Logo, Phone aur Address laga denge!`;
+      await sendAndLog({
+        tenantId: input.tenantId,
+        conversationDbId: session.conversationDbId,
+        to: input.senderPhone,
+        options: {
+          type: 'cta_url',
+          message: gateMsg,
+          ctaUrl: { displayText: 'Open Meta AI (Free)', url: metaAiUrl },
+        },
+      });
+      state.stage = 'post_photo_choice';
+      state.lastOutboundAt = new Date().toISOString();
+      await saveConciergeSessionState({
+        conversationDbId: session.conversationDbId,
+        state,
+        lastDirection: 'outbound',
+        lastMessageBody: gateMsg,
+        customerName: resolvedName,
+      });
+      return { handled: true, stage: state.stage };
+    }
+
+    const brand = await resolveTenantBrandAssets({
+      tenantId: state.gbpTenantId,
+      fallbackBusinessName: state.businessName,
+      snapshot: state.gbpSnapshot,
+    });
+    const { prompt } = buildMetaAiPromptAndUrl({
+      businessName: brand.businessName,
+      category: state.gbpSnapshot?.category,
+      city: state.city,
+      topic: state.pendingPost.topic,
+      caption: state.pendingPost.caption,
+    });
+
+    let rawImageUrl: string | undefined;
+    let brandedUrl: string | undefined;
+    try {
+      const { generateDesignImage, resolveCuratedImageFallback } = await import(
+        '@/lib/designs/image-provider'
+      );
+      const { uploadFile } = await import('@/lib/supabase-storage');
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 14000);
+      const generated = await generateDesignImage(prompt, 'cloudflare', ac.signal, false, {
+        businessName: brand.businessName,
+        category: state.gbpSnapshot?.category,
+        city: state.city,
+      })
+        .catch(() =>
+          resolveCuratedImageFallback(prompt, {
+            businessName: brand.businessName,
+            category: state.gbpSnapshot?.category,
+          }),
+        )
+        .finally(() => clearTimeout(timer));
+
+      if (generated?.bytes?.length) {
+        const rawUpload = await uploadFile({
+          bucket: 'campaign-assets',
+          companyId: state.gbpTenantId,
+          folder: 'whatsapp-ai-posts',
+          fileName: `ai-raw-${Date.now()}.png`,
+          file: generated.bytes,
+          contentType: 'image/png',
+        }).catch(() => null);
+        rawImageUrl = rawUpload?.url || undefined;
+
+        const brandedRes = await applyBusinessBrandOverlay({
+          tenantId: state.gbpTenantId,
+          imageBuffer: generated.bytes,
+          brand,
+        }).catch(() => null);
+        brandedUrl = brandedRes?.brandedUrl;
+      }
+    } catch {
+      rawImageUrl = undefined;
+    }
+
+    const chosenUrl = brandedUrl || rawImageUrl;
+    if (chosenUrl) {
+      state.pendingPost = {
+        ...state.pendingPost,
+        originalMediaUrl: rawImageUrl || chosenUrl,
+        brandedMediaUrl: brandedUrl,
+        mediaUrls: [chosenUrl],
+      };
+      await sendWhatsAppMessage({
+        tenantId: input.tenantId,
+        to: input.senderPhone,
+        type: 'image',
+        mediaUrl: chosenUrl,
+        message: `${brand.businessName} — Branded AI Post Visual`,
+      }).catch(() => null);
+
+      const confirmMsg =
+        state.language === 'english'
+          ? `✨ Generated your branded post image with *${brand.businessName}* details!\n\nReady to publish?`
+          : `✨ Aapke *${brand.businessName}* ke details ke saath AI image ready hai!\n\nKya main ise publish kar doon?`;
+
+      await sendAndLog({
+        tenantId: input.tenantId,
+        conversationDbId: session.conversationDbId,
+        to: input.senderPhone,
+        options: {
+          type: 'interactive',
+          message: confirmMsg,
+          interactiveButtons: [
+            { id: 'concierge_publish_post_yes', title: langButton(state.language, 'Publish Branded', 'Publish Karo') },
+            ...(rawImageUrl && brandedUrl
+              ? [{ id: 'concierge_post_use_raw_photo', title: langButton(state.language, 'Use Plain Photo', 'Bina Logo Bhejo') }]
+              : [{ id: 'concierge_post_gen_image', title: langButton(state.language, 'Regenerate Img', 'Nayi Image') }]),
+            { id: 'concierge_publish_post_no', title: langButton(state.language, 'Cancel', 'Cancel') },
+          ],
+        },
+      });
+      state.stage = 'post_preview';
+      state.lastOutboundAt = new Date().toISOString();
+      await saveConciergeSessionState({
+        conversationDbId: session.conversationDbId,
+        state,
+        lastDirection: 'outbound',
+        lastMessageBody: confirmMsg,
+        customerName: resolvedName,
+      });
+      return { handled: true, stage: state.stage };
+    }
+  }
+
+  // Switch between Branded vs Plain Photo on pending post
+  if (input.interactiveId === 'concierge_post_use_raw_photo' && state.pendingPost?.originalMediaUrl) {
     state.pendingPost = {
       ...state.pendingPost,
-      mediaUrls: [input.mediaUrl],
+      mediaUrls: [state.pendingPost.originalMediaUrl],
     };
+    const rawMsg =
+      state.language === 'english'
+        ? `🖼️ Switched to your original plain photo. Confirm to publish now?`
+        : `🖼️ Original plain photo select ho gayi hai. Kya main ise publish kar doon?`;
+    await sendAndLog({
+      tenantId: input.tenantId,
+      conversationDbId: session.conversationDbId,
+      to: input.senderPhone,
+      options: {
+        type: 'interactive',
+        message: rawMsg,
+        interactiveButtons: [
+          { id: 'concierge_publish_post_yes', title: langButton(state.language, 'Publish Now', 'Publish Karo') },
+          { id: 'concierge_post_add_image', title: langButton(state.language, 'Change Image', 'Photo Badlo') },
+          { id: 'concierge_publish_post_no', title: langButton(state.language, 'Cancel', 'Cancel') },
+        ],
+      },
+    });
+    state.stage = 'post_preview';
+    state.lastOutboundAt = new Date().toISOString();
+    await saveConciergeSessionState({
+      conversationDbId: session.conversationDbId,
+      state,
+      lastDirection: 'outbound',
+      lastMessageBody: rawMsg,
+      customerName: resolvedName,
+    });
+    return { handled: true, stage: state.stage };
+  }
+
+  if (input.interactiveId === 'concierge_post_back_draft' && state.pendingPost) {
+    const backMsg =
+      state.language === 'english'
+        ? `✨ *Post Draft Ready*\n\n${state.pendingPost.caption}\n\nReady to publish or add a photo?`
+        : `✨ *Post Draft Ready hai*\n\n${state.pendingPost.caption}\n\nPublish karein ya photo add karein?`;
+    await sendAndLog({
+      tenantId: input.tenantId,
+      conversationDbId: session.conversationDbId,
+      to: input.senderPhone,
+      options: {
+        type: 'interactive',
+        message: backMsg,
+        interactiveButtons: [
+          { id: 'concierge_publish_post_yes', title: langButton(state.language, 'Publish Now', 'Publish Karo') },
+          { id: 'concierge_post_add_image', title: langButton(state.language, 'Add / AI Image', 'Photo / AI Image') },
+          { id: 'concierge_publish_post_regen', title: langButton(state.language, 'Regenerate', 'Naya Likho') },
+        ],
+      },
+    });
+    state.stage = 'post_preview';
+    state.lastOutboundAt = new Date().toISOString();
+    await saveConciergeSessionState({
+      conversationDbId: session.conversationDbId,
+      state,
+      lastDirection: 'outbound',
+      lastMessageBody: backMsg,
+      customerName: resolvedName,
+    });
+    return { handled: true, stage: state.stage };
+  }
+
+  // Attach & auto-brand user-uploaded or Meta AI-forwarded image when in post_preview or post_photo_choice
+  if (
+    (state.stage === 'post_preview' || state.stage === 'post_photo_choice') &&
+    state.pendingPost &&
+    input.mediaUrl
+  ) {
+    const brand = state.gbpTenantId
+      ? await resolveTenantBrandAssets({
+          tenantId: state.gbpTenantId,
+          fallbackBusinessName: state.businessName,
+          snapshot: state.gbpSnapshot,
+        })
+      : { businessName: state.businessName || 'Your Business' };
+
+    const brandedRes = state.gbpTenantId
+      ? await applyBusinessBrandOverlay({
+          tenantId: state.gbpTenantId,
+          imageUrl: input.mediaUrl,
+          brand,
+        }).catch(() => null)
+      : null;
+
+    const finalMediaUrl = brandedRes?.brandedUrl || input.mediaUrl;
+    state.pendingPost = {
+      ...state.pendingPost,
+      originalMediaUrl: input.mediaUrl,
+      brandedMediaUrl: brandedRes?.brandedUrl,
+      mediaUrls: [finalMediaUrl],
+    };
+
+    if (brandedRes?.brandedUrl) {
+      await sendWhatsAppMessage({
+        tenantId: input.tenantId,
+        to: input.senderPhone,
+        type: 'image',
+        mediaUrl: brandedRes.brandedUrl,
+        message: `${brand.businessName} — Branded with Logo & Contact Info`,
+      }).catch(() => null);
+    }
+
     const isScheduled = Boolean(state.pendingPost.scheduleLabel);
+    const brandNote = brandedRes?.brandedUrl
+      ? state.language === 'english'
+        ? `✨ Added your *Logo, Phone & Address* cleanly onto the image!`
+        : `✨ Aapki photo par *Logo, Phone Number aur Address* stamp kar diya hai!`
+      : state.language === 'english'
+        ? `🖼️ Photo attached to your post draft!`
+        : `🖼️ Aapki photo post draft mein attach ho gayi hai!`;
+
     const attachedMsg =
       state.language === 'english'
-        ? `🖼️ Photo attached to your post draft!\n\n"${state.pendingPost.caption}"\n\n${isScheduled ? `⏰ Scheduled: *${state.pendingPost.scheduleLabel}*\n\nConfirm to schedule now?` : 'Ready to publish across your connected channels?'}`
-        : `🖼️ Aapki photo post draft mein attach ho gayi hai!\n\n"${state.pendingPost.caption}"\n\n${isScheduled ? `⏰ Schedule: *${state.pendingPost.scheduleLabel}*\n\nKya main ise schedule kar doon?` : 'Kya main ise sabhi connected channels par publish kar doon?'}`;
+        ? `${brandNote}\n\n"${state.pendingPost.caption}"\n\n${isScheduled ? `⏰ Scheduled: *${state.pendingPost.scheduleLabel}*\n\nConfirm to schedule now?` : 'Ready to publish across your connected channels?'}`
+        : `${brandNote}\n\n"${state.pendingPost.caption}"\n\n${isScheduled ? `⏰ Schedule: *${state.pendingPost.scheduleLabel}*\n\nKya main ise schedule kar doon?` : 'Kya main ise sabhi connected channels par publish kar doon?'}`;
 
     await sendAndLog({
       tenantId: input.tenantId,
@@ -1213,12 +1622,13 @@ export async function handleBgosConciergeInbound(
             id: 'concierge_publish_post_yes',
             title: isScheduled
               ? langButton(state.language, 'Schedule Post', 'Schedule Karo')
-              : langButton(state.language, 'Publish Now', 'Publish Karo'),
+              : brandedRes?.brandedUrl
+                ? langButton(state.language, 'Publish Branded', 'Publish Karo')
+                : langButton(state.language, 'Publish Now', 'Publish Karo'),
           },
-          {
-            id: 'concierge_publish_post_regen',
-            title: langButton(state.language, 'Regenerate', 'Naya Likho'),
-          },
+          brandedRes?.brandedUrl
+            ? { id: 'concierge_post_use_raw_photo', title: langButton(state.language, 'Use Plain Photo', 'Bina Logo Bhejo') }
+            : { id: 'concierge_publish_post_regen', title: langButton(state.language, 'Regenerate', 'Naya Likho') },
           {
             id: 'concierge_publish_post_no',
             title: langButton(state.language, 'Cancel', 'Cancel'),
@@ -1226,6 +1636,7 @@ export async function handleBgosConciergeInbound(
         ],
       },
     });
+    state.stage = 'post_preview';
     state.lastOutboundAt = new Date().toISOString();
     await saveConciergeSessionState({
       conversationDbId: session.conversationDbId,

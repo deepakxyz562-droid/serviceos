@@ -1027,6 +1027,68 @@ function extractInboundMessageText(message: Record<string, unknown>): {
   };
 }
 
+async function resolveInboundWhatsappImageUrl(params: {
+  message: Record<string, unknown>;
+  tenantId: string;
+}): Promise<string | undefined> {
+  const msgType = String((params.message as { type?: string }).type || '').toLowerCase();
+  const imageObj = (params.message as { image?: { id?: string; mime_type?: string } }).image;
+  const docObj = (params.message as { document?: { id?: string; mime_type?: string } }).document;
+  const mediaId =
+    msgType === 'image'
+      ? imageObj?.id
+      : msgType === 'document' && String(docObj?.mime_type || '').startsWith('image/')
+        ? docObj?.id
+        : undefined;
+
+  if (!mediaId) return undefined;
+
+  try {
+    const waCfg = await resolveWhatsAppConfig(params.tenantId).catch(() => null);
+    const accessToken = waCfg?.accessToken || process.env.WHATSAPP_ACCESS_TOKEN || '';
+    if (!accessToken) return undefined;
+
+    const metaRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(mediaId)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!metaRes.ok) return undefined;
+    const metaJson = (await metaRes.json().catch(() => ({}))) as { url?: string; mime_type?: string };
+    if (!metaJson?.url) return undefined;
+
+    const binRes = await fetch(metaJson.url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!binRes.ok) return undefined;
+    const ab = await binRes.arrayBuffer();
+    if (!ab.byteLength || ab.byteLength > 10_000_000) return undefined;
+
+    const contentType =
+      metaJson.mime_type ||
+      imageObj?.mime_type ||
+      docObj?.mime_type ||
+      binRes.headers.get('content-type')?.split(';')[0] ||
+      'image/jpeg';
+    const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
+    const fileName = `wa-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+
+    const { uploadFile } = await import('@/lib/supabase-storage');
+    const uploaded = await uploadFile({
+      bucket: 'campaign-assets',
+      companyId: params.tenantId,
+      folder: 'whatsapp-inbound',
+      fileName,
+      file: Buffer.from(ab),
+      contentType,
+    });
+    return uploaded?.url || undefined;
+  } catch (err) {
+    console.warn('[WhatsApp Callback] Inbound image download failed (non-fatal):', err);
+    return undefined;
+  }
+}
+
 async function handlePlainTextInbound(
   message: Record<string, unknown>,
   value?: Record<string, unknown>,
@@ -1060,12 +1122,18 @@ async function handlePlainTextInbound(
       return;
     }
 
+    const inboundMediaUrl =
+      messageType === 'image' || messageType === 'document'
+        ? await resolveInboundWhatsappImageUrl({ message, tenantId })
+        : undefined;
+
     const inboundMetadata = (value as { metadata?: { display_phone_number?: string; phone_number_id?: string } })?.metadata;
     if (isBgosConciergeWebhookTarget(inboundMetadata)) {
       await handleBgosConciergeInbound({
         senderPhone: from,
         senderName: contactProfileName,
         textBody,
+        mediaUrl: inboundMediaUrl,
         messageId,
         tenantId,
       });
