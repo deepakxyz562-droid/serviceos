@@ -422,6 +422,7 @@ export default function RootLayout() {
           <Stack.Screen name="growth-report" />
           <Stack.Screen name="campaign-planner" />
           <Stack.Screen name="whatsapp-campaigns" />
+          <Stack.Screen name="whatsapp-playbook" />
           <Stack.Screen name="citations" />
           <Stack.Screen name="select-profile" />
           <Stack.Screen name="team-management" />

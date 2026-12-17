@@ -409,6 +409,65 @@ export async function POST(request: NextRequest) {
           });
         }
       }
+
+      // 3. WhatsApp Commerce Playbook Order Payment (GptformCommerceOrder)
+      const commerceOrderId = mergedNotes.commerceOrderId ? String(mergedNotes.commerceOrderId).trim() : '';
+      if (commerceOrderId && tenantId) {
+        const tenant = await db.tenant
+          .findUnique({
+            where: { id: tenantId },
+            select: { settingsJson: true },
+          })
+          .catch(() => null);
+        const settings = parsePaymentSettings(tenant?.settingsJson);
+        const secret =
+          settings.razorpay?.webhookSecret ||
+          settings.razorpay?.keySecret ||
+          process.env.RAZORPAY_WEBHOOK_SECRET ||
+          process.env.RAZORPAY_KEY_SECRET;
+
+        if (!secret || !signature || !verifyRazorpayWebhookSig(rawBody, signature, secret)) {
+          console.warn('[razorpay-webhook] WhatsApp commerce order signature verification failed');
+          return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
+        }
+
+        const existingOrder = await (db as any).gptformCommerceOrder
+          ?.findUnique?.({
+            where: { id: commerceOrderId },
+            select: { id: true, paymentStatus: true, total: true, customerPhone: true },
+          })
+          ?.catch(() => null);
+
+        if (existingOrder && existingOrder.paymentStatus !== 'PAID') {
+          const amountPaise = Number(
+            paymentEntity?.amount || orderEntity?.amount || paymentLinkEntity?.amount || 0,
+          );
+          const paidAmount = amountPaise > 0 ? amountPaise / 100 : Number(existingOrder.total || 0);
+
+          await (db as any).gptformCommerceOrder
+            ?.update?.({
+              where: { id: commerceOrderId },
+              data: {
+                paymentStatus: 'PAID',
+                status: 'PAID',
+                paidAmount,
+                paymentMethod: String(paymentMethod || 'ONLINE').toUpperCase(),
+                paymentRef: String(paymentId),
+              },
+            })
+            ?.catch(() => {});
+
+          if (existingOrder.customerPhone) {
+            const { sendWhatsAppMessage } = await import('@/lib/whatsapp-send');
+            await sendWhatsAppMessage({
+              tenantId: String(tenantId),
+              to: String(existingOrder.customerPhone),
+              type: 'text',
+              message: `✅ *Payment Received!* Reference: ${paymentId}. Your order #ORD-${commerceOrderId.slice(-6).toUpperCase()} is now confirmed and paid.`,
+            }).catch(() => {});
+          }
+        }
+      }
     }
 
     return NextResponse.json({ status: 'ok' });

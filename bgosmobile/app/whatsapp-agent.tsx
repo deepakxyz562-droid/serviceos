@@ -1018,6 +1018,22 @@ function WhatsAppAgentScreen() {
 
             <Pressable
               accessibilityRole="button"
+              onPress={() => router.push('/whatsapp-playbook' as any)}
+              style={styles.rowBetween}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardHeading}>Sales & Booking Playbook</Text>
+                <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
+                  Train Restaurant Menu, Salon Slots & Shopify/Woo Cart Flows
+                </Text>
+              </View>
+              <View style={styles.iconSquareBtn}>
+                <MaterialIcons name="chevron-right" size={20} color="#334155" />
+              </View>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
               onPress={() => setEmbedModalOpen(true)}
               style={styles.rowBetween}
             >

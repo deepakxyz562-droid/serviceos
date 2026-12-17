@@ -136,10 +136,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, importedCount: imported.length, playbook: saved });
   }
 
-  if (action === 'import_shopify') {
+  if (action === 'import_shopify' || action === 'import_woocommerce' || action === 'import_store') {
+    const providerFilter =
+      action === 'import_woocommerce'
+        ? 'woocommerce'
+        : action === 'import_shopify'
+          ? 'shopify'
+          : null;
+
     const products = await db.ecommerceProduct
       .findMany({
-        where: { tenantId, status: 'active' },
+        where: {
+          tenantId,
+          status: 'active',
+          ...(providerFilter ? { integration: { provider: providerFilter } } : {}),
+        },
+        include: { integration: { select: { provider: true } } },
         orderBy: { updatedAt: 'desc' },
         take: 40,
       })
@@ -147,16 +159,22 @@ export async function POST(req: NextRequest) {
 
     if (products.length === 0) {
       return NextResponse.json(
-        { error: 'No synced Shopify products yet. Enter your Shopify store domain above to sync first.' },
+        {
+          error:
+            action === 'import_woocommerce'
+              ? 'No synced WooCommerce products yet. Enter your WooCommerce URL & keys to sync first.'
+              : 'No synced Shopify products yet. Enter your Shopify store domain above to sync first.',
+        },
         { status: 404 },
       );
     }
 
-    const items: WhatsappPlaybookItem[] = products.map((p) => {
+    const items: WhatsappPlaybookItem[] = products.map((p: any) => {
       let imgs: string[] = [];
       try {
         imgs = JSON.parse(p.imagesJson || '[]');
       } catch {}
+      const prov = String(p.integration?.provider || '').toLowerCase();
       return {
         id: p.externalProductId || p.id,
         name: p.title,
@@ -167,7 +185,7 @@ export async function POST(req: NextRequest) {
         imageUrl: imgs[0] || undefined,
         isActive: (p.inventoryQuantity ?? 1) > 0,
         availableToday: (p.inventoryQuantity ?? 1) > 0,
-        source: 'shopify' as const,
+        source: prov === 'woocommerce' ? ('woocommerce' as const) : ('shopify' as const),
       };
     });
 

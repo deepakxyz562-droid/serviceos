@@ -2126,16 +2126,18 @@ export function ReviewsView({
             <span>{isSyncing ? 'Syncing...' : 'Sync GBP'}</span>
           </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleSyncMeta}
-            disabled={isSyncingMeta}
-            className="h-9 gap-1.5 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl"
-          >
-            <RefreshCw className={cn('size-3.5 text-blue-600', isSyncingMeta && 'animate-spin')} />
-            <span>{isSyncingMeta ? 'Syncing Meta...' : 'Sync FB & IG'}</span>
-          </Button>
+          {process.env.NEXT_PUBLIC_META_REPUTATION_ENABLED === 'true' && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleSyncMeta}
+              disabled={isSyncingMeta}
+              className="h-9 gap-1.5 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl"
+            >
+              <RefreshCw className={cn('size-3.5 text-blue-600', isSyncingMeta && 'animate-spin')} />
+              <span>{isSyncingMeta ? 'Syncing Meta...' : 'Sync FB & IG'}</span>
+            </Button>
+          )}
 
           <Button
             variant="outline"

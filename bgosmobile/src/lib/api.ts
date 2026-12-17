@@ -75,7 +75,9 @@ export async function apiRequest<T = any>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const maxTransientRetries = Math.max(0, Math.min(options.retryTransient ?? 0, 3));
+  const method = (options.method || 'GET').toUpperCase();
+  const defaultRetries = method === 'GET' ? 1 : 0;
+  const maxTransientRetries = Math.max(0, Math.min(options.retryTransient ?? defaultRetries, 3));
   let attempt = 0;
   while (true) {
     try {
@@ -83,7 +85,8 @@ export async function apiRequest<T = any>(
     } catch (err) {
       if (options.signal?.aborted) throw err;
       const status = err instanceof ApiError ? err.statusCode : -1;
-      if (attempt < maxTransientRetries && isTransientGatewayStatus(status)) {
+      const isRetryable = isTransientGatewayStatus(status) || (status === 0 && method === 'GET');
+      if (attempt < maxTransientRetries && isRetryable) {
         const backoffMs = attempt === 0 ? 450 : 1000;
         attempt += 1;
         await new Promise((r) => setTimeout(r, backoffMs));

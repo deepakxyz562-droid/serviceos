@@ -437,6 +437,32 @@ async function handleIncomingMessage(
       return;
     }
 
+    // ─── Meta Native Catalog Cart Order branch (message.type === 'order') ────
+    if (messageType === 'order') {
+      const orderPayload = (message as {
+        order?: { catalog_id?: string; text?: string; product_items?: Array<any> };
+      }).order;
+      const metadata = (value as { metadata?: { phone_number_id?: string } })?.metadata;
+      const tenantId = await resolveTenantIdByPhoneNumberId(metadata?.phone_number_id || '', true);
+      if (tenantId && orderPayload) {
+        const conversationId = await upsertWhatsAppInboxConversation({
+          tenantId,
+          customerPhone: senderPhone,
+          direction: 'inbound',
+          previewBody: `Catalog order (${orderPayload.product_items?.length || 0} items)`,
+        });
+        const { handleMetaCatalogOrderInbound } = await import('@/lib/whatsapp/business-flow-engine');
+        await handleMetaCatalogOrderInbound({
+          tenantId,
+          conversationId,
+          senderPhone,
+          senderName: contactProfileName,
+          order: orderPayload,
+        }).catch(() => null);
+      }
+      return;
+    }
+
     // ─── Plain-text inbound branch ──────────────────────────────────────────
     // Triggered when there's no `interactive` field. Delegates to
     // handlePlainTextInbound which creates a Conversation + InboxMessage and

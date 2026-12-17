@@ -7,7 +7,7 @@ import {
   RefreshCw, Shield, Globe, Key, Link2, ChevronRight, Clock,
   LayoutList, Zap, MessageSquare, List, ArrowRight, AlertCircle,
   Workflow, TrendingUp, Target, Timer, Inbox, ArrowDownRight,
-  Funnel, Activity, ChevronDown, ExternalLink, Hash, Star
+  Funnel, Activity, ChevronDown, ExternalLink, Hash, Star, Megaphone
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -27,6 +27,7 @@ import { useRealtime } from '@/hooks/use-realtime';
 import { useDemoPageSize } from '@/hooks/use-demo-page-size';
 import { WhatsAppWorkflowTemplates } from '@/components/whatsapp/whatsapp-workflow-templates';
 import { WhatsAppPlaybookTrainer } from '@/components/whatsapp/whatsapp-playbook-trainer';
+import { WhatsAppCampaignsTab } from '@/components/whatsapp/whatsapp-campaigns-tab';
 // WhatsAppCreditBanner import removed — component was deleted (Issue 5).
 import { WhatsAppSetupWizard } from '@/components/whatsapp/whatsapp-setup-wizard';
 import { WhatsAppTemplateCatalog } from '@/components/whatsapp/whatsapp-template-catalog';
@@ -765,6 +766,9 @@ export function WhatsAppView() {
           </TabsTrigger>
           <TabsTrigger value="flows" className="gap-1.5">
             <Zap className="size-3.5" /> Interactive Flows
+          </TabsTrigger>
+          <TabsTrigger value="broadcasts" className="gap-1.5">
+            <Megaphone className="size-3.5" /> Broadcasts & Drips
           </TabsTrigger>
           <TabsTrigger value="analytics" className="gap-1.5">
             <BarChart3 className="size-3.5" /> Analytics
@@ -1549,6 +1553,11 @@ export function WhatsAppView() {
               </CardContent>
             </Card>
           </div>
+        </TabsContent>
+
+        {/* ═══ Tab: Broadcasts & Drips ══════════════════════════════════════════ */}
+        <TabsContent value="broadcasts" className="space-y-4">
+          <WhatsAppCampaignsTab />
         </TabsContent>
 
         {/* ═══ Tab: Templates (WhatsApp Template Catalog + Setup Wizard) ═══ */}

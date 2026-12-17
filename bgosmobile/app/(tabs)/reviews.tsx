@@ -2107,33 +2107,35 @@ export default function ReviewRepliesScreen() {
                 )}
               </Pressable>
 
-              <Pressable
-                disabled={metaSyncBusy}
-                onPress={() => void handleSyncMeta()}
-                style={({ pressed }) => ({
-                  backgroundColor: '#FFFFFF',
-                  borderWidth: 1,
-                  borderColor: '#E2E8F0',
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderRadius: 8,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                  opacity: metaSyncBusy ? 0.6 : pressed ? 0.85 : 1,
-                })}
-              >
-                {metaSyncBusy ? (
-                  <ActivityIndicator size="small" color="#009F50" />
-                ) : (
-                  <>
-                    <MaterialIcons name="public" size={13} color="#475569" />
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F172A' }}>
-                      Sync FB &amp; IG
-                    </Text>
-                  </>
-                )}
-              </Pressable>
+              {process.env.EXPO_PUBLIC_META_REPUTATION_ENABLED === 'true' && (
+                <Pressable
+                  disabled={metaSyncBusy}
+                  onPress={() => void handleSyncMeta()}
+                  style={({ pressed }) => ({
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 8,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    opacity: metaSyncBusy ? 0.6 : pressed ? 0.85 : 1,
+                  })}
+                >
+                  {metaSyncBusy ? (
+                    <ActivityIndicator size="small" color="#009F50" />
+                  ) : (
+                    <>
+                      <MaterialIcons name="public" size={13} color="#475569" />
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F172A' }}>
+                        Sync FB &amp; IG
+                      </Text>
+                    </>
+                  )}
+                </Pressable>
+              )}
             </View>
           </View>
         </View>

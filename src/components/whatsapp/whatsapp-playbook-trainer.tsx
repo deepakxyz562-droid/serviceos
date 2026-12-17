@@ -64,6 +64,7 @@ export function WhatsAppPlaybookTrainer() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [syncingShopify, setSyncingShopify] = useState(false);
+  const [syncingWoo, setSyncingWoo] = useState(false);
   const [syncingGbp, setSyncingGbp] = useState(false);
   const [crawlingUrl, setCrawlingUrl] = useState(false);
 
@@ -73,11 +74,14 @@ export function WhatsAppPlaybookTrainer() {
     currencySymbol: '₹',
     items: [],
   });
-  const [counts, setCounts] = useState({ shopifyProducts: 0, gbpServices: 0, gbpMenuItems: 0 });
+  const [counts, setCounts] = useState({ shopifyProducts: 0, woocommerceProducts: 0, gbpServices: 0, gbpMenuItems: 0 });
   const [presets, setPresets] = useState<PresetOption[]>(DEFAULT_PRESETS);
 
   const [shopifyDomain, setShopifyDomain] = useState('');
   const [shopifyToken, setShopifyToken] = useState('');
+  const [wooUrl, setWooUrl] = useState('');
+  const [wooKey, setWooKey] = useState('');
+  const [wooSecret, setWooSecret] = useState('');
   const [websiteUrl, setWebsiteUrl] = useState('');
 
   // New quick-add item form
@@ -224,6 +228,47 @@ export function WhatsAppPlaybookTrainer() {
       toast.error('Shopify sync error');
     } finally {
       setSyncingShopify(false);
+    }
+  };
+
+  const handleSyncWooCommerce = async () => {
+    try {
+      setSyncingWoo(true);
+      if (wooUrl.trim()) {
+        const syncRes = await authFetch('/api/ecommerce/woocommerce/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            siteUrl: wooUrl.trim(),
+            consumerKey: wooKey.trim() || undefined,
+            consumerSecret: wooSecret.trim() || undefined,
+          }),
+        });
+        const syncData = await syncRes.json();
+        if (!syncRes.ok) {
+          toast.error(syncData.error || 'WooCommerce sync failed');
+          return;
+        }
+        toast.success(`Synced ${syncData.syncedCount || 0} WooCommerce products`);
+      }
+
+      const res = await authFetch('/api/whatsapp/playbook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'import_woocommerce' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.playbook) {
+        setPlaybook(data.playbook);
+        setCounts((c) => ({ ...c, woocommerceProducts: data.importedCount || c.woocommerceProducts }));
+        toast.success(`WooCommerce store loaded into WhatsApp flow (${data.importedCount} products)`);
+      } else {
+        toast.error(data.error || 'Enter your WooCommerce URL to sync products');
+      }
+    } catch {
+      toast.error('WooCommerce sync error');
+    } finally {
+      setSyncingWoo(false);
     }
   };
 
@@ -516,6 +561,39 @@ export function WhatsAppPlaybookTrainer() {
                 >
                   {syncingShopify ? <Loader2 className="mr-1 size-3 animate-spin" /> : <ShoppingBag className="mr-1 size-3" />}
                   Sync Shopify ({counts.shopifyProducts})
+                </Button>
+              </div>
+
+              {/* WooCommerce 1-click sync */}
+              <div className="grid gap-2 sm:grid-cols-12">
+                <Input
+                  placeholder="WooCommerce URL (e.g. https://myshop.com)"
+                  value={wooUrl}
+                  onChange={(e) => setWooUrl(e.target.value)}
+                  className="h-8 text-xs sm:col-span-5"
+                />
+                <Input
+                  placeholder="Consumer Key (ck_... optional)"
+                  value={wooKey}
+                  onChange={(e) => setWooKey(e.target.value)}
+                  className="h-8 text-xs sm:col-span-2"
+                />
+                <Input
+                  type="password"
+                  placeholder="Secret (cs_...)"
+                  value={wooSecret}
+                  onChange={(e) => setWooSecret(e.target.value)}
+                  className="h-8 text-xs sm:col-span-2"
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleSyncWooCommerce}
+                  disabled={syncingWoo}
+                  className="h-8 text-xs sm:col-span-3"
+                >
+                  {syncingWoo ? <Loader2 className="mr-1 size-3 animate-spin" /> : <Store className="mr-1 size-3" />}
+                  Sync Woo ({counts.woocommerceProducts})
                 </Button>
               </div>
 

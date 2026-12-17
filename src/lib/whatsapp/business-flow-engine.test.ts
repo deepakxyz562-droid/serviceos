@@ -7,6 +7,8 @@ const {
   mockCheckAvailability,
   mockCreateAppointmentBooking,
   mockResolveCommerceConfig,
+  mockEcommerceFindMany,
+  mockSendWhatsAppMessage,
 } = vi.hoisted(() => ({
   mockTenantFindUnique: vi.fn(),
   mockTenantUpdate: vi.fn(),
@@ -14,6 +16,8 @@ const {
   mockCheckAvailability: vi.fn(),
   mockCreateAppointmentBooking: vi.fn(),
   mockResolveCommerceConfig: vi.fn(),
+  mockEcommerceFindMany: vi.fn(),
+  mockSendWhatsAppMessage: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -32,7 +36,7 @@ vi.mock('@/lib/db', () => ({
       create: mockOrderCreate,
     },
     ecommerceProduct: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: mockEcommerceFindMany,
     },
     conversation: {
       findFirst: vi.fn().mockResolvedValue(null),
@@ -65,10 +69,15 @@ vi.mock('@/lib/agent/away-and-order', () => ({
 }));
 
 vi.mock('@/lib/whatsapp-send', () => ({
-  sendWhatsAppMessage: vi.fn().mockResolvedValue({ success: true, messageId: 'wamid_1' }),
+  sendWhatsAppMessage: mockSendWhatsAppMessage,
 }));
 
-import { processBusinessPlaybookTurn, type WhatsappBusinessPlaybook } from './business-flow-engine';
+import {
+  getTenantWhatsappPlaybook,
+  handleMetaCatalogOrderInbound,
+  processBusinessPlaybookTurn,
+  type WhatsappBusinessPlaybook,
+} from './business-flow-engine';
 import { parseCommerceFieldsJson } from '../commerce/state-machine';
 
 describe('WhatsApp Business Playbook Flow Engine', () => {
@@ -81,6 +90,8 @@ describe('WhatsApp Business Playbook Flow Engine', () => {
       currencySymbol: '₹',
     });
     mockOrderCreate.mockResolvedValue({ id: 'order_abc123' });
+    mockEcommerceFindMany.mockResolvedValue([]);
+    mockSendWhatsAppMessage.mockResolvedValue({ success: true, messageId: 'wamid_1' });
     mockCheckAvailability.mockResolvedValue({
       success: true,
       slots: [
@@ -330,5 +341,111 @@ describe('WhatsApp Business Playbook Flow Engine', () => {
       ),
     ).toHaveLength(1);
     expect(parseCommerceFieldsJson('invalid-json')).toEqual([]);
+  });
+
+  it('merges WooCommerce and Shopify products accurately in getTenantWhatsappPlaybook', async () => {
+    mockTenantFindUnique.mockResolvedValue({
+      name: 'Siftly Store',
+      settingsJson: JSON.stringify({}),
+    });
+    mockEcommerceFindMany.mockResolvedValue([
+      {
+        id: 'ep_1',
+        externalProductId: 'woo_10',
+        title: 'Organic Matcha Tin',
+        price: 699,
+        productType: 'Beverages',
+        inventoryQuantity: 12,
+        imagesJson: JSON.stringify(['https://woo.example.com/matcha.jpg']),
+        integration: { provider: 'woocommerce' },
+      },
+      {
+        id: 'ep_2',
+        externalProductId: 'shop_20',
+        title: 'Ceramic Whisk',
+        price: 499,
+        productType: 'Accessories',
+        inventoryQuantity: 8,
+        imagesJson: JSON.stringify(['https://shop.example.com/whisk.jpg']),
+        integration: { provider: 'shopify' },
+      },
+    ]);
+
+    const res = await getTenantWhatsappPlaybook('tenant_woo');
+    expect(res.counts.woocommerceProducts).toBe(1);
+    expect(res.counts.shopifyProducts).toBe(1);
+    expect(res.playbook.items[0]?.source).toBe('woocommerce');
+    expect(res.playbook.items[1]?.source).toBe('shopify');
+  });
+
+  it('handles Meta native Catalog Cart order webhook and attaches hosted Razorpay Payment Link', async () => {
+    mockTenantFindUnique.mockResolvedValue({
+      name: 'Siftly Store',
+      settingsJson: JSON.stringify({
+        whatsappPlaybook: {
+          enabled: true,
+          industry: 'shopify',
+          currencySymbol: '₹',
+          items: [
+            {
+              id: 'sku_tea',
+              name: 'Assam Tea Pack',
+              price: 350,
+              category: 'Tea',
+              isActive: true,
+              availableToday: true,
+            },
+          ],
+        },
+        paymentIntegrations: {
+          razorpay: {
+            enabled: true,
+            keyId: 'rzp_test_key',
+            keySecret: 'rzp_test_secret',
+          },
+        },
+      }),
+    });
+    mockOrderCreate.mockResolvedValue({ id: 'ord_cat_991122' });
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ short_url: 'https://rzp.io/i/siftly99' }),
+    }) as any;
+
+    try {
+      const res = await handleMetaCatalogOrderInbound({
+        tenantId: 'tenant_rzp_store',
+        conversationId: 'conv_cat_1',
+        senderPhone: '919876543210',
+        senderName: 'Riya',
+        order: {
+          catalog_id: 'cat_123',
+          product_items: [
+            { product_retailer_id: 'sku_tea', quantity: 2, item_price: 350, currency: 'INR' },
+          ],
+        },
+      });
+
+      expect(res.handled).toBe(true);
+      expect(res.orderRef).toBe('ORD-991122');
+      expect(mockOrderCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            total: 700,
+            paymentStatus: 'UNPAID',
+          }),
+        }),
+      );
+      expect(mockSendWhatsAppMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: '919876543210',
+          message: expect.stringContaining('https://rzp.io/i/siftly99'),
+        }),
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

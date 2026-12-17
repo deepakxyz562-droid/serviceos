@@ -30,7 +30,7 @@ export interface WhatsappPlaybookItem {
   imageUrl?: string;
   isActive: boolean;
   availableToday?: boolean;
-  source?: 'manual' | 'template' | 'shopify' | 'gbp_menu' | 'gbp_service';
+  source?: 'manual' | 'template' | 'shopify' | 'woocommerce' | 'gbp_menu' | 'gbp_service';
 }
 
 export interface WhatsappBusinessPlaybook {
@@ -178,6 +178,7 @@ export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
   playbook: WhatsappBusinessPlaybook;
   counts: {
     shopifyProducts: number;
+    woocommerceProducts: number;
     gbpServices: number;
     gbpMenuItems: number;
   };
@@ -193,6 +194,7 @@ export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
     (db as any).ecommerceProduct
       ?.findMany?.({
         where: { tenantId, status: 'active' },
+        include: { integration: { select: { provider: true } } },
         orderBy: { updatedAt: 'desc' },
         take: 40,
       })
@@ -252,11 +254,14 @@ export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
     imageUrl: it.imageUrl ? String(it.imageUrl) : undefined,
     isActive: it.isActive !== false,
     availableToday: it.availableToday !== undefined ? Boolean(it.availableToday) : it.isActive !== false,
-    source: it.source === 'shopify' ? 'shopify' : 'manual',
+    source: it.source === 'shopify' || it.source === 'woocommerce' ? it.source : 'manual',
   }));
 
-  const shopifyItems: WhatsappPlaybookItem[] = shopifyRows.map((p) => {
+  const storeItems: WhatsappPlaybookItem[] = shopifyRows.map((p: any) => {
     const imgs = parseJsonSafe<string[]>(p.imagesJson, []);
+    const providerKey = String(p.integration?.provider || '').toLowerCase();
+    const itemSource: 'shopify' | 'woocommerce' =
+      providerKey === 'woocommerce' ? 'woocommerce' : 'shopify';
     return {
       id: p.externalProductId || p.id,
       name: p.title,
@@ -267,13 +272,13 @@ export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
       imageUrl: imgs[0] || undefined,
       isActive: (p.inventoryQuantity ?? 1) > 0,
       availableToday: (p.inventoryQuantity ?? 1) > 0,
-      source: 'shopify' as const,
+      source: itemSource,
     };
   });
 
   const inferredIndustry: WhatsappPlaybookIndustry = stored?.industry
     ? normalizePlaybookIndustry(stored.industry)
-    : shopifyItems.length > 0
+    : storeItems.length > 0
       ? 'shopify'
       : gbpMenuItems.length > 0
         ? 'restaurant'
@@ -286,8 +291,8 @@ export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
       ? stored.items
       : commerceItems.length > 0
         ? commerceItems
-        : shopifyItems.length > 0
-          ? shopifyItems
+        : storeItems.length > 0
+          ? storeItems
           : gbpMenuItems.length > 0
             ? gbpMenuItems
             : gbpServiceItems;
@@ -305,7 +310,8 @@ export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
       updatedAt: stored?.updatedAt,
     },
     counts: {
-      shopifyProducts: shopifyItems.length,
+      shopifyProducts: storeItems.filter((i) => i.source === 'shopify').length,
+      woocommerceProducts: storeItems.filter((i) => i.source === 'woocommerce').length,
       gbpServices: gbpServiceItems.length,
       gbpMenuItems: gbpMenuItems.length,
     },
@@ -1028,9 +1034,25 @@ export async function processBusinessPlaybookTurn(params: {
     }
 
     const orderNum = `ORD-${orderId.slice(-6).toUpperCase()}`;
-    const upiBlock = playbook.upiId
-      ? `\n\n💳 *Pay via UPI:* upi://pay?pa=${playbook.upiId}&pn=${encodeURIComponent(bizName)}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent(orderNum)}`
-      : `\n\n💵 *Payment:* Pay ${currency}${total.toFixed(0)} on ${state.fulfillment === 'delivery' ? 'delivery' : 'pickup'}.`;
+    const paymentLinkUrl =
+      !simulateOnly && total > 0
+        ? await createWhatsappOrderPaymentLink({
+            tenantId,
+            orderId,
+            orderNum,
+            total,
+            currencySymbol: currency,
+            businessName: bizName,
+            customerPhone: senderPhone,
+            customerName: state.customerName || senderName,
+          })
+        : null;
+
+    const paymentSection = paymentLinkUrl
+      ? `\n\n💳 *Pay Online (Card / UPI / NetBanking):*\n${paymentLinkUrl}`
+      : playbook.upiId
+        ? `\n\n💳 *Pay via UPI:* upi://pay?pa=${playbook.upiId}&pn=${encodeURIComponent(bizName)}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent(orderNum)}`
+        : `\n\n💵 *Payment:* Pay ${currency}${total.toFixed(0)} on ${state.fulfillment === 'delivery' ? 'delivery' : 'pickup'}.`;
 
     return {
       handled: true,
@@ -1044,7 +1066,7 @@ export async function processBusinessPlaybookTurn(params: {
             `*Order ID:* #${orderNum}\n` +
             `${lines}\n` +
             (state.address ? `📍 *Delivery:* ${state.address}\n` : '') +
-            `*Total:* ${currency}${total.toFixed(0)}${upiBlock}\n\n` +
+            `*Total:* ${currency}${total.toFixed(0)}${paymentSection}\n\n` +
             `Thank you! Our team has received your order.`,
         },
       ],
@@ -1186,4 +1208,226 @@ export async function handleBusinessPlaybookInbound(params: {
   }
 
   return { handled: true };
+}
+
+/**
+ * Create a tenant-scoped Razorpay Payment Link for a confirmed WhatsApp order
+ * when the tenant has Razorpay configured in `settingsJson.paymentIntegrations.razorpay`.
+ */
+export async function createWhatsappOrderPaymentLink(params: {
+  tenantId: string;
+  orderId: string;
+  orderNum: string;
+  total: number;
+  currencySymbol?: string;
+  businessName?: string;
+  customerPhone: string;
+  customerName?: string;
+}): Promise<string | null> {
+  if (!params.total || params.total <= 0) return null;
+  try {
+    const tenant = await db.tenant
+      .findUnique({
+        where: { id: params.tenantId },
+        select: { settingsJson: true },
+      })
+      .catch(() => null);
+    const settings = parseJsonSafe<Record<string, any>>(tenant?.settingsJson, {});
+    const rzp = settings?.paymentIntegrations?.razorpay;
+    if (!rzp?.enabled || !rzp?.keyId || !rzp?.keySecret) return null;
+
+    const currency = params.currencySymbol === '$' ? 'USD' : 'INR';
+    const amountMinor = Math.round(params.total * 100);
+    if (amountMinor < 100) return null;
+
+    const auth = Buffer.from(`${rzp.keyId}:${rzp.keySecret}`).toString('base64');
+    const cleanPhone = params.customerPhone.replace(/[^\d+]/g, '');
+    const res = await fetch('https://api.razorpay.com/v1/payment_links', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        amount: amountMinor,
+        currency,
+        description: `Order #${params.orderNum}${params.businessName ? ` — ${params.businessName}` : ''}`,
+        customer: {
+          name: params.customerName || 'WhatsApp Customer',
+          ...(cleanPhone.length >= 10 ? { contact: cleanPhone.startsWith('+') ? cleanPhone : `+${cleanPhone}` } : {}),
+        },
+        notes: {
+          tenantId: params.tenantId,
+          commerceOrderId: params.orderId,
+          orderNum: params.orderNum,
+          customerPhone: params.customerPhone,
+          source: 'whatsapp_playbook',
+        },
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => ({}))) as { short_url?: string };
+    return data?.short_url || null;
+  } catch {
+    return null;
+  }
+}
+
+export interface MetaCatalogOrderItem {
+  product_retailer_id: string;
+  quantity: number;
+  item_price: number;
+  currency?: string;
+}
+
+/**
+ * Handle native Meta WhatsApp Catalog Cart submissions (`message.type === 'order'`).
+ * Maps cart items against the tenant's playbook / synced store catalog, persists
+ * `GptformCommerceOrder` (or fallback Lead order), and sends confirmation + payment link.
+ */
+export async function handleMetaCatalogOrderInbound(params: {
+  tenantId: string;
+  conversationId: string;
+  senderPhone: string;
+  senderName?: string;
+  order: {
+    catalog_id?: string;
+    text?: string;
+    product_items?: MetaCatalogOrderItem[];
+  };
+}): Promise<{ handled: boolean; orderRef?: string }> {
+  const { tenantId, conversationId, senderPhone, senderName, order } = params;
+  const rawItems = Array.isArray(order?.product_items) ? order.product_items : [];
+  if (rawItems.length === 0) {
+    return { handled: false };
+  }
+
+  const { playbook } = await getTenantWhatsappPlaybook(tenantId);
+  const bizName = playbook.businessName || 'Our Business';
+  const currency = playbook.currencySymbol || '₹';
+
+  const cartItems: PlaybookCartItem[] = rawItems.map((pi) => {
+    const rid = String(pi.product_retailer_id || '').trim();
+    const matched = playbook.items.find(
+      (it) => it.id === rid || it.id.toLowerCase() === rid.toLowerCase(),
+    );
+    const qty = Math.max(1, Number(pi.quantity || 1));
+    const price = Number(pi.item_price ?? matched?.price ?? 0);
+    return {
+      itemId: rid || matched?.id || 'catalog_item',
+      name: matched?.name || rid || 'Catalog Product',
+      price: Number.isFinite(price) ? price : 0,
+      qty,
+      imageUrl: matched?.imageUrl,
+    };
+  });
+
+  const { lines, total } = formatCartLines(cartItems, currency);
+  const cfgRes = await resolveTenantCommerceConfigRow(tenantId);
+  let orderId = `cat_ord_${randomBytes(3).toString('hex')}`;
+
+  if (cfgRes.config) {
+    const created = await db.gptformCommerceOrder
+      .create({
+        data: {
+          configId: cfgRes.config.id,
+          businessId: cfgRes.config.businessId,
+          customerPhone: senderPhone,
+          customerName: senderName || null,
+          status: 'CONFIRMED',
+          itemsJson: JSON.stringify(
+            cartItems.map((c) => ({
+              productId: c.itemId,
+              name: c.name,
+              qty: c.qty,
+              price: c.price,
+              amount: c.price * c.qty,
+            })),
+          ),
+          total,
+          deliveryType: 'delivery',
+          notes: order.text ? String(order.text).slice(0, 240) : 'Meta WhatsApp Catalog Cart Order',
+          paymentStatus: 'UNPAID',
+        },
+        select: { id: true },
+      })
+      .catch(() => null);
+    if (created?.id) orderId = created.id;
+  } else {
+    const leadRes = await persistCapturedAgentOrder({
+      tenantId,
+      businessName: bizName,
+      channel: 'whatsapp',
+      order: {
+        item: cartItems.map((c) => `${c.name} x${c.qty}`).join(', '),
+        quantity: cartItems.reduce((s, c) => s + c.qty, 0),
+        notes: `Meta Catalog Cart · Total ${currency}${total}`,
+        fulfillment: 'delivery',
+      },
+      fallbackCustomerName: senderName,
+      fallbackCustomerPhone: senderPhone,
+    }).catch(() => null);
+    if (leadRes?.leadId) orderId = leadRes.leadId;
+  }
+
+  const orderNum = `ORD-${orderId.slice(-6).toUpperCase()}`;
+  const paymentLinkUrl =
+    total > 0
+      ? await createWhatsappOrderPaymentLink({
+          tenantId,
+          orderId,
+          orderNum,
+          total,
+          currencySymbol: currency,
+          businessName: bizName,
+          customerPhone: senderPhone,
+          customerName: senderName,
+        })
+      : null;
+
+  const paymentLine = paymentLinkUrl
+    ? `\n\n💳 *Pay Online:* ${paymentLinkUrl}`
+    : playbook.upiId
+      ? `\n\n💳 *Pay via UPI:* upi://pay?pa=${playbook.upiId}&pn=${encodeURIComponent(bizName)}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent(orderNum)}`
+      : `\n\n💵 *Payment:* Pay ${currency}${total.toFixed(0)} on delivery.`;
+
+  const replyText =
+    `✅ *Catalog Order Received — ${bizName}!*\n\n` +
+    `*Order ID:* #${orderNum}\n` +
+    `${lines}\n` +
+    `*Total:* ${currency}${total.toFixed(0)}${paymentLine}\n\n` +
+    `Thank you for shopping with us!`;
+
+  await sendWhatsAppMessage({
+    tenantId,
+    to: senderPhone,
+    type: 'text',
+    message: replyText,
+  }).catch(() => null);
+
+  await db.inboxMessage
+    .create({
+      data: {
+        tenantId,
+        conversationId,
+        channel: 'whatsapp',
+        senderId: 'ai',
+        senderName: 'WhatsApp Catalog Order',
+        senderType: 'bot',
+        direction: 'outbound',
+        content: replyText,
+        messageType: 'text',
+        status: 'sent',
+        metadataJson: JSON.stringify({
+          feature: 'whatsapp_meta_catalog_order',
+          catalogId: order.catalog_id || null,
+          orderRef: orderNum,
+          orderId,
+        }),
+      },
+    })
+    .catch(() => {});
+
+  return { handled: true, orderRef: orderNum };
 }
