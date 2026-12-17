@@ -85,4 +85,23 @@ describe('GET /api/social/posts', () => {
       }),
     );
   });
+
+  it('includes partial posts and orders by publishedAt descending when status=published', async () => {
+    mockFindMany.mockResolvedValue([]);
+    mockCount.mockResolvedValue(0);
+
+    const req = new NextRequest('http://localhost/api/social/posts?status=published&limit=50');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          tenantId: 'tenant_1',
+          status: { in: ['published', 'partial'] },
+        }),
+        orderBy: { publishedAt: 'desc' },
+      }),
+    );
+  });
 });

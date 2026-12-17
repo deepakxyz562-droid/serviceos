@@ -90,7 +90,9 @@ export async function GET(request: NextRequest) {
 
     const posterDrafts = status === 'draft' && searchParams.get('kind') === 'poster';
     if (posterDrafts) where.NOT = {designJson:{equals:null}};
-    if (status) {
+    if (status === 'published') {
+      where.status = { in: ['published', 'partial'] };
+    } else if (status) {
       where.status = status;
     } else if (approval === 'pending') {
       // Narrow to un-published candidate statuses so published/failed rows never crowd out pending 30-day plans
@@ -160,7 +162,9 @@ export async function GET(request: NextRequest) {
           ? { updatedAt: 'desc' }
           : status === 'scheduled'
             ? { scheduledAt: 'asc' }
-            : { createdAt: 'desc' },
+            : status === 'published'
+              ? { publishedAt: 'desc' }
+              : { createdAt: 'desc' },
         skip: approval && approval !== 'any' ? 0 : (page - 1) * limit,
         take: approval && approval !== 'any' ? 250 : limit,
         select: {

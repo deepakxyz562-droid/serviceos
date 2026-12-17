@@ -69,10 +69,13 @@ export async function approvePendingSocialPosts(options: {
     }
     offerObj.approvalStatus = 'approved';
 
-    // If post has no scheduledAt yet (e.g. AI draft), schedule it cleanly in staggered 1-hour slots
-    const resolvedScheduledAt = post.scheduledAt
-      ? new Date(post.scheduledAt)
-      : new Date(baseTimeMs + (i + 1) * 60 * 60 * 1000);
+    // Never leave approved posts with a past scheduledAt (prevents immediate burst publishing).
+    // If scheduledAt is missing or <= now, stagger into future daily slots (+1 day each).
+    const existingDate = post.scheduledAt ? new Date(post.scheduledAt) : null;
+    const isFuture = existingDate !== null && existingDate.getTime() > baseTimeMs + 60_000;
+    const resolvedScheduledAt = isFuture
+      ? existingDate
+      : new Date(baseTimeMs + (i + 1) * 24 * 60 * 60 * 1000);
 
     const res = await db.socialPost.updateMany({
       where: {

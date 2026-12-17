@@ -27,10 +27,18 @@ export async function publishDueSocialPosts(options?: {
   now?: Date;
   limit?: number;
   stalePublishingMinutes?: number;
+  minIntervalMinutes?: number;
+  maxPerTenantPerDay?: number;
 }): Promise<DuePublishSummary> {
+  if (process.env.SOCIAL_DUE_PUBLISHER_PAUSED === 'true') {
+    return { processed: 0, succeeded: 0, failed: 0, recoveredStale: 0, skippedUnapproved: 0, errors: [] };
+  }
+
   const now = options?.now ?? new Date();
   const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
   const staleMinutes = Math.max(5, options?.stalePublishingMinutes ?? 15);
+  const minIntervalMs = Math.max(1, options?.minIntervalMinutes ?? 240) * 60_000;
+  const maxPerTenantPerDay = Math.max(1, options?.maxPerTenantPerDay ?? 2);
 
   if (typeof (db as any).socialPost?.findMany !== 'function') {
     return { processed: 0, succeeded: 0, failed: 0, recoveredStale: 0, skippedUnapproved: 0, errors: [] };
@@ -121,12 +129,77 @@ export async function publishDueSocialPosts(options?: {
     };
   }
 
-  // 3. Publish sequentially to respect external API rate limits and isolate failures.
+  // 3. Publish sequentially with strict per-tenant anti-burst protection:
+  //    - Max 1 post per tenant per run
+  //    - Minimum cooldown (default 4h) since last published post for that tenant
+  //    - Daily cap (default 2/day); excess overdue posts are rescheduled forward (+24h)
   let succeeded = 0;
   let failed = 0;
   const errors: Array<{ postId: string; error: string }> = [];
+  const publishedInThisRunByTenant = new Set<string>();
+  const tenantCooldownBlocked = new Map<string, boolean>();
+  const dayStart = new Date(now);
+  dayStart.setUTCHours(0, 0, 0, 0);
+  const cooldownCutoff = new Date(now.getTime() - minIntervalMs);
 
+  let rescheduleOffsetIdx = 0;
   for (const post of duePosts) {
+    const tId = post.tenantId;
+    if (tId) {
+      // Already published 1 post for this tenant in this run — defer remaining overdue posts
+      if (publishedInThisRunByTenant.has(tId)) {
+        rescheduleOffsetIdx++;
+        const nextSlot = new Date(now.getTime() + minIntervalMs * rescheduleOffsetIdx);
+        await db.socialPost
+          .updateMany({
+            where: { id: post.id, status: 'scheduled' },
+            data: { scheduledAt: nextSlot },
+          })
+          .catch(() => {});
+        continue;
+      }
+
+      if (!tenantCooldownBlocked.has(tId)) {
+        let blocked = false;
+        try {
+          const [recentCount, todayCount] = await Promise.all([
+            db.socialPost.count({
+              where: {
+                tenantId: tId,
+                status: { in: ['published', 'partial', 'publishing'] },
+                publishedAt: { gte: cooldownCutoff },
+              },
+            }),
+            db.socialPost.count({
+              where: {
+                tenantId: tId,
+                status: { in: ['published', 'partial'] },
+                publishedAt: { gte: dayStart },
+              },
+            }),
+          ]);
+          blocked = recentCount > 0 || todayCount >= maxPerTenantPerDay;
+        } catch {
+          blocked = false;
+        }
+        tenantCooldownBlocked.set(tId, blocked);
+      }
+
+      if (tenantCooldownBlocked.get(tId)) {
+        rescheduleOffsetIdx++;
+        const nextSlot = new Date(now.getTime() + 24 * 60 * 60_000 + rescheduleOffsetIdx * minIntervalMs);
+        await db.socialPost
+          .updateMany({
+            where: { id: post.id, status: 'scheduled' },
+            data: { scheduledAt: nextSlot },
+          })
+          .catch(() => {});
+        continue;
+      }
+
+      publishedInThisRunByTenant.add(tId);
+    }
+
     try {
       await publishPost(post.id, { requireApproved: true });
       const updated = await db.socialPost.findUnique({
