@@ -2002,42 +2002,79 @@ export default function Landing({
             </div>
 
             <div>
-              <div className={s.footerColTitle}>Product &amp; Tools</div>
+              <div className={s.footerColTitle}>Agents</div>
               <div className={s.footerLinks}>
-                <a href="#audit">Live Growth Audit</a>
-                <a href="/tools">Free SEO Tools</a>
-                <a href="/tools/review-link-generator">Review Link &amp; QR Maker</a>
-                <a href="/link-in-bio">Free Link in Bio</a>
-                <a href="/linktree-alternative">BGOS vs. Linktree</a>
-                <a href="/features">AI Agents &amp; Food Menu</a>
-                <a href="/pricing">Pricing</a>
+                <a href="/features/local-agent">Local Agent</a>
+                <a href="/features/social-agent">Social Agent</a>
+                <a href="/features/web-agent">Website Agent</a>
+                <a href="/features/ads-agent">Ads Agent</a>
+                <a href="/features/growth-manager">Growth Manager</a>
+                <span style={{ fontSize: '12.5px', color: 'var(--navy-muted)', opacity: 0.75 }}>
+                  Listings Agent (coming soon)
+                </span>
+                <a href="/features/bgos-ai-assistant">BGOS AI Assistant</a>
+                <a href="/features/reel-builder">Reel Builder</a>
+                <a href="/pricing">Plans</a>
               </div>
             </div>
 
             <div>
-              <div className={s.footerColTitle}>Solutions &amp; Guides</div>
+              <div className={s.footerColTitle}>Features</div>
               <div className={s.footerLinks}>
-                <a href="/industries">Dental &amp; Clinics</a>
-                <a href="/industries#salons">Salons &amp; Spas</a>
-                <a href="/industries#restaurants">Restaurants (Food Menu)</a>
-                <a href="/blog">Local SEO Blog</a>
+                <a href="/features/reviews">Reviews answered</a>
+                <a href="/features/posts-and-frames">Posts and frames</a>
+                <a href="/features/content-studio">Content studio</a>
+                <a href="/features/social-inbox">Social inbox</a>
+                <a href="/link-in-bio">BGOS site</a>
+                <a href="/features/articles">Articles</a>
+                <a href="/features/campaign-builder">Campaign builder</a>
+                <a href="/features/ad-creatives">Ad creatives</a>
+              </div>
+            </div>
+
+            <div>
+              <div className={s.footerColTitle}>Compare</div>
+              <div className={s.footerLinks}>
+                <a href="/comparisons">All comparisons</a>
+                <a href="/comparisons/best-ai-agent-for-google-business-profile">Best AI agents for GBP</a>
+                <a href="/comparisons/bgos-vs-semrush-gbp-ai-agent">BGOS vs Semrush</a>
+                <a href="/comparisons/bgos-vs-merchynt-paige">BGOS vs Paige</a>
+                <a href="/comparisons/bgos-vs-localo">BGOS vs Localo</a>
+                <a href="/comparisons/bgos-vs-birdeye">BGOS vs Birdeye</a>
+                <a href="/comparisons/bgos-vs-yext">BGOS vs Yext</a>
+                <a href="/comparisons/bgos-vs-moz-local">BGOS vs Moz Local</a>
+                <a href="/comparisons/bgos-vs-brightlocal">BGOS vs BrightLocal</a>
+                <a href="/comparisons/bgos-vs-google-business-profile-agency">BGOS vs an agency</a>
+              </div>
+            </div>
+
+            <div>
+              <div className={s.footerColTitle}>Resources</div>
+              <div className={s.footerLinks}>
+                <a href="/guides">All guides</a>
+                <a href="/ai-assistants">AI assistants</a>
+                <a href="/developers">Developers</a>
+                <a href="/guides/reply-to-1-star-google-review">Reply to a 1-star review</a>
+                <a href="/guides/check-local-rank-google-maps">Check your local rank</a>
+                <a href="/tools">All free tools</a>
+                <a href="/tools/gbp-audit">Google profile audit</a>
+                <a href="/tools/review-link-generator">Review link generator</a>
+                <a href="/tools/local-rank-checker">Local rank checker</a>
+                <a href="/blog">Blog</a>
+              </div>
+            </div>
+
+            <div>
+              <div className={s.footerColTitle}>Company</div>
+              <div className={s.footerLinks}>
+                <a href="/about">About &amp; Team</a>
+                <a href="/contact-us">Contact</a>
+                <a href="/terms-of-service">Terms</a>
+                <a href="/privacy-policy">Privacy</a>
+                <a href="/cookie-policy">Cookies</a>
                 <button type="button" className={s.footerLinkBtn} onClick={() => setQrModalOpen(true)}>
                   {isIos ? 'Scan iOS App QR' : isAndroid ? 'Scan Android App QR' : 'Scan Mobile App QR'}
                 </button>
-              </div>
-            </div>
-
-            <div>
-              <div className={s.footerColTitle}>Company &amp; Legal</div>
-              <div className={s.footerLinks}>
-                <a href="/about">About Us</a>
-                <a href="/contact-us">Contact Us</a>
-                <a href="#faq">FAQ</a>
-                <button type="button" className={s.footerLinkBtn} onClick={() => setDemoModalOpen(true)}>
-                  See How It Works
-                </button>
-                <a href="/privacy-policy">Privacy Policy</a>
-                <a href="/terms-of-service">Terms of Service</a>
               </div>
             </div>
           </div>

@@ -333,9 +333,17 @@ export async function proxy(request: NextRequest) {
       '/linktree-alternative',
       '/tools',
       '/blog',
+      '/comparisons',
+      '/guides',
+      '/developers',
+      '/ai-assistants',
     ]);
     const isBgosMarketingNestedRoute =
-      cleanRootPath.startsWith('/tools/') || cleanRootPath.startsWith('/blog/');
+      cleanRootPath.startsWith('/tools/') ||
+      cleanRootPath.startsWith('/blog/') ||
+      cleanRootPath.startsWith('/comparisons/') ||
+      cleanRootPath.startsWith('/guides/') ||
+      cleanRootPath.startsWith('/features/');
     if (bgosMarketingRoutes.has(cleanRootPath) || isBgosMarketingNestedRoute) {
       const url = request.nextUrl.clone();
       url.pathname = `/bgos-site${cleanRootPath}`;
