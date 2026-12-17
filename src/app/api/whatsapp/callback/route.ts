@@ -1166,6 +1166,15 @@ async function handlePlainTextInbound(
       return;
     }
 
+    // Best-effort callback / sales-interest auto-tagging on open Lead
+    if (tenantId && from && textBody) {
+      void import('@/lib/whatsapp/callback-intent')
+        .then(({ tagLeadCallbackIfDetected }) =>
+          tagLeadCallbackIfDetected({ tenantId, phone: from, messageText: textBody }),
+        )
+        .catch(() => {});
+    }
+
     // ── 2. Idempotency check on wamid (O1: via InboxMessage) ──────────────
     if (messageId && tenantId) {
       try {

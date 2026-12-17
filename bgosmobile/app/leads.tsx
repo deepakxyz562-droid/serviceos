@@ -37,7 +37,15 @@ import * as DocumentPicker from 'expo-document-picker';
 import { apiRequest } from '../src/lib/api';
 import { API_BASE_URL, WEB_URL } from '../src/lib/constants';
 import { GroupPicker } from '../src/components/crm/group-picker';
-import { formatLeadSourceLabel, leadLabels, leadStage, leadStages } from '../src/lib/leads';
+import {
+  formatLeadSourceLabel,
+  leadLabels,
+  leadStage,
+  leadStages,
+  matchesSmartLeadQueue,
+  SMART_LEAD_QUEUE_LABELS,
+  type SmartLeadQueue,
+} from '../src/lib/leads';
 import { withProtectedRoute } from '../src/components/navigation/protected-route';
 import {
   COUNTRIES,
@@ -541,7 +549,15 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
     whatsAppLead(lead.phone, lead.name, text);
   }
 
-  const leadRows = resource.data?.leads || [];
+  const [smartQueue, setSmartQueue] = useState<SmartLeadQueue>('none');
+  const rawLeadRows = resource.data?.leads || [];
+  const leadRows = useMemo(
+    () =>
+      smartQueue === 'none'
+        ? rawLeadRows
+        : rawLeadRows.filter((l) => matchesSmartLeadQueue(l, smartQueue)),
+    [rawLeadRows, smartQueue],
+  );
 
   return (
     <Screen
@@ -629,6 +645,25 @@ export function LeadsView({ embedded = false }: { embedded?: boolean }) {
                     }}
                   />
                 ))}
+              </View>
+            </ScrollView>
+
+            {/* Smart Follow-Up Queue Chips (Callback / Confirmed / Missed Follow-Up) */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={ui.row}>
+                {SMART_LEAD_QUEUE_LABELS.map((q) => {
+                  const selected = smartQueue === q.id;
+                  const count = rawLeadRows.filter((l) => matchesSmartLeadQueue(l, q.id)).length;
+                  return (
+                    <Chip
+                      key={q.id}
+                      label={q.label}
+                      count={count > 0 ? count : undefined}
+                      selected={selected}
+                      onPress={() => setSmartQueue(selected ? 'none' : q.id)}
+                    />
+                  );
+                })}
               </View>
             </ScrollView>
 

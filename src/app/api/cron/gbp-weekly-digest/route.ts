@@ -250,6 +250,23 @@ async function handleDigest(request: NextRequest) {
       } catch (emailErr) {
         console.warn(`[gbp-weekly-digest] Failed to send email to ${recipientEmail}:`, emailErr);
       }
+
+      // Friday Weekly Performance Report on WhatsApp (or forced via ?whatsapp=1)
+      if (new Date().getUTCDay() === 5 || request.nextUrl.searchParams.get('whatsapp') === '1') {
+        try {
+          const { sendWeeklyGbpWhatsAppReport } = await import('@/lib/bgos/whatsapp-weekly-report');
+          await sendWeeklyGbpWhatsAppReport({
+            tenantId: tenant.id,
+            businessName: tenant.name || 'Your Business',
+            newReviewsCount,
+            repliedCount,
+            avgRating,
+            responseRate,
+          });
+        } catch {
+          // Non-blocking WhatsApp report
+        }
+      }
     }
 
     return NextResponse.json({

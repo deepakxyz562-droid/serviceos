@@ -191,6 +191,19 @@ export async function runGbpReviewsSyncCron(
     totalNotificationsCreated += notificationsCreated;
     totalPushesDelivered += pushesDelivered;
 
+    if (newReviewsCount > 0) {
+      void import('@/lib/bgos/whatsapp-weekly-report')
+        .then(({ sendNewReviewWhatsAppAlert }) =>
+          sendNewReviewWhatsAppAlert({
+            tenantId,
+            businessName,
+            newReviewsCount,
+            autoRepliesCount,
+          }),
+        )
+        .catch(() => {});
+    }
+
     if (lastError && newReviewsCount === 0 && updatedReviewsCount === 0) {
       results.push({
         tenantId,

@@ -1,7 +1,75 @@
 /** Shared API stage values; older records are normalized for display/filtering. */
-export const leadStages = ['new_lead', 'contacted', 'qualified', 'quote_sent', 'negotiation', 'won', 'lost'] as const;
-export const leadLabels: Record<string, string> = { new_lead: 'New', contacted: 'Contacted', qualified: 'Qualified', quote_sent: 'Proposal', negotiation: 'Negotiation', won: 'Won', lost: 'Lost' };
-export function leadStage(status: string) { return ({ new: 'new_lead', proposal: 'quote_sent' } as Record<string, string>)[status] || status; }
+export const leadStages = [
+  'new_lead',
+  'contacted',
+  'interested',
+  'qualified',
+  'quote_sent',
+  'confirmed',
+  'negotiation',
+  'won',
+  'purchased',
+  'lost',
+  'not_interested',
+] as const;
+export const leadLabels: Record<string, string> = {
+  new_lead: 'New',
+  contacted: 'Contacted',
+  interested: 'Interested',
+  qualified: 'Qualified',
+  quote_sent: 'Proposal',
+  confirmed: 'Confirmed',
+  negotiation: 'Negotiation',
+  won: 'Won',
+  purchased: 'Purchased',
+  lost: 'Lost',
+  not_interested: 'Not Interested',
+};
+export function leadStage(status: string) {
+  return ({ new: 'new_lead', proposal: 'quote_sent' } as Record<string, string>)[status] || status;
+}
+
+export type SmartLeadQueue = 'none' | 'callback_requested' | 'confirmed_noshow' | 'missed_followup';
+
+export const SMART_LEAD_QUEUE_LABELS: Array<{ id: Exclude<SmartLeadQueue, 'none'>; label: string }> = [
+  { id: 'callback_requested', label: 'Callback Requested' },
+  { id: 'confirmed_noshow', label: 'Confirmed / No-Show' },
+  { id: 'missed_followup', label: 'Missed Follow-Up' },
+];
+
+export function matchesSmartLeadQueue(
+  lead: {
+    status: string;
+    source?: string | null;
+    description?: string | null;
+    followUpAt?: string | null;
+    tagsJson?: string | null;
+    notesJson?: string | null;
+  },
+  queue: SmartLeadQueue,
+  nowMs = Date.now(),
+): boolean {
+  if (queue === 'none') return true;
+  const stage = leadStage(lead.status);
+  const isClosed = ['won', 'purchased', 'lost', 'not_interested', 'archived'].includes(stage);
+
+  if (queue === 'callback_requested') {
+    const blob = `${lead.description || ''} ${lead.tagsJson || ''} ${lead.notesJson || ''}`.toLowerCase();
+    return /callback|call back|call me|whatsapp_callback/.test(blob) && !isClosed;
+  }
+
+  if (queue === 'confirmed_noshow') {
+    return stage === 'confirmed';
+  }
+
+  if (queue === 'missed_followup') {
+    if (isClosed || !lead.followUpAt) return false;
+    const ts = Date.parse(lead.followUpAt);
+    return Number.isFinite(ts) && ts < nowMs;
+  }
+
+  return true;
+}
 
 const LEAD_SOURCE_LABELS: Record<string, string> = {
   google_ai_mode: 'Google AI Mode',
