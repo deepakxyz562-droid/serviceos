@@ -611,7 +611,7 @@ export async function PUT(request: NextRequest) {
       await syncWorkspaceBusinessIdentity({
         tenantId,
         title: businessName,
-        industry,
+        category: industry,
         source: 'workspace_settings',
         syncSocialAccount: false,
       }).catch((err) => {

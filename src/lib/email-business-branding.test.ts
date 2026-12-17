@@ -193,6 +193,7 @@ describe('tenant business branding in outgoing mailers', () => {
   it('renders tenant business name as the primary header in job assignment and live-chat notification emails', () => {
     const jobHtml = renderJobAssignmentEmail({
       assigneeName: 'Alex Tech',
+      customerName: 'Riya Sharma',
       jobNumber: 'J-101',
       jobTitle: 'Server Setup',
       scheduledAt: '2026-12-18T10:00:00.000Z',
