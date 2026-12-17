@@ -912,27 +912,16 @@ export async function POST(request: NextRequest) {
     // ─── 1. Segmented Bulk Approval ───────────────────────────────────────────
     if (action === 'approve_segment') {
       if (segment === 'posts') {
-        const posts = await db.socialPost.findMany({
-          where: { tenantId: user.tenantId },
-        }).catch(() => []);
-        const pending = posts.filter(
-          (p) => (p as any).approvalStatus === 'pending' || p.status === 'draft',
-        );
-        let count = 0;
-        for (const p of pending) {
-          try {
-            await db.socialPost.update({
-              where: { id: p.id },
-              data: { status: 'scheduled' },
-            });
-            count++;
-          } catch {}
-        }
+        const { approvePendingSocialPosts } = await import('@/lib/social/approve-posts');
+        const { approvedCount, approvedIds } = await approvePendingSocialPosts({
+          tenantId: user.tenantId,
+        });
         return NextResponse.json({
           success: true,
           segment: 'posts',
-          approvedCount: count,
-          message: `Successfully approved ${count} posts.`,
+          approvedCount,
+          approvedIds,
+          message: `Successfully approved ${approvedCount} post${approvedCount === 1 ? '' : 's'} and moved to Scheduled.`,
         });
       }
 

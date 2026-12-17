@@ -638,17 +638,34 @@ function buildTemplatePreviewMessage(options: {
   return rendered;
 }
 
-async function isWhatsAppCloudReady(tenantId: string): Promise<{ ready: boolean; source: string }> {
+async function isWhatsAppCloudReady(tenantId: string): Promise<{
+  ready: boolean;
+  source: string;
+  displayPhoneNumber: string | null;
+  verifiedName: string | null;
+}> {
   try {
     const credit = await checkWhatsAppCredits(tenantId);
-    if (!credit.allowed) return { ready: false, source: 'blocked' };
+    if (!credit.allowed) {
+      return { ready: false, source: 'blocked', displayPhoneNumber: null, verifiedName: null };
+    }
     const waConfig = await resolveWhatsAppConfig(tenantId);
     if (waConfig.accessToken && waConfig.phoneNumberId) {
-      return { ready: true, source: waConfig.source || 'provider' };
+      return {
+        ready: true,
+        source: waConfig.source || 'provider',
+        displayPhoneNumber: waConfig.displayPhoneNumber || null,
+        verifiedName: waConfig.verifiedName || null,
+      };
     }
-    return { ready: false, source: waConfig.source || 'none' };
+    return {
+      ready: false,
+      source: waConfig.source || 'none',
+      displayPhoneNumber: waConfig.displayPhoneNumber || null,
+      verifiedName: waConfig.verifiedName || null,
+    };
   } catch {
-    return { ready: false, source: 'none' };
+    return { ready: false, source: 'none', displayPhoneNumber: null, verifiedName: null };
   }
 }
 
@@ -824,6 +841,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       hasWhatsAppProvider,
       waConfigSource: waStatus.source,
+      waDisplayPhone: waStatus.displayPhoneNumber,
+      waVerifiedName: waStatus.verifiedName,
       smsAvailable,
       businessName: ctx.businessName,
       reviewLink: ctx.reviewLink,

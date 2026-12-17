@@ -61,14 +61,56 @@ export async function processDueScheduledMessages(): Promise<ProcessScheduledMes
   let sent = 0
   let failed = 0
 
+  // Track per-tenant daily review_request sends (safe 5/day limit)
+  const reviewSentTodayByTenant = new Map<string, number>()
+
   // ── Process each message independently ─────────────────────────────
   // Sequential (not Promise.all) so we don't slam the email/SMS provider
   // with 200 concurrent sends and trip rate-limits.
   for (const msg of dueMessages) {
     try {
+      if (msg.messageType === 'review_request' && msg.tenantId) {
+        let countToday = reviewSentTodayByTenant.get(msg.tenantId)
+        if (countToday === undefined) {
+          const dayStart = new Date()
+          dayStart.setUTCHours(0, 0, 0, 0)
+          countToday = await db.scheduledMessage
+            .count({
+              where: {
+                tenantId: msg.tenantId,
+                messageType: 'review_request',
+                status: 'sent',
+                sentAt: { gte: dayStart },
+              },
+            })
+            .catch(() => 0)
+          reviewSentTodayByTenant.set(msg.tenantId, countToday)
+        }
+
+        if (countToday >= 5) {
+          // Defer to next day so bulk review queues strictly respect 5/day
+          await db.scheduledMessage
+            .update({
+              where: { id: msg.id },
+              data: {
+                dueAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+                updatedAt: new Date(),
+              },
+            })
+            .catch(() => {})
+          continue
+        }
+      }
+
       const ok = await dispatchScheduledMessage(msg)
       if (ok) {
         sent++
+        if (msg.messageType === 'review_request' && msg.tenantId) {
+          reviewSentTodayByTenant.set(
+            msg.tenantId,
+            (reviewSentTodayByTenant.get(msg.tenantId) ?? 0) + 1
+          )
+        }
       } else {
         failed++
       }

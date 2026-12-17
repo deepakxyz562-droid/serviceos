@@ -232,6 +232,8 @@ interface QueueLocale {
 interface QueueApiResponse {
   hasWhatsAppProvider?: boolean;
   waConfigSource?: string;
+  waDisplayPhone?: string | null;
+  waVerifiedName?: string | null;
   smsAvailable?: boolean;
   locale?: QueueLocale;
   businessName?: string;
@@ -810,6 +812,16 @@ export function UrgentReviewCard({
                   SMS {queueData?.smsAvailable ? '(Auto 5/Day)' : '(Requires SMS Gateway)'}
                 </button>
               </div>
+              {channel === 'whatsapp' && queueData?.hasWhatsAppProvider && (
+                <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                  Sending from:{' '}
+                  <span className="font-semibold">
+                    {queueData.waDisplayPhone || 'Connected WhatsApp Business Number'}
+                  </span>{' '}
+                  {queueData.waVerifiedName ? `(${queueData.waVerifiedName}) ` : ''}
+                  · {queueData.waConfigSource === 'tenant-own' ? 'Your WhatsApp' : 'Platform Shared WhatsApp'}
+                </p>
+              )}
               {channel === 'whatsapp' && queueData && !queueData.hasWhatsAppProvider && (
                 <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
                   WhatsApp Cloud API is not connected — queued invites include 1-tap &ldquo;Send WA&rdquo; buttons so you can send directly.

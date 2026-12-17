@@ -2426,7 +2426,7 @@ export function SocialMediaView({
     setFilteredPostsLoading(true);
     try {
       const res = await authFetch(
-        `/api/social/posts?platform=googlebusiness&${query[postStatusFilter]}&limit=20`
+        `/api/social/posts?${query[postStatusFilter]}&limit=50`
       );
       if (res.ok) {
         const json = await res.json();
@@ -6603,8 +6603,17 @@ export function SocialMediaView({
                           body: JSON.stringify({ action: 'approve_segment', segment: 'posts' }),
                         });
                         if (res.ok) {
-                          toast.success('Approved all posts!');
-                          fetchGrowthActions();
+                          const data = await res.json().catch(() => ({}));
+                          toast.success(
+                            data?.message || 'Approved all posts and moved to Scheduled!',
+                          );
+                          setPostStatusFilter('scheduled');
+                          await Promise.all([
+                            fetchGrowthActions(),
+                            fetchFilteredPosts(),
+                          ]);
+                        } else {
+                          toast.error('Failed to approve posts.');
                         }
                       }}
                       className="bg-orange-600 hover:bg-orange-700 text-white text-xs h-7 rounded-lg shrink-0"
