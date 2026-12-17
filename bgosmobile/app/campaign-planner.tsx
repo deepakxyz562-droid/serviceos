@@ -80,8 +80,11 @@ export default function CampaignPlannerScreen() {
       const res = await apiRequest<{ data?: CampaignPost[]; posts?: CampaignPost[] }>(
         '/api/social/posts?limit=100'
       );
-      const list = Array.isArray(res?.data) ? res.data : Array.isArray(res?.posts) ? res.posts : [];
-      setPosts(list);
+      const raw = Array.isArray(res?.data) ? res.data : Array.isArray(res?.posts) ? res.posts : [];
+      const activeOnly = raw
+        .filter((p) => p.status === 'draft' || p.status === 'scheduled')
+        .slice(0, 30);
+      setPosts(activeOnly);
     } catch (err) {
       console.warn('[CampaignPlanner] Error fetching posts:', err);
     } finally {
@@ -368,7 +371,10 @@ export default function CampaignPlannerScreen() {
     }
   };
 
-  const pendingCount = posts.filter((p) => p.approvalStatus === 'pending').length;
+  const pendingCount = posts.filter(
+    (p) => p.status === 'draft' && p.approvalStatus !== 'approved'
+  ).length;
+  const scheduledCount = posts.filter((p) => p.status === 'scheduled').length;
 
   return (
     <View style={[styles.screen, { paddingTop: resolveSafeTopInset(insets.top) }]}>
@@ -430,7 +436,7 @@ export default function CampaignPlannerScreen() {
               <View>
                 <Text style={styles.statusTitle}>{posts.length} Posts Ready</Text>
                 <Text style={styles.statusSubtitle}>
-                  {pendingCount === 0 ? 'All 30 posts are scheduled' : `${pendingCount} posts awaiting review`}
+                  {`${scheduledCount} scheduled · ${pendingCount} awaiting review`}
                 </Text>
               </View>
 
@@ -455,7 +461,12 @@ export default function CampaignPlannerScreen() {
                   })
                 : `Day ${index + 1}`;
 
-              const isScheduled = post.status === 'scheduled' || post.approvalStatus === 'approved';
+              const isScheduled = post.status === 'scheduled';
+              const statusLabel = isScheduled
+                ? 'Scheduled'
+                : post.approvalStatus === 'approved'
+                  ? 'Draft (Paused)'
+                  : 'Pending Review';
 
               const parsedPost = parsePostStructure(post.content || '', post.title);
               return (
@@ -479,7 +490,7 @@ export default function CampaignPlannerScreen() {
                           isScheduled ? styles.statusScheduledText : styles.statusPendingText,
                         ]}
                       >
-                        {isScheduled ? 'Scheduled' : 'Pending Review'}
+                        {statusLabel}
                       </Text>
                     </View>
                   </View>

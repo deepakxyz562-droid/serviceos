@@ -64,11 +64,14 @@ export function WebCampaignPlanner({ businessName }: { businessName?: string }) 
   const fetchPosts = useCallback(async () => {
     try {
       setIsLoading(true);
-      const res = await fetch('/api/social/posts?limit=30');
+      const res = await fetch('/api/social/posts?limit=100');
       const data = await res.json();
-      if (data && Array.isArray(data.posts)) {
-        setPosts(data.posts);
-      }
+      const raw = Array.isArray(data?.data) ? data.data : Array.isArray(data?.posts) ? data.posts : [];
+      setPosts(
+        raw
+          .filter((p: CampaignPost) => p.status === 'draft' || p.status === 'scheduled')
+          .slice(0, 30),
+      );
     } catch (err) {
       console.warn('[WebCampaignPlanner] Error fetching posts:', err);
     } finally {
@@ -259,7 +262,9 @@ export function WebCampaignPlanner({ businessName }: { businessName?: string }) 
     }
   };
 
-  const pendingCount = posts.filter((p) => p.approvalStatus === 'pending').length;
+  const pendingCount = posts.filter(
+    (p) => p.status === 'draft' && p.approvalStatus !== 'approved',
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -351,7 +356,12 @@ export function WebCampaignPlanner({ businessName }: { businessName?: string }) 
                 })
               : `Day ${idx + 1}`;
 
-            const isScheduled = post.status === 'scheduled' || post.approvalStatus === 'approved';
+            const isScheduled = post.status === 'scheduled';
+            const statusLabel = isScheduled
+              ? 'Scheduled'
+              : post.approvalStatus === 'approved'
+                ? 'Draft (Paused)'
+                : 'Pending Review';
 
             return (
               <Card key={post.id || idx} className="overflow-hidden flex flex-col justify-between border-border/80 shadow-xs hover:shadow-md transition-shadow">
@@ -371,7 +381,7 @@ export function WebCampaignPlanner({ businessName }: { businessName?: string }) 
                           : 'bg-amber-50 text-amber-700 border-amber-200'
                       }`}
                     >
-                      {isScheduled ? 'Scheduled' : 'Pending Review'}
+                      {statusLabel}
                     </Badge>
                   </div>
 

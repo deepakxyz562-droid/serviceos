@@ -78,8 +78,11 @@ export function CleanCampaignHub({ businessName, onPostUpdated }: CleanCampaignH
         posts?: CampaignPost[];
       }>('/api/social/posts?limit=100');
 
-      const list = Array.isArray(res?.data) ? res.data : Array.isArray(res?.posts) ? res.posts : [];
-      setCampaignPosts(list);
+      const raw = Array.isArray(res?.data) ? res.data : Array.isArray(res?.posts) ? res.posts : [];
+      const activeOnly = raw
+        .filter((p) => p.status === 'draft' || p.status === 'scheduled')
+        .slice(0, 30);
+      setCampaignPosts(activeOnly);
     } catch (err) {
       console.warn('[CleanCampaignHub] Error fetching posts:', err);
     } finally {
@@ -368,7 +371,9 @@ export function CleanCampaignHub({ businessName, onPostUpdated }: CleanCampaignH
     }
   };
 
-  const pendingCount = campaignPosts.filter((p) => p.approvalStatus === 'pending').length;
+  const pendingCount = campaignPosts.filter(
+    (p) => p.status === 'draft' && p.approvalStatus !== 'approved'
+  ).length;
 
   return (
     <View style={styles.container}>
@@ -446,7 +451,12 @@ export function CleanCampaignHub({ businessName, onPostUpdated }: CleanCampaignH
               })
             : `Day ${index + 1}`;
 
-          const isScheduled = post.status === 'scheduled' || post.approvalStatus === 'approved';
+          const isScheduled = post.status === 'scheduled';
+          const statusLabel = isScheduled
+            ? 'Scheduled'
+            : post.approvalStatus === 'approved'
+              ? 'Draft (Paused)'
+              : 'Pending Review';
 
           const parsedPost = parsePostStructure(post.content || '', post.title);
           return (
@@ -470,7 +480,7 @@ export function CleanCampaignHub({ businessName, onPostUpdated }: CleanCampaignH
                       isScheduled ? styles.statusScheduledText : styles.statusPendingText,
                     ]}
                   >
-                    {isScheduled ? 'Scheduled' : 'Pending Review'}
+                    {statusLabel}
                   </Text>
                 </View>
               </View>
