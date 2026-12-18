@@ -51,18 +51,57 @@ export function buildShortPublicUrl(code: string, origin = 'https://bgos.site'):
   return `${origin.replace(/\/+$/, '')}/${encodeURIComponent(code)}`;
 }
 
-function parseShortUrlsFromSettings(settingsJson?: string | null): {
+function parseShortUrlsFromSettings(settingsJson?: string | Record<string, any> | null): {
   settings: Record<string, any>;
   items: BgosShortUrlEntry[];
 } {
   let settings: Record<string, any> = {};
-  try {
-    settings = JSON.parse(settingsJson || '{}') || {};
-  } catch {
-    settings = {};
+  if (settingsJson && typeof settingsJson === 'object' && !Array.isArray(settingsJson)) {
+    settings = settingsJson;
+  } else if (typeof settingsJson === 'string') {
+    try {
+      settings = JSON.parse(settingsJson || '{}') || {};
+    } catch {
+      settings = {};
+    }
   }
   const items = Array.isArray(settings.shortUrls) ? (settings.shortUrls as BgosShortUrlEntry[]) : [];
   return { settings, items };
+}
+
+async function findTenantOwningShortCode(code: string): Promise<{
+  tenant: { id: string; slug: string | null };
+  settings: Record<string, any>;
+  items: BgosShortUrlEntry[];
+  index: number;
+  entry: BgosShortUrlEntry;
+} | null> {
+  const tenants = await db.tenant
+    .findMany({
+      where: { settingsJson: { not: '{}' } },
+      select: { id: true, slug: true, settingsJson: true },
+      take: 5000,
+    })
+    .catch((err) => {
+      console.error('[bgos/short-urls] findTenantOwningShortCode query failed:', err);
+      return [] as Array<{ id: string; slug: string | null; settingsJson: string }>;
+    });
+
+  for (const tenant of tenants) {
+    const { settings, items } = parseShortUrlsFromSettings(tenant.settingsJson);
+    const index = items.findIndex((it) => it.code === code);
+    if (index !== -1) {
+      return {
+        tenant: { id: tenant.id, slug: tenant.slug },
+        settings,
+        items,
+        index,
+        entry: items[index],
+      };
+    }
+  }
+
+  return null;
 }
 
 async function isCodeAvailable(code: string, excludeTenantId?: string): Promise<boolean> {
@@ -80,18 +119,10 @@ async function isCodeAvailable(code: string, excludeTenantId?: string): Promise<
   if (existingTenantSlug) return false;
 
   // Check if any tenant already owns this short code
-  const existingShortOwner = await db.tenant
-    .findFirst({
-      where: { settingsJson: { contains: `"code":"${code}"` } },
-      select: { id: true, settingsJson: true },
-    })
-    .catch(() => null);
-  if (existingShortOwner) {
-    const { items } = parseShortUrlsFromSettings(existingShortOwner.settingsJson);
-    if (items.some((it) => it.code === code)) {
-      if (!excludeTenantId || existingShortOwner.id !== excludeTenantId) return false;
-      return false;
-    }
+  const owner = await findTenantOwningShortCode(code);
+  if (owner) {
+    if (!excludeTenantId || owner.tenant.id !== excludeTenantId) return false;
+    return false;
   }
 
   return true;
@@ -254,20 +285,10 @@ export async function resolveBgosShortUrl(rawCode: string): Promise<{
   const code = normalizeShortCode(rawCode);
   if (!code || BGOS_RESERVED_SLUGS.has(code)) return null;
 
-  const tenant = await db.tenant
-    .findFirst({
-      where: { settingsJson: { contains: `"code":"${code}"` } },
-      select: { id: true, slug: true, settingsJson: true },
-    })
-    .catch(() => null);
+  const match = await findTenantOwningShortCode(code);
+  if (!match) return null;
 
-  if (!tenant) return null;
-
-  const { settings, items } = parseShortUrlsFromSettings(tenant.settingsJson);
-  const idx = items.findIndex((it) => it.code === code);
-  if (idx === -1) return null;
-
-  const entry = items[idx];
+  const { tenant, settings, items, index: idx, entry } = match;
   const tenantSlug = (tenant.slug || tenant.id).trim();
 
   let destination: string | null = null;

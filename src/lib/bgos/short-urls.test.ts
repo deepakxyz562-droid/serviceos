@@ -4,6 +4,7 @@ const mockDb = vi.hoisted(() => ({
   tenant: {
     findUnique: vi.fn(),
     findFirst: vi.fn(),
+    findMany: vi.fn(),
     update: vi.fn(),
   },
 }));
@@ -37,6 +38,7 @@ describe('bgos short-urls', () => {
       settingsJson: JSON.stringify({}),
     });
     mockDb.tenant.findFirst.mockResolvedValue(null);
+    mockDb.tenant.findMany.mockResolvedValue([]);
     mockDb.tenant.update.mockResolvedValue({});
 
     // Reserved slug collision (e.g., "pricing" is in BGOS_RESERVED_SLUGS)
@@ -111,11 +113,13 @@ describe('bgos short-urls', () => {
       },
     ];
 
-    mockDb.tenant.findFirst.mockResolvedValue({
-      id: 't1',
-      slug: 'acme-dental',
-      settingsJson: JSON.stringify({ shortUrls: entries }),
-    });
+    mockDb.tenant.findMany.mockResolvedValue([
+      {
+        id: 't1',
+        slug: 'acme-dental',
+        settingsJson: JSON.stringify({ shortUrls: entries }),
+      },
+    ]);
     mockDb.tenant.update.mockResolvedValue({});
 
     const r1 = await resolveBgosShortUrl('offer');
@@ -136,6 +140,17 @@ describe('bgos short-urls', () => {
 
     // Reserved slug never resolves as short URL
     expect(await resolveBgosShortUrl('pricing')).toBeNull();
+
+    // Handles pre-parsed object settingsJson (e.g. from jsonb columns)
+    mockDb.tenant.findMany.mockResolvedValueOnce([
+      {
+        id: 't1',
+        slug: 'acme-dental',
+        settingsJson: { shortUrls: entries },
+      },
+    ]);
+    const rObj = await resolveBgosShortUrl('offer');
+    expect(rObj?.destination).toBe('https://example.com/promo');
   });
 
   it('lists, updates, and deletes short URLs', async () => {
