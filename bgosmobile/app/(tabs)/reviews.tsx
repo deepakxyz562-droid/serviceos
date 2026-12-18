@@ -175,8 +175,8 @@ export default function ReviewRepliesScreen() {
   const [tutorialVideoId, setTutorialVideoId] = useState<TutorialVideoId>('reviews_trust');
   const pendingCount = useResource<{total:number}>(pendingCountPath,0,false);
   const [pendingPage,setPendingPage] = useState(1);
-  const pendingFeed = useResource<ReviewsResponse>(`/api/reviews?needsReply=true&limit=250&page=${pendingPage}`,0,filter==='needs_reply');
-  const reviews = useResource<ReviewsResponse>('/api/reviews?limit=100');
+  const pendingFeed = useResource<ReviewsResponse>(`/api/reviews?needsReply=true&limit=40&page=${pendingPage}`,0,filter==='needs_reply');
+  const reviews = useResource<ReviewsResponse>('/api/reviews?limit=40');
   const gbpPlace = useResource<GbpPlaceResult>('/api/gbp/place');
   const discover = useResource<DiscoverResponse>('/api/gbp/accounts/discover');
   const autoReplyConfig = useResource<{
@@ -515,7 +515,7 @@ export default function ReviewRepliesScreen() {
   const [metaSyncBusy, setMetaSyncBusy] = useState(false);
   const [metaMissingScopes, setMetaMissingScopes] = useState<string[]>([]);
   const autoSyncedAtRef = useRef<Record<string, number>>({});
-  const SYNC_COOLDOWN_MS = 60_000;
+  const SYNC_COOLDOWN_MS = 300_000;
 
   const rawConnected =
     gbpPlace.data?.isConnected ??

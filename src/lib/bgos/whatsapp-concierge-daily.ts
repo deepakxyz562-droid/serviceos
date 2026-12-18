@@ -4,6 +4,12 @@ import { prepareGoogleAccount } from '@/lib/social/google-account-helper';
 import { fetchGoogleBusinessReviews } from '@/lib/social/adapters/googlebusiness';
 import { resolveConciergeEntitlement } from './whatsapp-concierge-entitlement';
 import {
+  isRestaurantCategory,
+  pickRestaurantPhotoPrompt,
+  shouldPromptRestaurantPhotoToday,
+  type RestaurantPhotoCadence,
+} from '@/lib/gbp/restaurant-growth';
+import {
   BGOS_CONCIERGE_CHANNEL,
   parseConciergeState,
   saveConciergeSessionState,
@@ -92,7 +98,41 @@ export async function processBgosConciergeDailyDigest(
       ).length;
     }
 
-    if (postsToday > 0 && unrepliedCount === 0) {
+    // Check restaurant photo freshness (smart 48h default or configurable 'daily')
+    let restaurantPhotoPrompt: string | null = null;
+    try {
+      const [tenantRow, latestMediaPost] = await Promise.all([
+        db.tenant.findUnique({
+          where: { id: state.gbpTenantId },
+          select: { industry: true, settingsJson: true },
+        }),
+        db.socialPost.findFirst({
+          where: { tenantId: state.gbpTenantId, mediaUrls: { not: '[]' } },
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true },
+        }),
+      ]);
+      const isRest = isRestaurantCategory(tenantRow?.industry);
+      let cadence: RestaurantPhotoCadence = 'smart_48h';
+      try {
+        const s = JSON.parse(tenantRow?.settingsJson || '{}');
+        if (s?.restaurantPhotoCadence === 'daily') cadence = 'daily';
+      } catch {}
+      if (
+        shouldPromptRestaurantPhotoToday({
+          isRestaurant: isRest,
+          lastPhotoUploadedAt: latestMediaPost?.createdAt || null,
+          cadence,
+          now,
+        })
+      ) {
+        restaurantPhotoPrompt = pickRestaurantPhotoPrompt(state.language || 'hindi', now);
+      }
+    } catch {
+      // Non-blocking
+    }
+
+    if (postsToday > 0 && unrepliedCount === 0 && !restaurantPhotoPrompt) {
       skippedCount++;
       continue;
     }
@@ -114,6 +154,9 @@ export async function processBgosConciergeDailyDigest(
           ? `• You have *${unrepliedCount} unreplied Google review(s)* waiting.`
           : `• Aapke *${unrepliedCount} Google review(s)* par reply baaki hai.`,
       );
+    }
+    if (restaurantPhotoPrompt) {
+      parts.push(`• 📸 ${restaurantPhotoPrompt}`);
     }
 
     const bodyMsg = isEn

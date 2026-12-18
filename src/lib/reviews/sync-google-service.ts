@@ -127,30 +127,37 @@ export async function syncGoogleReviewsForTenant(
   const newlyImported: ImportedReviewCandidate[] = [];
   let reviewCtxPromise: Promise<ResolvedReviewBusinessContext> | null = null;
   let autoReplyAttemptsThisRun = 0;
-  const MAX_INTERACTIVE_AUTO_REPLIES = 5;
+  const MAX_INTERACTIVE_AUTO_REPLIES = 2;
 
   const upsertSingleGoogleReview = async (
     gRev: (typeof fetchResult.reviews)[number],
+    prefetchedById?: Map<string, any> | null,
   ): Promise<{ isNew: boolean }> => {
     if (!gRev.reviewId) return { isNew: false };
+    const legacyId = gRev.reviewId.split('/').pop();
 
-    let existing = await db.review.findFirst({
-      where: {
-        tenantId,
-        googleReviewId: gRev.reviewId,
-      },
-    });
+    let existing = prefetchedById
+      ? prefetchedById.get(gRev.reviewId) || (legacyId ? prefetchedById.get(legacyId) : undefined)
+      : undefined;
+
+    if (!existing && !prefetchedById) {
+      existing = await db.review.findFirst({
+        where: {
+          tenantId,
+          googleReviewId: gRev.reviewId,
+        },
+      });
+    }
 
     // A Google-confirmed ID may upgrade a legacy unscoped record on resync.
-    if (!existing) {
-      const legacyId = gRev.reviewId.split('/').pop();
+    if (!existing && !prefetchedById && legacyId) {
       existing = await db.review.findFirst({ where: { tenantId, googleReviewId: legacyId } });
-      if (existing) {
-        existing = await db.review.update({
-          where: { id: existing.id },
-          data: { googleReviewId: gRev.reviewId, source: 'google' },
-        });
-      }
+    }
+    if (existing && existing.googleReviewId !== gRev.reviewId) {
+      existing = await db.review.update({
+        where: { id: existing.id },
+        data: { googleReviewId: gRev.reviewId, source: 'google' },
+      });
     }
 
     // Always anchor createdAt to Google's original review creation time so owner replies
@@ -353,11 +360,44 @@ export async function syncGoogleReviewsForTenant(
   };
 
   const upsertPageInChunks = async (pageReviews: typeof fetchResult.reviews): Promise<number> => {
+    // Batch-prefetch all existing reviews for this page in 1 query instead of N+1 findFirst calls
+    let prefetchedById: Map<string, any> | null = null;
+    try {
+      const idsToLookup = Array.from(
+        new Set(
+          pageReviews.flatMap((r) => {
+            if (!r.reviewId) return [];
+            const legacy = r.reviewId.split('/').pop();
+            return legacy && legacy !== r.reviewId ? [r.reviewId, legacy] : [r.reviewId];
+          }),
+        ),
+      );
+      if (
+        pageReviews.length > 5 &&
+        idsToLookup.length > 0 &&
+        typeof (db as any).review?.findMany === 'function'
+      ) {
+        const existingRows = await db.review.findMany({
+          where: { tenantId, googleReviewId: { in: idsToLookup } },
+        });
+        if (Array.isArray(existingRows) && existingRows.length > 0) {
+          prefetchedById = new Map<string, any>();
+          for (const row of existingRows) {
+            if (row?.googleReviewId) prefetchedById.set(row.googleReviewId, row);
+          }
+        }
+      }
+    } catch {
+      prefetchedById = null;
+    }
+
     let pageNew = 0;
-    const CHUNK_SIZE = 8;
+    const CHUNK_SIZE = 12;
     for (let i = 0; i < pageReviews.length; i += CHUNK_SIZE) {
       const chunk = pageReviews.slice(i, i + CHUNK_SIZE);
-      const results = await Promise.all(chunk.map((r) => upsertSingleGoogleReview(r)));
+      const results = await Promise.all(
+        chunk.map((r) => upsertSingleGoogleReview(r, prefetchedById)),
+      );
       for (const r of results) {
         if (r.isNew) pageNew++;
       }
@@ -369,8 +409,11 @@ export async function syncGoogleReviewsForTenant(
   let currentToken = fetchResult.nextPageToken;
   const seenTokens = new Set<string>();
   let isCompleteSnapshot = !currentToken;
+  let pagesProcessed = 0;
+  const MAX_INCREMENTAL_PAGES = 3;
 
   while (true) {
+    pagesProcessed++;
     allGoogleReviews.push(...currentPageReviews);
     const pageNewCount = await upsertPageInChunks(currentPageReviews);
 
@@ -383,9 +426,10 @@ export async function syncGoogleReviewsForTenant(
     // at least one already-imported review on the current page, older pages are already synced.
     if (
       !fullSync &&
-      existingGoogleReviewsBefore > 0 &&
-      currentPageReviews.length > 0 &&
-      pageNewCount < currentPageReviews.length
+      ((existingGoogleReviewsBefore > 0 &&
+        currentPageReviews.length > 0 &&
+        pageNewCount < currentPageReviews.length) ||
+        pagesProcessed >= MAX_INCREMENTAL_PAGES)
     ) {
       isCompleteSnapshot = false;
       break;

@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card, Empty, ErrorNotice, colors, ui } from '../ui';
 import * as ImagePicker from 'expo-image-picker';
 import { apiRequest } from '../../lib/api';
+import { useResource } from '../../hooks/use-resource';
 import { normalizePendingUpload, uploadFileToStorage } from '../../lib/upload';
 import { getGooglePostUrl } from '../../lib/social-links';
 import { relativeDate } from './bits';
@@ -152,55 +153,89 @@ function postsPath(pill: PostPill, platform?: string): string {
 }
 
 export function usePillPosts(pill: PostPill, platform?: string) {
-  const [rows, setRows] = useState<SocialPostRow[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const isDual = pill === 'not_posted';
+  const cached = useResource<{ data?: SocialPostRow[]; posts?: SocialPostRow[] }>(
+    postsPath(pill, platform),
+    0,
+    !isDual,
+    60_000,
+  );
+  const [dualRows, setDualRows] = useState<SocialPostRow[] | null>(null);
+  const [dualLoading, setDualLoading] = useState(isDual);
+  const [dualError, setDualError] = useState<string | null>(null);
   const generation = useRef(0);
 
-  const load = useCallback(async () => {
+  const loadDual = useCallback(async () => {
+    if (!isDual) return;
     const version = ++generation.current;
-    setLoading(true);
+    setDualLoading(true);
     try {
-      let list: SocialPostRow[];
-      if (pill === 'not_posted') {
-        const [drafts, failed] = await Promise.allSettled([
-          apiRequest<{ data: SocialPostRow[] }>(postsPath('not_posted', platform)),
-          apiRequest<{ data: SocialPostRow[] }>(
-            `/api/social/posts?${platform && platform !== 'all' ? `platform=${platform}&` : ''}limit=50&status=failed`
-          ),
-        ]);
-        if (drafts.status === 'rejected' && failed.status === 'rejected') {
-          const reason = drafts.reason;
-          throw reason instanceof Error ? reason : new Error('Failed to load posts');
-        }
-        list = [
-          ...(drafts.status === 'fulfilled' ? drafts.value.data || [] : []),
-          ...(failed.status === 'fulfilled' ? failed.value.data || [] : []),
-        ].sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
-      } else {
-        const res = await apiRequest<{ data: SocialPostRow[] }>(postsPath(pill, platform));
-        list = res.data || [];
+      const [drafts, failed] = await Promise.allSettled([
+        apiRequest<{ data: SocialPostRow[] }>(postsPath('not_posted', platform)),
+        apiRequest<{ data: SocialPostRow[] }>(
+          `/api/social/posts?${platform && platform !== 'all' ? `platform=${platform}&` : ''}limit=50&status=failed`
+        ),
+      ]);
+      if (drafts.status === 'rejected' && failed.status === 'rejected') {
+        const reason = drafts.reason;
+        throw reason instanceof Error ? reason : new Error('Failed to load posts');
       }
+      const list = [
+        ...(drafts.status === 'fulfilled' ? drafts.value.data || [] : []),
+        ...(failed.status === 'fulfilled' ? failed.value.data || [] : []),
+      ].sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
       if (version === generation.current) {
-        setRows(list);
-        setError(null);
+        setDualRows(list);
+        setDualError(null);
       }
     } catch (e) {
       if (version === generation.current) {
-        setError(e instanceof Error ? e.message : 'Failed to load posts. Tap to retry.');
+        setDualError(e instanceof Error ? e.message : 'Failed to load posts. Tap to retry.');
       }
     } finally {
-      if (version === generation.current) setLoading(false);
+      if (version === generation.current) setDualLoading(false);
     }
-  }, [pill, platform]);
+  }, [isDual, platform]);
 
   useFocusEffect(
     useCallback(() => {
-      load();
-    }, [load])
+      if (isDual) void loadDual();
+    }, [isDual, loadDual])
   );
 
-  return { rows, setRows, loading, error, reload: load };
+  if (isDual) {
+    return { rows: dualRows, setRows: setDualRows, loading: dualLoading, error: dualError, reload: loadDual };
+  }
+
+  const cachedRows = cached.data
+    ? Array.isArray(cached.data.data)
+      ? cached.data.data
+      : Array.isArray(cached.data.posts)
+        ? cached.data.posts
+        : []
+    : null;
+
+  const setRows: React.Dispatch<React.SetStateAction<SocialPostRow[] | null>> = (updater) => {
+    cached.setData((prev) => {
+      const currentList = prev
+        ? Array.isArray(prev.data)
+          ? prev.data
+          : Array.isArray(prev.posts)
+            ? prev.posts
+            : []
+        : [];
+      const next = typeof updater === 'function' ? updater(currentList) : updater;
+      return { ...(prev || {}), data: next || [] };
+    });
+  };
+
+  return {
+    rows: cachedRows,
+    setRows,
+    loading: cached.loading && cachedRows === null,
+    error: cached.error,
+    reload: cached.refresh,
+  };
 }
 
 function statusBadge(post: SocialPostRow): {

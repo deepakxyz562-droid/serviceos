@@ -334,7 +334,9 @@ export async function GET(request: NextRequest) {
         | 'enable_whatsapp'
         | 'open_integrations'
         | 'scan_grid'
-        | 'competitor_gap';
+        | 'competitor_gap'
+        | 'update_menu'
+        | 'apply_restaurant_hours';
       readyCount?: number;
       stepId?: string;
       whatsappUrl?: string;
@@ -670,6 +672,48 @@ export async function GET(request: NextRequest) {
       cta: 'Upload Real Photos',
       actionType: 'upload_photos',
     });
+
+    // 9b. Restaurant Food Menu Update Suggestion (for restaurants, cafes, bakeries)
+    const { isRestaurantCategory } = await import('@/lib/gbp/restaurant-growth');
+    const isRestaurant = isRestaurantCategory(tenant?.industry);
+    if (isRestaurant) {
+      let menuItemCount = 0;
+      let menuUpdatedAtMs = 0;
+      try {
+        const parsedSettings = JSON.parse(tenant?.settingsJson || '{}');
+        const sections = parsedSettings?.gbpFoodMenu?.sections;
+        if (Array.isArray(sections)) {
+          for (const sec of sections) {
+            if (Array.isArray(sec?.items)) menuItemCount += sec.items.length;
+          }
+        }
+        if (parsedSettings?.gbpFoodMenu?.updatedAt) {
+          menuUpdatedAtMs = Date.parse(parsedSettings.gbpFoodMenu.updatedAt) || 0;
+        }
+      } catch {}
+      const isMenuStale = !menuUpdatedAtMs || Date.now() - menuUpdatedAtMs > 30 * 86_400_000;
+      autopilotActions.push({
+        id: 'restaurant_menu_update',
+        category: 'P1_content',
+        priorityLevel: 'P1',
+        priorityScore: 6.5,
+        impact: 5,
+        confidence: 4,
+        effort: 1,
+        title: menuItemCount === 0 ? 'Add Restaurant Menu to Google' : 'Refresh Restaurant Menu & Specials',
+        finding:
+          menuItemCount === 0
+            ? 'No Google food menu items published yet — diners searching dishes skip listings without menus.'
+            : `${menuItemCount} menu items saved${isMenuStale ? ' (last updated >30 days ago)' : ''}.`,
+        evidence: '1-click AI menu suggestion syncs sections, prices & descriptions directly to Google.',
+        status: menuItemCount > 0 && !isMenuStale ? 'completed' : 'ready_for_review',
+        executionMode: 'automatic_preparation',
+        phase: 'conversions',
+        phaseDays: 'Days 1–30',
+        cta: '1-Click Menu Update',
+        actionType: 'update_menu',
+      });
+    }
 
     // 10. Local Search Demand Keywords
     autopilotActions.push({
@@ -1066,6 +1110,42 @@ export async function POST(request: NextRequest) {
       }
 
       return NextResponse.json({ error: 'invalid segment' }, { status: 400 });
+    }
+
+    // ─── 3b. Restaurant 1-Click Menu & Peak Time-Slot Actions ─────────────────
+    if (action === 'apply_menu_suggestion') {
+      const { applyRestaurantMenuSuggestionToGbp } = await import('@/lib/gbp/restaurant-growth');
+      const result = await applyRestaurantMenuSuggestionToGbp(user.tenantId);
+      invalidatePlacePayloadCacheForTenant(user.tenantId);
+      return NextResponse.json(result);
+    }
+
+    if (action === 'apply_restaurant_hours') {
+      const { DEFAULT_RESTAURANT_HOURS } = await import('@/lib/gbp/restaurant-growth');
+      const tenantRow = await db.tenant.findUnique({
+        where: { id: user.tenantId },
+        select: { settingsJson: true },
+      });
+      let settings: Record<string, any> = {};
+      try {
+        settings = JSON.parse(tenantRow?.settingsJson || '{}');
+      } catch {
+        settings = {};
+      }
+      const nextHours =
+        body?.hours && typeof body.hours === 'object' ? body.hours : DEFAULT_RESTAURANT_HOURS;
+      settings.businessHours = nextHours;
+      settings.operatingHours = nextHours;
+      await db.tenant.update({
+        where: { id: user.tenantId },
+        data: { settingsJson: JSON.stringify(settings) },
+      });
+      invalidatePlacePayloadCacheForTenant(user.tenantId);
+      return NextResponse.json({
+        success: true,
+        hours: nextHours,
+        message: 'Restaurant dining hours & weekend time slots updated.',
+      });
     }
 
     // ─── 3. Interactive 1-Click SEO Fixes & Search Demand Actions ─────────────

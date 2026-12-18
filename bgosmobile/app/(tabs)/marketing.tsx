@@ -225,10 +225,10 @@ export default function MarketingScreen() {
   );
   // ── Resources ─────────────────────────────────────────────────────────────
   const workspace = useResource<BgosWorkspace>('/api/bgos/workspace');
-  const gbpPlace = useResource<GbpPlaceResult>('/api/gbp/place');
+  const gbpPlace = useResource<GbpPlaceResult>('/api/gbp/place', 0, activeMode === 'studio' || activeMode === 'media');
   const discover = useResource<{ activeProfile?: { id: string; name: string } }>('/api/gbp/accounts/discover',0,activeMode !== 'studio' || studioStep === 3);
   const accounts = useResource<{ data: Account[] }>('/api/social/accounts',0,activeMode !== 'studio' || studioStep === 3);
-  const brandProfile = useResource<BrandProfileData>('/api/brand-profile');
+  const brandProfile = useResource<BrandProfileData>('/api/brand-profile', 0, activeMode === 'studio' || activeMode === 'autopilot');
   const aiPostsRes = useResource<{
     success: boolean;
     business: { name: string; category: string; city: string; phone: string; website: string; logoUrl?: string };

@@ -1948,6 +1948,34 @@ export async function handleBgosConciergeInbound(
     return { handled: true, stage: state.stage };
   }
 
+  // On-demand Restaurant Menu Update via WhatsApp ("menu" / "update menu")
+  if (
+    input.interactiveId === 'concierge_update_menu' ||
+    /^(update\s+menu|menu|refresh\s+menu)$/i.test(cleanText)
+  ) {
+    if (entitlement.entitled && state.gbpTenantId) {
+      const { applyRestaurantMenuSuggestionToGbp } = await import('@/lib/gbp/restaurant-growth');
+      const res = await applyRestaurantMenuSuggestionToGbp(state.gbpTenantId).catch(() => null);
+      const replyMsg = res
+        ? `🍽️ ${res.message}`
+        : 'Could not update your menu right now. Please try again shortly.';
+      await sendConciergeText({
+        tenantId: input.tenantId,
+        to: input.senderPhone,
+        body: replyMsg,
+      });
+      state.lastOutboundAt = new Date().toISOString();
+      await saveConciergeSessionState({
+        conversationDbId: session.conversationDbId,
+        state,
+        lastDirection: 'outbound',
+        lastMessageBody: replyMsg,
+        customerName: resolvedName,
+      });
+      return { handled: true, stage: state.stage };
+    }
+  }
+
   // On-demand Unreplied Google Review AI Reply (for paid OR active 7-day trial users)
   if (
     input.interactiveId === 'concierge_reply_reviews' ||

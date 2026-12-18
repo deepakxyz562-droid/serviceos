@@ -5,6 +5,9 @@ import {
   syncGoogleReviewsForTenant,
 } from '@/lib/reviews/sync-google-service';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
 /**
  * POST /api/reviews/sync-google
  * Sync latest customer reviews from Google Business Profile,
