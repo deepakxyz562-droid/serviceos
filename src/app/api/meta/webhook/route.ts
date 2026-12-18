@@ -16,6 +16,7 @@ import {
 } from '@/lib/bgos-business-chatbot';
 import { getBgosPublicBusinessProfileUncached } from '@/lib/bgos-public-business';
 import { buildAgentPersonaDirective } from '@/features/forms/types/agent-types';
+import { syncMetaDmToInbox } from '@/lib/meta/meta-inbox-bridge';
 
 export const dynamic = 'force-dynamic';
 
@@ -155,32 +156,57 @@ async function processMessagingEvent(platform: string, event: any) {
     tenantSettings = tenantRow?.settingsJson ? JSON.parse(tenantRow.settingsJson) : {};
   } catch {}
   if (platform === 'instagram' && tenantSettings.omnichannelAutoReply?.instagram?.enabled === false) {
+    // Still sync inbound DM to Unified Inbox even when auto-reply is off
+    await syncMetaDmToInbox({
+      tenantId: socialAccount.tenantId,
+      channel: 'instagram',
+      externalUserId: senderId,
+      direction: 'inbound',
+      content: messageText,
+      externalId: message.mid || `${senderId}-${Date.now()}`,
+      status: 'received',
+    }).catch(() => null);
     return;
   }
 
-  if (!agent) {
-    console.warn(`[meta/webhook] No active FormAgent for tenant ${socialAccount.tenantId}`);
+  console.log(`[meta/webhook] inbound DM on ${platform}: tenant=${socialAccount.tenantId} agent=${agent?.id || 'none'} from=${senderId} text="${messageText.slice(0, 50)}"`);
+
+  const dmChannel = platform === 'instagram' ? 'instagram' : 'messenger';
+  const dmExternalId = message.mid || `${senderId}-${Date.now()}`;
+
+  // 1. Persist inbound message in UnifiedMessage + Omnichannel Inbox (Conversation + InboxMessage)
+  const [, inboxSync] = await Promise.all([
+    db.unifiedMessage
+      .create({
+        data: {
+          tenantId: socialAccount.tenantId,
+          channel: dmChannel,
+          direction: 'inbound',
+          senderId,
+          recipientId,
+          content: messageText,
+          externalId: dmExternalId,
+          status: 'received',
+        },
+      })
+      .catch((e) => {
+        console.warn(`[meta/webhook] failed to persist UnifiedMessage:`, e instanceof Error ? e.message : e);
+        return null;
+      }),
+    syncMetaDmToInbox({
+      tenantId: socialAccount.tenantId,
+      channel: dmChannel,
+      externalUserId: senderId,
+      direction: 'inbound',
+      content: messageText,
+      externalId: dmExternalId,
+      status: 'received',
+    }).catch(() => null),
+  ]);
+
+  if (inboxSync?.aiPaused) {
+    console.log(`[meta/webhook] AI paused by human takeover for ${dmChannel} sender=${senderId} — skipping auto-reply`);
     return;
-  }
-
-  console.log(`[meta/webhook] inbound DM on ${platform}: tenant=${socialAccount.tenantId} agent=${agent.id} from=${senderId} text="${messageText.slice(0, 50)}"`);
-
-  // 1. Persist inbound message
-  try {
-    await db.unifiedMessage.create({
-      data: {
-        tenantId: socialAccount.tenantId,
-        channel: platform === 'instagram' ? 'instagram' : 'messenger',
-        direction: 'inbound',
-        senderId,
-        recipientId,
-        content: messageText,
-        externalId: message.mid || `${senderId}-${Date.now()}`,
-        status: 'received',
-      },
-    });
-  } catch (e) {
-    console.warn(`[meta/webhook] failed to persist UnifiedMessage:`, e instanceof Error ? e.message : e);
   }
 
   // 2. Resolve Page/IG access token
@@ -239,9 +265,9 @@ async function processMessagingEvent(platform: string, event: any) {
       triggerSource: `${platform}_dm`,
     }).catch(() => null);
     let agentConfig: any = synced?.agent || {};
-    if (!synced?.agent) {
+    if (!synced?.agent && agent?.configJson) {
       try {
-        agentConfig = agent.configJson ? JSON.parse(agent.configJson) : {};
+        agentConfig = JSON.parse(agent.configJson);
       } catch {}
     }
     const agentName = agentConfig.name || 'AI Assistant';
@@ -303,19 +329,33 @@ async function processMessagingEvent(platform: string, event: any) {
       console.warn(`[meta/webhook] Send API error (${metaSendRes.status}):`, sendData);
     }
 
-    // 7. Persist outbound message in UnifiedMessage
-    await db.unifiedMessage.create({
-      data: {
+    // 7. Persist outbound message in UnifiedMessage + Omnichannel Inbox
+    const outboundExtId = sendData?.message_id || `out_${senderId}_${Date.now()}`;
+    await Promise.all([
+      db.unifiedMessage
+        .create({
+          data: {
+            tenantId: socialAccount.tenantId,
+            channel: dmChannel,
+            direction: 'outbound',
+            senderId: recipientId,
+            recipientId: senderId,
+            content: replyText,
+            externalId: outboundExtId,
+            status: sentOk ? 'sent' : 'failed',
+          },
+        })
+        .catch(() => {}),
+      syncMetaDmToInbox({
         tenantId: socialAccount.tenantId,
-        channel: platform === 'instagram' ? 'instagram' : 'messenger',
+        channel: dmChannel,
+        externalUserId: senderId,
         direction: 'outbound',
-        senderId: recipientId,
-        recipientId: senderId,
         content: replyText,
-        externalId: sendData?.message_id || `out_${senderId}_${Date.now()}`,
+        externalId: outboundExtId,
         status: sentOk ? 'sent' : 'failed',
-      },
-    });
+      }).catch(() => {}),
+    ]);
   } catch (sendErr) {
     console.error('[meta/webhook] Send API fetch failed:', sendErr);
   }
@@ -511,20 +551,35 @@ async function processCommentChangeEvent(platform: string, entryId: string, chan
       if (!dmRes.ok) {
         console.warn(`[meta/webhook] Comment-to-DM failed (${dmRes.status}):`, dmData);
       }
-      await db.unifiedMessage
-        .create({
-          data: {
-            tenantId: socialAccount.tenantId,
-            channel: isIg ? 'instagram' : 'messenger',
-            direction: 'outbound',
-            senderId: entryId,
-            recipientId: fromId || String(commentId),
-            content: privateDmText,
-            externalId: dmData?.message_id || `comment_dm_${commentId}_${Date.now()}`,
-            status: dmRes.ok ? 'sent' : 'failed',
-          },
-        })
-        .catch(() => {});
+      const commentDmExtId = dmData?.message_id || `comment_dm_${commentId}_${Date.now()}`;
+      await Promise.all([
+        db.unifiedMessage
+          .create({
+            data: {
+              tenantId: socialAccount.tenantId,
+              channel: isIg ? 'instagram' : 'messenger',
+              direction: 'outbound',
+              senderId: entryId,
+              recipientId: fromId || String(commentId),
+              content: privateDmText,
+              externalId: commentDmExtId,
+              status: dmRes.ok ? 'sent' : 'failed',
+            },
+          })
+          .catch(() => {}),
+        fromId
+          ? syncMetaDmToInbox({
+              tenantId: socialAccount.tenantId,
+              channel: isIg ? 'instagram' : 'messenger',
+              externalUserId: String(fromId),
+              senderName: fromName,
+              direction: 'outbound',
+              content: privateDmText,
+              externalId: commentDmExtId,
+              status: dmRes.ok ? 'sent' : 'failed',
+            }).catch(() => {})
+          : Promise.resolve(null),
+      ]);
     } catch (err) {
       console.warn('[meta/webhook] Failed to send private DM from comment:', err);
     }

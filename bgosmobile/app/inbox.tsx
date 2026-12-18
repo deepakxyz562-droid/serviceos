@@ -232,7 +232,15 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
     { key: 'messenger', label: 'Messenger', count: channelCounts['messenger'] || 0 },
     { key: 'sms', label: 'SMS', count: channelCounts['sms'] || 0 },
     { key: 'team', label: 'Needs Human', count: rawList.filter((c) => c.aiPaused).length },
-  ].filter((ch) => ch.key === 'all' || ch.key === 'whatsapp' || ch.key === 'web' || ch.count > 0);
+  ].filter(
+    (ch) =>
+      ch.key === 'all' ||
+      ch.key === 'whatsapp' ||
+      ch.key === 'instagram' ||
+      ch.key === 'messenger' ||
+      ch.key === 'web' ||
+      ch.count > 0,
+  );
 
   return (
     <Screen
@@ -371,6 +379,14 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
                       </Pressable>
                     );
                   })}
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push('/(tabs)/reviews')}
+                    style={styles.filterPill}
+                  >
+                    <Text style={styles.filterPillText}>IG &amp; FB Comments</Text>
+                    <MaterialIcons name="open-in-new" size={13} color="#64748B" />
+                  </Pressable>
                 </View>
               </ScrollView>
             </View>

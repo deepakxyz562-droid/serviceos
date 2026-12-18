@@ -150,7 +150,7 @@ export async function POST(
     // Channels with no external send-back capability — in-app only.
     const IN_APP_CHANNELS = new Set(['website', 'live_chat', 'livechat', 'manual'])
     // Channels that have no outbound dispatcher wired up yet (only ingest).
-    const UNSUPPORTED_OUTBOUND = new Set(['facebook', 'instagram', 'google_ads', 'justdial', 'phone'])
+    const UNSUPPORTED_OUTBOUND = new Set(['google_ads', 'justdial', 'phone'])
 
     try {
       if (IN_APP_CHANNELS.has(channel) || conversation.conversationId.startsWith('live_chat_')) {
@@ -227,6 +227,37 @@ export async function POST(
             if (!result.success) {
               console.error(`[omnichannel/reply] WhatsApp dispatch failed (msg ${message.id} saved): ${result.error}`)
             }
+          }
+        } else if (channel === 'instagram' || channel === 'messenger' || channel === 'facebook') {
+          const recipientId = conversation.customerWhatsappId || conversation.customerPhone || null
+          if (!recipientId || !conversation.tenantId) {
+            dispatchMeta.dispatch = { channel, status: 'skipped', reason: 'missing recipientId or tenantId' }
+            await db.inboxMessage.update({
+              where: { id: message.id },
+              data: { metadataJson: JSON.stringify(dispatchMeta) },
+            }).catch(() => {})
+          } else {
+            const { sendMetaDmReply } = await import('@/lib/meta/meta-inbox-bridge')
+            const metaRes = await sendMetaDmReply({
+              tenantId: conversation.tenantId,
+              channel,
+              recipientId,
+              messageText: messageBody,
+            })
+            dispatchMeta.dispatch = {
+              channel,
+              status: metaRes.ok ? 'delivered' : 'failed',
+              providerMessageId: metaRes.messageId,
+              error: metaRes.error,
+            }
+            await db.inboxMessage.update({
+              where: { id: message.id },
+              data: {
+                status: metaRes.ok ? 'delivered' : 'failed',
+                externalId: metaRes.messageId || null,
+                metadataJson: JSON.stringify(dispatchMeta),
+              },
+            }).catch(() => {})
           }
         } else if (channel === 'sms') {
           if (!destinationPhone) {
