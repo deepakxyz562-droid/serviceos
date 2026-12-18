@@ -79,14 +79,37 @@ interface SearchAvailableNumber {
   monthlyCostUsd: number;
 }
 
+interface WhatsappGrowthControls {
+  qualification: {
+    enabled: boolean;
+    askRequirement: boolean;
+    requirementPrompt: string;
+    requirementOptions: string[];
+    askBudget: boolean;
+    budgetPrompt: string;
+    budgetOptions: string[];
+  };
+  locationButtonEnabled: boolean;
+  locationUrl: string | null;
+  address: string | null;
+  leadAutoWelcome: {
+    enabled: boolean;
+    sendBrochure: boolean;
+  };
+  brochureUrl: string | null;
+  followUpEnabled: boolean;
+}
+
 function WhatsAppAgentScreen() {
   const router = useRouter();
   const agentRes = useResource<WhatsAppAgentSummary>('/api/whatsapp/agent-summary');
   const numbersRes = useResource<{ primaryNumber?: OwnedWhatsAppNumber | null }>(
     '/api/whatsapp/numbers',
   );
+  const growthRes = useResource<WhatsappGrowthControls>('/api/bgos/whatsapp-growth');
   const data = agentRes.data;
   const ownedNumber = numbersRes.data?.primaryNumber || null;
+  const growth = growthRes.data;
 
   const [connecting, setConnecting] = useState(false);
   const [setupMode, setSetupMode] = useState<'cloud_api' | 'coexistence'>('cloud_api');
@@ -118,6 +141,74 @@ function WhatsAppAgentScreen() {
   const [draftMode, setDraftMode] = useState<'ai' | 'scripted'>('ai');
   const [draftScripted, setDraftScripted] = useState('');
   const [draftRespectHours, setDraftRespectHours] = useState(false);
+
+  const [savingGrowth, setSavingGrowth] = useState(false);
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [draftReqPrompt, setDraftReqPrompt] = useState('');
+  const [draftReqOpts, setDraftReqOpts] = useState('');
+  const [draftBudgetPrompt, setDraftBudgetPrompt] = useState('');
+  const [draftBudgetOpts, setDraftBudgetOpts] = useState('');
+  const [draftLocationAddr, setDraftLocationAddr] = useState('');
+  const [draftLocationUrl, setDraftLocationUrl] = useState('');
+
+  const handlePatchGrowth = async (patch: Record<string, unknown>) => {
+    setSavingGrowth(true);
+    try {
+      await apiRequest('/api/bgos/whatsapp-growth', {
+        method: 'PATCH',
+        body: patch,
+      });
+      await growthRes.refresh();
+    } catch (err) {
+      Alert.alert(
+        'Update failed',
+        err instanceof Error ? err.message : 'Could not update WhatsApp growth setting.',
+      );
+    } finally {
+      setSavingGrowth(false);
+    }
+  };
+
+  const openFilterModal = () => {
+    setDraftReqPrompt(growth?.qualification.requirementPrompt || 'What are you looking for today?');
+    setDraftReqOpts(
+      (growth?.qualification.requirementOptions || ['Demo / Consultation', 'Pricing & Packages', 'Book Service']).join(', '),
+    );
+    setDraftBudgetPrompt(growth?.qualification.budgetPrompt || 'What is your approximate budget range?');
+    setDraftBudgetOpts(
+      (growth?.qualification.budgetOptions || ['Under ₹10k', '₹10k – ₹50k', '₹50k+']).join(', '),
+    );
+    setDraftLocationAddr(growth?.address || '');
+    setDraftLocationUrl(growth?.locationUrl || '');
+    setFilterModalOpen(true);
+  };
+
+  const handleSaveFilterModal = async () => {
+    const reqOptions = draftReqOpts
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    const budgetOptions = draftBudgetOpts
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    await handlePatchGrowth({
+      qualification: {
+        enabled: true,
+        askRequirement: true,
+        requirementPrompt: draftReqPrompt.trim() || undefined,
+        requirementOptions: reqOptions.length ? reqOptions : undefined,
+        askBudget: true,
+        budgetPrompt: draftBudgetPrompt.trim() || undefined,
+        budgetOptions: budgetOptions.length ? budgetOptions : undefined,
+      },
+      address: draftLocationAddr.trim() || null,
+      locationUrl: draftLocationUrl.trim() || null,
+    });
+    setFilterModalOpen(false);
+  };
 
   const openAbilitiesModal = () => {
     setDraftMode(data?.abilities.mode || 'ai');
@@ -919,62 +1010,157 @@ function WhatsAppAgentScreen() {
             </View>
           </Card>
 
-          {/* Card 2: Agent Abilities */}
+          {/* Card 2: Unified WhatsApp AI & 5-Pillar Growth */}
           <Card style={{ gap: 12 }}>
-            <Text style={styles.cardHeading}>Agent Abilities</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                <View style={styles.abilityIconBox}>
-                  <MaterialIcons name="smart-toy" size={20} color="#475569" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.ink }}>
-                      Automated Message
-                    </Text>
-                    <View
-                      style={[
-                        styles.activeTag,
-                        {
-                          backgroundColor: data.abilities.automatedMessageEnabled
-                            ? '#6CC24A'
-                            : '#CBD5E1',
-                        },
-                      ]}
+            <View style={styles.rowBetween}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={styles.cardHeading}>WhatsApp AI &amp; Growth</Text>
+                  <View
+                    style={[
+                      styles.activeTag,
+                      {
+                        backgroundColor: data.abilities.automatedMessageEnabled
+                          ? '#DCFCE7'
+                          : '#F1F5F9',
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: '800',
+                        color: data.abilities.automatedMessageEnabled ? '#15803D' : '#475569',
+                      }}
                     >
-                      <Text
-                        style={{
-                          fontSize: 10.5,
-                          fontWeight: '800',
-                          color: data.abilities.automatedMessageEnabled ? '#FFFFFF' : '#334155',
-                        }}
-                      >
-                        {data.abilities.automatedMessageEnabled ? 'Active' : 'Paused'}
-                      </Text>
-                    </View>
+                      {[
+                        data.abilities.automatedMessageEnabled,
+                        growth?.locationButtonEnabled ?? true,
+                        Boolean(growth?.qualification.enabled),
+                        Boolean(growth?.leadAutoWelcome.enabled),
+                        growth?.followUpEnabled ?? true,
+                      ].filter(Boolean).length}{' '}
+                      / 5 Active
+                    </Text>
                   </View>
-                  <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
-                    Send automated messages when you receive a message
-                  </Text>
                 </View>
+                <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
+                  24×7 AI replies, location pin, lead filter, booking &amp; follow-ups
+                </Text>
               </View>
+              <Switch
+                value={data.abilities.automatedMessageEnabled}
+                disabled={savingToggle}
+                onValueChange={(val) => void handleToggleAutomated(val)}
+                trackColor={{ false: '#CBD5E1', true: '#16A34A' }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
 
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={openAbilitiesModal}
-                  style={styles.iconSquareBtn}
-                >
-                  <MaterialIcons name="settings" size={17} color="#475569" />
-                </Pressable>
-                <Switch
-                  value={data.abilities.automatedMessageEnabled}
-                  disabled={savingToggle}
-                  onValueChange={(val) => void handleToggleAutomated(val)}
-                  trackColor={{ false: '#CBD5E1', true: '#2563EB' }}
-                  thumbColor="#FFFFFF"
-                />
+            <View style={{ height: 1, backgroundColor: colors.line }} />
+
+            {/* Pillar 1: 24x7 Instant Reply */}
+            <Pressable onPress={openAbilitiesModal} style={styles.pillarRow}>
+              <View style={[styles.pillarIconBox, { backgroundColor: '#F0FDF4' }]}>
+                <MaterialIcons name="bolt" size={19} color="#16A34A" />
               </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pillarTitle}>24×7 Instant Reply</Text>
+                <Text style={styles.pillarSub}>
+                  {data.abilities.automatedMessageEnabled && !data.abilities.respectBusinessHours
+                    ? 'Active 24×7 · Replies in ~2s'
+                    : data.abilities.respectBusinessHours
+                      ? 'Business hours only · Tap to set 24×7'
+                      : 'Paused · Turn on switch above'}
+                </Text>
+              </View>
+              <Text style={styles.pillarActionText}>Edit ›</Text>
+            </Pressable>
+
+            {/* Pillar 2: Exact Location Pin Button */}
+            <View style={styles.pillarRow}>
+              <View style={[styles.pillarIconBox, { backgroundColor: '#F0F9FF' }]}>
+                <MaterialIcons name="location-on" size={19} color="#0284C7" />
+              </View>
+              <Pressable onPress={openFilterModal} style={{ flex: 1 }}>
+                <Text style={styles.pillarTitle}>Location Pin &amp; Maps</Text>
+                <Text style={styles.pillarSub} numberOfLines={1}>
+                  {growth?.address || growth?.locationUrl
+                    ? growth.address || 'Google Maps link set'
+                    : 'Tap to add address & Maps link'}
+                </Text>
+              </Pressable>
+              <Switch
+                value={growth?.locationButtonEnabled ?? true}
+                disabled={savingGrowth}
+                onValueChange={(val) => void handlePatchGrowth({ locationButtonEnabled: val })}
+                trackColor={{ false: '#CBD5E1', true: '#16A34A' }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+
+            {/* Pillar 3: Smart Lead Filter Questions */}
+            <View style={styles.pillarRow}>
+              <View style={[styles.pillarIconBox, { backgroundColor: '#F5F3FF' }]}>
+                <MaterialIcons name="filter-alt" size={19} color="#7C3AED" />
+              </View>
+              <Pressable onPress={openFilterModal} style={{ flex: 1 }}>
+                <Text style={styles.pillarTitle}>Smart Lead Filter</Text>
+                <Text style={styles.pillarSub}>
+                  Asks Requirement &amp; Budget · Tap to edit
+                </Text>
+              </Pressable>
+              <Switch
+                value={Boolean(growth?.qualification.enabled)}
+                disabled={savingGrowth}
+                onValueChange={(val) =>
+                  void handlePatchGrowth({ qualification: { enabled: val } })
+                }
+                trackColor={{ false: '#CBD5E1', true: '#16A34A' }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+
+            {/* Pillar 4: Direct Catalog, Brochure & Slot Booking */}
+            <Pressable
+              onPress={() => router.push('/whatsapp-playbook' as any)}
+              style={styles.pillarRow}
+            >
+              <View style={[styles.pillarIconBox, { backgroundColor: '#FFFBEB' }]}>
+                <MaterialIcons name="event-available" size={19} color="#D97706" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pillarTitle}>Catalog, Brochure &amp; Slots</Text>
+                <Text style={styles.pillarSub}>
+                  Menu, services &amp; WhatsApp slot booking
+                </Text>
+              </View>
+              <Text style={styles.pillarActionText}>Manage ›</Text>
+            </Pressable>
+
+            {/* Pillar 5: Auto-Save & Follow-Ups */}
+            <View style={styles.pillarRow}>
+              <View style={[styles.pillarIconBox, { backgroundColor: '#ECFDF5' }]}>
+                <MaterialIcons name="autorenew" size={19} color="#059669" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pillarTitle}>Auto-Welcome &amp; Follow-Ups</Text>
+                <Text style={styles.pillarSub}>
+                  Auto-greet new leads &amp; nudge inactive chats
+                </Text>
+              </View>
+              <Switch
+                value={Boolean(growth?.leadAutoWelcome.enabled) && (growth?.followUpEnabled ?? true)}
+                disabled={savingGrowth}
+                onValueChange={(val) =>
+                  void handlePatchGrowth({
+                    leadAutoWelcome: { enabled: val, sendBrochure: true },
+                    followUpEnabled: val,
+                  })
+                }
+                trackColor={{ false: '#CBD5E1', true: '#16A34A' }}
+                thumbColor="#FFFFFF"
+              />
             </View>
           </Card>
 
@@ -1097,6 +1283,32 @@ function WhatsAppAgentScreen() {
           </Card>
         </View>
       )}
+
+      {!data?.connected ? (
+        <Card style={{ gap: 10 }}>
+          <Text style={styles.cardHeading}>Included with WhatsApp AI</Text>
+          <Text style={{ fontSize: 12, color: colors.muted }}>
+            Connect your number above to activate all 5 growth automations:
+          </Text>
+          {[
+            { icon: 'bolt' as const, color: '#16A34A', bg: '#F0FDF4', title: '24×7 Instant Reply', sub: 'Replies in ~2 seconds day & night' },
+            { icon: 'location-on' as const, color: '#0284C7', bg: '#F0F9FF', title: 'Catalog, Brochure & Location', sub: 'Clickable buttons with rates & Maps pin' },
+            { icon: 'filter-alt' as const, color: '#7C3AED', bg: '#F5F3FF', title: 'Smart Lead Filter Questions', sub: 'Qualifies requirement & budget automatically' },
+            { icon: 'event-available' as const, color: '#D97706', bg: '#FFFBEB', title: 'Direct Slot Booking', sub: 'Customers book appointments on WhatsApp' },
+            { icon: 'autorenew' as const, color: '#059669', bg: '#ECFDF5', title: 'Auto-Save & Follow-Ups', sub: 'Saves contacts & re-engages old leads' },
+          ].map((item) => (
+            <View key={item.title} style={styles.pillarRow}>
+              <View style={[styles.pillarIconBox, { backgroundColor: item.bg }]}>
+                <MaterialIcons name={item.icon} size={18} color={item.color} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.ink }}>{item.title}</Text>
+                <Text style={{ fontSize: 11.5, color: colors.muted }}>{item.sub}</Text>
+              </View>
+            </View>
+          ))}
+        </Card>
+      ) : null}
 
       {/* Overflow ⋮ Actions Sheet */}
       <Modal
@@ -1234,6 +1446,87 @@ function WhatsAppAgentScreen() {
                 <Text style={{ fontSize: 13, fontWeight: '700', color: '#FFFFFF' }}>Save</Text>
               </Pressable>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Smart Lead Filter & Location Customize Modal */}
+      <Modal
+        visible={filterModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.lightModal}>
+            <View style={styles.rowBetween}>
+              <Text style={{ fontSize: 16, fontWeight: '800', color: colors.ink }}>
+                Lead Filter &amp; Location
+              </Text>
+              <Pressable onPress={() => setFilterModalOpen(false)}>
+                <MaterialIcons name="close" size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 10 }}>
+              <Text style={styles.fieldLabel}>Q1: Requirement Question</Text>
+              <TextInput
+                value={draftReqPrompt}
+                onChangeText={setDraftReqPrompt}
+                placeholder="What are you looking for today?"
+                style={styles.modalInput}
+              />
+              <Text style={styles.fieldLabel}>Requirement Buttons (comma-separated, max 3)</Text>
+              <TextInput
+                value={draftReqOpts}
+                onChangeText={setDraftReqOpts}
+                placeholder="Demo / Consultation, Pricing & Packages, Book Service"
+                style={styles.modalInput}
+              />
+
+              <Text style={styles.fieldLabel}>Q2: Budget Filter Question</Text>
+              <TextInput
+                value={draftBudgetPrompt}
+                onChangeText={setDraftBudgetPrompt}
+                placeholder="What is your approximate budget range?"
+                style={styles.modalInput}
+              />
+              <Text style={styles.fieldLabel}>Budget Buttons (comma-separated, max 3)</Text>
+              <TextInput
+                value={draftBudgetOpts}
+                onChangeText={setDraftBudgetOpts}
+                placeholder="Under ₹10k, ₹10k – ₹50k, ₹50k+"
+                style={styles.modalInput}
+              />
+
+              <Text style={styles.fieldLabel}>Business Address (for Location Button)</Text>
+              <TextInput
+                value={draftLocationAddr}
+                onChangeText={setDraftLocationAddr}
+                placeholder="Shop 12, MG Road, Pune"
+                style={styles.modalInput}
+              />
+              <Text style={styles.fieldLabel}>Google Maps URL (optional)</Text>
+              <TextInput
+                value={draftLocationUrl}
+                onChangeText={setDraftLocationUrl}
+                placeholder="https://maps.google.com/?q=..."
+                autoCapitalize="none"
+                style={styles.modalInput}
+              />
+            </ScrollView>
+
+            <Pressable
+              onPress={() => void handleSaveFilterModal()}
+              disabled={savingGrowth}
+              style={[styles.copyGreenBtn, savingGrowth && { opacity: 0.6 }]}
+            >
+              {savingGrowth ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.copyGreenBtnText}>SAVE &amp; ENABLE FILTER</Text>
+              )}
+            </Pressable>
           </View>
         </View>
       </Modal>
@@ -1703,6 +1996,62 @@ const styles = StyleSheet.create({
   codeText: {
     color: '#E2E8F0',
     fontSize: 11.5,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: '#0F172A',
+    backgroundColor: '#FFFFFF',
+  },
+  managePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#F1F5F9',
+  },
+  pillarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+  },
+  pillarIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillarTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  pillarSub: {
+    fontSize: 11.5,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  pillarActionText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#16A34A',
+    paddingHorizontal: 4,
   },
 });
 

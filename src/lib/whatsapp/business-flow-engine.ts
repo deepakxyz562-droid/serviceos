@@ -8,6 +8,11 @@ import { normalizeFoodMenuDocument } from '@/lib/gbp/food-menu';
 import { upsertManagedKnowledgeDocument } from '@/lib/ai-knowledge';
 import { persistCapturedAgentOrder } from '@/lib/agent/away-and-order';
 import { getLocalDateParts, resolveTenantLocale } from '@/lib/locale-timezone';
+import {
+  buildBusinessLocationReply,
+  getWhatsappGrowthControls,
+  saveQualifiedLeadAnswers,
+} from '@/lib/whatsapp/lead-qualifier';
 import { randomBytes } from 'crypto';
 
 export type WhatsappPlaybookIndustry =
@@ -57,6 +62,8 @@ export interface PlaybookCartItem {
 export interface PlaybookFlowState {
   stage:
     | 'idle'
+    | 'qualifying_requirement'
+    | 'qualifying_budget'
     | 'browsing'
     | 'awaiting_qty'
     | 'awaiting_slot'
@@ -65,6 +72,10 @@ export interface PlaybookFlowState {
     | 'confirming'
     | 'awaiting_payment';
   cart: PlaybookCartItem[];
+  qualification?: {
+    requirement?: string;
+    budget?: string;
+  };
   activeItemId?: string;
   selectedSlot?: {
     dateStr: string;
@@ -607,6 +618,7 @@ export async function processBusinessPlaybookTurn(params: {
     address: currentState?.address,
     customerName: senderName || currentState?.customerName,
     lastOrderRef: currentState?.lastOrderRef,
+    qualification: currentState?.qualification ? { ...currentState.qualification } : undefined,
   };
 
   const cleanText = (textBody || interactiveTitle || '').trim();
@@ -625,6 +637,151 @@ export async function processBusinessPlaybookTurn(params: {
         },
       ],
     };
+  }
+
+  // 1B. Exact Business Location & Google Maps Directions
+  if (
+    interactiveId === 'flow_location' ||
+    interactiveId === 'bgos_get_location' ||
+    /\b(location|address|directions?|google maps?|where are you)\b/i.test(cleanLower)
+  ) {
+    const locationMsg = await buildBusinessLocationReply(tenantId, bizName);
+    return {
+      handled: true,
+      state,
+      outbound: [
+        {
+          type: 'interactive',
+          message: locationMsg,
+          interactiveButtons: [
+            { id: 'flow_browse', title: isBookingIndustry(playbook.industry) ? 'View Services' : 'View Menu' },
+            { id: 'flow_qualify', title: 'Get a Quote' },
+          ],
+        },
+      ],
+    };
+  }
+
+  // 1C. Smart Lead Filter Questions (Requirement -> Budget -> Save & Route)
+  if (state.stage === 'qualifying_requirement' && cleanText) {
+    const growth = await getWhatsappGrowthControls(tenantId).catch(() => null);
+    const qualCfg = growth?.qualification;
+    state.qualification = { ...(state.qualification || {}), requirement: cleanText };
+
+    if (qualCfg?.askBudget) {
+      state.stage = 'qualifying_budget';
+      return {
+        handled: true,
+        state,
+        outbound: [
+          {
+            type: 'interactive',
+            message: qualCfg.budgetPrompt,
+            interactiveButtons: qualCfg.budgetOptions.slice(0, 3).map((opt, idx) => ({
+              id: `flow_qual_budget_${idx}`,
+              title: opt.slice(0, 20),
+            })),
+          },
+        ],
+      };
+    }
+
+    if (!simulateOnly) {
+      await saveQualifiedLeadAnswers({
+        tenantId,
+        senderPhone,
+        senderName: state.customerName,
+        requirement: cleanText,
+      });
+    }
+    state.stage = 'browsing';
+    return {
+      handled: true,
+      state,
+      outbound: [
+        {
+          type: 'interactive',
+          message: `Thanks! We noted your requirement (*${cleanText}*). How would you like to proceed?`,
+          interactiveButtons: [
+            { id: 'flow_browse', title: isBookingIndustry(playbook.industry) ? 'Book a Slot' : 'View Catalog' },
+            { id: 'flow_location', title: 'Get Location' },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (state.stage === 'qualifying_budget' && cleanText) {
+    const requirement = state.qualification?.requirement || null;
+    state.qualification = { ...(state.qualification || {}), budget: cleanText };
+    if (!simulateOnly) {
+      await saveQualifiedLeadAnswers({
+        tenantId,
+        senderPhone,
+        senderName: state.customerName,
+        requirement,
+        budget: cleanText,
+      });
+    }
+    state.stage = 'browsing';
+    return {
+      handled: true,
+      state,
+      outbound: [
+        {
+          type: 'interactive',
+          message: `Got it! ✅\n• *Requirement:* ${requirement || 'Inquiry'}\n• *Budget:* ${cleanText}\n\nOur team has received your details. Tap below to view options, book a slot, or get directions:`,
+          interactiveButtons: [
+            { id: 'flow_browse', title: isBookingIndustry(playbook.industry) ? 'View Services' : 'View Catalog' },
+            { id: 'flow_location', title: 'Get Location' },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (
+    interactiveId === 'flow_qualify' ||
+    (state.stage === 'idle' &&
+      !interactiveId &&
+      isGreetingOrBrowseTrigger(cleanText, interactiveId))
+  ) {
+    const growth = await getWhatsappGrowthControls(tenantId).catch(() => null);
+    const qualCfg = growth?.qualification;
+    if (qualCfg?.enabled && (qualCfg.askRequirement || qualCfg.askBudget)) {
+      if (qualCfg.askRequirement) {
+        state.stage = 'qualifying_requirement';
+        return {
+          handled: true,
+          state,
+          outbound: [
+            {
+              type: 'interactive',
+              message: `Hi! 👋 Welcome to *${bizName}*.\n\n${qualCfg.requirementPrompt}`,
+              interactiveButtons: qualCfg.requirementOptions.slice(0, 3).map((opt, idx) => ({
+                id: `flow_qual_req_${idx}`,
+                title: opt.slice(0, 20),
+              })),
+            },
+          ],
+        };
+      }
+      state.stage = 'qualifying_budget';
+      return {
+        handled: true,
+        state,
+        outbound: [
+          {
+            type: 'interactive',
+            message: `Hi! 👋 Welcome to *${bizName}*.\n\n${qualCfg.budgetPrompt}`,
+            interactiveButtons: qualCfg.budgetOptions.slice(0, 3).map((opt, idx) => ({
+              id: `flow_qual_budget_${idx}`,
+              title: opt.slice(0, 20),
+            })),
+          },
+        ],
+      };
+    }
   }
 
   // 2. Greeting / Browse Catalog / "Today's Menu"
