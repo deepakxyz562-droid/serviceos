@@ -1976,6 +1976,72 @@ export async function handleBgosConciergeInbound(
     }
   }
 
+  // On-demand Linktree-style Short URL commands via WhatsApp ("short ...", "shorturl ...")
+  if (/^(?:short|shorturl|shortlink)\s+/i.test(cleanText)) {
+    const {
+      buildShortPublicUrl,
+      createShortUrl,
+      listShortUrls,
+      parseShortUrlWhatsAppCommand,
+    } = await import('@/lib/bgos/short-urls');
+    const shortCmd = parseShortUrlWhatsAppCommand(cleanText);
+    if (shortCmd) {
+      if (!entitlement.entitled || !state.gbpTenantId) {
+        await sendEntitlementUpsell({
+          tenantId: input.tenantId,
+          conversationDbId: session.conversationDbId,
+          senderPhone: input.senderPhone,
+          firstName,
+          userTenantId: entitlement.tenantId || state.gbpTenantId,
+          reason: 'Reply or upgrade to create and manage custom short URLs on bgos.site.',
+        });
+        return { handled: true, stage: state.stage };
+      }
+
+      let replyMsg = '';
+      if (shortCmd.action === 'list') {
+        const items = await listShortUrls(state.gbpTenantId);
+        if (items.length === 0) {
+          replyMsg =
+            '🔗 You have no short URLs yet.\n\nCreate one anytime:\n• *short https://example.com*\n• *short offer https://example.com*\n• *short bio* / *short vcard* / *short review*';
+        } else {
+          const lines = items.slice(0, 10).map((it) => {
+            const url = buildShortPublicUrl(it.code);
+            return `• ${url} (${it.type}, ${it.clicks} clicks)`;
+          });
+          replyMsg = `🔗 *Your Short URLs (${items.length}):*\n${lines.join('\n')}`;
+        }
+      } else {
+        try {
+          const created = await createShortUrl(state.gbpTenantId, {
+            type: shortCmd.type,
+            code: shortCmd.code,
+            targetUrl: shortCmd.targetUrl,
+          });
+          replyMsg = `✅ *Short URL created!*\n\n🔗 ${created.shortUrl}\n📌 Type: ${created.entry.type}${created.entry.targetUrl ? `\n➡️ Target: ${created.entry.targetUrl}` : ''}`;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Could not create short URL.';
+          replyMsg = `❌ ${msg}`;
+        }
+      }
+
+      await sendConciergeText({
+        tenantId: input.tenantId,
+        to: input.senderPhone,
+        body: replyMsg,
+      });
+      state.lastOutboundAt = new Date().toISOString();
+      await saveConciergeSessionState({
+        conversationDbId: session.conversationDbId,
+        state,
+        lastDirection: 'outbound',
+        lastMessageBody: replyMsg,
+        customerName: resolvedName,
+      });
+      return { handled: true, stage: state.stage };
+    }
+  }
+
   // On-demand Unreplied Google Review AI Reply (for paid OR active 7-day trial users)
   if (
     input.interactiveId === 'concierge_reply_reviews' ||

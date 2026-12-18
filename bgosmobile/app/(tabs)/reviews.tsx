@@ -168,15 +168,15 @@ function GradientOutlineReplyButton({
 export default function ReviewRepliesScreen() {
   const router = useRouter();
   const [filter, setFilter] = useState<ReviewFilter>('needs_reply');
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'google' | 'facebook' | 'instagram'>('all');
+  const [sourceFilter] = useState<'google'>('google');
   const [displayLimit, setDisplayLimit] = useState(25);
   const [settingsOpen,setSettingsOpen] = useState(false);
   const [tutorialVideoOpen, setTutorialVideoOpen] = useState(false);
   const [tutorialVideoId, setTutorialVideoId] = useState<TutorialVideoId>('reviews_trust');
   const pendingCount = useResource<{total:number}>(pendingCountPath,0,false);
   const [pendingPage,setPendingPage] = useState(1);
-  const pendingFeed = useResource<ReviewsResponse>(`/api/reviews?needsReply=true&limit=40&page=${pendingPage}`,0,filter==='needs_reply');
-  const reviews = useResource<ReviewsResponse>('/api/reviews?limit=40');
+  const pendingFeed = useResource<ReviewsResponse>(`/api/reviews?source=google&needsReply=true&limit=40&page=${pendingPage}`,0,filter==='needs_reply');
+  const reviews = useResource<ReviewsResponse>('/api/reviews?source=google&limit=40');
   const gbpPlace = useResource<GbpPlaceResult>('/api/gbp/place');
   const discover = useResource<DiscoverResponse>('/api/gbp/accounts/discover');
   const autoReplyConfig = useResource<{
@@ -265,7 +265,13 @@ export default function ReviewRepliesScreen() {
 
   const version = discover.data?.version || 'v2.83';
 
-  const all = useMemo(() => reviews.data?.reviews || [], [reviews.data]);
+  const all = useMemo(
+    () =>
+      (reviews.data?.reviews || []).filter(
+        (r) => r.source !== 'facebook' && r.source !== 'instagram',
+      ),
+    [reviews.data],
+  );
 
   const isLiveReplied = useCallback((r: Review) => {
     const rep = parseReply(r);
@@ -383,9 +389,8 @@ export default function ReviewRepliesScreen() {
                 : filter === 'replied'
                   ? replied
                   : all;
-    if (sourceFilter === 'all') return base;
-    return base.filter((r) => (r.source || (r.googleReviewId ? 'google' : 'internal')) === sourceFilter);
-  }, [pendingFeed.data, isPending, all, filter, sourceFilter, fiveStars, fourStars, threeStars, critical, replied]);
+    return base.filter((r) => r.source !== 'facebook' && r.source !== 'instagram');
+  }, [pendingFeed.data, isPending, all, filter, fiveStars, fourStars, threeStars, critical, replied]);
 
   const visibleReviews = useMemo(() => shown.slice(0, displayLimit), [shown, displayLimit]);
 
@@ -2300,43 +2305,7 @@ export default function ReviewRepliesScreen() {
         )}
 
         {/* ── CHANNEL SOURCE FILTER PILLS: All | Google | Facebook | Instagram ── */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 8 }}
-        >
-          {(
-            [
-              { id: 'all', label: 'All Channels' },
-              { id: 'google', label: 'Google' },
-              { id: 'facebook', label: 'Facebook' },
-              { id: 'instagram', label: 'Instagram' },
-            ] as const
-          ).map((ch) => (
-            <Pressable
-              key={ch.id}
-              onPress={() => setSourceFilter(ch.id)}
-              style={{
-                backgroundColor: sourceFilter === ch.id ? '#ECFDF5' : '#FFFFFF',
-                borderWidth: 1,
-                borderColor: sourceFilter === ch.id ? '#009F50' : '#E2E8F0',
-                paddingHorizontal: 12,
-                paddingVertical: 5.5,
-                borderRadius: 16,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 11.5,
-                  fontWeight: '700',
-                  color: sourceFilter === ch.id ? '#009F50' : '#475569',
-                }}
-              >
-                {ch.label}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+        {/* Google Reviews only — FB/IG comments & DMs live in Customers → Inbox */}
 
         {metaMissingScopes.length > 0 ? (
           <View

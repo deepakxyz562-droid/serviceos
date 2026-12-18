@@ -410,6 +410,7 @@ export default function RootLayout() {
           <Stack.Screen name="integrations" />
           <Stack.Screen name="growth" />
           <Stack.Screen name="qr-standee" />
+          <Stack.Screen name="short-urls" />
           <Stack.Screen name="booking-page" />
           <Stack.Screen name="services-management" />
           <Stack.Screen name="food-menu-management" />

@@ -329,6 +329,12 @@ export default function SettingsScreen() {
             onPress={() => router.push({ pathname: '/booking-page', params: { tab: 'info' } })}
           />
           <MenuRowItem
+            icon="link"
+            title="Short URLs & Bio Links"
+            subtitle="Create bgos.site/alias redirects, bio & vCard links"
+            onPress={() => router.push('/short-urls')}
+          />
+          <MenuRowItem
             icon="business-center"
             title="Business Information"
             onPress={() => router.push('/manage-profile')}
