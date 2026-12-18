@@ -9,7 +9,13 @@ const mockDb = vi.hoisted(() => ({
   },
 }));
 
+const mockSupabase = vi.hoisted(() => ({
+  shouldUseSupabaseDB: vi.fn(() => false),
+  getAdminClient: vi.fn(),
+}));
+
 vi.mock('@/lib/db', () => ({ db: mockDb }));
+vi.mock('@/lib/supabase-db', () => mockSupabase);
 
 import {
   buildShortPublicUrl,
@@ -24,6 +30,7 @@ import {
 describe('bgos short-urls', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSupabase.shouldUseSupabaseDB.mockReturnValue(false);
   });
 
   it('builds Linktree-style root-level public URLs without /s/ prefix', () => {
@@ -151,6 +158,42 @@ describe('bgos short-urls', () => {
     ]);
     const rObj = await resolveBgosShortUrl('offer');
     expect(rObj?.destination).toBe('https://example.com/promo');
+  });
+
+  it('resolves short URLs via direct Supabase ilike query when SupabaseDB is enabled', async () => {
+    mockSupabase.shouldUseSupabaseDB.mockReturnValue(true);
+    const limitMock = vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: 't_sb',
+          slug: 'siftly',
+          settingsJson: JSON.stringify({
+            shortUrls: [
+              {
+                id: 'su_sb',
+                code: '1pwcca',
+                type: 'redirect',
+                targetUrl: 'https://siftly.in',
+                clicks: 0,
+                createdAt: '2026-01-01T00:00:00.000Z',
+                updatedAt: '2026-01-01T00:00:00.000Z',
+              },
+            ],
+          }),
+        },
+      ],
+      error: null,
+    });
+    const ilikeMock = vi.fn(() => ({ limit: limitMock }));
+    const selectMock = vi.fn(() => ({ ilike: ilikeMock }));
+    mockSupabase.getAdminClient.mockReturnValue({
+      from: vi.fn(() => ({ select: selectMock })),
+    });
+    mockDb.tenant.update.mockResolvedValue({});
+
+    const resolved = await resolveBgosShortUrl('1pwcca');
+    expect(resolved?.destination).toBe('https://siftly.in');
+    expect(ilikeMock).toHaveBeenCalledWith('settingsJson', '%1pwcca%');
   });
 
   it('lists, updates, and deletes short URLs', async () => {

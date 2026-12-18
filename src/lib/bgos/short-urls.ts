@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { db } from '@/lib/db';
+import { getAdminClient, shouldUseSupabaseDB } from '@/lib/supabase-db';
 import { BGOS_RESERVED_SLUGS } from '../../../shared/bgos-public-routes';
+
+const shortCodeTenantCache = new Map<string, string>();
 
 export type BgosShortUrlType = 'redirect' | 'bio' | 'vcard' | 'review';
 
@@ -76,21 +79,60 @@ async function findTenantOwningShortCode(code: string): Promise<{
   index: number;
   entry: BgosShortUrlEntry;
 } | null> {
-  const tenants = await db.tenant
-    .findMany({
-      where: { settingsJson: { not: '{}' } },
-      select: { id: true, slug: true, settingsJson: true },
-      take: 5000,
-    })
-    .catch((err) => {
-      console.error('[bgos/short-urls] findTenantOwningShortCode query failed:', err);
-      return [] as Array<{ id: string; slug: string | null; settingsJson: string }>;
-    });
+  const cachedTenantId = shortCodeTenantCache.get(code);
+  if (cachedTenantId) {
+    const cachedTenant = await db.tenant
+      .findUnique({
+        where: { id: cachedTenantId },
+        select: { id: true, slug: true, settingsJson: true },
+      })
+      .catch(() => null);
+    if (cachedTenant) {
+      const { settings, items } = parseShortUrlsFromSettings(cachedTenant.settingsJson);
+      const index = items.findIndex((it) => it.code === code);
+      if (index !== -1) {
+        return {
+          tenant: { id: cachedTenant.id, slug: cachedTenant.slug },
+          settings,
+          items,
+          index,
+          entry: items[index],
+        };
+      }
+    }
+    shortCodeTenantCache.delete(code);
+  }
+
+  let tenants: Array<{ id: string; slug: string | null; settingsJson: string | Record<string, any> | null }> = [];
+  if (shouldUseSupabaseDB()) {
+    const { data, error } = await getAdminClient()
+      .from('Tenant')
+      .select('id, slug, settingsJson')
+      .ilike('settingsJson', `%${code}%`)
+      .limit(20);
+    if (error) {
+      console.error('[bgos/short-urls] Supabase ilike lookup failed:', error);
+    } else if (Array.isArray(data)) {
+      tenants = data as Array<{ id: string; slug: string | null; settingsJson: string | Record<string, any> | null }>;
+    }
+  } else {
+    tenants = await db.tenant
+      .findMany({
+        where: { settingsJson: { not: '{}' } },
+        select: { id: true, slug: true, settingsJson: true },
+        take: 5000,
+      })
+      .catch((err) => {
+        console.error('[bgos/short-urls] findTenantOwningShortCode query failed:', err);
+        return [] as Array<{ id: string; slug: string | null; settingsJson: string }>;
+      });
+  }
 
   for (const tenant of tenants) {
     const { settings, items } = parseShortUrlsFromSettings(tenant.settingsJson);
     const index = items.findIndex((it) => it.code === code);
     if (index !== -1) {
+      shortCodeTenantCache.set(code, tenant.id);
       return {
         tenant: { id: tenant.id, slug: tenant.slug },
         settings,
@@ -205,6 +247,7 @@ export async function createShortUrl(
     where: { id: tenantId },
     data: { settingsJson: JSON.stringify(settings) },
   });
+  shortCodeTenantCache.set(code, tenantId);
 
   return {
     entry,
