@@ -529,6 +529,106 @@ export async function replyToInstagramComment(
   return { id: res.id || '' };
 }
 
+/**
+ * Fetch recent Instagram DM conversations & messages for a connected Instagram
+ * Business Account (via its linked Facebook Page ID with `platform=instagram`).
+ * Requires `instagram_manage_messages` permission.
+ */
+export async function fetchInstagramConversations(
+  account: SocialAccountData,
+  limit = 15,
+): Promise<Array<{
+  conversationId: string;
+  participantId: string;
+  participantName?: string;
+  messages: Array<{
+    id: string;
+    message: string;
+    fromId: string;
+    fromName?: string;
+    direction: 'inbound' | 'outbound';
+    createdTime: string;
+  }>;
+}>> {
+  if (!account.accessToken) return [];
+  let pageId = '';
+  try {
+    const meta = account.metadataJson ? JSON.parse(account.metadataJson) : {};
+    pageId = String(meta?.pageId || meta?.facebookPageId || '').trim();
+  } catch {}
+  const targetId = pageId || account.accountId;
+  if (!targetId) return [];
+
+  const params = new URLSearchParams({
+    platform: 'instagram',
+    fields: 'id,updated_time,participants,messages.limit(15){id,message,from,created_time}',
+    limit: String(Math.min(limit, 25)),
+    access_token: account.accessToken,
+  });
+
+  try {
+    const res = await graphFetch<{
+      data?: Array<{
+        id: string;
+        participants?: { data?: Array<{ id: string; name?: string; username?: string }> };
+        messages?: {
+          data?: Array<{
+            id: string;
+            message?: string;
+            from?: { id: string; name?: string; username?: string };
+            created_time?: string;
+          }>;
+        };
+      }>;
+    }>(`${GRAPH_REPUTATION_BASE}/${encodeURIComponent(targetId)}/conversations?${params.toString()}`);
+
+    const threads: Array<{
+      conversationId: string;
+      participantId: string;
+      participantName?: string;
+      messages: Array<{
+        id: string;
+        message: string;
+        fromId: string;
+        fromName?: string;
+        direction: 'inbound' | 'outbound';
+        createdTime: string;
+      }>;
+    }> = [];
+
+    for (const conv of res.data || []) {
+      const other = (conv.participants?.data || []).find(
+        (p) => p.id !== account.accountId && p.id !== targetId,
+      );
+      if (!other?.id) continue;
+      const msgs = (conv.messages?.data || [])
+        .filter((m) => Boolean(m.message && m.message.trim()))
+        .reverse()
+        .map((m) => ({
+          id: m.id,
+          message: String(m.message || '').trim(),
+          fromId: m.from?.id || other.id,
+          fromName: m.from?.name || m.from?.username,
+          direction: (
+            m.from?.id === account.accountId || m.from?.id === targetId
+              ? 'outbound'
+              : 'inbound'
+          ) as 'inbound' | 'outbound',
+          createdTime: m.created_time || new Date().toISOString(),
+        }));
+      threads.push({
+        conversationId: conv.id,
+        participantId: other.id,
+        participantName: other.name || other.username,
+        messages: msgs,
+      });
+    }
+    return threads;
+  } catch {
+    return [];
+  }
+}
+
 // ─── Register ──────────────────────────────────────────────────────────────
 
 registerAdapter(instagramAdapter);

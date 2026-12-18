@@ -629,16 +629,28 @@ export function OmnichannelView({
   const [composerMode, setComposerMode] = useState<'reply' | 'internal' | 'ai' | 'template'>('reply');
   const [showTemplates, setShowTemplates] = useState(false);
   const [centerNoteInput, setCenterNoteInput] = useState('');
-  const [inboxTab, setInboxTab] = useState<'conversations' | 'visitors' | 'tickets'>(() => {
+  const [inboxTab, setInboxTab] = useState<'conversations' | 'visitors' | 'tickets' | 'comments'>(() => {
     if (initialTab) return initialTab;
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search);
       const tab = p.get('tab');
-      if (tab === 'visitors' || tab === 'tickets') return tab;
+      if (tab === 'visitors' || tab === 'tickets' || tab === 'comments') return tab;
       if (p.get('view') === 'liveChat') return 'visitors';
     }
     return 'conversations';
   });
+  const [metaComments, setMetaComments] = useState<Array<{
+    id: string;
+    source: string;
+    metaKind: string;
+    authorName: string;
+    comment: string;
+    responseText: string | null;
+    createdAt: string;
+  }>>([]);
+  const [syncingMeta, setSyncingMeta] = useState(false);
+  const [commentReplyDrafts, setCommentReplyDrafts] = useState<Record<string, string>>({});
+  const [sendingCommentId, setSendingCommentId] = useState<string | null>(null);
   const [filterPill, setFilterPill] = useState<'all' | 'unread' | 'leads' | 'customers' | 'assigned' | 'ai' | 'starred'>('all');
   const [centerSubTab, setCenterSubTab] = useState<'chat' | 'details' | 'notes' | 'orders' | 'appointments' | 'tickets'>('chat');
   const [assignBusy, setAssignBusy] = useState<string | null>(null);
@@ -731,10 +743,18 @@ export function OmnichannelView({
   // Load real API data defensively
   const loadData = useCallback(async () => {
     try {
-      const [convRes, visRes] = await Promise.allSettled([
+      const [convRes, visRes, commentsRes] = await Promise.allSettled([
         fetch(`${API_BASE}/conversations`),
         fetch(`${API_BASE}/visitors`),
+        fetch(`${API_BASE}/meta-comments`),
       ]);
+
+      if (commentsRes.status === 'fulfilled' && commentsRes.value.ok) {
+        const cData = await commentsRes.value.json().catch(() => ({}));
+        if (Array.isArray(cData?.comments)) {
+          setMetaComments(cData.comments);
+        }
+      }
 
       if (convRes.status === 'fulfilled' && convRes.value.ok) {
         const data = await convRes.value.json();
@@ -1454,6 +1474,46 @@ export function OmnichannelView({
               <span className="size-4 bg-[#E8F8EF] text-[#009F50] rounded-full text-[9px] flex items-center justify-center font-bold">
                 5
               </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInboxTab('comments')}
+              className={cn(
+                'py-1 px-2.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1',
+                inboxTab === 'comments'
+                  ? 'bg-[#E8F8EF] text-[#009F50]'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50'
+              )}
+            >
+              IG &amp; FB Comments
+              <span className="px-1.5 h-4 bg-pink-50 text-pink-600 rounded-full text-[9px] flex items-center justify-center font-bold">
+                {metaComments.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={syncingMeta}
+              onClick={async () => {
+                setSyncingMeta(true);
+                try {
+                  const res = await fetch(`${API_BASE}/sync-meta`, { method: 'POST' });
+                  const data = await res.json().catch(() => ({}));
+                  await loadData();
+                  if (res.ok) {
+                    toast.success(`Synced ${(data.dmMessagesSynced || 0) + (data.backfilledUnified || 0)} DMs & ${data.commentsSynced || 0} comments`);
+                  } else {
+                    toast.error(data.error || 'Meta sync failed');
+                  }
+                } catch {
+                  toast.error('Meta sync failed');
+                } finally {
+                  setSyncingMeta(false);
+                }
+              }}
+              className="py-1 px-2.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 text-indigo-600 hover:bg-indigo-50 disabled:opacity-60"
+            >
+              <RefreshCw className={cn('size-3', syncingMeta && 'animate-spin')} />
+              {syncingMeta ? 'Syncing…' : 'Sync FB/IG'}
             </button>
           </div>
         </div>
@@ -2682,6 +2742,86 @@ export function OmnichannelView({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+          {inboxTab === 'comments' && (
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Instagram &amp; Facebook Comments
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    View and reply publicly to comments from your connected Instagram &amp; Facebook accounts.
+                  </p>
+                </div>
+              </div>
+              {metaComments.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                  No Instagram or Facebook comments synced yet. Click <b>Sync FB/IG</b> above to pull recent comments.
+                </div>
+              ) : (
+                metaComments.map((cm) => {
+                  const isIg = cm.source === 'instagram';
+                  const draft = commentReplyDrafts[cm.id] || '';
+                  return (
+                    <div key={cm.id} className="rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 bg-slate-50/50 dark:bg-slate-900/60 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Badge className={isIg ? 'bg-pink-50 text-pink-700 border-pink-200' : 'bg-blue-50 text-blue-700 border-blue-200'}>
+                            {isIg ? 'Instagram' : 'Facebook'}
+                          </Badge>
+                          <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{cm.authorName}</span>
+                        </div>
+                        <span className="text-[11px] text-slate-400">
+                          {new Date(cm.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700 dark:text-slate-200">{cm.comment}</p>
+                      {cm.responseText ? (
+                        <div className="rounded-lg bg-emerald-50 border border-emerald-200/70 px-3 py-2 text-xs text-emerald-800">
+                          <span className="font-bold">Replied: </span>{cm.responseText}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 pt-1">
+                          <Input
+                            value={draft}
+                            onChange={(e) => setCommentReplyDrafts((prev) => ({ ...prev, [cm.id]: e.target.value }))}
+                            placeholder="Write a public reply…"
+                            className="h-8 text-xs"
+                          />
+                          <Button
+                            size="sm"
+                            disabled={sendingCommentId === cm.id || !draft.trim()}
+                            onClick={async () => {
+                              setSendingCommentId(cm.id);
+                              try {
+                                const res = await fetch(`${API_BASE}/meta-comments/${cm.id}/reply`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ message: draft.trim() }),
+                                });
+                                if (res.ok) {
+                                  setCommentReplyDrafts((prev) => ({ ...prev, [cm.id]: '' }));
+                                  await loadData();
+                                  toast.success('Reply posted!');
+                                } else {
+                                  toast.error('Could not post reply');
+                                }
+                              } finally {
+                                setSendingCommentId(null);
+                              }
+                            }}
+                            className="h-8 text-xs bg-[#009F50] hover:bg-[#008643] text-white"
+                          >
+                            {sendingCommentId === cm.id ? 'Sending…' : 'Reply'}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
           )}
         </div>

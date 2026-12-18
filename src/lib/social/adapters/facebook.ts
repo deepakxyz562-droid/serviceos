@@ -697,6 +697,80 @@ export async function replyToFacebookComment(
   return { id: res.id || '' };
 }
 
+export interface MetaGraphConversationThread {
+  conversationId: string;
+  participantId: string;
+  participantName?: string;
+  messages: Array<{
+    id: string;
+    message: string;
+    fromId: string;
+    fromName?: string;
+    direction: 'inbound' | 'outbound';
+    createdTime: string;
+  }>;
+}
+
+/**
+ * Fetch recent Messenger conversations & messages for a connected Facebook Page.
+ * Requires `pages_messaging` permission.
+ */
+export async function fetchFacebookConversations(
+  account: SocialAccountData,
+  limit = 15,
+): Promise<MetaGraphConversationThread[]> {
+  if (!account.accessToken || !account.accountId) return [];
+
+  const params = new URLSearchParams({
+    fields: 'id,updated_time,participants,messages.limit(15){id,message,from,created_time}',
+    limit: String(Math.min(limit, 25)),
+    access_token: account.accessToken,
+  });
+
+  try {
+    const res = await graphFetch<{
+      data?: Array<{
+        id: string;
+        participants?: { data?: Array<{ id: string; name?: string }> };
+        messages?: {
+          data?: Array<{
+            id: string;
+            message?: string;
+            from?: { id: string; name?: string };
+            created_time?: string;
+          }>;
+        };
+      }>;
+    }>(`${GRAPH_REPUTATION_BASE}/${encodeURIComponent(account.accountId)}/conversations?${params.toString()}`);
+
+    const threads: MetaGraphConversationThread[] = [];
+    for (const conv of res.data || []) {
+      const other = (conv.participants?.data || []).find((p) => p.id !== account.accountId);
+      if (!other?.id) continue;
+      const msgs = (conv.messages?.data || [])
+        .filter((m) => Boolean(m.message && m.message.trim()))
+        .reverse()
+        .map((m) => ({
+          id: m.id,
+          message: String(m.message || '').trim(),
+          fromId: m.from?.id || other.id,
+          fromName: m.from?.name,
+          direction: (m.from?.id === account.accountId ? 'outbound' : 'inbound') as 'inbound' | 'outbound',
+          createdTime: m.created_time || new Date().toISOString(),
+        }));
+      threads.push({
+        conversationId: conv.id,
+        participantId: other.id,
+        participantName: other.name,
+        messages: msgs,
+      });
+    }
+    return threads;
+  } catch {
+    return [];
+  }
+}
+
 // ─── Register ──────────────────────────────────────────────────────────────
 
 registerAdapter(facebookAdapter);

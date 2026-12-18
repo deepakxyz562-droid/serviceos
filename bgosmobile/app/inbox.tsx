@@ -95,8 +95,25 @@ function getChannelMeta(raw?: string | null): {
 export function InboxView({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter();
   const inbox = useResource<BgosConversation[]>('/api/omnichannel/conversations', 25000);
+  const metaComments = useResource<{
+    comments: Array<{
+      id: string;
+      source: string;
+      metaKind: string;
+      authorName: string;
+      rating: number;
+      comment: string;
+      status: string;
+      responseText: string | null;
+      permalink: string | null;
+      createdAt: string;
+    }>;
+  }>('/api/omnichannel/meta-comments', 30000);
   const workspace = useResource<BgosWorkspace>('/api/bgos/workspace');
   const tickets = useResource<{ tickets: any[] }>('/api/support/tickets?limit=20');
+  const [syncingMeta, setSyncingMeta] = useState(false);
+  const [commentReplyDrafts, setCommentReplyDrafts] = useState<Record<string, string>>({});
+  const [sendingCommentId, setSendingCommentId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'inbox' | 'engage' | 'tickets'>('inbox');
   const [selected, setSelected] = useState<BgosConversation | null>(null);
   const {
@@ -224,12 +241,57 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
+  async function syncMetaInbox() {
+    setSyncingMeta(true);
+    try {
+      const res = await apiRequest<{
+        ok?: boolean;
+        dmMessagesSynced?: number;
+        backfilledUnified?: number;
+        commentsSynced?: number;
+      }>('/api/omnichannel/sync-meta', { method: 'POST' });
+      await Promise.all([inbox.refresh(), metaComments.refresh()]);
+      Alert.alert(
+        'Meta Sync Complete',
+        `Synced ${(res.dmMessagesSynced || 0) + (res.backfilledUnified || 0)} DM message(s) and ${res.commentsSynced || 0} comment(s).`,
+      );
+    } catch (err) {
+      Alert.alert(
+        'Sync Failed',
+        err instanceof Error ? err.message : 'Could not sync Facebook & Instagram messages.',
+      );
+    } finally {
+      setSyncingMeta(false);
+    }
+  }
+
+  async function sendMetaCommentReply(commentId: string) {
+    const text = (commentReplyDrafts[commentId] || '').trim();
+    if (!text) return;
+    setSendingCommentId(commentId);
+    try {
+      await apiRequest(`/api/omnichannel/meta-comments/${commentId}/reply`, {
+        method: 'POST',
+        body: JSON.stringify({ message: text }),
+      });
+      setCommentReplyDrafts((prev) => ({ ...prev, [commentId]: '' }));
+      await metaComments.refresh();
+    } catch (err) {
+      Alert.alert('Reply Failed', err instanceof Error ? err.message : 'Could not post reply.');
+    } finally {
+      setSendingCommentId(null);
+    }
+  }
+
+  const metaCommentsList = metaComments.data?.comments || [];
+
   const filterChips = [
     { key: 'all', label: 'All', count: rawList.length },
     { key: 'whatsapp', label: 'WhatsApp', count: channelCounts['whatsapp'] || 0 },
-    { key: 'web', label: 'Web', count: channelCounts['web'] || 0 },
     { key: 'instagram', label: 'Instagram', count: channelCounts['instagram'] || 0 },
     { key: 'messenger', label: 'Messenger', count: channelCounts['messenger'] || 0 },
+    { key: 'comments', label: 'IG & FB Comments', count: metaCommentsList.length },
+    { key: 'web', label: 'Web', count: channelCounts['web'] || 0 },
     { key: 'sms', label: 'SMS', count: channelCounts['sms'] || 0 },
     { key: 'team', label: 'Needs Human', count: rawList.filter((c) => c.aiPaused).length },
   ].filter(
@@ -238,6 +300,7 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
       ch.key === 'whatsapp' ||
       ch.key === 'instagram' ||
       ch.key === 'messenger' ||
+      ch.key === 'comments' ||
       ch.key === 'web' ||
       ch.count > 0,
   );
@@ -301,7 +364,7 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
       {/* CONVERSATIONS INBOX TAB (Jotform Clean Flat Thread List) */}
       {activeTab === 'inbox' && (
         <FlatList
-          data={items}
+          data={channelFilter === 'comments' ? [] : items}
           keyExtractor={(c) => c.id}
           initialNumToRender={14}
           maxToRenderPerBatch={12}
@@ -381,38 +444,127 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
                   })}
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => router.push('/(tabs)/reviews')}
-                    style={styles.filterPill}
+                    onPress={syncMetaInbox}
+                    disabled={syncingMeta}
+                    style={[styles.filterPill, { borderColor: '#C7D2FE', backgroundColor: '#EEF2FF' }]}
                   >
-                    <Text style={styles.filterPillText}>IG &amp; FB Comments</Text>
-                    <MaterialIcons name="open-in-new" size={13} color="#64748B" />
+                    {syncingMeta ? (
+                      <ActivityIndicator size="small" color="#4F46E5" />
+                    ) : (
+                      <MaterialIcons name="sync" size={14} color="#4F46E5" />
+                    )}
+                    <Text style={[styles.filterPillText, { color: '#4F46E5' }]}>
+                      {syncingMeta ? 'Syncing…' : 'Sync FB/IG'}
+                    </Text>
                   </Pressable>
                 </View>
               </ScrollView>
             </View>
           }
           ListEmptyComponent={
-            inbox.loading ? (
+            channelFilter === 'comments' ? (
+              <View style={{ gap: 10 }}>
+                {metaCommentsList.length === 0 ? (
+                  <Empty
+                    title="No Instagram or Facebook comments yet"
+                    detail="Tap Sync FB/IG above to pull recent comments from your connected Instagram Business or Facebook Page."
+                    actionLabel="Sync FB/IG Now"
+                    onAction={syncMetaInbox}
+                  />
+                ) : (
+                  metaCommentsList.map((cm) => {
+                    const isIg = cm.source === 'instagram';
+                    const draft = commentReplyDrafts[cm.id] || '';
+                    return (
+                      <Card key={cm.id}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Badge
+                              label={isIg ? 'Instagram Comment' : 'Facebook Comment'}
+                              accent={isIg}
+                            />
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }}>
+                              {cm.authorName}
+                            </Text>
+                          </View>
+                          <Text style={{ fontSize: 11, color: '#64748B' }}>
+                            {formatInboxTimestamp(cm.createdAt)}
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 13.5, color: '#1E293B', lineHeight: 19 }}>
+                          {cm.comment}
+                        </Text>
+                        {cm.responseText ? (
+                          <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#F0FDF4' }}>
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803D', marginBottom: 2 }}>
+                              Replied
+                            </Text>
+                            <Text style={{ fontSize: 12.5, color: '#166534' }}>{cm.responseText}</Text>
+                          </View>
+                        ) : (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                            <TextInput
+                              value={draft}
+                              onChangeText={(val) =>
+                                setCommentReplyDrafts((prev) => ({ ...prev, [cm.id]: val }))
+                              }
+                              placeholder="Write a public reply…"
+                              placeholderTextColor="#94A3B8"
+                              style={[styles.searchPill, { flex: 1, paddingVertical: 8 }]}
+                            />
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => void sendMetaCommentReply(cm.id)}
+                              disabled={sendingCommentId === cm.id || !draft.trim()}
+                              style={{
+                                paddingHorizontal: 14,
+                                paddingVertical: 9,
+                                borderRadius: 10,
+                                backgroundColor: draft.trim() ? colors.brand : '#CBD5E1',
+                              }}
+                            >
+                              <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>
+                                {sendingCommentId === cm.id ? '…' : 'Reply'}
+                              </Text>
+                            </Pressable>
+                          </View>
+                        )}
+                      </Card>
+                    );
+                  })
+                )}
+              </View>
+            ) : inbox.loading ? (
               <Loading />
             ) : (
               <Empty
                 title={
                   channelFilter === 'whatsapp'
                     ? 'No WhatsApp conversations yet'
-                    : "You're all caught up"
+                    : channelFilter === 'instagram' || channelFilter === 'messenger'
+                      ? `No ${channelFilter === 'instagram' ? 'Instagram' : 'Messenger'} chats yet`
+                      : "You're all caught up"
                 }
                 detail={
                   channelFilter === 'whatsapp'
                     ? 'Once customers message your connected WhatsApp number, every chat and AI reply will appear right here.'
-                    : 'No customer conversations match this filter. Messages from WhatsApp and Web Chat appear here automatically.'
+                    : channelFilter === 'instagram' || channelFilter === 'messenger'
+                      ? 'Tap Sync FB/IG to pull existing messages from your connected Meta account, or new DMs will appear here automatically.'
+                      : 'No customer conversations match this filter. Messages from WhatsApp, Instagram, Messenger, and Web Chat appear here automatically.'
                 }
                 actionLabel={
-                  channelFilter === 'whatsapp' ? 'Open WhatsApp Settings' : 'Share Direct Chat Link'
+                  channelFilter === 'whatsapp'
+                    ? 'Open WhatsApp Settings'
+                    : channelFilter === 'instagram' || channelFilter === 'messenger'
+                      ? 'Sync FB/IG Now'
+                      : 'Share Direct Chat Link'
                 }
                 onAction={
                   channelFilter === 'whatsapp'
                     ? () => router.push('/whatsapp-agent')
-                    : shareChatLink
+                    : channelFilter === 'instagram' || channelFilter === 'messenger'
+                      ? syncMetaInbox
+                      : shareChatLink
                 }
               />
             )

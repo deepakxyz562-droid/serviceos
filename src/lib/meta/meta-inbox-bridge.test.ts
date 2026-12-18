@@ -7,6 +7,11 @@ const {
   mockMsgFindFirst,
   mockMsgCreate,
   mockSocialAccountFindFirst,
+  mockSocialAccountFindMany,
+  mockUnifiedMessageFindMany,
+  mockFetchFbConvs,
+  mockFetchIgConvs,
+  mockSyncMetaReviews,
   mockFetch,
 } = vi.hoisted(() => ({
   mockConvFindUnique: vi.fn(),
@@ -15,11 +20,28 @@ const {
   mockMsgFindFirst: vi.fn(),
   mockMsgCreate: vi.fn(),
   mockSocialAccountFindFirst: vi.fn(),
+  mockSocialAccountFindMany: vi.fn(),
+  mockUnifiedMessageFindMany: vi.fn(),
+  mockFetchFbConvs: vi.fn(),
+  mockFetchIgConvs: vi.fn(),
+  mockSyncMetaReviews: vi.fn(),
   mockFetch: vi.fn(),
 }));
 
 vi.mock('@/lib/social/crypto', () => ({
   decryptToken: (t: string) => t,
+}));
+
+vi.mock('@/lib/social/adapters/facebook', () => ({
+  fetchFacebookConversations: mockFetchFbConvs,
+}));
+
+vi.mock('@/lib/social/adapters/instagram', () => ({
+  fetchInstagramConversations: mockFetchIgConvs,
+}));
+
+vi.mock('@/lib/reviews/sync-meta-service', () => ({
+  syncMetaReviewsForTenant: mockSyncMetaReviews,
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -35,6 +57,10 @@ vi.mock('@/lib/db', () => ({
     },
     socialAccount: {
       findFirst: mockSocialAccountFindFirst,
+      findMany: mockSocialAccountFindMany,
+    },
+    unifiedMessage: {
+      findMany: mockUnifiedMessageFindMany,
     },
   },
 }));
@@ -45,6 +71,7 @@ import {
   buildMetaConversationId,
   sendMetaDmReply,
   syncMetaDmToInbox,
+  syncMetaInboxForTenant,
 } from './meta-inbox-bridge';
 
 describe('Meta Inbox Bridge (Instagram & Facebook Messenger)', () => {
@@ -121,5 +148,37 @@ describe('Meta Inbox Bridge (Instagram & Facebook Messenger)', () => {
     expect(fbRes).toEqual({ ok: true, messageId: 'mid_out_1' });
     const fbBody = JSON.parse(mockFetch.mock.calls[1][1].body);
     expect(fbBody.messaging_type).toBe('RESPONSE');
+  });
+
+  it('syncs historical Messenger & IG DMs, backfills UnifiedMessage, and syncs comments', async () => {
+    mockConvFindUnique.mockResolvedValue(null);
+    mockConvCreate.mockResolvedValue({ id: 'conv_sync_1', aiPaused: false });
+    mockSocialAccountFindMany.mockResolvedValue([
+      { id: 'sa_ig', tenantId: 'ten_1', platform: 'instagram', accountId: 'ig_1', accountName: 'My IG', accessToken: 'tok_ig' },
+      { id: 'sa_fb', tenantId: 'ten_1', platform: 'facebook', accountId: 'fb_1', accountName: 'My FB', accessToken: 'tok_fb' },
+    ]);
+    mockFetchIgConvs.mockResolvedValue([
+      {
+        conversationId: 'c_ig_1',
+        participantId: 'ig_u_1',
+        participantName: 'Neha',
+        messages: [{ id: 'm_ig_1', message: 'Price please', fromId: 'ig_u_1', direction: 'inbound', createdTime: new Date().toISOString() }],
+      },
+    ]);
+    mockFetchFbConvs.mockResolvedValue([
+      {
+        conversationId: 'c_fb_1',
+        participantId: 'fb_u_1',
+        participantName: 'Vikram',
+        messages: [{ id: 'm_fb_1', message: 'Open today?', fromId: 'fb_u_1', direction: 'inbound', createdTime: new Date().toISOString() }],
+      },
+    ]);
+    mockUnifiedMessageFindMany.mockResolvedValue([
+      { id: 'u_1', channel: 'instagram', direction: 'inbound', senderId: 'ig_old', recipientId: 'ig_1', content: 'Old DM', externalId: 'old_1' },
+    ]);
+    mockSyncMetaReviews.mockResolvedValue({ inserted: 2, updated: 1 });
+
+    const summary = await syncMetaInboxForTenant('ten_1');
+    expect(summary).toEqual({ dmMessagesSynced: 2, backfilledUnified: 1, commentsSynced: 3 });
   });
 });

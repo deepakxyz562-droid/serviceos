@@ -1,5 +1,9 @@
 import { db } from '@/lib/db';
 import { decryptToken } from '@/lib/social/crypto';
+import { fetchFacebookConversations } from '@/lib/social/adapters/facebook';
+import { fetchInstagramConversations } from '@/lib/social/adapters/instagram';
+import { syncMetaReviewsForTenant } from '@/lib/reviews/sync-meta-service';
+import type { SocialAccountData } from '@/lib/social/types';
 
 export type MetaDmChannel = 'instagram' | 'messenger';
 
@@ -161,4 +165,110 @@ export async function sendMetaDmReply(params: {
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Meta Graph API request failed' };
   }
+}
+
+export interface MetaInboxSyncSummary {
+  dmMessagesSynced: number;
+  backfilledUnified: number;
+  commentsSynced: number;
+}
+
+/**
+ * Pulls recent Facebook Messenger & Instagram DM conversations from Meta Graph API,
+ * backfills any historical UnifiedMessage rows into Conversation/InboxMessage, and
+ * syncs Facebook & Instagram comments.
+ */
+export async function syncMetaInboxForTenant(tenantId: string): Promise<MetaInboxSyncSummary> {
+  let dmMessagesSynced = 0;
+  let backfilledUnified = 0;
+
+  const accounts = await db.socialAccount
+    .findMany({
+      where: {
+        tenantId,
+        platform: { in: ['facebook', 'instagram'] },
+        isActive: true,
+      },
+    })
+    .catch(() => []);
+
+  for (const row of accounts) {
+    const accessToken = row.accessToken ? decryptToken(row.accessToken) : '';
+    if (!accessToken) continue;
+
+    const accountData: SocialAccountData = {
+      id: row.id,
+      tenantId: row.tenantId,
+      platform: row.platform as 'facebook' | 'instagram',
+      accountId: row.accountId,
+      accountName: row.accountName || row.platform,
+      accessToken,
+      refreshToken: row.refreshToken ? decryptToken(row.refreshToken) : undefined,
+      tokenExpiry: row.tokenExpiry || undefined,
+      metadataJson: row.metadataJson || undefined,
+    };
+
+    const channel: MetaDmChannel = row.platform === 'instagram' ? 'instagram' : 'messenger';
+    const threads =
+      row.platform === 'instagram'
+        ? await fetchInstagramConversations(accountData)
+        : await fetchFacebookConversations(accountData);
+
+    for (const thread of threads) {
+      for (const msg of thread.messages) {
+        await syncMetaDmToInbox({
+          tenantId,
+          channel,
+          externalUserId: thread.participantId,
+          senderName: thread.participantName || msg.fromName,
+          direction: msg.direction,
+          content: msg.message,
+          externalId: msg.id,
+          status: msg.direction === 'outbound' ? 'sent' : 'received',
+        });
+        dmMessagesSynced++;
+      }
+    }
+  }
+
+  // Backfill any historical UnifiedMessage rows that predate the Inbox bridge
+  const unifiedRows = await db.unifiedMessage
+    .findMany({
+      where: {
+        tenantId,
+        channel: { in: ['instagram', 'messenger'] },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 200,
+    })
+    .catch(() => []);
+
+  for (const u of unifiedRows) {
+    const channel: MetaDmChannel = u.channel === 'instagram' ? 'instagram' : 'messenger';
+    const externalUserId = u.direction === 'inbound' ? u.senderId : u.recipientId;
+    if (!externalUserId || !u.content) continue;
+    await syncMetaDmToInbox({
+      tenantId,
+      channel,
+      externalUserId,
+      direction: u.direction === 'outbound' ? 'outbound' : 'inbound',
+      content: u.content,
+      externalId: u.externalId || u.id,
+      status: u.direction === 'outbound' ? 'sent' : 'received',
+    });
+    backfilledUnified++;
+  }
+
+  const reviewSync = await syncMetaReviewsForTenant({ tenantId }).catch(() => ({
+    inserted: 0,
+    updated: 0,
+  }));
+
+  return {
+    dmMessagesSynced,
+    backfilledUnified,
+    commentsSynced:
+      Number((reviewSync as { inserted?: number })?.inserted || 0) +
+      Number((reviewSync as { updated?: number })?.updated || 0),
+  };
 }
