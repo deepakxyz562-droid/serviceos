@@ -718,8 +718,14 @@ export interface MetaGraphConversationThread {
 export async function fetchFacebookConversations(
   account: SocialAccountData,
   limit = 15,
-): Promise<MetaGraphConversationThread[]> {
-  if (!account.accessToken || !account.accountId) return [];
+): Promise<{
+  threads: MetaGraphConversationThread[];
+  error?: string;
+  missingPermission?: string;
+}> {
+  if (!account.accessToken || !account.accountId) {
+    return { threads: [], error: 'Missing Facebook Page ID or access token' };
+  }
 
   const params = new URLSearchParams({
     fields: 'id,updated_time,participants,messages.limit(15){id,message,from,created_time}',
@@ -765,9 +771,14 @@ export async function fetchFacebookConversations(
         messages: msgs,
       });
     }
-    return threads;
-  } catch {
-    return [];
+    return { threads };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      threads: [],
+      error: msg,
+      missingPermission: detectMetaPermissionGap(msg, 'pages_messaging'),
+    };
   }
 }
 

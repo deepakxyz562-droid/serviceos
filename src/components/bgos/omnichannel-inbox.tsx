@@ -789,9 +789,19 @@ export function OmnichannelView({
     }
   }, [selectedConversationId, selectedVisitorId, auth.isAuthenticated]);
 
+  const autoSyncedMetaRef = useRef(false);
+
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (isDemo || !auth.isAuthenticated || autoSyncedMetaRef.current) return;
+    autoSyncedMetaRef.current = true;
+    fetch(`${API_BASE}/sync-meta`, { method: 'POST' })
+      .then((res) => (res.ok ? loadData() : null))
+      .catch(() => {});
+  }, [isDemo, auth.isAuthenticated, loadData]);
 
   // Auto-scroll chat
   useEffect(() => {
@@ -1500,7 +1510,14 @@ export function OmnichannelView({
                   const data = await res.json().catch(() => ({}));
                   await loadData();
                   if (res.ok) {
-                    toast.success(`Synced ${(data.dmMessagesSynced || 0) + (data.backfilledUnified || 0)} DMs & ${data.commentsSynced || 0} comments`);
+                    const countMsg = `Synced ${(data.dmMessagesSynced || 0) + (data.backfilledUnified || 0)} DMs & ${data.commentsSynced || 0} comments`;
+                    if (Array.isArray(data.missingPermissions) && data.missingPermissions.length > 0) {
+                      toast.warning(`${countMsg}. Reconnect Meta to grant: ${data.missingPermissions.join(', ')}`);
+                    } else if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+                      toast.warning(`${countMsg} (${data.warnings[0]})`);
+                    } else {
+                      toast.success(countMsg);
+                    }
                   } else {
                     toast.error(data.error || 'Meta sync failed');
                   }

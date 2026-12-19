@@ -157,28 +157,38 @@ describe('Meta Inbox Bridge (Instagram & Facebook Messenger)', () => {
       { id: 'sa_ig', tenantId: 'ten_1', platform: 'instagram', accountId: 'ig_1', accountName: 'My IG', accessToken: 'tok_ig' },
       { id: 'sa_fb', tenantId: 'ten_1', platform: 'facebook', accountId: 'fb_1', accountName: 'My FB', accessToken: 'tok_fb' },
     ]);
-    mockFetchIgConvs.mockResolvedValue([
-      {
-        conversationId: 'c_ig_1',
-        participantId: 'ig_u_1',
-        participantName: 'Neha',
-        messages: [{ id: 'm_ig_1', message: 'Price please', fromId: 'ig_u_1', direction: 'inbound', createdTime: new Date().toISOString() }],
-      },
-    ]);
-    mockFetchFbConvs.mockResolvedValue([
-      {
-        conversationId: 'c_fb_1',
-        participantId: 'fb_u_1',
-        participantName: 'Vikram',
-        messages: [{ id: 'm_fb_1', message: 'Open today?', fromId: 'fb_u_1', direction: 'inbound', createdTime: new Date().toISOString() }],
-      },
-    ]);
+    mockFetchIgConvs.mockResolvedValue({
+      threads: [
+        {
+          conversationId: 'c_ig_1',
+          participantId: 'ig_u_1',
+          participantName: 'Neha',
+          messages: [{ id: 'm_ig_1', message: 'Price please', fromId: 'ig_u_1', direction: 'inbound', createdTime: new Date().toISOString() }],
+        },
+      ],
+    });
+    mockFetchFbConvs.mockResolvedValue({
+      threads: [
+        {
+          conversationId: 'c_fb_1',
+          participantId: 'fb_u_1',
+          participantName: 'Vikram',
+          messages: [{ id: 'm_fb_1', message: 'Open today?', fromId: 'fb_u_1', direction: 'inbound', createdTime: new Date().toISOString() }],
+        },
+      ],
+    });
     mockUnifiedMessageFindMany.mockResolvedValue([
       { id: 'u_1', channel: 'instagram', direction: 'inbound', senderId: 'ig_old', recipientId: 'ig_1', content: 'Old DM', externalId: 'old_1' },
     ]);
-    mockSyncMetaReviews.mockResolvedValue({ inserted: 2, updated: 1 });
+    mockSyncMetaReviews.mockResolvedValue({ inserted: 2, updated: 1, warnings: [], missingPermissions: [] });
 
     const summary = await syncMetaInboxForTenant('ten_1');
-    expect(summary).toEqual({ dmMessagesSynced: 2, backfilledUnified: 1, commentsSynced: 3 });
+    expect(summary).toEqual({
+      dmMessagesSynced: 2,
+      backfilledUnified: 1,
+      commentsSynced: 3,
+      warnings: [],
+      missingPermissions: [],
+    });
   });
 });

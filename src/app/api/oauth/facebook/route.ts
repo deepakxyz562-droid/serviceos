@@ -212,22 +212,23 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
     (queryOrigin?.startsWith('bgos://') ? queryOrigin : undefined);
 
   // ── 4. Build state + scopes (CSRF + tenant/user context) ───────────────
-  const includeReputationScopes =
-    searchParams.get('reputationScopes') === '1' ||
-    process.env.META_REPUTATION_SCOPES_ENABLED === 'true';
+  const includeInboxAndReputationScopes =
+    searchParams.get('reputationScopes') !== '0' &&
+    process.env.META_INBOX_SCOPES_ENABLED !== 'false';
 
   const FB_BASE_SCOPES = 'pages_manage_posts,pages_read_engagement,pages_show_list';
   const rawScopes = cred?.scopes && cred.scopes.trim().length > 0 ? cred.scopes : FB_BASE_SCOPES;
   const baseScopesList = rawScopes
     .split(',')
     .map((s) => s.trim())
-    .filter((s) => s && s !== 'instagram_content_publish' && (includeReputationScopes || s !== 'pages_read_user_content'));
-  if (includeReputationScopes) {
-    for (const extra of ['pages_read_user_content', 'pages_manage_engagement']) {
+    .filter((s) => s && s !== 'instagram_content_publish');
+  if (includeInboxAndReputationScopes) {
+    for (const extra of ['pages_read_user_content', 'pages_manage_engagement', 'pages_messaging']) {
       if (!baseScopesList.includes(extra)) baseScopesList.push(extra);
     }
   }
   const scopes = baseScopesList.join(',') || FB_BASE_SCOPES;
+  const includeReputationScopes = includeInboxAndReputationScopes;
 
   const csrf = randomBytes(32).toString('hex');
   const expires = Date.now() + 10 * 60 * 1000; // 10 min

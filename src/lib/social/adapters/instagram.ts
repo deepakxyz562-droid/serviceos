@@ -537,27 +537,35 @@ export async function replyToInstagramComment(
 export async function fetchInstagramConversations(
   account: SocialAccountData,
   limit = 15,
-): Promise<Array<{
-  conversationId: string;
-  participantId: string;
-  participantName?: string;
-  messages: Array<{
-    id: string;
-    message: string;
-    fromId: string;
-    fromName?: string;
-    direction: 'inbound' | 'outbound';
-    createdTime: string;
+): Promise<{
+  threads: Array<{
+    conversationId: string;
+    participantId: string;
+    participantName?: string;
+    messages: Array<{
+      id: string;
+      message: string;
+      fromId: string;
+      fromName?: string;
+      direction: 'inbound' | 'outbound';
+      createdTime: string;
+    }>;
   }>;
-}>> {
-  if (!account.accessToken) return [];
+  error?: string;
+  missingPermission?: string;
+}> {
+  if (!account.accessToken) {
+    return { threads: [], error: 'Missing Instagram access token' };
+  }
   let pageId = '';
   try {
     const meta = account.metadataJson ? JSON.parse(account.metadataJson) : {};
     pageId = String(meta?.pageId || meta?.facebookPageId || '').trim();
   } catch {}
   const targetId = pageId || account.accountId;
-  if (!targetId) return [];
+  if (!targetId) {
+    return { threads: [], error: 'Missing Instagram/Page ID' };
+  }
 
   const params = new URLSearchParams({
     platform: 'instagram',
@@ -623,9 +631,16 @@ export async function fetchInstagramConversations(
         messages: msgs,
       });
     }
-    return threads;
-  } catch {
-    return [];
+    return { threads };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      threads: [],
+      error: msg,
+      missingPermission: /\(code (10|200|190)\)|instagram_manage_messages|permission/i.test(msg)
+        ? 'instagram_manage_messages'
+        : undefined,
+    };
   }
 }
 

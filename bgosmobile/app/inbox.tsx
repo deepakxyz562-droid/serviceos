@@ -112,8 +112,17 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
   const workspace = useResource<BgosWorkspace>('/api/bgos/workspace');
   const tickets = useResource<{ tickets: any[] }>('/api/support/tickets?limit=20');
   const [syncingMeta, setSyncingMeta] = useState(false);
+  const autoSyncedMetaRef = useRef(false);
   const [commentReplyDrafts, setCommentReplyDrafts] = useState<Record<string, string>>({});
   const [sendingCommentId, setSendingCommentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (autoSyncedMetaRef.current) return;
+    autoSyncedMetaRef.current = true;
+    apiRequest('/api/omnichannel/sync-meta', { method: 'POST' })
+      .then(() => Promise.all([inbox.refresh(), metaComments.refresh()]))
+      .catch(() => {});
+  }, []);
   const [activeTab, setActiveTab] = useState<'inbox' | 'engage' | 'tickets'>('inbox');
   const [selected, setSelected] = useState<BgosConversation | null>(null);
   const {
@@ -249,11 +258,19 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
         dmMessagesSynced?: number;
         backfilledUnified?: number;
         commentsSynced?: number;
+        warnings?: string[];
+        missingPermissions?: string[];
       }>('/api/omnichannel/sync-meta', { method: 'POST' });
       await Promise.all([inbox.refresh(), metaComments.refresh()]);
+      const warnSuffix =
+        Array.isArray(res.missingPermissions) && res.missingPermissions.length > 0
+          ? `\n\nMissing Meta permissions (reconnect Facebook/Instagram): ${res.missingPermissions.join(', ')}`
+          : Array.isArray(res.warnings) && res.warnings.length > 0
+            ? `\n\nNote: ${res.warnings[0]}`
+            : '';
       Alert.alert(
         'Meta Sync Complete',
-        `Synced ${(res.dmMessagesSynced || 0) + (res.backfilledUnified || 0)} DM message(s) and ${res.commentsSynced || 0} comment(s).`,
+        `Synced ${(res.dmMessagesSynced || 0) + (res.backfilledUnified || 0)} DM message(s) and ${res.commentsSynced || 0} comment(s).${warnSuffix}`,
       );
     } catch (err) {
       Alert.alert(

@@ -207,11 +207,11 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
 
   // ── 4. Build state + scopes (CSRF + tenant/user context) ───────────────
   const includeReputationScopes =
-    searchParams.get('reputationScopes') === '1' ||
-    process.env.META_REPUTATION_SCOPES_ENABLED === 'true';
+    searchParams.get('reputationScopes') !== '0' &&
+    process.env.META_INBOX_SCOPES_ENABLED !== 'false';
 
   const IG_SCOPES = includeReputationScopes
-    ? 'instagram_basic,instagram_content_publish,instagram_manage_comments,pages_show_list,pages_read_engagement'
+    ? 'instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,pages_show_list,pages_read_engagement'
     : 'instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement';
 
   const csrf = randomBytes(32).toString('hex');

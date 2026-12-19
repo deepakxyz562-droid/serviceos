@@ -39,11 +39,22 @@ export const dynamic = 'force-dynamic';
  * POST: inbound DM → route to tenant's AI agent → reply via Send API.
  */
 
-const APP_SECRET = process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET;
+function getCandidateAppSecrets(): string[] {
+  const candidates = [
+    process.env.META_APP_SECRET,
+    process.env.FACEBOOK_APP_SECRET,
+    process.env.INSTAGRAM_APP_SECRET,
+    process.env.WHATSAPP_APP_SECRET,
+  ]
+    .map((s) => (s || '').trim())
+    .filter(Boolean);
+  return Array.from(new Set(candidates));
+}
 
 function verifySignature(request: NextRequest, rawBody: string): boolean {
-  if (!APP_SECRET) {
-    console.error('[meta/webhook] META_APP_SECRET not set — REJECTING payload (fail-closed).');
+  const secrets = getCandidateAppSecrets();
+  if (secrets.length === 0) {
+    console.error('[meta/webhook] No Meta/Facebook/Instagram/WhatsApp APP_SECRET set — REJECTING payload (fail-closed).');
     return false;
   }
   const signature = request.headers.get('x-hub-signature-256');
@@ -51,15 +62,19 @@ function verifySignature(request: NextRequest, rawBody: string): boolean {
     console.warn('[meta/webhook] Missing X-Hub-Signature-256 header — rejecting');
     return false;
   }
-  const expected = 'sha256=' + crypto.createHmac('sha256', APP_SECRET).update(rawBody).digest('hex');
-  try {
-    const a = Buffer.from(signature);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length) return false;
-    return crypto.timingSafeEqual(a, b);
-  } catch {
-    return false;
+  const a = Buffer.from(signature);
+  for (const secret of secrets) {
+    const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+    try {
+      const b = Buffer.from(expected);
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        return true;
+      }
+    } catch {
+      // Continue checking remaining configured app secrets
+    }
   }
+  return false;
 }
 
 // GET — webhook verification

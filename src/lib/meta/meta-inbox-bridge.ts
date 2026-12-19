@@ -171,6 +171,8 @@ export interface MetaInboxSyncSummary {
   dmMessagesSynced: number;
   backfilledUnified: number;
   commentsSynced: number;
+  warnings: string[];
+  missingPermissions: string[];
 }
 
 /**
@@ -181,6 +183,8 @@ export interface MetaInboxSyncSummary {
 export async function syncMetaInboxForTenant(tenantId: string): Promise<MetaInboxSyncSummary> {
   let dmMessagesSynced = 0;
   let backfilledUnified = 0;
+  const warnings: string[] = [];
+  const missingPermissions = new Set<string>();
 
   const accounts = await db.socialAccount
     .findMany({
@@ -209,10 +213,16 @@ export async function syncMetaInboxForTenant(tenantId: string): Promise<MetaInbo
     };
 
     const channel: MetaDmChannel = row.platform === 'instagram' ? 'instagram' : 'messenger';
-    const threads =
+    const dmResult =
       row.platform === 'instagram'
         ? await fetchInstagramConversations(accountData)
         : await fetchFacebookConversations(accountData);
+
+    const threads = Array.isArray(dmResult) ? dmResult : dmResult?.threads || [];
+    if (!Array.isArray(dmResult)) {
+      if (dmResult?.error) warnings.push(`${row.platform}: ${dmResult.error}`);
+      if (dmResult?.missingPermission) missingPermissions.add(dmResult.missingPermission);
+    }
 
     for (const thread of threads) {
       for (const msg of thread.messages) {
@@ -259,10 +269,21 @@ export async function syncMetaInboxForTenant(tenantId: string): Promise<MetaInbo
     backfilledUnified++;
   }
 
-  const reviewSync = await syncMetaReviewsForTenant({ tenantId }).catch(() => ({
+  const reviewSync = await syncMetaReviewsForTenant({ tenantId }).catch((err) => ({
     inserted: 0,
     updated: 0,
+    warnings: [err instanceof Error ? err.message : 'Meta comment sync failed'],
+    missingPermissions: [] as string[],
   }));
+
+  if (Array.isArray((reviewSync as { warnings?: string[] }).warnings)) {
+    warnings.push(...((reviewSync as { warnings: string[] }).warnings));
+  }
+  if (Array.isArray((reviewSync as { missingPermissions?: string[] }).missingPermissions)) {
+    for (const p of (reviewSync as { missingPermissions: string[] }).missingPermissions) {
+      missingPermissions.add(p);
+    }
+  }
 
   return {
     dmMessagesSynced,
@@ -270,5 +291,7 @@ export async function syncMetaInboxForTenant(tenantId: string): Promise<MetaInbo
     commentsSynced:
       Number((reviewSync as { inserted?: number })?.inserted || 0) +
       Number((reviewSync as { updated?: number })?.updated || 0),
+    warnings,
+    missingPermissions: Array.from(missingPermissions),
   };
 }
