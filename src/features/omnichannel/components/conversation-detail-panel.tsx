@@ -112,29 +112,24 @@ export function ConversationDetailPanel({
     };
   }, [conv.id]);
 
-  // Derived or fallback data for Customer 360 Dossier
-  const totalSpent = conv.totalSpent ?? 12450;
-  const bookingsCount = conv.bookingsCount ?? (customerContext?.jobs?.length || 3);
-  const ratingScore = conv.rating ?? 4.8;
-  const location = conv.address || 'Delhi, India';
-  const emailAddress =
-    conv.customerEmail || `${conv.customerName.toLowerCase().replace(/\s+/g, '.')}@gmail.com`;
+  // Derived data for Customer 360 Dossier (no fake/mock fallbacks)
+  const totalSpent = conv.totalSpent ?? 0;
+  const bookingsCount = conv.bookingsCount ?? (customerContext?.jobs?.length || 0);
+  const ratingScore = conv.rating ?? 0;
+  const location = conv.address || '—';
+  const emailAddress = conv.customerEmail || '—';
 
-  const activeTags =
-    customTags[conv.id] ?? conv.tags ?? ['AC Service', 'Residential', 'Delhi', 'New Lead'];
+  const activeTags = customTags[conv.id] ?? conv.tags ?? [];
 
   const activeCustomFields = customFieldsStore[conv.id] ?? {
     source: conv.customFields?.source || (conv.channel === 'whatsapp' ? 'WhatsApp' : conv.channel),
-    interestedIn: conv.customFields?.interestedIn || 'AC Service',
-    preferredDate: conv.customFields?.preferredDate || 'Tomorrow morning',
-    address: conv.customFields?.address || '123 Green Park, Delhi',
-    notes: conv.customFields?.notes || 'Looking for annual maintenance after service.',
+    interestedIn: conv.customFields?.interestedIn || '',
+    preferredDate: conv.customFields?.preferredDate || '',
+    address: conv.customFields?.address || '',
+    notes: conv.customFields?.notes || '',
   };
 
-  const activeNotes = customNotes[conv.id] ?? [
-    { text: 'Looking for annual maintenance after service.', date: 'Today, 10:24 AM', author: 'Team' },
-    { text: 'Prefers morning slots (10:00 AM)', date: 'Apr 15, 2025', author: 'Team' },
-  ];
+  const activeNotes = customNotes[conv.id] ?? [];
 
   const defaultSummary =
     conv.aiSummary ||
@@ -574,7 +569,7 @@ export function ConversationDetailPanel({
                     Customer Profile
                   </CardTitle>
                   <Badge className="text-[10px] bg-[#E8F8EF] text-[#009F50] border-none font-semibold px-1.5 py-0">
-                    VIP Customer
+                    {conv.leadStatusBadge || 'New Lead'}
                   </Badge>
                 </div>
               </CardHeader>
@@ -594,7 +589,7 @@ export function ConversationDetailPanel({
                   </div>
                   <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
                     <div className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center justify-center gap-0.5">
-                      {ratingScore} <Star className="size-2.5 text-amber-500 fill-amber-500" />
+                      {ratingScore > 0 ? ratingScore : '—'} <Star className="size-2.5 text-amber-500 fill-amber-500" />
                     </div>
                     <div className="text-[10px] text-muted-foreground">Rating</div>
                   </div>

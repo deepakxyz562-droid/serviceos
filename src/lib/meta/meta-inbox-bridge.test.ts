@@ -123,7 +123,7 @@ describe('Meta Inbox Bridge (Instagram & Facebook Messenger)', () => {
   });
 
   it('sends outbound DM replies via Meta Graph API for Instagram and Messenger', async () => {
-    mockSocialAccountFindFirst.mockResolvedValue({ accessToken: 'meta_tok_123' });
+    mockSocialAccountFindMany.mockResolvedValue([{ accountId: 'acc_1', accessToken: 'meta_tok_123' }]);
     mockFetch.mockResolvedValue({
       ok: true,
       json: async () => ({ message_id: 'mid_out_1' }),

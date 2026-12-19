@@ -119,20 +119,23 @@ export async function sendMetaDmReply(params: {
   messageText: string;
 }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
   const platform = params.channel === 'instagram' ? 'instagram' : 'facebook';
-  const account = await db.socialAccount
-    .findFirst({
+  const accounts = await db.socialAccount
+    .findMany({
       where: {
         tenantId: params.tenantId,
         platform,
         isActive: true,
       },
       orderBy: { updatedAt: 'desc' },
-      select: { accessToken: true },
+      select: { accountId: true, accessToken: true },
     })
-    .catch(() => null);
+    .catch(() => []);
 
-  const accessToken = account?.accessToken ? decryptToken(account.accessToken) : null;
-  if (!accessToken) {
+  const tokens = accounts
+    .map((a) => (a.accessToken ? decryptToken(a.accessToken) : null))
+    .filter((t): t is string => Boolean(t));
+
+  if (tokens.length === 0) {
     return { ok: false, error: `No active ${platform} access token found for tenant.` };
   }
 
@@ -144,27 +147,32 @@ export async function sendMetaDmReply(params: {
     sendPayload.messaging_type = 'RESPONSE';
   }
 
-  try {
-    const res = await fetch('https://graph.facebook.com/v21.0/me/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify(sendPayload),
-      signal: AbortSignal.timeout(10_000),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      message_id?: string;
-      error?: { message?: string };
-    };
-    if (!res.ok) {
-      return { ok: false, error: data?.error?.message || `Meta Graph API HTTP ${res.status}` };
+  let lastError = 'Meta Graph API request failed';
+  for (const accessToken of tokens) {
+    try {
+      const res = await fetch('https://graph.facebook.com/v21.0/me/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(sendPayload),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        message_id?: string;
+        error?: { message?: string };
+      };
+      if (res.ok) {
+        return { ok: true, messageId: data?.message_id };
+      }
+      lastError = data?.error?.message || `Meta Graph API HTTP ${res.status}`;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'Meta Graph API request failed';
     }
-    return { ok: true, messageId: data?.message_id };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Meta Graph API request failed' };
   }
+
+  return { ok: false, error: lastError };
 }
 
 export interface MetaInboxSyncSummary {

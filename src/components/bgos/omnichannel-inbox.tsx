@@ -811,6 +811,30 @@ export function OmnichannelView({
       .catch(() => {});
   }, [isDemo, auth.isAuthenticated, loadData]);
 
+  useEffect(() => {
+    if (isDemo || !auth.isAuthenticated) return;
+    let tick = 0;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      tick += 1;
+      if (tick % 2 === 0) {
+        fetch(`${API_BASE}/sync-meta`, { method: 'POST' })
+          .then(async (res) => {
+            if (!res.ok) return null;
+            const data = await res.json().catch(() => ({}));
+            if (Array.isArray(data?.missingPermissions)) {
+              setMetaMissingPerms(data.missingPermissions);
+            }
+            return loadData();
+          })
+          .catch(() => {});
+      } else {
+        void loadData();
+      }
+    }, 12_000);
+    return () => clearInterval(timer);
+  }, [isDemo, auth.isAuthenticated, loadData]);
+
   // Auto-scroll chat
   useEffect(() => {
     if (typeof messageEndRef.current?.scrollIntoView === 'function') {
@@ -966,7 +990,9 @@ export function OmnichannelView({
           toast.error(errData.error || 'Failed to deliver message to customer.');
         } else {
           const data = await res.json().catch(() => ({}));
-          if (data?.delivery?.status === 'skipped') {
+          if (data?.delivery?.status === 'failed') {
+            toast.error(data.delivery.error || `Failed to deliver message via ${selectedConversation.channel}.`);
+          } else if (data?.delivery?.status === 'skipped') {
             toast.info(`Message saved. Outbound direct delivery to ${selectedConversation.channel} is not wired; use WhatsApp or SMS to deliver immediately.`);
           }
         }
@@ -1740,12 +1766,14 @@ export function OmnichannelView({
                     <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                       <span className="flex items-center gap-1">
                         <Phone className="size-3 text-slate-400" />
-                        {selectedConversation.customerPhone || '+91 98765 43210'}
+                        {selectedConversation.customerPhone || '—'}
                       </span>
-                      <span className="flex items-center gap-1">
-                        <MapPin className="size-3 text-slate-400" />
-                        {selectedConversation.address || 'Delhi, India'}
-                      </span>
+                      {selectedConversation.address ? (
+                        <span className="flex items-center gap-1">
+                          <MapPin className="size-3 text-slate-400" />
+                          {selectedConversation.address}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -1757,7 +1785,7 @@ export function OmnichannelView({
                     onClick={() =>
                       toast.success(
                         `Calling ${selectedConversation.customerName} (${
-                          selectedConversation.customerPhone || '+91 98765 43210'
+                          selectedConversation.customerPhone || 'no phone'
                         })`
                       )
                     }
