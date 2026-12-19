@@ -41,8 +41,13 @@ export async function POST(
     try {
       meta = review.responseJson ? JSON.parse(review.responseJson) : {};
     } catch {}
-    const replyTargetId = String(meta.replyTargetId || '').trim();
-    const accountId = typeof meta.accountId === 'string' ? meta.accountId : null;
+    const replyTargetId = String(meta.metaReplyTargetId || meta.replyTargetId || '').trim();
+    const accountId =
+      typeof meta.metaAccountId === 'string'
+        ? meta.metaAccountId
+        : typeof meta.accountId === 'string'
+          ? meta.accountId
+          : null;
     const source = review.source === 'instagram' ? 'instagram' : 'facebook';
 
     let publishedToMeta = false;
@@ -61,27 +66,34 @@ export async function POST(
       metaError = 'Missing Meta comment target ID';
     }
 
+    const repliedAtIso = new Date().toISOString();
     const updated = await db.review.update({
       where: { id: review.id },
       data: {
-        responseText: replyText,
-        respondedAt: new Date(),
         status: publishedToMeta ? 'published' : 'replied',
         responseJson: JSON.stringify({
           ...meta,
+          text: replyText,
+          repliedAt: repliedAtIso,
+          repliedBy: authUser.email || authUser.id,
           publishedToMeta,
           metaError,
           repliedFrom: 'omnichannel_inbox',
         }),
       },
-      select: { id: true, responseText: true, respondedAt: true, status: true },
+      select: { id: true, status: true, responseJson: true },
     });
 
     return NextResponse.json({
       ok: true,
       publishedToMeta,
       metaError,
-      comment: updated,
+      comment: {
+        id: updated.id,
+        status: updated.status,
+        responseText: replyText,
+        respondedAt: repliedAtIso,
+      },
     });
   } catch (err) {
     console.error('[omnichannel/meta-comments/reply] failed:', err);

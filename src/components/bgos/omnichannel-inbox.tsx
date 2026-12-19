@@ -643,11 +643,20 @@ export function OmnichannelView({
     id: string;
     source: string;
     metaKind: string;
+    accountId?: string | null;
+    accountName?: string | null;
+    permalink?: string | null;
+    publishedToMeta?: boolean;
+    metaError?: string | null;
     authorName: string;
     comment: string;
     responseText: string | null;
     createdAt: string;
   }>>([]);
+  const [metaAccounts, setMetaAccounts] = useState<Array<{ id: string; platform: string; accountId: string; accountName: string }>>([]);
+  const [metaCommentAccountFilter, setMetaCommentAccountFilter] = useState<string>('all');
+  const [metaCommentAutoReply, setMetaCommentAutoReply] = useState(false);
+  const [autoReplyingComments, setAutoReplyingComments] = useState(false);
   const [syncingMeta, setSyncingMeta] = useState(false);
   const [metaMissingPerms, setMetaMissingPerms] = useState<string[]>([]);
   const [commentReplyDrafts, setCommentReplyDrafts] = useState<Record<string, string>>({});
@@ -754,6 +763,12 @@ export function OmnichannelView({
         const cData = await commentsRes.value.json().catch(() => ({}));
         if (Array.isArray(cData?.comments)) {
           setMetaComments(cData.comments);
+        }
+        if (Array.isArray(cData?.accounts)) {
+          setMetaAccounts(cData.accounts);
+        }
+        if (typeof cData?.autoReplyEnabled === 'boolean') {
+          setMetaCommentAutoReply(cData.autoReplyEnabled);
         }
       }
 
@@ -2768,7 +2783,7 @@ export function OmnichannelView({
                 </div>
               </div>
             </div>
-          ) : (
+          ) : inboxTab === 'tickets' ? (
             /* ── TICKETS TRIAGE (Integrated in Inbox) ── */
             <div className="flex-1 p-6 space-y-5 overflow-y-auto">
               <div className="flex items-center justify-between">
@@ -2815,44 +2830,163 @@ export function OmnichannelView({
                 ))}
               </div>
             </div>
-          )}
+          ) : null}
           {inboxTab === 'comments' && (
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Instagram &amp; Facebook Comments
                   </h3>
                   <p className="text-xs text-slate-500">
-                    View and reply publicly to comments from your connected Instagram &amp; Facebook accounts.
+                    See which connected account &amp; post each comment belongs to, or auto-reply with AI.
                   </p>
                 </div>
-              </div>
-              {metaComments.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
-                  No Instagram or Facebook comments synced yet. Click <b>Sync FB/IG</b> above to pull recent comments.
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer bg-white dark:bg-slate-900">
+                    <input
+                      type="checkbox"
+                      checked={metaCommentAutoReply}
+                      onChange={async (e) => {
+                        const next = e.target.checked;
+                        setMetaCommentAutoReply(next);
+                        const res = await fetch(`${API_BASE}/meta-comments/auto-reply`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ action: 'toggle', enabled: next }),
+                        });
+                        if (res.ok) {
+                          toast.success(next ? 'Auto-reply enabled for new comments' : 'Auto-reply paused');
+                        }
+                      }}
+                      className="h-3.5 w-3.5 accent-emerald-600 rounded"
+                    />
+                    <span>Auto-Reply Always</span>
+                  </label>
+
+                  <Button
+                    size="sm"
+                    disabled={autoReplyingComments || metaComments.every((c) => Boolean(c.responseText))}
+                    onClick={async () => {
+                      setAutoReplyingComments(true);
+                      try {
+                        const res = await fetch(`${API_BASE}/meta-comments/auto-reply`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ action: 'reply_all' }),
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        await loadData();
+                        if (res.ok) {
+                          toast.success(`AI replied to ${data.repliedCount || 0} comment(s)`);
+                        } else {
+                          toast.error(data.error || 'Bulk AI reply failed');
+                        }
+                      } finally {
+                        setAutoReplyingComments(false);
+                      }
+                    }}
+                    className="h-8 px-3 text-xs font-bold bg-[#009F50] hover:bg-[#008A45] text-white"
+                  >
+                    <Sparkles className="size-3.5 mr-1" />
+                    {autoReplyingComments ? 'Replying…' : 'Auto-Reply All'}
+                  </Button>
                 </div>
-              ) : (
-                metaComments.map((cm) => {
+              </div>
+
+              {metaAccounts.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMetaCommentAccountFilter('all')}
+                    className={cn(
+                      'px-2.5 py-1 rounded-full text-xs font-semibold border transition',
+                      metaCommentAccountFilter === 'all'
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                    )}
+                  >
+                    All Accounts ({metaComments.length})
+                  </button>
+                  {metaAccounts.map((acc) => {
+                    const count = metaComments.filter((c) => c.accountId === acc.accountId).length;
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => setMetaCommentAccountFilter(acc.accountId)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-full text-xs font-semibold border transition',
+                          metaCommentAccountFilter === acc.accountId
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                        )}
+                      >
+                        {acc.platform === 'instagram' ? '@' : ''}
+                        {acc.accountName} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(() => {
+                const filteredComments = metaComments.filter(
+                  (c) => metaCommentAccountFilter === 'all' || c.accountId === metaCommentAccountFilter,
+                );
+                if (filteredComments.length === 0) {
+                  return (
+                    <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                      No Instagram or Facebook comments match this filter yet. Click <b>Sync FB/IG</b> above to pull recent comments.
+                    </div>
+                  );
+                }
+                return filteredComments.map((cm) => {
                   const isIg = cm.source === 'instagram';
                   const draft = commentReplyDrafts[cm.id] || '';
                   return (
-                    <div key={cm.id} className="rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 bg-slate-50/50 dark:bg-slate-900/60 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                    <div key={cm.id} className="rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 bg-white dark:bg-slate-900/60 space-y-2.5 shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Badge className={isIg ? 'bg-pink-50 text-pink-700 border-pink-200' : 'bg-blue-50 text-blue-700 border-blue-200'}>
                             {isIg ? 'Instagram' : 'Facebook'}
                           </Badge>
+                          {cm.accountName ? (
+                            <Badge variant="outline" className="text-[11px] font-semibold border-slate-300 text-slate-700 dark:text-slate-200">
+                              {isIg ? `@${cm.accountName}` : cm.accountName}
+                            </Badge>
+                          ) : null}
                           <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{cm.authorName}</span>
                         </div>
-                        <span className="text-[11px] text-slate-400">
-                          {new Date(cm.createdAt).toLocaleDateString()}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          {cm.permalink ? (
+                            <a
+                              href={cm.permalink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[11px] font-semibold text-indigo-600 hover:underline inline-flex items-center gap-0.5"
+                            >
+                              View Post <ExternalLink className="size-3" />
+                            </a>
+                          ) : null}
+                          <span className="text-[11px] text-slate-400">
+                            {new Date(cm.createdAt).toLocaleDateString()}
+                          </span>
+                        </div>
                       </div>
                       <p className="text-xs text-slate-700 dark:text-slate-200">{cm.comment}</p>
                       {cm.responseText ? (
-                        <div className="rounded-lg bg-emerald-50 border border-emerald-200/70 px-3 py-2 text-xs text-emerald-800">
-                          <span className="font-bold">Replied: </span>{cm.responseText}
+                        <div className="rounded-lg bg-emerald-50 border border-emerald-200/70 px-3 py-2 text-xs text-emerald-800 space-y-1">
+                          <div>
+                            <span className="font-bold">Replied: </span>
+                            {cm.responseText}
+                          </div>
+                          {cm.metaError ? (
+                            <div className="text-[11px] text-amber-700 font-medium">
+                              Meta notice: {cm.metaError}
+                            </div>
+                          ) : null}
                         </div>
                       ) : (
                         <div className="flex items-center gap-2 pt-1">
@@ -2862,6 +2996,30 @@ export function OmnichannelView({
                             placeholder="Write a public reply…"
                             className="h-8 text-xs"
                           />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={sendingCommentId === cm.id}
+                            onClick={async () => {
+                              setSendingCommentId(cm.id);
+                              try {
+                                const res = await fetch(`${API_BASE}/meta-comments/auto-reply`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ action: 'reply_one', commentId: cm.id }),
+                                });
+                                await loadData();
+                                if (res.ok) toast.success('AI reply sent');
+                                else toast.error('AI reply failed');
+                              } finally {
+                                setSendingCommentId(null);
+                              }
+                            }}
+                            className="h-8 px-2.5 text-xs font-semibold shrink-0"
+                          >
+                            <Sparkles className="size-3 mr-1 text-emerald-600" />
+                            AI Reply
+                          </Button>
                           <Button
                             size="sm"
                             disabled={sendingCommentId === cm.id || !draft.trim()}
@@ -2892,8 +3050,8 @@ export function OmnichannelView({
                       )}
                     </div>
                   );
-                })
-              )}
+                });
+              })()}
             </div>
           )}
         </div>

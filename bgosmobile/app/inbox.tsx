@@ -14,6 +14,7 @@ import {
   type ScrollViewInstance,
   Share,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -100,6 +101,9 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
       id: string;
       source: string;
       metaKind: string;
+      accountId?: string | null;
+      accountName?: string | null;
+      metaError?: string | null;
       authorName: string;
       rating: number;
       comment: string;
@@ -108,6 +112,13 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
       permalink: string | null;
       createdAt: string;
     }>;
+    accounts?: Array<{
+      id: string;
+      platform: string;
+      accountId: string;
+      accountName: string;
+    }>;
+    autoReplyEnabled?: boolean;
   }>('/api/omnichannel/meta-comments', 30000);
   const workspace = useResource<BgosWorkspace>('/api/bgos/workspace');
   const tickets = useResource<{ tickets: any[] }>('/api/support/tickets?limit=20');
@@ -115,6 +126,9 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
   const autoSyncedMetaRef = useRef(false);
   const [commentReplyDrafts, setCommentReplyDrafts] = useState<Record<string, string>>({});
   const [sendingCommentId, setSendingCommentId] = useState<string | null>(null);
+  const [commentAccountFilter, setCommentAccountFilter] = useState<string>('all');
+  const [autoReplyingComments, setAutoReplyingComments] = useState(false);
+  const [togglingAutoReply, setTogglingAutoReply] = useState(false);
 
   useEffect(() => {
     if (autoSyncedMetaRef.current) return;
@@ -481,7 +495,121 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
           ListEmptyComponent={
             channelFilter === 'comments' ? (
               <View style={{ gap: 10 }}>
-                {metaCommentsList.length === 0 ? (
+                {/* Auto-Reply Controls + Account Filter */}
+                <Card>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A' }}>
+                        Auto-Reply Comments
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 1 }}>
+                        {metaComments.data?.autoReplyEnabled
+                          ? 'Always auto-replies to new IG & FB comments'
+                          : 'Reply manually or 1-tap AI below'}
+                      </Text>
+                    </View>
+                    <Switch
+                      value={Boolean(metaComments.data?.autoReplyEnabled)}
+                      disabled={togglingAutoReply}
+                      onValueChange={async (next: boolean) => {
+                        setTogglingAutoReply(true);
+                        try {
+                          await apiRequest('/api/omnichannel/meta-comments/auto-reply', {
+                            method: 'POST',
+                            body: { action: 'toggle', enabled: next },
+                          });
+                          await metaComments.refresh();
+                        } finally {
+                          setTogglingAutoReply(false);
+                        }
+                      }}
+                      trackColor={{ false: '#CBD5E1', true: colors.brand }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
+
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                    <Pressable
+                      onPress={async () => {
+                        setAutoReplyingComments(true);
+                        try {
+                          const res = await apiRequest<{ repliedCount?: number }>(
+                            '/api/omnichannel/meta-comments/auto-reply',
+                            { method: 'POST', body: { action: 'reply_all' } },
+                          );
+                          await metaComments.refresh();
+                          Alert.alert('AI Reply Complete', `Replied to ${res.repliedCount || 0} comment(s).`);
+                        } catch (err) {
+                          Alert.alert('Error', err instanceof Error ? err.message : 'Auto-reply failed.');
+                        } finally {
+                          setAutoReplyingComments(false);
+                        }
+                      }}
+                      disabled={autoReplyingComments || metaCommentsList.every((c) => Boolean(c.responseText))}
+                      style={{
+                        flex: 1,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
+                        paddingVertical: 9,
+                        borderRadius: 10,
+                        backgroundColor:
+                          metaCommentsList.every((c) => Boolean(c.responseText)) ? '#CBD5E1' : colors.brand,
+                      }}
+                    >
+                      <MaterialIcons name="auto-awesome" size={16} color="#FFFFFF" />
+                      <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>
+                        {autoReplyingComments ? 'Replying All…' : 'Auto-Reply All Pending'}
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  {(metaComments.data?.accounts?.length || 0) > 1 ? (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        <Pressable
+                          onPress={() => setCommentAccountFilter('all')}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 999,
+                            backgroundColor: commentAccountFilter === 'all' ? '#0F172A' : '#F1F5F9',
+                          }}
+                        >
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: commentAccountFilter === 'all' ? '#FFFFFF' : '#475569' }}>
+                            All ({metaCommentsList.length})
+                          </Text>
+                        </Pressable>
+                        {(metaComments.data?.accounts || []).map((acc) => {
+                          const cnt = metaCommentsList.filter((c) => c.accountId === acc.accountId).length;
+                          const active = commentAccountFilter === acc.accountId;
+                          return (
+                            <Pressable
+                              key={acc.id}
+                              onPress={() => setCommentAccountFilter(acc.accountId)}
+                              style={{
+                                paddingHorizontal: 10,
+                                paddingVertical: 5,
+                                borderRadius: 999,
+                                backgroundColor: active ? colors.brand : '#F1F5F9',
+                              }}
+                            >
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? '#FFFFFF' : '#475569' }}>
+                                {acc.platform === 'instagram' ? '@' : ''}
+                                {acc.accountName} ({cnt})
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </ScrollView>
+                  ) : null}
+                </Card>
+
+                {metaCommentsList.filter(
+                  (c) => commentAccountFilter === 'all' || c.accountId === commentAccountFilter,
+                ).length === 0 ? (
                   <Empty
                     title="No Instagram or Facebook comments yet"
                     detail="Tap Sync FB/IG above to pull recent comments from your connected Instagram Business or Facebook Page."
@@ -489,17 +617,22 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
                     onAction={syncMetaInbox}
                   />
                 ) : (
-                  metaCommentsList.map((cm) => {
+                  metaCommentsList
+                    .filter((c) => commentAccountFilter === 'all' || c.accountId === commentAccountFilter)
+                    .map((cm) => {
                     const isIg = cm.source === 'instagram';
                     const draft = commentReplyDrafts[cm.id] || '';
                     return (
                       <Card key={cm.id}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, flex: 1 }}>
                             <Badge
-                              label={isIg ? 'Instagram Comment' : 'Facebook Comment'}
+                              label={isIg ? 'Instagram' : 'Facebook'}
                               accent={isIg}
                             />
+                            {cm.accountName ? (
+                              <Badge label={isIg ? `@${cm.accountName}` : cm.accountName} />
+                            ) : null}
                             <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }}>
                               {cm.authorName}
                             </Text>
@@ -511,15 +644,27 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
                         <Text style={{ fontSize: 13.5, color: '#1E293B', lineHeight: 19 }}>
                           {cm.comment}
                         </Text>
+                        {cm.permalink ? (
+                          <Pressable onPress={() => void Linking.openURL(cm.permalink!)} style={{ marginTop: 6 }}>
+                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#2563EB' }}>
+                              View Post / Reel ↗
+                            </Text>
+                          </Pressable>
+                        ) : null}
                         {cm.responseText ? (
                           <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#F0FDF4' }}>
                             <Text style={{ fontSize: 11, fontWeight: '700', color: '#15803D', marginBottom: 2 }}>
                               Replied
                             </Text>
                             <Text style={{ fontSize: 12.5, color: '#166534' }}>{cm.responseText}</Text>
+                            {cm.metaError ? (
+                              <Text style={{ fontSize: 11, color: '#B45309', marginTop: 4 }}>
+                                Meta notice: {cm.metaError}
+                              </Text>
+                            ) : null}
                           </View>
                         ) : (
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
                             <TextInput
                               value={draft}
                               onChangeText={(val) =>
@@ -529,6 +674,34 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
                               placeholderTextColor="#94A3B8"
                               style={[styles.searchPill, { flex: 1, paddingVertical: 8 }]}
                             />
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={async () => {
+                                setSendingCommentId(cm.id);
+                                try {
+                                  await apiRequest('/api/omnichannel/meta-comments/auto-reply', {
+                                    method: 'POST',
+                                    body: { action: 'reply_one', commentId: cm.id },
+                                  });
+                                  await metaComments.refresh();
+                                } finally {
+                                  setSendingCommentId(null);
+                                }
+                              }}
+                              disabled={sendingCommentId === cm.id}
+                              style={{
+                                paddingHorizontal: 10,
+                                paddingVertical: 9,
+                                borderRadius: 10,
+                                backgroundColor: '#F0FDF4',
+                                borderWidth: 1,
+                                borderColor: '#BBF7D0',
+                              }}
+                            >
+                              <Text style={{ color: '#15803D', fontSize: 12, fontWeight: '700' }}>
+                                AI
+                              </Text>
+                            </Pressable>
                             <Pressable
                               accessibilityRole="button"
                               onPress={() => void sendMetaCommentReply(cm.id)}
