@@ -209,7 +209,7 @@ export async function syncMetaInboxForTenant(tenantId: string): Promise<MetaInbo
       accessToken,
       refreshToken: row.refreshToken ? decryptToken(row.refreshToken) : undefined,
       tokenExpiry: row.tokenExpiry || undefined,
-      metadataJson: row.metadataJson || undefined,
+      metadataJson: row.metadataJson || (row as { metadata?: string | null }).metadata || undefined,
     };
 
     const channel: MetaDmChannel = row.platform === 'instagram' ? 'instagram' : 'messenger';
