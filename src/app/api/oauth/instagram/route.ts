@@ -3,7 +3,7 @@ import { randomBytes } from 'crypto';
 import { db } from '@/lib/db';
 import { getAuthUser, verifyToken } from '@/lib/auth';
 import { verifyHandoffTicket } from '@/lib/bgos-mobile-auth';
-import { resolveMetaPublishingCallbackUrl } from '@/lib/oauth/meta-redirect';
+import { normalizeHttpOrigin, resolveMetaPublishingCallbackUrl } from '@/lib/oauth/meta-redirect';
 
 /**
  * GET /api/oauth/instagram
@@ -227,6 +227,7 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
       scopes: IG_SCOPES,
       reputationScopes: includeReputationScopes,
       returnUrl,
+      originHost: normalizeHttpOrigin(originHost) || undefined,
       redirectUri: callbackUrl,
     }),
   ).toString('base64url');

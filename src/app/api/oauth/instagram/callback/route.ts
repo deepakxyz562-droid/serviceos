@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { encryptToken } from '@/lib/social/crypto';
 import { logActivity } from '@/lib/activity-log';
-import { resolveMetaPublishingCallbackUrl } from '@/lib/oauth/meta-redirect';
+import { normalizeHttpOrigin, resolveMetaPublishingCallbackUrl } from '@/lib/oauth/meta-redirect';
 
 /**
  * GET /api/oauth/instagram/callback
@@ -81,6 +81,7 @@ export async function GET(request: NextRequest) {
     provider?: string;
     ts?: number;
     returnUrl?: string;
+    originHost?: string;
     redirectUri?: string;
   };
   try {
@@ -475,7 +476,9 @@ export async function GET(request: NextRequest) {
     return res;
   }
 
-  const returnHost = state.redirectUri ? new URL(state.redirectUri).origin : appUrl;
+  const returnHost =
+    normalizeHttpOrigin(state.originHost) ||
+    (state.redirectUri ? new URL(state.redirectUri).origin : appUrl);
   const redirectUrl = new URL(
     '/app?product=bgos&view=socialMedia&connected=instagram',
     returnHost,

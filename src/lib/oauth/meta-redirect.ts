@@ -18,15 +18,16 @@ export function resolveMetaPublishingCallbackUrl(params: {
   const cleanExplicitOrigin = normalizeHttpOrigin(params.explicitOriginHost);
   const targetOrigin = cleanExplicitOrigin || normalizedFallback;
 
+  const canonicalEnvOrigin = normalizeHttpOrigin(process.env.META_OAUTH_CALLBACK_ORIGIN);
+
   const rawCredUri = params.credRedirectUri?.trim();
   if (rawCredUri) {
     try {
       const parsed = new URL(rawCredUri);
       const isHttp = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost');
       const pathMatches = parsed.pathname.replace(/\/+$/, '') === params.expectedCallbackPath;
-      const hostMatches = !cleanExplicitOrigin || parsed.origin === cleanExplicitOrigin;
 
-      if (isHttp && pathMatches && hostMatches) {
+      if (isHttp && pathMatches) {
         return `${parsed.origin}${params.expectedCallbackPath}`;
       }
     } catch {
@@ -34,10 +35,14 @@ export function resolveMetaPublishingCallbackUrl(params: {
     }
   }
 
+  if (canonicalEnvOrigin) {
+    return `${canonicalEnvOrigin}${params.expectedCallbackPath}`;
+  }
+
   return `${targetOrigin}${params.expectedCallbackPath}`;
 }
 
-function normalizeHttpOrigin(raw?: string | null): string | null {
+export function normalizeHttpOrigin(raw?: string | null): string | null {
   if (!raw || !raw.trim()) return null;
   try {
     const parsed = new URL(raw.trim());
