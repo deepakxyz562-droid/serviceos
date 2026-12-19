@@ -83,8 +83,11 @@ export async function GET(request: NextRequest) {
       take: limit,
     })
 
-    // Get inbox messages for each conversation
+    // Get inbox messages for each conversation (match both conversationId string and legacy cuid id)
     const conversationIds = conversations.map((c) => c.conversationId)
+    const allMessageLookupIds = Array.from(
+      new Set(conversations.flatMap((c) => [c.conversationId, c.id]))
+    )
 
     // Fetch active assignments separately (ConversationAssignment.conversationId
     // stores the Conversation.conversationId STRING field, not the id cuid —
@@ -112,10 +115,10 @@ export async function GET(request: NextRequest) {
     // We fetch the latest 50 per conversation by ordering desc + take, then
     // reverse in JS so the thread still reads oldest→newest.
     const MESSAGES_PER_CONV = 50;
-    const allMessages = conversationIds.length > 0
+    const allMessages = allMessageLookupIds.length > 0
       ? await db.inboxMessage.findMany({
           where: {
-            conversationId: { in: conversationIds },
+            conversationId: { in: allMessageLookupIds },
           },
           orderBy: { createdAt: 'desc' },
           take: conversationIds.length * MESSAGES_PER_CONV,
@@ -160,7 +163,14 @@ export async function GET(request: NextRequest) {
 
     // Transform to the format the frontend expects
     const result = conversations.map((conv) => {
-      const msgs = messagesByConvId.get(conv.conversationId) || []
+      const byConvId = messagesByConvId.get(conv.conversationId) || []
+      const byDbId = messagesByConvId.get(conv.id) || []
+      const seenMsgIds = new Set<string>()
+      const msgs = [...byConvId, ...byDbId].filter((m) => {
+        if (seenMsgIds.has(m.id)) return false
+        seenMsgIds.add(m.id)
+        return true
+      })
 
       // Check if there was an auto-lead-creation system message
       const autoLeadMsg = msgs.find(m => m.senderType === 'system' && m.metadataJson?.includes('autoLeadCreated'))

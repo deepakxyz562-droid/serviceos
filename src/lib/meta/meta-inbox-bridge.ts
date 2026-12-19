@@ -40,12 +40,22 @@ export async function syncMetaDmToInbox(params: {
     })
     .catch(() => null);
 
+  const extractedEmail =
+    params.direction === 'inbound'
+      ? params.content.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/)?.[0] || null
+      : null;
+  const extractedPhone =
+    params.direction === 'inbound'
+      ? params.content.match(/(?:\+?\d[\d\s\-()]{7,16}\d)/)?.[0]?.trim() || null
+      : null;
+
   if (!existing) {
     existing = await db.conversation
       .create({
         data: {
           conversationId,
-          customerPhone: cleanUserId,
+          customerPhone: extractedPhone || cleanUserId,
+          customerEmail: extractedEmail || undefined,
           customerWhatsappId: cleanUserId,
           customerName: fallbackName,
           channel: params.channel,
@@ -68,6 +78,8 @@ export async function syncMetaDmToInbox(params: {
           lastMessageBody: params.content.slice(0, 500),
           lastDirection: params.direction,
           ...(params.senderName ? { customerName: params.senderName } : {}),
+          ...(extractedEmail ? { customerEmail: extractedEmail } : {}),
+          ...(extractedPhone ? { customerPhone: extractedPhone } : {}),
         },
       })
       .catch(() => {});
@@ -91,7 +103,7 @@ export async function syncMetaDmToInbox(params: {
     .create({
       data: {
         tenantId: params.tenantId,
-        conversationId: existing.id,
+        conversationId,
         channel: params.channel,
         direction: params.direction,
         senderName:

@@ -32,7 +32,7 @@ export async function GET(
     // Load all messages for this conversation from InboxMessage table
     const messages = await db.inboxMessage.findMany({
       where: {
-        conversationId: conversation.conversationId,
+        conversationId: { in: [conversation.conversationId, conversation.id] },
         ...(tenantId ? { tenantId } : {}),
       },
       orderBy: { createdAt: 'asc' },
