@@ -438,11 +438,17 @@ export async function GET(request: NextRequest) {
           const subBody = new URLSearchParams();
           subBody.set('subscribed_fields', 'comments,messages,messaging_postbacks');
           subBody.set('access_token', ig.pageAccessToken);
-          await fetch(`https://graph.facebook.com/v21.0/${ig.pageId}/subscribed_apps`, {
+          const subRes = await fetch(`https://graph.facebook.com/v21.0/${ig.pageId}/subscribed_apps`, {
             method: 'POST',
             body: subBody,
           });
-        } catch {}
+          if (!subRes.ok) {
+            const subErr = await subRes.text().catch(() => '');
+            console.warn(`[oauth/instagram/callback] subscribed_apps failed for page ${ig.pageId} (${subRes.status}):`, subErr);
+          }
+        } catch (subEx) {
+          console.warn(`[oauth/instagram/callback] subscribed_apps error for page ${ig.pageId}:`, subEx);
+        }
       }
       createdAccounts.push({
         igBusinessId: ig.igBusinessId,

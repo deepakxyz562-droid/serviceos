@@ -374,16 +374,22 @@ export async function GET(request: NextRequest) {
         pageAccessToken: page.access_token,
         scopes: resolvedScopes,
       });
-      if (state.reputationScopes || /pages_manage_engagement|pages_read_user_content/.test(resolvedScopes)) {
+      if (state.reputationScopes || /pages_manage_engagement|pages_read_user_content|pages_manage_metadata/.test(resolvedScopes)) {
         try {
           const subBody = new URLSearchParams();
           subBody.set('subscribed_fields', 'feed,ratings,messages');
           subBody.set('access_token', page.access_token);
-          await fetch(`https://graph.facebook.com/v21.0/${page.id}/subscribed_apps`, {
+          const subRes = await fetch(`https://graph.facebook.com/v21.0/${page.id}/subscribed_apps`, {
             method: 'POST',
             body: subBody,
           });
-        } catch {}
+          if (!subRes.ok) {
+            const subErr = await subRes.text().catch(() => '');
+            console.warn(`[oauth/facebook/callback] subscribed_apps failed for page ${page.id} (${subRes.status}):`, subErr);
+          }
+        } catch (subEx) {
+          console.warn(`[oauth/facebook/callback] subscribed_apps error for page ${page.id}:`, subEx);
+        }
       }
       createdPages.push({ pageId: page.id, pageName: page.name });
     } catch (err) {
