@@ -575,7 +575,7 @@ export async function fetchInstagramConversations(
   });
 
   try {
-    const res = await graphFetch<{
+    type IgConvRes = {
       data?: Array<{
         id: string;
         participants?: { data?: Array<{ id: string; name?: string; username?: string }> };
@@ -588,7 +588,24 @@ export async function fetchInstagramConversations(
           }>;
         };
       }>;
-    }>(`${GRAPH_REPUTATION_BASE}/${encodeURIComponent(targetId)}/conversations?${params.toString()}`);
+    };
+
+    const primaryRes = await graphFetch<IgConvRes>(
+      `${GRAPH_REPUTATION_BASE}/${encodeURIComponent(targetId)}/conversations?${params.toString()}`,
+    );
+
+    const otherParams = new URLSearchParams(params);
+    otherParams.set('folder', 'other');
+    const otherRes = await graphFetch<IgConvRes>(
+      `${GRAPH_REPUTATION_BASE}/${encodeURIComponent(targetId)}/conversations?${otherParams.toString()}`,
+    ).catch(() => ({ data: [] }));
+
+    const seenConvIds = new Set<string>();
+    const allConvs = [...(primaryRes.data || []), ...(otherRes.data || [])].filter((c) => {
+      if (!c?.id || seenConvIds.has(c.id)) return false;
+      seenConvIds.add(c.id);
+      return true;
+    });
 
     const threads: Array<{
       conversationId: string;
@@ -604,7 +621,7 @@ export async function fetchInstagramConversations(
       }>;
     }> = [];
 
-    for (const conv of res.data || []) {
+    for (const conv of allConvs) {
       const other = (conv.participants?.data || []).find(
         (p) => p.id !== account.accountId && p.id !== targetId,
       );

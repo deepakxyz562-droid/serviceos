@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
   for (const entry of entries) {
     const messaging = entry?.messaging || [];
     for (const event of messaging) {
-      await processMessagingEvent(object, event);
+      await processMessagingEvent(object, event, entry?.id);
     }
     const changes = entry?.changes || [];
     for (const change of changes) {
@@ -129,7 +129,7 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ ok: true });
 }
 
-async function processMessagingEvent(platform: string, event: any) {
+async function processMessagingEvent(platform: string, event: any, entryId?: string) {
   const senderId = event?.sender?.id;
   const recipientId = event?.recipient?.id;
   const message = event?.message;
@@ -141,14 +141,36 @@ async function processMessagingEvent(platform: string, event: any) {
   const messageText = message.text || '';
   if (!messageText) return;
 
-  const socialAccount = await db.socialAccount.findFirst({
+  const targetPlatform = platform === 'instagram' ? 'instagram' : 'facebook';
+  let socialAccount = await db.socialAccount.findFirst({
     where: {
-      platform: platform === 'instagram' ? 'instagram' : 'facebook',
+      platform: targetPlatform,
       accountId: recipientId,
       isActive: true,
     },
     select: { id: true, tenantId: true, accessToken: true, metadata: true },
   }).catch(() => null);
+
+  if (!socialAccount && targetPlatform === 'instagram') {
+    const igAccounts = await db.socialAccount.findMany({
+      where: { platform: 'instagram', isActive: true },
+      select: { id: true, accountId: true, tenantId: true, accessToken: true, metadata: true },
+    }).catch(() => []);
+    socialAccount =
+      igAccounts.find((acc) => {
+        if (entryId && acc.accountId === entryId) return true;
+        try {
+          const meta = acc.metadata ? JSON.parse(acc.metadata) : {};
+          return (
+            meta?.pageId === recipientId ||
+            meta?.igBusinessId === recipientId ||
+            (entryId && (meta?.pageId === entryId || meta?.igBusinessId === entryId))
+          );
+        } catch {
+          return false;
+        }
+      }) || null;
+  }
 
   if (!socialAccount) {
     console.warn(`[meta/webhook] No SocialAccount for ${platform} recipient ${recipientId}`);
