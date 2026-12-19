@@ -649,6 +649,7 @@ export function OmnichannelView({
     createdAt: string;
   }>>([]);
   const [syncingMeta, setSyncingMeta] = useState(false);
+  const [metaMissingPerms, setMetaMissingPerms] = useState<string[]>([]);
   const [commentReplyDrafts, setCommentReplyDrafts] = useState<Record<string, string>>({});
   const [sendingCommentId, setSendingCommentId] = useState<string | null>(null);
   const [filterPill, setFilterPill] = useState<'all' | 'unread' | 'leads' | 'customers' | 'assigned' | 'ai' | 'starred'>('all');
@@ -799,7 +800,14 @@ export function OmnichannelView({
     if (isDemo || !auth.isAuthenticated || autoSyncedMetaRef.current) return;
     autoSyncedMetaRef.current = true;
     fetch(`${API_BASE}/sync-meta`, { method: 'POST' })
-      .then((res) => (res.ok ? loadData() : null))
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => ({}));
+        if (Array.isArray(data?.missingPermissions)) {
+          setMetaMissingPerms(data.missingPermissions);
+        }
+        return loadData();
+      })
       .catch(() => {});
   }, [isDemo, auth.isAuthenticated, loadData]);
 
@@ -1510,6 +1518,9 @@ export function OmnichannelView({
                   const data = await res.json().catch(() => ({}));
                   await loadData();
                   if (res.ok) {
+                    setMetaMissingPerms(
+                      Array.isArray(data.missingPermissions) ? data.missingPermissions : [],
+                    );
                     const countMsg = `Synced ${(data.dmMessagesSynced || 0) + (data.backfilledUnified || 0)} DMs & ${data.commentsSynced || 0} comments`;
                     if (Array.isArray(data.missingPermissions) && data.missingPermissions.length > 0) {
                       toast.warning(`${countMsg}. Reconnect Meta to grant: ${data.missingPermissions.join(', ')}`);
@@ -1535,6 +1546,22 @@ export function OmnichannelView({
           </div>
         </div>
       </header>
+
+      {metaMissingPerms.length > 0 && (
+        <div className="mx-4 mt-2 rounded-xl border border-amber-300/80 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
+          <span>
+            <strong>Meta permissions missing ({metaMissingPerms.join(', ')}):</strong>{' '}
+            Approve &amp; reconnect Facebook/Instagram (and enable &ldquo;Allow access to messages&rdquo; in Instagram Connected Tools) to sync live DMs and comments.
+          </span>
+          <button
+            type="button"
+            onClick={() => setMetaMissingPerms([])}
+            className="text-amber-700 hover:text-amber-900 dark:text-amber-300 font-semibold shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* ═══════════════════════════════════════════════════════════════════════
           2. WORKSTATION MAIN: 3 ROUNDED CARDS (LIST | THREAD | CONTACT 360)

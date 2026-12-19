@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { toISOString } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,9 +54,9 @@ export async function GET() {
         comment: r.comment || '',
         status: r.status,
         responseText: r.responseText || null,
-        respondedAt: r.respondedAt ? r.respondedAt.toISOString() : null,
+        respondedAt: r.respondedAt ? toISOString(r.respondedAt) : null,
         permalink: typeof meta.permalink === 'string' ? meta.permalink : null,
-        createdAt: r.createdAt.toISOString(),
+        createdAt: toISOString(r.createdAt),
       };
     });
 
