@@ -406,14 +406,14 @@ export async function POST(request: NextRequest) {
         }
 
         const gate = await requireBgosEntitled({ id: user.userId, tenantId: user.tenantId });
-        if (!gate.ok) {
+        if (!gate.ok || !gate.entitlement?.isPaid) {
           return NextResponse.json(
             {
               jsonrpc: '2.0',
               id,
               error: {
                 code: -32002,
-                message: 'Subscription required: an active BGOS subscription is required to use Social Media MCP.',
+                message: 'Subscription required: an active paid BGOS subscription is required to use Social Media MCP.',
               },
             },
             { status: 402, headers: CORS_HEADERS },

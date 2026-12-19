@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { generateApiKey, hashApiKey } from '@/lib/api-key-auth';
+import { requireBgosEntitled } from '@/lib/bgos-entitlement';
 
 /**
  * GET /api/api-keys — list API keys for the current user
@@ -30,6 +31,23 @@ export async function POST(request: NextRequest) {
   const { name, scopes = ['forms:read', 'forms:write'] } = body;
 
   if (!name) return NextResponse.json({ error: 'Key name is required' }, { status: 400 });
+
+  const hasSocialScope =
+    Array.isArray(scopes) &&
+    scopes.some((s: unknown) => typeof s === 'string' && s.startsWith('social:'));
+  if (hasSocialScope) {
+    const gate = await requireBgosEntitled({
+      id: user.id,
+      tenantId: user.tenantId,
+      role: user.role,
+    });
+    if (!gate.ok || !gate.entitlement?.isPaid) {
+      return NextResponse.json(
+        { error: 'An active paid BGOS subscription is required to generate Social Media MCP keys.' },
+        { status: 402 },
+      );
+    }
+  }
 
   const plaintextKey = generateApiKey();
   const keyHash = hashApiKey(plaintextKey);

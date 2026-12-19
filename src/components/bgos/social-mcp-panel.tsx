@@ -38,6 +38,7 @@ export function SocialMcpPanel() {
   const [selectedClient, setSelectedClient] = useState<ClientId>('claude');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isPaidSubscriber, setIsPaidSubscriber] = useState<boolean | null>(null);
 
   const origin = useMemo(() => {
     if (typeof window !== 'undefined') return window.location.origin;
@@ -49,13 +50,22 @@ export function SocialMcpPanel() {
   const loadKeys = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await authFetch('/api/api-keys');
-      if (res.ok) {
-        const data = (await res.json()) as { keys?: ApiKeyRow[] };
+      const [keysRes, billingRes] = await Promise.all([
+        authFetch('/api/api-keys'),
+        authFetch('/api/bgos/billing'),
+      ]);
+      if (keysRes.ok) {
+        const data = (await keysRes.json()) as { keys?: ApiKeyRow[] };
         setKeys(Array.isArray(data.keys) ? data.keys : []);
       }
+      if (billingRes.ok) {
+        const bData = (await billingRes.json()) as { entitlement?: { isPaid?: boolean } };
+        setIsPaidSubscriber(Boolean(bData?.entitlement?.isPaid));
+      } else {
+        setIsPaidSubscriber(false);
+      }
     } catch {
-      // ignore
+      setIsPaidSubscriber(false);
     } finally {
       setLoading(false);
     }
@@ -202,6 +212,17 @@ export function SocialMcpPanel() {
           </h3>
         </div>
 
+        {isPaidSubscriber === false ? (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-1.5">
+            <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+              Paid Subscription Required
+            </p>
+            <p className="text-xs text-amber-700 dark:text-amber-300/90">
+              Social Media MCP &amp; API key generation is available exclusively for paid BGOS subscribers. Upgrade your plan in Settings → Billing to generate keys and connect Claude, ChatGPT, Cursor, Hermes, Muse, or Grok.
+            </p>
+          </div>
+        ) : (
+        <>
         <div className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
@@ -276,6 +297,8 @@ export function SocialMcpPanel() {
             ))
           )}
         </div>
+        </>
+        )}
       </div>
 
       {/* Client Setup Snippets */}

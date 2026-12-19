@@ -35,7 +35,7 @@ import { GET, POST } from './route';
 describe('Social Media MCP endpoint (/api/mcp/social)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRequireBgosEntitled.mockResolvedValue({ ok: true });
+    mockRequireBgosEntitled.mockResolvedValue({ ok: true, entitlement: { isPaid: true } });
   });
 
   it('GET returns server metadata and 9 social tools', async () => {
@@ -152,7 +152,7 @@ describe('Social Media MCP endpoint (/api/mcp/social)', () => {
       scopes: ['social:read'],
       apiKeyId: 'key_1',
     });
-    mockRequireBgosEntitled.mockResolvedValue({ ok: false });
+    mockRequireBgosEntitled.mockResolvedValue({ ok: true, entitlement: { isPaid: false } });
 
     const req = new NextRequest('http://localhost/api/mcp/social', {
       method: 'POST',
