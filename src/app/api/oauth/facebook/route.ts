@@ -220,11 +220,21 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
     process.env.META_INBOX_SCOPES_ENABLED === 'true';
 
   const FB_BASE_SCOPES = 'pages_manage_posts,pages_read_engagement,pages_show_list';
+  const INBOX_REPUTATION_SCOPES = new Set([
+    'pages_read_user_content',
+    'pages_manage_engagement',
+    'pages_messaging',
+  ]);
   const rawScopes = cred?.scopes && cred.scopes.trim().length > 0 ? cred.scopes : FB_BASE_SCOPES;
   const baseScopesList = rawScopes
     .split(',')
     .map((s) => s.trim())
-    .filter((s) => s && s !== 'instagram_content_publish');
+    .filter(
+      (s) =>
+        s &&
+        s !== 'instagram_content_publish' &&
+        (includeInboxAndReputationScopes || !INBOX_REPUTATION_SCOPES.has(s)),
+    );
   if (includeInboxAndReputationScopes) {
     for (const extra of ['pages_read_user_content', 'pages_manage_engagement', 'pages_messaging']) {
       if (!baseScopesList.includes(extra)) baseScopesList.push(extra);
