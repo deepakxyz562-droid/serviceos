@@ -1138,6 +1138,23 @@ function WhatsAppAgentScreen() {
               <Text style={styles.pillarActionText}>Manage ›</Text>
             </Pressable>
 
+            {/* Pillar 4B: Train AI Persona & Knowledge Base */}
+            <Pressable
+              onPress={() => router.push('/agent-studio' as any)}
+              style={styles.pillarRow}
+            >
+              <View style={[styles.pillarIconBox, { backgroundColor: '#EEF2FF' }]}>
+                <MaterialIcons name="psychology" size={19} color="#4F46E5" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pillarTitle}>Train AI Persona &amp; Knowledge</Text>
+                <Text style={styles.pillarSub}>
+                  Name, tone, guidelines, files, links &amp; Q&amp;A
+                </Text>
+              </View>
+              <Text style={styles.pillarActionText}>Train ›</Text>
+            </Pressable>
+
             {/* Pillar 5: Auto-Save & Follow-Ups */}
             <View style={styles.pillarRow}>
               <View style={[styles.pillarIconBox, { backgroundColor: '#ECFDF5' }]}>

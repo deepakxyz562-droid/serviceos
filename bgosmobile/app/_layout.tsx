@@ -406,6 +406,7 @@ export default function RootLayout() {
           <Stack.Screen name="submissions" />
           <Stack.Screen name="automations" />
           <Stack.Screen name="agents" />
+          <Stack.Screen name="agent-studio" />
           <Stack.Screen name="virtual-cmo" />
           <Stack.Screen name="integrations" />
           <Stack.Screen name="growth" />

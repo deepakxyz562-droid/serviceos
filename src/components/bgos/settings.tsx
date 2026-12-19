@@ -43,6 +43,7 @@ import { DeveloperSettings } from '@/components/settings/sections/developer-sett
 import { BgosBilling } from './billing';
 import { useAppStore } from '@/store/app-store';
 import { WhatsAppAgentPanel } from '@/components/whatsapp/whatsapp-agent-panel';
+import { BgosAgentStudioPanel } from '@/components/bgos/agent-studio-panel';
 
 type TopSettingsTab =
   | 'business'
@@ -1663,12 +1664,13 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
         {tab === 'integrations' && (
           <div className="space-y-6">
             {/* Live Jotform-style WhatsApp Agent Control Panel */}
-            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 p-5 sm:p-6 shadow-2xs">
+            <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 p-5 sm:p-6 shadow-2xs space-y-6">
               <WhatsAppAgentPanel
                 onOpenConversations={() => navigate('omnichannel')}
                 onOpenKnowledgeBase={() => navigate('agentStudio')}
                 onOpenPersona={() => navigate('agentStudio')}
               />
+              <BgosAgentStudioPanel />
             </div>
 
             {/* Google Business Profile Section */}
