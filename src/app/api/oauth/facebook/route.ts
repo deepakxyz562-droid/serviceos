@@ -212,9 +212,12 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
     (queryOrigin?.startsWith('bgos://') ? queryOrigin : undefined);
 
   // ── 4. Build state + scopes (CSRF + tenant/user context) ───────────────
+  // Only request pages_read_user_content & pages_messaging when explicitly enabled
+  // via META_INBOX_SCOPES_ENABLED=true (after Meta App Review approves them),
+  // otherwise Meta blocks developers with "Invalid Scopes".
   const includeInboxAndReputationScopes =
     searchParams.get('reputationScopes') !== '0' &&
-    process.env.META_INBOX_SCOPES_ENABLED !== 'false';
+    process.env.META_INBOX_SCOPES_ENABLED === 'true';
 
   const FB_BASE_SCOPES = 'pages_manage_posts,pages_read_engagement,pages_show_list';
   const rawScopes = cred?.scopes && cred.scopes.trim().length > 0 ? cred.scopes : FB_BASE_SCOPES;
