@@ -211,7 +211,7 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
     process.env.META_INBOX_SCOPES_ENABLED !== 'false';
 
   const IG_SCOPES = includeReputationScopes
-    ? 'instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,pages_show_list,pages_read_engagement'
+    ? 'instagram_basic,instagram_content_publish,instagram_manage_comments,instagram_manage_messages,pages_show_list,pages_read_engagement,pages_manage_metadata'
     : 'instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement';
 
   const csrf = randomBytes(32).toString('hex');
