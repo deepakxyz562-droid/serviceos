@@ -83,6 +83,7 @@ export interface PlaybookFlowState {
     label: string;
   };
   fulfillment?: 'delivery' | 'pickup' | 'dine_in';
+  paymentMethod?: 'cod' | 'upi';
   address?: string;
   customerName?: string;
   lastOrderRef?: string;
@@ -1099,11 +1100,11 @@ export async function processBusinessPlaybookTurn(params: {
             `${lines}\n` +
             `• *Mode:* ${state.fulfillment === 'delivery' ? 'Home Delivery' : 'Pickup / Counter'}\n` +
             `\n*Payable Total: ${currency}${total.toFixed(0)}*\n\n` +
-            `Confirm this order now?`,
+            `Choose how you'd like to pay & confirm:`,
           interactiveButtons: [
-            { id: 'flow_confirm', title: 'Confirm Order' },
+            { id: 'flow_confirm_cod', title: 'Cash on Delivery' },
+            { id: 'flow_confirm_upi', title: 'Pay Online / UPI' },
             { id: 'flow_browse', title: 'Add More Items' },
-            { id: 'flow_cancel', title: 'Cancel' },
           ],
         },
       ],
@@ -1126,22 +1127,30 @@ export async function processBusinessPlaybookTurn(params: {
             `${lines}\n` +
             `• *Delivery To:* ${state.address}\n` +
             `\n*Payable Total: ${currency}${total.toFixed(0)}*\n\n` +
-            `Tap *Confirm Order* to place it right away:`,
+            `Choose your payment method to place the order:`,
           interactiveButtons: [
-            { id: 'flow_confirm', title: 'Confirm Order' },
+            { id: 'flow_confirm_cod', title: 'Cash on Delivery' },
+            { id: 'flow_confirm_upi', title: 'Pay Online / UPI' },
             { id: 'flow_browse', title: 'Add More Items' },
-            { id: 'flow_cancel', title: 'Cancel' },
           ],
         },
       ],
     };
   }
 
-  // 8. Final Order / Booking Confirmation (`flow_confirm` / "yes" / "confirm")
+  // 8. Final Order / Booking Confirmation (`flow_confirm*` / "yes" / "confirm" / "cod" / "upi")
   if (
     state.stage === 'confirming' &&
-    (interactiveId === 'flow_confirm' || /^(yes|y|confirm|ok|book|order|haan|ha|ji)\b/i.test(cleanLower))
+    (interactiveId === 'flow_confirm' ||
+      interactiveId === 'flow_confirm_cod' ||
+      interactiveId === 'flow_confirm_upi' ||
+      /^(yes|y|confirm|ok|book|order|cod|cash|upi|online|haan|ha|ji)\b/i.test(cleanLower))
   ) {
+    const chosenPaymentMethod: 'cod' | 'upi' =
+      interactiveId === 'flow_confirm_upi' || /\b(upi|online|pay\s*now)\b/i.test(cleanLower)
+        ? 'upi'
+        : 'cod';
+    state.paymentMethod = chosenPaymentMethod;
     // 8A. Booking Confirmation (Salon / Service)
     if (isBookingIndustry(playbook.industry)) {
       const service = state.cart[0];
@@ -1221,27 +1230,28 @@ export async function processBusinessPlaybookTurn(params: {
           })
           .catch(() => null);
         if (orderRow?.id) orderId = orderRow.id;
-      } else {
-        const leadRes = await persistCapturedAgentOrder({
-          tenantId,
-          businessName: bizName,
-          channel: 'whatsapp',
-          order: {
-            item: state.cart.map((c) => `${c.name} x${c.qty}`).join(', '),
-            quantity: state.cart.reduce((s, c) => s + c.qty, 0),
-            notes: `Total ${currency}${total}${state.address ? ` · Address: ${state.address}` : ''}`,
-            fulfillment: state.fulfillment === 'delivery' ? 'delivery' : 'pickup',
-          },
-          fallbackCustomerName: senderName,
-          fallbackCustomerPhone: senderPhone,
-        }).catch(() => null);
-        if (leadRes?.leadId) orderId = leadRes.leadId;
       }
+      // Always sync to Inbox / Orders Lead so the team sees the ready-to-pack order immediately
+      const paymentLabel = chosenPaymentMethod === 'upi' ? 'Online / UPI' : 'Cash on Delivery (COD)';
+      const leadRes = await persistCapturedAgentOrder({
+        tenantId,
+        businessName: bizName,
+        channel: 'whatsapp',
+        order: {
+          item: state.cart.map((c) => `${c.name} x${c.qty}`).join(', '),
+          quantity: state.cart.reduce((s, c) => s + c.qty, 0),
+          notes: `Total ${currency}${total} · Payment: ${paymentLabel}${state.address ? ` · Address: ${state.address}` : ''}`,
+          fulfillment: state.fulfillment === 'delivery' ? 'delivery' : 'pickup',
+        },
+        fallbackCustomerName: senderName,
+        fallbackCustomerPhone: senderPhone,
+      }).catch(() => null);
+      if (!cfgRes.config && leadRes?.leadId) orderId = leadRes.leadId;
     }
 
     const orderNum = `ORD-${orderId.slice(-6).toUpperCase()}`;
     const paymentLinkUrl =
-      !simulateOnly && total > 0
+      !simulateOnly && total > 0 && chosenPaymentMethod === 'upi'
         ? await createWhatsappOrderPaymentLink({
             tenantId,
             orderId,
@@ -1254,11 +1264,14 @@ export async function processBusinessPlaybookTurn(params: {
           })
         : null;
 
-    const paymentSection = paymentLinkUrl
-      ? `\n\n💳 *Pay Online (Card / UPI / NetBanking):*\n${paymentLinkUrl}`
-      : playbook.upiId
-        ? `\n\n💳 *Pay via UPI:* upi://pay?pa=${playbook.upiId}&pn=${encodeURIComponent(bizName)}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent(orderNum)}`
-        : `\n\n💵 *Payment:* Pay ${currency}${total.toFixed(0)} on ${state.fulfillment === 'delivery' ? 'delivery' : 'pickup'}.`;
+    const paymentSection =
+      chosenPaymentMethod === 'cod'
+        ? `\n\n💵 *Payment:* Cash on ${state.fulfillment === 'delivery' ? 'Delivery (COD)' : 'Pickup'} — ${currency}${total.toFixed(0)}`
+        : paymentLinkUrl
+          ? `\n\n💳 *Pay Online (Card / UPI / NetBanking):*\n${paymentLinkUrl}`
+          : playbook.upiId
+            ? `\n\n💳 *Pay via UPI:* upi://pay?pa=${playbook.upiId}&pn=${encodeURIComponent(bizName)}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent(orderNum)}`
+            : `\n\n💵 *Payment:* Pay ${currency}${total.toFixed(0)} on ${state.fulfillment === 'delivery' ? 'delivery' : 'pickup'}.`;
 
     return {
       handled: true,

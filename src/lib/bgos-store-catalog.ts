@@ -187,6 +187,38 @@ export async function persistStoreCatalogAndSync(params: {
       .catch(() => {});
   }
 
+  // Keep GptformCommerceConfig.catalogJson in sync so /store/[slug] & WhatsApp AI Agent
+  // immediately reflect single-source price & stock updates.
+  try {
+    const aiBusinesses = await (db as any).aiBusiness?.findMany?.({
+      where: { tenantId: params.tenantId },
+      select: { id: true },
+    });
+    if (Array.isArray(aiBusinesses) && aiBusinesses.length > 0) {
+      const bizIds = aiBusinesses.map((b: { id: string }) => b.id);
+      const syncedCatalog = params.products
+        .filter((p) => p.inStock !== false)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          title: p.name,
+          description: p.description || '',
+          price: p.price ?? 0,
+          category: p.category || 'Store',
+          imageUrl: p.imageUrl || undefined,
+          inStock: p.inStock !== false,
+        }));
+      await (db as any).gptformCommerceConfig
+        ?.updateMany?.({
+          where: { businessId: { in: bizIds } },
+          data: { catalogJson: JSON.stringify(syncedCatalog) },
+        })
+        ?.catch(() => {});
+    }
+  } catch {
+    // non-fatal commerce sync
+  }
+
   const { ensureAndSyncBusinessChatbot } = await import('@/lib/bgos-business-chatbot');
   await ensureAndSyncBusinessChatbot(params.tenantId, {
     triggerSource: 'store_catalog_update',

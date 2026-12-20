@@ -416,6 +416,7 @@ export default function RootLayout() {
           <Stack.Screen name="services-management" />
           <Stack.Screen name="food-menu-management" />
           <Stack.Screen name="products-management" />
+          <Stack.Screen name="orders" />
           <Stack.Screen name="manage-profile" />
           <Stack.Screen name="my-plan" />
           <Stack.Screen name="keyword-planner" />

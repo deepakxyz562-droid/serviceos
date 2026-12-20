@@ -263,6 +263,12 @@ export default function ToolsScreen() {
           onPress={() => router.push('/products-management')}
         />
         <MenuRow
+          title="Orders & Packing"
+          detail="Incoming Digital Menu & WhatsApp AI orders (COD / UPI)"
+          icon="inventory-2"
+          onPress={() => router.push('/orders')}
+        />
+        <MenuRow
           title="AI Chatbot"
           detail="Build, train & connect Website & WhatsApp AI"
           icon="smart-toy"
