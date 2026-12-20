@@ -35,7 +35,7 @@ interface StandeeTemplate {
   cardBorder: string;
 }
 
-type QrTargetKey = 'review' | 'page' | 'maps';
+type QrTargetKey = 'review' | 'checkin' | 'page' | 'maps';
 
 interface QrTargetEntry {
   url: string;
@@ -129,6 +129,31 @@ export default function QrStandeeScreen() {
   const [selectedTemplateId, setSelectedTemplateId] = useState('google_grexa_standee');
   const [selectedSize, setSelectedSize] = useState<'a5' | 'table_tent' | 'square_badge'>('a5');
   const [qrTarget, setQrTarget] = useState<QrTargetKey>('review');
+  const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
+  const [loyaltyPreset, setLoyaltyPreset] = useState<'cafe' | 'salon' | 'clinic' | 'retail' | 'fitness' | 'custom'>('retail');
+  const [stampsRequired, setStampsRequired] = useState('5');
+  const [rewardTitle, setRewardTitle] = useState('Special Loyalty Reward on 5th Visit');
+  const [showIgFollow, setShowIgFollow] = useState(true);
+  const [showGoogleRev, setShowGoogleRev] = useState(true);
+  const [savingLoyalty, setSavingLoyalty] = useState(false);
+  const [redeemingCode, setRedeemingCode] = useState<string | null>(null);
+  const [loyaltySummary, setLoyaltySummary] = useState<{
+    totalMembers: number;
+    totalVisits: number;
+    repeatVisitors: number;
+    activeCouponsCount: number;
+  } | null>(null);
+  const [loyaltyVisitors, setLoyaltyVisitors] = useState<
+    Array<{
+      customerId: string;
+      name: string;
+      phone: string;
+      stamps: number;
+      stampsRequired: number;
+      visitCount: number;
+      activeCoupons: Array<{ code: string; rewardTitle: string; status: string }>;
+    }>
+  >([]);
   const [reviewMode, setReviewMode] = useState<'ai' | 'direct'>('ai');
   const [headline, setHeadline] = useState('Scan to Rate Us on Google');
   const [subheadline, setSubheadline] = useState('Your feedback helps our team grow!');
@@ -146,11 +171,23 @@ export default function QrStandeeScreen() {
     setLoading(true);
     try {
       // First attempt: try dedicated /api/bgos/qr/standee
-      const [res, brandRes] = await Promise.all([
+      const [res, brandRes, loyaltyRes] = await Promise.all([
         apiRequest<StandeeData>('/api/bgos/qr/standee'),
         apiRequest<any>('/api/brand-profile').catch(() => null),
+        apiRequest<any>('/api/bgos/loyalty').catch(() => null),
       ]);
       setData(res);
+      if (loyaltyRes?.loyaltyConfig) {
+        const lc = loyaltyRes.loyaltyConfig;
+        setLoyaltyEnabled(lc.enabled !== false);
+        if (lc.presetKey) setLoyaltyPreset(lc.presetKey);
+        if (lc.stampsRequired) setStampsRequired(String(lc.stampsRequired));
+        if (lc.rewardTitle) setRewardTitle(lc.rewardTitle);
+        setShowIgFollow(lc.showInstagramFollow !== false);
+        setShowGoogleRev(lc.showGoogleReview !== false);
+      }
+      if (loyaltyRes?.summary) setLoyaltySummary(loyaltyRes.summary);
+      if (Array.isArray(loyaltyRes?.visitors)) setLoyaltyVisitors(loyaltyRes.visitors);
       if (res.reviewMode === 'direct' || res.reviewMode === 'ai') {
         setReviewMode(res.reviewMode);
       }
@@ -341,7 +378,11 @@ export default function QrStandeeScreen() {
         ? data?.directReviewUrl || activeTargetEntry?.url || data?.reviewUrl
         : data?.smartReviewUrl || activeTargetEntry?.url || data?.reviewUrl
       : activeTargetEntry?.url ||
-        (qrTarget === 'page' ? data?.pageUrl : data?.mapsUrl)) ||
+        (qrTarget === 'page'
+          ? data?.pageUrl
+          : qrTarget === 'checkin'
+            ? (data?.pageUrl ? `${data.pageUrl}?mode=checkin&src=qr` : undefined)
+            : data?.mapsUrl)) ||
     data?.reviewUrl ||
     '';
   const activeQrDataUrl = activeTargetEntry?.qrDataUrl || data?.qrDataUrl || '';
@@ -351,13 +392,59 @@ export default function QrStandeeScreen() {
     const meta = data?.targets?.[next];
     if (meta?.headline) setHeadline(meta.headline);
     else if (next === 'page') setHeadline('Scan to Book & Order Online');
+    else if (next === 'checkin') setHeadline('Scan to Earn Rewards & Follow Us');
     else if (next === 'maps') setHeadline('Scan to Find Us on Google Maps');
     else setHeadline('Scan to Rate Us on Google');
 
     if (meta?.subheadline) setSubheadline(meta.subheadline);
     else if (next === 'page') setSubheadline('Browse services, products & chat instantly!');
+    else if (next === 'checkin') setSubheadline('Collect visit stamps, unlock coupons & follow on Instagram!');
     else if (next === 'maps') setSubheadline('Directions, photos, hours & Google profile');
     else setSubheadline('Your feedback helps our team grow!');
+  };
+
+  const handleSaveLoyalty = async () => {
+    setSavingLoyalty(true);
+    try {
+      const parsedStamps = Math.min(20, Math.max(2, Number(stampsRequired) || 5));
+      await apiRequest('/api/bgos/workspace', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          bookingPageConfig: {
+            loyaltyConfig: {
+              enabled: loyaltyEnabled,
+              presetKey: loyaltyPreset,
+              stampsRequired: parsedStamps,
+              rewardTitle: rewardTitle.trim() || 'Special Loyalty Reward',
+              showInstagramFollow: showIgFollow,
+              showGoogleReview: showGoogleRev,
+              showStampCard: true,
+            },
+          },
+        }),
+      });
+      Alert.alert('Saved', 'Counter Loyalty & Rewards settings updated!');
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Could not save loyalty settings');
+    } finally {
+      setSavingLoyalty(false);
+    }
+  };
+
+  const handleRedeemCoupon = async (customerId: string, code: string) => {
+    setRedeemingCode(code);
+    try {
+      await apiRequest('/api/bgos/loyalty', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'redeem', customerId, code }),
+      });
+      Alert.alert('Redeemed', `Coupon ${code} marked as redeemed!`);
+      await loadData();
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Could not redeem coupon');
+    } finally {
+      setRedeemingCode(null);
+    }
   };
 
   const currentTemplate = data?.templates?.find((t) => t.id === selectedTemplateId) || {
@@ -402,14 +489,16 @@ export default function QrStandeeScreen() {
                 <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#64748B' }}>
                   {qrTarget === 'review'
                     ? 'Verified Review'
-                    : qrTarget === 'page'
-                      ? 'Catalog & Assistant'
-                      : 'Maps Navigation'}
+                    : qrTarget === 'checkin'
+                      ? 'Stamps + IG + Review'
+                      : qrTarget === 'page'
+                        ? 'Catalog & Assistant'
+                        : 'Maps Navigation'}
                 </Text>
               </View>
             </View>
 
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {(
                 [
                   {
@@ -419,6 +508,14 @@ export default function QrStandeeScreen() {
                     icon: 'star',
                     activeColor: '#EA4335',
                     activeBg: '#FEF2F2',
+                  },
+                  {
+                    id: 'checkin',
+                    label: 'Rewards & Follow',
+                    sub: 'Stamps + IG + Review',
+                    icon: 'card-giftcard',
+                    activeColor: '#059669',
+                    activeBg: '#ECFDF5',
                   },
                   {
                     id: 'page',
@@ -1165,6 +1262,187 @@ export default function QrStandeeScreen() {
                 {qrTarget === 'review' ? 'Share Direct Review Link' : 'Share QR Target Link'}
               </Text>
             </Pressable>
+
+            {/* COUNTER LOYALTY & STAMP REWARDS */}
+            <Card style={{ gap: 12, marginTop: 4 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: colors.ink }}>
+                    Counter Loyalty & Stamp Rewards
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
+                    Turn every counter scan into repeat visits, Instagram follows & CRM leads.
+                  </Text>
+                </View>
+                <Switch value={loyaltyEnabled} onValueChange={setLoyaltyEnabled} />
+              </View>
+
+              {loyaltySummary && (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: colors.ink }}>{loyaltySummary.totalVisits}</Text>
+                    <Text style={{ fontSize: 10, color: colors.muted }}>Total Visits</Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: colors.ink }}>{loyaltySummary.repeatVisitors}</Text>
+                    <Text style={{ fontSize: 10, color: colors.muted }}>Repeat Guests</Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: '#FFFBEB', borderRadius: 10, padding: 8, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#B45309' }}>{loyaltySummary.activeCouponsCount}</Text>
+                    <Text style={{ fontSize: 10, color: '#92400E' }}>Active Coupons</Text>
+                  </View>
+                </View>
+              )}
+
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {(
+                  [
+                    { key: 'cafe', label: 'Cafe / Food', stamps: '5', reward: 'Free Drink / Item on 5th Visit' },
+                    { key: 'salon', label: 'Salon / Spa', stamps: '5', reward: 'Free Grooming Add-on or 20% Off' },
+                    { key: 'clinic', label: 'Clinic', stamps: '3', reward: 'Free Follow-up Consultation' },
+                    { key: 'retail', label: 'Retail / Store', stamps: '5', reward: '₹200 / 15% Off Loyalty Voucher' },
+                    { key: 'fitness', label: 'Gym / Auto', stamps: '4', reward: 'Free Bonus Session / Wash' },
+                  ] as const
+                ).map((p) => {
+                  const active = loyaltyPreset === p.key;
+                  return (
+                    <Pressable
+                      key={p.key}
+                      onPress={() => {
+                        setLoyaltyPreset(p.key);
+                        setStampsRequired(p.stamps);
+                        setRewardTitle(p.reward);
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: active ? colors.brand : '#E2E8F0',
+                        backgroundColor: active ? colors.brandSoft : '#FFFFFF',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: active ? colors.brand : colors.ink }}>
+                        {p.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ width: 95 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted, marginBottom: 4 }}>Stamps Needed</Text>
+                  <TextInput
+                    value={stampsRequired}
+                    onChangeText={setStampsRequired}
+                    keyboardType="number-pad"
+                    style={{
+                      borderWidth: 1,
+                      borderColor: '#E2E8F0',
+                      borderRadius: 10,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      fontSize: 13,
+                      fontWeight: '700',
+                      color: colors.ink,
+                    }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted, marginBottom: 4 }}>Reward on Completion</Text>
+                  <TextInput
+                    value={rewardTitle}
+                    onChangeText={setRewardTitle}
+                    placeholder="e.g. Free Coffee or 20% Off"
+                    style={{
+                      borderWidth: 1,
+                      borderColor: '#E2E8F0',
+                      borderRadius: 10,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      fontSize: 13,
+                      color: colors.ink,
+                    }}
+                  />
+                </View>
+              </View>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.ink }}>Show 1-Tap Instagram Follow</Text>
+                <Switch value={showIgFollow} onValueChange={setShowIgFollow} />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.ink }}>Show Google Review Button</Text>
+                <Switch value={showGoogleRev} onValueChange={setShowGoogleRev} />
+              </View>
+
+              <Pressable
+                onPress={handleSaveLoyalty}
+                disabled={savingLoyalty}
+                style={{
+                  backgroundColor: '#0F172A',
+                  paddingVertical: 11,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                  {savingLoyalty ? 'Saving...' : 'Save Loyalty Settings'}
+                </Text>
+              </Pressable>
+
+              {loyaltyVisitors.some((v) => v.activeCoupons.length > 0) && (
+                <View style={{ marginTop: 4, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9', gap: 8 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: colors.ink }}>
+                    Ready-to-Redeem Customer Coupons
+                  </Text>
+                  {loyaltyVisitors
+                    .filter((v) => v.activeCoupons.length > 0)
+                    .slice(0, 5)
+                    .map((v) =>
+                      v.activeCoupons.map((c) => (
+                        <View
+                          key={`${v.customerId}-${c.code}`}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            backgroundColor: '#FFFBEB',
+                            borderWidth: 1,
+                            borderColor: '#FDE68A',
+                            borderRadius: 10,
+                            padding: 9,
+                          }}
+                        >
+                          <View style={{ flex: 1, paddingRight: 8 }}>
+                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.ink }}>
+                              {v.name} ({v.phone})
+                            </Text>
+                            <Text style={{ fontSize: 11, color: '#92400E' }}>
+                              {c.code} • {c.rewardTitle}
+                            </Text>
+                          </View>
+                          <Pressable
+                            onPress={() => handleRedeemCoupon(v.customerId, c.code)}
+                            disabled={redeemingCode === c.code}
+                            style={{
+                              backgroundColor: '#059669',
+                              paddingHorizontal: 10,
+                              paddingVertical: 6,
+                              borderRadius: 8,
+                            }}
+                          >
+                            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>
+                              {redeemingCode === c.code ? '...' : 'Redeem'}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      )),
+                    )}
+                </View>
+              )}
+            </Card>
           </View>
         </View>
       )}

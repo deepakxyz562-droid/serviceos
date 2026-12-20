@@ -18,7 +18,9 @@ export async function GET(request: NextRequest) {
       ? (modeParam === 'direct' ? data.links.review : smartReviewUrl || data.links.review)
       : targetParam === 'booking'
         ? data.links.booking
-        : data.links.profile;
+        : targetParam === 'checkin'
+          ? (data.links.profile ? `${data.links.profile}?mode=checkin&src=qr` : null)
+          : data.links.profile;
   if (!target) return NextResponse.json({ error: 'Publish your profile or connect your Google Business location first.' }, { status: 409 });
   const url = new URL(target, base).toString();
   const image = await QRCode.toDataURL(url, { width: 720, margin: 4, errorCorrectionLevel: 'M', color: { dark: '#10243A', light: '#FFFFFF' } });

@@ -177,7 +177,7 @@ function formatRelativeSentTime(iso?: string | null): string {
 }
 
 const AUDIENCE_LABELS: Array<{
-  key: 'inactive_60_days' | 'past_customers' | 'all_leads';
+  key: 'inactive_60_days' | 'past_customers' | 'all_leads' | 'qr_checkin';
   label: string;
   subtitle: string;
 }> = [
@@ -190,6 +190,11 @@ const AUDIENCE_LABELS: Array<{
     key: 'past_customers',
     label: 'Past Customers',
     subtitle: 'All repeat clients',
+  },
+  {
+    key: 'qr_checkin',
+    label: 'QR Check-Ins',
+    subtitle: 'Counter QR & loyalty visitors',
   },
   {
     key: 'all_leads',
@@ -792,7 +797,7 @@ function WhatsAppCampaignsScreen() {
     }
   }
 
-  const counts = audienceData?.counts || { all_leads: 0, past_customers: 0, inactive_60_days: 0 };
+  const counts = audienceData?.counts || { all_leads: 0, past_customers: 0, inactive_60_days: 0, qr_checkin: 0 };
   const totalInAudience = audienceData?.totalInAudience ?? (counts[audience] ?? 0);
   const alreadySentCount = audienceData?.alreadySentCount ?? 0;
   const unsentCount = audienceData?.unsentCount ?? Math.max(0, totalInAudience - alreadySentCount);

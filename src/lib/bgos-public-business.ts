@@ -1,5 +1,7 @@
 import { cache } from 'react';
 import { db } from '@/lib/db';
+import { resolveBgosLoyaltyConfig } from '@/lib/bgos-loyalty';
+import type { BgosLoyaltyConfig } from '../../shared/bgos-contracts';
 import { loadTenantEmailBranding } from '@/lib/tenant-branding';
 import { formatStoreAddress } from '@/lib/format-utils';
 import { getCountryLocaleMeta } from '@/lib/locale-timezone';
@@ -146,6 +148,7 @@ export interface BgosPublicBusinessProfile {
   customLinks?: BgosCustomLink[];
   mediaEmbeds?: BgosMediaEmbed[];
   paymentConfig?: BgosPagePaymentConfig;
+  loyaltyConfig?: BgosLoyaltyConfig;
   intakeFormSlug: string | null;
   hideFieserosBranding: boolean;
   marketplaceOptIn: boolean;
@@ -1080,6 +1083,7 @@ export async function getBgosPublicBusinessProfileUncached(
       bookingConfig?.paymentConfig,
       fallbackUpiId,
     );
+    const loyaltyConfig = resolveBgosLoyaltyConfig(bookingConfig?.loyaltyConfig);
 
     return {
       tenantId: tenant.id,
@@ -1133,6 +1137,7 @@ export async function getBgosPublicBusinessProfileUncached(
       customLinks,
       mediaEmbeds,
       paymentConfig,
+      loyaltyConfig,
       intakeFormSlug: activeForm?.slug || null,
       hideFieserosBranding: branding.hideFieserosBranding,
       marketplaceOptIn: Boolean(tenant.marketplaceOptIn),

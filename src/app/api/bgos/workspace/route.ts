@@ -40,6 +40,7 @@ import {
   getBgosLaunchOffer,
   isTenantEligibleForIntroOffer,
 } from '@/lib/bgos-launch-offer';
+import { resolveBgosLoyaltyConfig } from '@/lib/bgos-loyalty';
 import type { BgosPageVisibility, BgosWorkspace } from '../../../../../shared/bgos-contracts';
 
 const pageVisibilityPatchSchema = z.object({
@@ -94,6 +95,18 @@ const paymentConfigSchema = z.object({
   suggestedAmount: z.number().min(0).max(10_000_000).nullable().optional(),
 });
 
+const loyaltyConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  presetKey: z.enum(['cafe', 'salon', 'clinic', 'retail', 'fitness', 'custom']).optional(),
+  stampsRequired: z.number().int().min(2).max(20).optional(),
+  rewardTitle: z.string().max(120).optional(),
+  rewardCodePrefix: z.string().max(12).optional(),
+  cooldownHours: z.number().int().min(0).max(168).optional(),
+  showStampCard: z.boolean().optional(),
+  showInstagramFollow: z.boolean().optional(),
+  showGoogleReview: z.boolean().optional(),
+});
+
 const socialProfilesSchema = z.object({
   facebook: z.string().max(300).optional().or(z.literal('')),
   instagram: z.string().max(300).optional().or(z.literal('')),
@@ -140,6 +153,7 @@ const patch = z.object({
     customLinks: z.array(customLinkSchema).max(50).optional(),
     mediaEmbeds: z.array(mediaEmbedSchema).max(16).optional(),
     paymentConfig: paymentConfigSchema.optional(),
+    loyaltyConfig: loyaltyConfigSchema.optional(),
     pageVisibility: pageVisibilityPatchSchema.optional(),
   }).optional(),
   intakeFormId: z.string().optional(),
@@ -390,6 +404,7 @@ export async function resolveWorkspaceData(
           bookingPageConfig.paymentConfig,
           resolveTenantFallbackUpiId(settings, commerceCfg?.upiId ?? null),
         ),
+        loyaltyConfig: resolveBgosLoyaltyConfig(bookingPageConfig.loyaltyConfig),
         pageVisibility,
       },
       gbpServices,
@@ -669,6 +684,13 @@ export async function PATCH(request: NextRequest) {
         if (isFieserosHostedUrl(nextCfg.website)) {
           nextCfg.website = nextHostedUrl;
         }
+      }
+
+      if (cfg.loyaltyConfig) {
+        nextCfg.loyaltyConfig = resolveBgosLoyaltyConfig({
+          ...(settings.bookingPageConfig?.loyaltyConfig || {}),
+          ...cfg.loyaltyConfig,
+        });
       }
 
       if (cfg.pageVisibility) {

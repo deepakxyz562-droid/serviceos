@@ -44,6 +44,7 @@ function formatAudienceLabel(audienceKey: string, groupNamesMap?: Map<string, st
   }
   if (audienceKey === 'past_customers') return 'Past Customers';
   if (audienceKey === 'inactive_60_days') return 'Inactive 60d+';
+  if (audienceKey === 'qr_checkin') return 'QR Check-In Visitors';
   if (audienceKey === 'all_leads') return 'New Leads';
   return 'All Contacts';
 }
@@ -73,7 +74,7 @@ function parseAudienceKeyFromCampaign(c: {
 function normalizeAudienceKey(raw?: string | null): string {
   if (!raw) return 'all_leads';
   if (raw.startsWith('group:')) return raw;
-  if (raw === 'past_customers' || raw === 'inactive_60_days') return raw;
+  if (raw === 'past_customers' || raw === 'inactive_60_days' || raw === 'qr_checkin') return raw;
   return 'all_leads';
 }
 
@@ -159,6 +160,8 @@ async function resolveOccasionRecipients(tenantId: string, audience: string) {
         name: true,
         phone: true,
         email: true,
+        source: true,
+        tagsJson: true,
       },
     }),
   ]);
@@ -192,28 +195,39 @@ async function resolveOccasionRecipients(tenantId: string, audience: string) {
   );
 
   const leadRecipients: ResolvedRecipient[] = [];
+  const qrCheckinRecipients: ResolvedRecipient[] = [];
   const leadSeen = new Set<string>();
+  const qrSeen = new Set<string>();
   for (const l of leads) {
     const phone = normalizePhoneDigits(l.phone);
     if (!phone) continue;
     const key = phone.replace(/\D/g, '').slice(-10);
-    if (leadSeen.has(key)) continue;
-    leadSeen.add(key);
     const displayName = (l.name || '').trim() || 'Lead';
-    leadRecipients.push({
+    const recipientObj: ResolvedRecipient = {
       id: l.id,
       name: displayName,
       firstName: displayName.split(/\s+/)[0] || 'there',
       phone,
       email: l.email || null,
       source: 'lead',
-    });
+    };
+    const isQrCheckin =
+      (l as any).source === 'counter_qr_checkin' ||
+      (typeof (l as any).tagsJson === 'string' && (l as any).tagsJson.includes('qr_checkin'));
+    if (isQrCheckin && !qrSeen.has(key)) {
+      qrSeen.add(key);
+      qrCheckinRecipients.push(recipientObj);
+    }
+    if (leadSeen.has(key)) continue;
+    leadSeen.add(key);
+    leadRecipients.push(recipientObj);
   }
 
   const counts: Record<string, number> = {
     all_leads: leadRecipients.length,
     past_customers: pastCustomers.length,
     inactive_60_days: inactiveCustomers.length,
+    qr_checkin: qrCheckinRecipients.length,
   };
   if (audience.startsWith('group:')) {
     counts[audience] = groupRecipients.length;
@@ -226,7 +240,9 @@ async function resolveOccasionRecipients(tenantId: string, audience: string) {
         ? pastCustomers
         : audience === 'inactive_60_days'
           ? inactiveCustomers
-          : leadRecipients;
+          : audience === 'qr_checkin'
+            ? qrCheckinRecipients
+            : leadRecipients;
 
   return { counts, recipients: list };
 }

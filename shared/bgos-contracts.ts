@@ -83,6 +83,26 @@ export interface BgosPagePaymentConfig {
   suggestedAmount?: number | null;
 }
 
+export type BgosLoyaltyPresetKey =
+  | 'cafe'
+  | 'salon'
+  | 'clinic'
+  | 'retail'
+  | 'fitness'
+  | 'custom';
+
+export interface BgosLoyaltyConfig {
+  enabled: boolean;
+  presetKey: BgosLoyaltyPresetKey;
+  stampsRequired: number;
+  rewardTitle: string;
+  rewardCodePrefix: string;
+  cooldownHours: number;
+  showStampCard: boolean;
+  showInstagramFollow: boolean;
+  showGoogleReview: boolean;
+}
+
 export interface BgosPageAnalyticsSummary {
   days: number;
   views: number;
@@ -241,6 +261,7 @@ export interface BgosWorkspace {
     customLinks?: BgosCustomLink[];
     mediaEmbeds?: BgosMediaEmbed[];
     paymentConfig?: BgosPagePaymentConfig;
+    loyaltyConfig?: Partial<BgosLoyaltyConfig>;
     pageVisibility?: Partial<BgosPageVisibility>;
   };
   gbpServices?: string[];

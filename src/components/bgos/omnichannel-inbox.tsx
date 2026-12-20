@@ -1593,6 +1593,33 @@ export function OmnichannelView({
               <RefreshCw className={cn('size-3', syncingMeta && 'animate-spin')} />
               {syncingMeta ? 'Syncing…' : 'Sync FB/IG'}
             </button>
+            <button
+              type="button"
+              onClick={async () => {
+                setFlowModalOpen(true);
+                try {
+                  const res = await fetch(`${API_BASE}/reply-flows`);
+                  if (res.ok) {
+                    const cfg = await res.json();
+                    if (cfg?.comment) {
+                      setFlowCommentMode(cfg.comment.mode || 'ai_and_dm');
+                      setFlowTriggerType(cfg.comment.triggerType || 'keywords');
+                      setFlowKeywordsText((cfg.comment.keywords || []).join(', '));
+                      setFlowPublicReply(cfg.comment.publicReplyTemplate || '');
+                      setFlowDmTemplate(cfg.comment.dmTemplate || '');
+                      setFlowDmLink(cfg.comment.dmLink || '');
+                    }
+                    if (cfg?.dm) {
+                      setFlowDmMode(cfg.dm.mode || 'ai_24x7');
+                    }
+                  }
+                } catch {}
+              }}
+              className="py-1 px-2.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 text-emerald-700 hover:bg-emerald-50"
+            >
+              <Settings className="size-3" />
+              Reply Flows
+            </button>
           </div>
         </div>
       </header>

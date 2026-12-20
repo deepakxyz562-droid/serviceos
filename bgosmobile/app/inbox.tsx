@@ -453,22 +453,45 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
             <View style={{ gap: 10, paddingTop: 4, paddingBottom: 4 }}>
               <ErrorNotice message={inbox.error} retry={inbox.refresh} />
 
-              {/* Compact Search Bar */}
-              <View style={styles.searchPill}>
-                <MaterialIcons name="search" size={18} color="#94A3B8" />
-                <TextInput
-                  value={search}
-                  onChangeText={setSearch}
-                  placeholder="Search customer, phone or message…"
-                  placeholderTextColor="#94A3B8"
-                  style={styles.searchInput}
-                  returnKeyType="search"
-                />
-                {search.length > 0 ? (
-                  <Pressable onPress={() => setSearch('')} hitSlop={8}>
-                    <MaterialIcons name="close" size={17} color="#94A3B8" />
-                  </Pressable>
-                ) : null}
+              {/* Compact Search Bar + Reply Flow Settings */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={[styles.searchPill, { flex: 1 }]}>
+                  <MaterialIcons name="search" size={18} color="#94A3B8" />
+                  <TextInput
+                    value={search}
+                    onChangeText={setSearch}
+                    placeholder="Search customer, phone or message…"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.searchInput}
+                    returnKeyType="search"
+                  />
+                  {search.length > 0 ? (
+                    <Pressable onPress={() => setSearch('')} hitSlop={8}>
+                      <MaterialIcons name="close" size={17} color="#94A3B8" />
+                    </Pressable>
+                  ) : null}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Reply Flow Settings"
+                  onPress={() => void openFlowSettingsModal()}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 10,
+                    height: 40,
+                    borderRadius: 12,
+                    backgroundColor: '#F0FDF4',
+                    borderWidth: 1,
+                    borderColor: '#BBF7D0',
+                  }}
+                >
+                  <MaterialIcons name="tune" size={17} color="#15803D" />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#15803D' }}>
+                    Flows
+                  </Text>
+                </Pressable>
               </View>
 
               {/* Channel Filter Chips */}

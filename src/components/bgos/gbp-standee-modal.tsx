@@ -68,6 +68,7 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
   // Customization
   const [selectedTemplateId, setSelectedTemplateId] = useState('google_verified');
   const [selectedSize, setSelectedSize] = useState<'a5' | 'table_tent' | 'square_badge'>('a5');
+  const [qrTarget, setQrTarget] = useState<'review' | 'checkin' | 'page' | 'maps'>('review');
   const [reviewMode, setReviewMode] = useState<'ai' | 'direct'>('ai');
   const [headline, setHeadline] = useState('Scan to Review Us on Google');
   const [subheadline, setSubheadline] = useState('Your feedback helps our local team grow!');
@@ -112,6 +113,7 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            target: qrTarget,
             templateId: selectedTemplateId,
             size: selectedSize,
             reviewMode,
@@ -131,7 +133,7 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [selectedTemplateId, selectedSize, reviewMode, headline, subheadline, showRating, showContact, open, standeeData]);
+  }, [qrTarget, selectedTemplateId, selectedSize, reviewMode, headline, subheadline, showRating, showContact, open, standeeData]);
 
   const handlePrint = () => {
     if (!printableHtml && !previewSvg) {
@@ -220,6 +222,66 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
                           style={{ backgroundColor: t.themeColor }}
                         />
                         <span className="truncate">{t.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* QR Destination */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">QR Destination</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    {
+                      id: 'review' as const,
+                      title: 'Google Review',
+                      desc: 'Collect 5★ Google reviews',
+                      headline: 'Scan to Review Us on Google',
+                      subheadline: 'Your feedback helps our local team grow!',
+                    },
+                    {
+                      id: 'checkin' as const,
+                      title: 'Counter Rewards & Follow',
+                      desc: 'Stamps + IG Follow + Review',
+                      headline: 'Scan to Earn Rewards & Follow Us',
+                      subheadline: 'Collect visit stamps, unlock coupons & follow on Instagram!',
+                    },
+                    {
+                      id: 'page' as const,
+                      title: 'Book & Order Page',
+                      desc: 'Services, catalog & AI chat',
+                      headline: 'Scan to Book & Order Online',
+                      subheadline: 'Browse services, products & chat instantly!',
+                    },
+                    {
+                      id: 'maps' as const,
+                      title: 'Google Maps',
+                      desc: 'Directions & profile',
+                      headline: 'Scan to Find Us on Google Maps',
+                      subheadline: 'Directions, photos, hours & Google profile',
+                    },
+                  ].map((opt) => {
+                    const active = qrTarget === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setQrTarget(opt.id);
+                          setHeadline(opt.headline);
+                          setSubheadline(opt.subheadline);
+                        }}
+                        className={`rounded-xl border p-2 text-left transition ${
+                          active
+                            ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className={`text-xs font-bold ${active ? 'text-emerald-800' : 'text-slate-800'}`}>
+                          {opt.title}
+                        </div>
+                        <div className="text-[10px] text-slate-500 leading-snug">{opt.desc}</div>
                       </button>
                     );
                   })}

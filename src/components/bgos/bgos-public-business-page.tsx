@@ -79,6 +79,7 @@ import {
   VipSignupSection,
   getBgosThemeTokens,
 } from '@/components/bgos/public-page/smart-links-sections';
+import { CounterCheckinCard } from '@/components/bgos/public-page/counter-checkin-card';
 import { parseUpiDeepLink } from '@/lib/upi-qr';
 import { GOOGLE_AI_MODE_SOURCE, isGoogleAiModeSource } from '@/lib/google-ai-mode';
 import type { BgosCustomLink, BgosPagePaymentConfig } from '../../../shared/bgos-contracts';
@@ -123,6 +124,15 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
   const [logoError, setLogoError] = useState(false);
   const [coverError, setCoverError] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('overview');
+  const [isCheckinMode, setIsCheckinMode] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('mode') === 'checkin') {
+      setIsCheckinMode(true);
+    }
+  }, []);
 
   const isFreeLinkMode = Boolean(profile.trialExpired);
   const tokens = useMemo(
@@ -317,6 +327,7 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
         | 'upi_open'
         | 'inquiry_submit'
         | 'vip_signup'
+        | 'qr_checkin'
         | 'share_click',
       linkId?: string,
     ) => {
@@ -1527,6 +1538,22 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
           </div>
         )}
 
+        {/* Counter QR Check-In Mode Banner */}
+        {!isFreeLinkMode && isCheckinMode && profile.loyaltyConfig?.enabled && (
+          <div className="mt-5">
+            <CounterCheckinCard
+              slug={profile.slug}
+              businessName={profile.businessName}
+              accent={accent}
+              loyaltyConfig={profile.loyaltyConfig}
+              instagramUrl={profile.socialLinks?.instagram || null}
+              googleReviewUrl={profile.reviewUrl || (profile.slug ? `/r/${profile.slug}` : null)}
+              isCheckinMode
+              onCheckedIn={() => trackEvent('qr_checkin')}
+            />
+          </div>
+        )}
+
         {/* Main Content Grid (single compact column in Free Link Card / Link Hub mode; 2-column grid in full hub) */}
         <div className={`mt-5 grid grid-cols-1 gap-5 lg:mt-6 ${isFreeLinkMode || tokens.isLinkHub ? '' : 'lg:grid-cols-12 lg:gap-6'}`}>
           {/* Primary Column */}
@@ -2356,6 +2383,19 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
 
           {/* Right Sidebar: Quick Inquiry + Hours + Map + Share */}
           <aside className={`space-y-5 lg:space-y-6 ${isFreeLinkMode || tokens.isLinkHub ? '' : 'lg:col-span-5'}`}>
+            {/* Loyalty Stamp Card (when not already shown at top in ?mode=checkin) */}
+            {!isFreeLinkMode && !isCheckinMode && profile.loyaltyConfig?.enabled && (
+              <CounterCheckinCard
+                slug={profile.slug}
+                businessName={profile.businessName}
+                accent={accent}
+                loyaltyConfig={profile.loyaltyConfig}
+                instagramUrl={profile.socialLinks?.instagram || null}
+                googleReviewUrl={profile.reviewUrl || (profile.slug ? `/r/${profile.slug}` : null)}
+                onCheckedIn={() => trackEvent('qr_checkin')}
+              />
+            )}
+
             {/* 1-Tap VIP / Newsletter Offers Signup */}
             {showVipSignup && (
               <VipSignupSection

@@ -16,6 +16,7 @@ export const VALID_PAGE_EVENT_TYPES = [
   'upi_open',
   'inquiry_submit',
   'vip_signup',
+  'qr_checkin',
   'share_click',
 ] as const;
 
