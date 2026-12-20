@@ -436,7 +436,7 @@ export async function GET(request: NextRequest) {
       if (state.reputationScopes || /instagram_manage_comments|instagram_manage_messages/.test(resolvedScopes)) {
         try {
           const subBody = new URLSearchParams();
-          subBody.set('subscribed_fields', 'comments,messages,messaging_postbacks');
+          subBody.set('subscribed_fields', 'messages,messaging_postbacks,feed');
           subBody.set('access_token', ig.pageAccessToken);
           const subRes = await fetch(`https://graph.facebook.com/v21.0/${ig.pageId}/subscribed_apps`, {
             method: 'POST',

@@ -170,7 +170,7 @@ export async function POST(request: NextRequest) {
         const subBody = new URLSearchParams();
         subBody.set(
           'subscribed_fields',
-          provider === 'instagram' ? 'messages,messaging_postbacks,comments' : 'messages,messaging_postbacks',
+          provider === 'instagram' ? 'messages,messaging_postbacks,feed' : 'messages,messaging_postbacks',
         );
         subBody.set('access_token', pageAccessToken);
         await fetch(`${META_GRAPH_API}/${subscribeTargetId}/subscribed_apps`, {
