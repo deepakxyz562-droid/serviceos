@@ -137,12 +137,26 @@ function WhatsAppAgentScreen() {
     enrollmentsCount: number;
   }>('/api/whatsapp/drips');
   const [savingDripId, setSavingDripId] = useState<string | null>(null);
+  const flowsRes = useResource<{
+    flows: Array<{ id: string; name: string; status: string; categories: string[] }>;
+  }>('/api/whatsapp/flows');
+  const [creatingFlow, setCreatingFlow] = useState(false);
+  const referralsRes = useResource<{
+    enabled: boolean;
+    rewardText: string;
+    inviteMessage: string;
+    referralUrl: string | null;
+    referralsCount: number;
+  }>('/api/whatsapp/referrals');
+  const [savingReferral, setSavingReferral] = useState(false);
   const data = agentRes.data;
   const ownedNumber = numbersRes.data?.primaryNumber || null;
   const growth = growthRes.data;
   const billingUsage = billingUsageRes.data;
   const recipes = recipesRes.data?.templates || [];
   const dripCampaigns = dripsRes.data?.campaigns || [];
+  const waFlows = flowsRes.data?.flows || [];
+  const referralCfg = referralsRes.data;
 
   const [connecting, setConnecting] = useState(false);
   const [setupMode, setSetupMode] = useState<'cloud_api' | 'coexistence'>('cloud_api');
@@ -1511,6 +1525,121 @@ function WhatsAppAgentScreen() {
               ))}
             </Card>
           ) : null}
+
+          {/* Card 8: Meta WhatsApp Flows (Native Forms) */}
+          <Card style={{ gap: 10 }}>
+            <View style={styles.rowBetween}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardHeading}>WhatsApp Flows (Native Forms)</Text>
+                <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
+                  Collect leads &amp; bookings inside WhatsApp without leaving chat
+                </Text>
+              </View>
+              <Pressable
+                disabled={creatingFlow}
+                onPress={async () => {
+                  setCreatingFlow(true);
+                  try {
+                    await apiRequest('/api/whatsapp/flows', {
+                      method: 'POST',
+                      body: { name: 'Quick Inquiry Flow', categories: ['LEAD_GENERATION'] },
+                    });
+                    await flowsRes.refresh();
+                    Alert.alert('Flow Created', 'Quick Inquiry Flow is ready on your WABA.');
+                  } catch (err) {
+                    Alert.alert('Error', err instanceof Error ? err.message : 'Could not create Flow.');
+                  } finally {
+                    setCreatingFlow(false);
+                  }
+                }}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  backgroundColor: '#16A34A',
+                }}
+              >
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#FFFFFF' }}>
+                  {creatingFlow ? '…' : '+ New Flow'}
+                </Text>
+              </Pressable>
+            </View>
+            {waFlows.length === 0 ? (
+              <Text style={{ fontSize: 12, color: colors.muted }}>
+                No Meta Flows yet. Tap + New Flow to create a native WhatsApp inquiry form.
+              </Text>
+            ) : (
+              waFlows.slice(0, 4).map((fl) => (
+                <View key={fl.id} style={styles.pillarRow}>
+                  <View style={[styles.pillarIconBox, { backgroundColor: '#EFF6FF' }]}>
+                    <MaterialIcons name="dynamic-form" size={18} color="#2563EB" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.pillarTitle}>{fl.name}</Text>
+                    <Text style={styles.pillarSub}>{fl.status}</Text>
+                  </View>
+                </View>
+              ))
+            )}
+          </Card>
+
+          {/* Card 9: Customer Referral Rewards */}
+          <Card style={{ gap: 10 }}>
+            <View style={styles.rowBetween}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={styles.cardHeading}>Referral Rewards</Text>
+                <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
+                  {referralCfg?.rewardText || 'Customers invite friends via bgos.site link & earn rewards'}
+                </Text>
+              </View>
+              <Switch
+                value={Boolean(referralCfg?.enabled)}
+                disabled={savingReferral}
+                onValueChange={async (val) => {
+                  setSavingReferral(true);
+                  try {
+                    await apiRequest('/api/whatsapp/referrals', {
+                      method: 'PATCH',
+                      body: { enabled: val },
+                    });
+                    await referralsRes.refresh();
+                  } finally {
+                    setSavingReferral(false);
+                  }
+                }}
+                trackColor={{ false: '#CBD5E1', true: '#16A34A' }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+            {referralCfg?.referralUrl ? (
+              <Pressable
+                onPress={() =>
+                  void Share.share({
+                    message: referralCfg.inviteMessage,
+                    url: referralCfg.referralUrl!,
+                  })
+                }
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  backgroundColor: '#F0FDF4',
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                  borderWidth: 1,
+                  borderColor: '#BBF7D0',
+                }}
+              >
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#15803D', flex: 1 }} numberOfLines={1}>
+                  {referralCfg.referralUrl} ({referralCfg.referralsCount} clicks)
+                </Text>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#15803D', marginLeft: 8 }}>
+                  Share ↗
+                </Text>
+              </Pressable>
+            ) : null}
+          </Card>
         </View>
       )}
 
