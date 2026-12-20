@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from 'crypto';
+
 /**
  * Resolves the Meta OAuth `redirect_uri` for Facebook Pages and Instagram Business
  * publishing flows.
@@ -53,4 +55,54 @@ export function normalizeHttpOrigin(raw?: string | null): string | null {
     // Ignore non-URL inputs such as custom app schemes (bgos://)
   }
   return null;
+}
+
+function getOAuthStateSigningSecret(): string {
+  return (
+    process.env.NEXTAUTH_SECRET ||
+    process.env.JWT_SECRET ||
+    process.env.META_APP_SECRET ||
+    process.env.FACEBOOK_APP_SECRET ||
+    'bgos-meta-oauth-state-fallback'
+  ).trim();
+}
+
+export function signMetaOAuthState(payload: {
+  tenantId: string;
+  userId: string;
+  csrf: string;
+  expires: number;
+  platform: string;
+}): string {
+  const canonical = `${payload.tenantId}:${payload.userId}:${payload.csrf}:${payload.expires}:${payload.platform}`;
+  return createHmac('sha256', getOAuthStateSigningSecret()).update(canonical).digest('hex');
+}
+
+export function verifyMetaOAuthStateSig(
+  payload: {
+    tenantId?: string;
+    userId?: string;
+    csrf?: string;
+    expires?: number;
+    platform?: string;
+  },
+  sig?: string | null,
+): boolean {
+  if (!sig || !payload.tenantId || !payload.userId || !payload.csrf || !payload.expires || !payload.platform) {
+    return false;
+  }
+  const expected = signMetaOAuthState({
+    tenantId: payload.tenantId,
+    userId: payload.userId,
+    csrf: payload.csrf,
+    expires: payload.expires,
+    platform: payload.platform,
+  });
+  try {
+    const a = Buffer.from(expected, 'hex');
+    const b = Buffer.from(sig, 'hex');
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }

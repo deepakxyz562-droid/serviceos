@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { encryptToken } from '@/lib/social/crypto';
 import { logActivity } from '@/lib/activity-log';
-import { normalizeHttpOrigin, resolveMetaPublishingCallbackUrl } from '@/lib/oauth/meta-redirect';
+import {
+  normalizeHttpOrigin,
+  resolveMetaPublishingCallbackUrl,
+  verifyMetaOAuthStateSig,
+} from '@/lib/oauth/meta-redirect';
 
 /**
  * GET /api/oauth/instagram/callback
@@ -73,6 +77,7 @@ export async function GET(request: NextRequest) {
     userId?: string;
     csrf?: string;
     expires?: number;
+    sig?: string;
     flow?: string;
     platform?: string;
     scopes?: string;
@@ -109,10 +114,13 @@ export async function GET(request: NextRequest) {
       'Authorization timed out — please reconnect from the dashboard.',
     );
   }
-  // CSRF: the cookie set on /connect MUST match the csrf in the state.
+  // CSRF: accept either matching ig_oauth_csrf cookie OR valid HMAC state signature
+  // (prevents false CSRF failures across www./apex hosts or mobile in-app webviews).
   const cookieCsrf = request.cookies.get('ig_oauth_csrf')?.value;
-  if (!cookieCsrf || cookieCsrf !== state.csrf) {
-    return renderErrorPage('CSRF validation failed — please reconnect.');
+  const hasCookieMatch = Boolean(cookieCsrf && cookieCsrf === state.csrf);
+  const hasValidSig = verifyMetaOAuthStateSig(state, state.sig);
+  if (!hasCookieMatch && !hasValidSig) {
+    return renderErrorPage('CSRF validation failed — please reconnect.', state.returnUrl);
   }
 
   // ── 3. Look up Meta OAuth app credentials ──────────────────────────────
@@ -192,14 +200,20 @@ export async function GET(request: NextRequest) {
     });
     if (!tokenReq.ok) {
       const errText = await tokenReq.text().catch(() => '');
+      let metaErrDetail = '';
+      try {
+        const parsedErr = JSON.parse(errText);
+        if (parsedErr?.error?.message) metaErrDetail = ` (${parsedErr.error.message})`;
+      } catch {}
       console.error(
         '[oauth/instagram/callback] Token exchange failed:',
         tokenReq.status,
         errText,
       );
       return renderErrorPage(
-        `Meta rejected the authorization code (HTTP ${tokenReq.status}). ` +
+        `Meta rejected the authorization code (HTTP ${tokenReq.status})${metaErrDetail}. ` +
           'This usually means the code expired or was already used — please reconnect.',
+        state.returnUrl,
       );
     }
     const tokenBody = (await tokenReq.json()) as { access_token?: string };
@@ -419,7 +433,7 @@ export async function GET(request: NextRequest) {
 
   const resolvedScopes =
     (typeof state.scopes === 'string' && state.scopes.trim()) ||
-    cred.scopes ||
+    cred?.scopes ||
     'instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement';
 
   for (const ig of igProfiles) {
@@ -613,7 +627,7 @@ function renderErrorPage(
   const safeReturnUrl =
     returnUrl && !returnUrl.startsWith('bgos://')
       ? returnUrl
-      : '/dashboard?view=social-accounts';
+      : '/app?product=bgos&view=socialMedia';
 
   return new NextResponse(
     `<!DOCTYPE html>

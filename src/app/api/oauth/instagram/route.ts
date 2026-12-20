@@ -3,7 +3,11 @@ import { randomBytes } from 'crypto';
 import { db } from '@/lib/db';
 import { getAuthUser, verifyToken } from '@/lib/auth';
 import { verifyHandoffTicket } from '@/lib/bgos-mobile-auth';
-import { normalizeHttpOrigin, resolveMetaPublishingCallbackUrl } from '@/lib/oauth/meta-redirect';
+import {
+  normalizeHttpOrigin,
+  resolveMetaPublishingCallbackUrl,
+  signMetaOAuthState,
+} from '@/lib/oauth/meta-redirect';
 
 /**
  * GET /api/oauth/instagram
@@ -216,12 +220,20 @@ a, button { background: #009F50; color: white; border: none; padding: 0.65rem 1.
 
   const csrf = randomBytes(32).toString('hex');
   const expires = Date.now() + 10 * 60 * 1000; // 10 min
+  const sig = signMetaOAuthState({
+    tenantId,
+    userId: authUser.id,
+    csrf,
+    expires,
+    platform: 'instagram',
+  });
   const state = Buffer.from(
     JSON.stringify({
       tenantId,
       userId: authUser.id,
       csrf,
       expires,
+      sig,
       flow: 'publishing',
       platform: 'instagram',
       scopes: IG_SCOPES,
