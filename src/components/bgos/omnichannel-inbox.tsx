@@ -657,6 +657,15 @@ export function OmnichannelView({
   const [metaCommentAccountFilter, setMetaCommentAccountFilter] = useState<string>('all');
   const [metaCommentAutoReply, setMetaCommentAutoReply] = useState(false);
   const [autoReplyingComments, setAutoReplyingComments] = useState(false);
+  const [flowModalOpen, setFlowModalOpen] = useState(false);
+  const [savingFlow, setSavingFlow] = useState(false);
+  const [flowCommentMode, setFlowCommentMode] = useState<'ai_only' | 'comment_to_dm' | 'ai_and_dm' | 'manual'>('ai_and_dm');
+  const [flowTriggerType, setFlowTriggerType] = useState<'keywords' | 'all'>('keywords');
+  const [flowKeywordsText, setFlowKeywordsText] = useState('price, cost, quote, book, link, info, details, dm');
+  const [flowPublicReply, setFlowPublicReply] = useState('Thanks {{name}}! We just sent you a private message with details.');
+  const [flowDmTemplate, setFlowDmTemplate] = useState('Hi {{name}}! Thanks for commenting on {{business}}. Here are our details & booking link: {{link}}');
+  const [flowDmLink, setFlowDmLink] = useState('');
+  const [flowDmMode, setFlowDmMode] = useState<'ai_24x7' | 'welcome_flow' | 'human_only'>('ai_24x7');
   const [syncingMeta, setSyncingMeta] = useState(false);
   const [metaMissingPerms, setMetaMissingPerms] = useState<string[]>([]);
   const [commentReplyDrafts, setCommentReplyDrafts] = useState<Record<string, string>>({});
@@ -2867,6 +2876,35 @@ export function OmnichannelView({
 
                   <Button
                     size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      setFlowModalOpen(true);
+                      try {
+                        const res = await fetch(`${API_BASE}/reply-flows`);
+                        if (res.ok) {
+                          const cfg = await res.json();
+                          if (cfg?.comment) {
+                            setFlowCommentMode(cfg.comment.mode || 'ai_and_dm');
+                            setFlowTriggerType(cfg.comment.triggerType || 'keywords');
+                            setFlowKeywordsText((cfg.comment.keywords || []).join(', '));
+                            setFlowPublicReply(cfg.comment.publicReplyTemplate || '');
+                            setFlowDmTemplate(cfg.comment.dmTemplate || '');
+                            setFlowDmLink(cfg.comment.dmLink || '');
+                          }
+                          if (cfg?.dm) {
+                            setFlowDmMode(cfg.dm.mode || 'ai_24x7');
+                          }
+                        }
+                      } catch {}
+                    }}
+                    className="h-8 px-2.5 text-xs font-semibold"
+                  >
+                    <Settings className="size-3.5 mr-1" />
+                    Flow Settings
+                  </Button>
+
+                  <Button
+                    size="sm"
                     disabled={autoReplyingComments || metaComments.every((c) => Boolean(c.responseText))}
                     onClick={async () => {
                       setAutoReplyingComments(true);
@@ -3216,6 +3254,182 @@ export function OmnichannelView({
           )}
         </div>
       </div>
+
+      {flowModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Comment &amp; DM Reply Flow Settings
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Configure how BGOS automatically replies to IG &amp; FB comments and DMs
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFlowModalOpen(false)}
+                className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Comment Reply Flow Mode
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {([
+                    { key: 'ai_and_dm', label: 'AI Reply + Send DM' },
+                    { key: 'comment_to_dm', label: 'Comment-to-DM Only' },
+                    { key: 'ai_only', label: 'AI Public Reply Only' },
+                    { key: 'manual', label: 'Manual Only' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setFlowCommentMode(opt.key)}
+                      className={cn(
+                        'px-3 py-2 rounded-xl border text-left font-semibold transition',
+                        flowCommentMode === opt.key
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50',
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Trigger Comments
+                  </label>
+                  <select
+                    value={flowTriggerType}
+                    onChange={(e) => setFlowTriggerType(e.target.value as 'keywords' | 'all')}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
+                  >
+                    <option value="keywords">Matching Keywords</option>
+                    <option value="all">Every Comment</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    DM Auto-Reply Mode
+                  </label>
+                  <select
+                    value={flowDmMode}
+                    onChange={(e) => setFlowDmMode(e.target.value as 'ai_24x7' | 'welcome_flow' | 'human_only')}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
+                  >
+                    <option value="ai_24x7">24×7 AI Assistant</option>
+                    <option value="welcome_flow">Welcome + Quick Flow</option>
+                    <option value="human_only">Human Only (Pause AI)</option>
+                  </select>
+                </div>
+              </div>
+
+              {flowTriggerType === 'keywords' && (
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Trigger Keywords (comma-separated)
+                  </label>
+                  <Input
+                    value={flowKeywordsText}
+                    onChange={(e) => setFlowKeywordsText(e.target.value)}
+                    placeholder="price, link, dm, demo, book"
+                    className="h-8 text-xs"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Public Comment Reply Template
+                </label>
+                <Input
+                  value={flowPublicReply}
+                  onChange={(e) => setFlowPublicReply(e.target.value)}
+                  placeholder="Thanks {{name}}! Sent to your DM."
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Private DM Message Template
+                </label>
+                <Textarea
+                  value={flowDmTemplate}
+                  onChange={(e) => setFlowDmTemplate(e.target.value)}
+                  rows={2}
+                  className="text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  DM Link / Short URL (optional, replaces {'{{link}}'})
+                </label>
+                <Input
+                  value={flowDmLink}
+                  onChange={(e) => setFlowDmLink(e.target.value)}
+                  placeholder="https://bgos.site/offer"
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60">
+              <Button size="sm" variant="outline" onClick={() => setFlowModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                disabled={savingFlow}
+                onClick={async () => {
+                  setSavingFlow(true);
+                  try {
+                    const res = await fetch(`${API_BASE}/reply-flows`, {
+                      method: 'PATCH',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        comment: {
+                          mode: flowCommentMode,
+                          triggerType: flowTriggerType,
+                          keywords: flowKeywordsText.split(',').map((s) => s.trim()).filter(Boolean),
+                          publicReplyTemplate: flowPublicReply,
+                          dmTemplate: flowDmTemplate,
+                          dmLink: flowDmLink,
+                        },
+                        dm: { mode: flowDmMode },
+                      }),
+                    });
+                    if (res.ok) {
+                      setMetaCommentAutoReply(flowCommentMode !== 'manual');
+                      setFlowModalOpen(false);
+                      toast.success('Comment & DM reply flow saved');
+                    } else {
+                      toast.error('Failed to save flow settings');
+                    }
+                  } finally {
+                    setSavingFlow(false);
+                  }
+                }}
+                className="bg-[#009F50] hover:bg-[#008643] text-white"
+              >
+                {savingFlow ? 'Saving…' : 'Save Flow'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

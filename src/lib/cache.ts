@@ -114,6 +114,13 @@ class MemoryCache {
   }
 
   /**
+   * Alias for invalidate() so standard Map-style cache.delete(key) calls work.
+   */
+  delete(key: string): boolean {
+    return this.invalidate(key);
+  }
+
+  /**
    * Invalidate all cache keys matching a prefix.
    * Useful for invalidating all stats for a tenant.
    */

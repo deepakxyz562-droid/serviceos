@@ -36,6 +36,9 @@ export async function POST(request: NextRequest) {
         settings = JSON.parse(tenant?.settingsJson || '{}') || {};
       } catch {}
       settings.metaCommentAutoReply = Boolean(body.enabled);
+      if (settings.metaReplyFlows?.comment) {
+        settings.metaReplyFlows.comment.mode = body.enabled ? 'ai_and_dm' : 'manual';
+      }
       await db.tenant.update({
         where: { id: authUser.tenantId },
         data: { settingsJson: JSON.stringify(settings) },

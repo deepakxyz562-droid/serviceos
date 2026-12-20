@@ -17,6 +17,11 @@ import {
 import { getBgosPublicBusinessProfileUncached } from '@/lib/bgos-public-business';
 import { buildAgentPersonaDirective } from '@/features/forms/types/agent-types';
 import { syncMetaDmToInbox } from '@/lib/meta/meta-inbox-bridge';
+import {
+  matchCommentTrigger,
+  normalizeMetaReplyFlows,
+  renderReplyFlowTemplate,
+} from '@/lib/meta/reply-flow-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -192,7 +197,11 @@ async function processMessagingEvent(platform: string, event: any, entryId?: str
   try {
     tenantSettings = tenantRow?.settingsJson ? JSON.parse(tenantRow.settingsJson) : {};
   } catch {}
-  if (platform === 'instagram' && tenantSettings.omnichannelAutoReply?.instagram?.enabled === false) {
+  const replyFlows = normalizeMetaReplyFlows(tenantSettings.metaReplyFlows, tenantSettings);
+  if (
+    replyFlows.dm.mode === 'human_only' ||
+    (platform === 'instagram' && tenantSettings.omnichannelAutoReply?.instagram?.enabled === false)
+  ) {
     // Still sync inbound DM to Unified Inbox even when auto-reply is off
     await syncMetaDmToInbox({
       tenantId: socialAccount.tenantId,
@@ -482,18 +491,21 @@ async function processCommentChangeEvent(platform: string, entryId: string, chan
 
   if (!accessToken) return;
 
-  // High-intent conversion keywords (customizable via settings.omnichannelAutoReply.instagram.commentKeywords)
-  const defaultTriggers = ['price', 'how much', 'cost', 'quote', 'book', 'available', 'link', 'info', 'service', 'details', 'dm'];
-  const triggers: string[] =
-    isIg && Array.isArray(igOmni.commentKeywords) && igOmni.commentKeywords.length > 0
-      ? igOmni.commentKeywords.map((k: unknown) => String(k).toLowerCase())
-      : defaultTriggers;
-  const lower = commentText.toLowerCase();
-  const hasTrigger = !isRatingEvent && (triggers.some((t) => lower.includes(t)) || commentText.includes('?'));
+  const replyFlows = normalizeMetaReplyFlows(settings.metaReplyFlows, settings);
+  const commentFlow = replyFlows.comment;
+  const hasTrigger = !isRatingEvent && matchCommentTrigger(commentText, commentFlow);
+  const wantsAiPublic =
+    commentFlow.mode === 'ai_only' || commentFlow.mode === 'ai_and_dm';
+  const wantsDmFlow =
+    commentFlow.mode === 'comment_to_dm' || commentFlow.mode === 'ai_and_dm';
 
   let publicReply = '';
   const shouldDraftPublicReply =
-    autoReplyEnabled && autoPublish && (isIg ? true : inferredRating >= minRating);
+    commentFlow.mode !== 'manual' &&
+    wantsAiPublic &&
+    autoReplyEnabled &&
+    autoPublish &&
+    (isIg ? true : inferredRating >= minRating);
   if (shouldDraftPublicReply) {
     try {
       const drafted = await generateReviewReplyDraft({
@@ -509,8 +521,17 @@ async function processCommentChangeEvent(platform: string, entryId: string, chan
     } catch {}
   }
 
-  if (!publicReply && hasTrigger && commentToDmEnabled) {
-    publicReply = `Thanks @${fromName}! We just sent you a private message with our pricing and booking details.`;
+  const publicSiteUrl =
+    commentFlow.dmLink ||
+    tenant?.website ||
+    (tenant?.slug ? `https://${tenant.slug}.bgos.site` : 'https://bgos.site');
+
+  if (!publicReply && hasTrigger && wantsDmFlow && commentToDmEnabled) {
+    publicReply = renderReplyFlowTemplate(commentFlow.publicReplyTemplate, {
+      name: fromName,
+      business: businessName,
+      link: publicSiteUrl,
+    });
   }
 
   if (publicReply) {
@@ -559,14 +580,15 @@ async function processCommentChangeEvent(platform: string, entryId: string, chan
     }
   }
 
-  // Send private DM only for high-intent pricing/booking comments when Comment-to-DM is enabled
-  if (hasTrigger && commentToDmEnabled) {
-    const publicSiteUrl =
-      tenant?.website ||
-      (tenant?.slug ? `https://${tenant.slug}.bgos.site` : 'https://bgos.site');
+  // Send private DM only for matching trigger when Comment-to-DM is enabled
+  if (hasTrigger && wantsDmFlow && commentToDmEnabled) {
     try {
       const sendUrl = 'https://graph.facebook.com/v21.0/me/messages';
-      const privateDmText = `Hi ${fromName}! Thanks for reaching out to ${businessName}. For instant pricing, service options, or to book an appointment, check out: ${publicSiteUrl}. Let us know if you have any questions!`;
+      const privateDmText = renderReplyFlowTemplate(commentFlow.dmTemplate, {
+        name: fromName,
+        business: businessName,
+        link: publicSiteUrl,
+      });
 
       const sendPayload: Record<string, unknown> = {
         recipient: { comment_id: commentId },

@@ -18,10 +18,15 @@ export function isPrivateIpAddress(ip: string): boolean {
   ) {
     return true;
   }
-  const v4 = cleaned.startsWith('::ffff:') ? cleaned.slice(7) : cleaned;
+  const isV4Mapped = cleaned.startsWith('::ffff:');
+  if (!isV4Mapped && net.isIPv6(cleaned)) {
+    // Public IPv6 address (non-loopback, non-link-local, non-ULA)
+    return false;
+  }
+  const v4 = isV4Mapped ? cleaned.slice(7) : cleaned;
   const parts = v4.split('.').map((n) => Number(n));
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-    return net.isIP(v4) !== 0;
+    return true;
   }
   const [a, b] = parts;
   if (a === 10 || a === 127 || a === 0) return true;

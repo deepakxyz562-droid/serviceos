@@ -129,6 +129,45 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
   const [commentAccountFilter, setCommentAccountFilter] = useState<string>('all');
   const [autoReplyingComments, setAutoReplyingComments] = useState(false);
   const [togglingAutoReply, setTogglingAutoReply] = useState(false);
+  const [flowModalOpen, setFlowModalOpen] = useState(false);
+  const [savingFlow, setSavingFlow] = useState(false);
+  const [flowCommentMode, setFlowCommentMode] = useState<'ai_only' | 'comment_to_dm' | 'ai_and_dm' | 'manual'>('ai_and_dm');
+  const [flowTriggerType, setFlowTriggerType] = useState<'keywords' | 'all'>('keywords');
+  const [flowKeywordsText, setFlowKeywordsText] = useState('price, cost, quote, book, link, info, details, dm');
+  const [flowPublicReply, setFlowPublicReply] = useState('Thanks {{name}}! We just sent you a private message with details.');
+  const [flowDmTemplate, setFlowDmTemplate] = useState('Hi {{name}}! Thanks for commenting on {{business}}. Here are our details & booking link: {{link}}');
+  const [flowDmLink, setFlowDmLink] = useState('');
+  const [flowDmMode, setFlowDmMode] = useState<'ai_24x7' | 'welcome_flow' | 'human_only'>('ai_24x7');
+
+  const openFlowSettingsModal = async () => {
+    setFlowModalOpen(true);
+    try {
+      const cfg = await apiRequest<{
+        comment?: {
+          mode?: 'ai_only' | 'comment_to_dm' | 'ai_and_dm' | 'manual';
+          triggerType?: 'keywords' | 'all';
+          keywords?: string[];
+          publicReplyTemplate?: string;
+          dmTemplate?: string;
+          dmLink?: string;
+        };
+        dm?: { mode?: 'ai_24x7' | 'welcome_flow' | 'human_only' };
+      }>('/api/omnichannel/reply-flows');
+      if (cfg?.comment) {
+        setFlowCommentMode(cfg.comment.mode || 'ai_and_dm');
+        setFlowTriggerType(cfg.comment.triggerType || 'keywords');
+        setFlowKeywordsText((cfg.comment.keywords || []).join(', '));
+        setFlowPublicReply(cfg.comment.publicReplyTemplate || '');
+        setFlowDmTemplate(cfg.comment.dmTemplate || '');
+        setFlowDmLink(cfg.comment.dmLink || '');
+      }
+      if (cfg?.dm) {
+        setFlowDmMode(cfg.dm.mode || 'ai_24x7');
+      }
+    } catch {
+      // keep defaults
+    }
+  };
 
   useEffect(() => {
     if (autoSyncedMetaRef.current) return;
@@ -563,6 +602,26 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
                         {autoReplyingComments ? 'Replying All…' : 'Auto-Reply All Pending'}
                       </Text>
                     </Pressable>
+                    <Pressable
+                      onPress={() => void openFlowSettingsModal()}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 4,
+                        paddingHorizontal: 12,
+                        paddingVertical: 9,
+                        borderRadius: 10,
+                        backgroundColor: '#F1F5F9',
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                      }}
+                    >
+                      <MaterialIcons name="tune" size={16} color="#0F172A" />
+                      <Text style={{ color: '#0F172A', fontSize: 12.5, fontWeight: '700' }}>
+                        Flow
+                      </Text>
+                    </Pressable>
                   </View>
 
                   {(metaComments.data?.accounts?.length || 0) > 1 ? (
@@ -954,6 +1013,232 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
             }}
           />
         )}
+      </Modal>
+
+      <Modal
+        visible={flowModalOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setFlowModalOpen(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.45)', justifyContent: 'flex-end' }}>
+          <View style={{ backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 28, maxHeight: '88%' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <View>
+                <Text style={{ fontSize: 16.5, fontWeight: '800', color: '#0F172A' }}>
+                  Comment &amp; DM Reply Flow
+                </Text>
+                <Text style={{ fontSize: 12, color: '#64748B' }}>
+                  Set automatic IG/FB comment-to-DM &amp; chat reply flow
+                </Text>
+              </View>
+              <Pressable onPress={() => setFlowModalOpen(false)} style={{ padding: 6 }}>
+                <MaterialIcons name="close" size={22} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+              <View>
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#334155', marginBottom: 6 }}>
+                  Comment Reply Flow Mode
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {([
+                    { key: 'ai_and_dm', label: 'AI + Send DM' },
+                    { key: 'comment_to_dm', label: 'Comment-to-DM' },
+                    { key: 'ai_only', label: 'AI Public Only' },
+                    { key: 'manual', label: 'Manual Only' },
+                  ] as const).map((opt) => {
+                    const active = flowCommentMode === opt.key;
+                    return (
+                      <Pressable
+                        key={opt.key}
+                        onPress={() => setFlowCommentMode(opt.key)}
+                        style={{
+                          paddingHorizontal: 11,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: active ? colors.brand : '#E2E8F0',
+                          backgroundColor: active ? '#F0FDF4' : '#F8FAFC',
+                        }}
+                      >
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: active ? '#15803D' : '#475569' }}>
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View>
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#334155', marginBottom: 6 }}>
+                  Trigger Comments
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {([
+                    { key: 'keywords', label: 'Matching Keywords' },
+                    { key: 'all', label: 'Every Comment' },
+                  ] as const).map((opt) => {
+                    const active = flowTriggerType === opt.key;
+                    return (
+                      <Pressable
+                        key={opt.key}
+                        onPress={() => setFlowTriggerType(opt.key)}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: active ? colors.brand : '#E2E8F0',
+                          backgroundColor: active ? '#F0FDF4' : '#F8FAFC',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: active ? '#15803D' : '#475569' }}>
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {flowTriggerType === 'keywords' ? (
+                <View>
+                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#334155', marginBottom: 4 }}>
+                    Trigger Keywords (comma-separated)
+                  </Text>
+                  <TextInput
+                    value={flowKeywordsText}
+                    onChangeText={setFlowKeywordsText}
+                    placeholder="price, link, dm, demo, book"
+                    style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9, fontSize: 13, color: '#0F172A' }}
+                  />
+                </View>
+              ) : null}
+
+              <View>
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#334155', marginBottom: 4 }}>
+                  Public Comment Reply Template
+                </Text>
+                <TextInput
+                  value={flowPublicReply}
+                  onChangeText={setFlowPublicReply}
+                  placeholder="Thanks {{name}}! Sent to your DM."
+                  style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9, fontSize: 13, color: '#0F172A' }}
+                />
+              </View>
+
+              <View>
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#334155', marginBottom: 4 }}>
+                  Private DM Message Template
+                </Text>
+                <TextInput
+                  value={flowDmTemplate}
+                  onChangeText={setFlowDmTemplate}
+                  multiline
+                  style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9, fontSize: 13, color: '#0F172A', minHeight: 68, textAlignVertical: 'top' }}
+                />
+              </View>
+
+              <View>
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#334155', marginBottom: 4 }}>
+                  DM Link / Short URL (optional)
+                </Text>
+                <TextInput
+                  value={flowDmLink}
+                  onChangeText={setFlowDmLink}
+                  placeholder="https://bgos.site/offer"
+                  autoCapitalize="none"
+                  style={{ borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9, fontSize: 13, color: '#0F172A' }}
+                />
+              </View>
+
+              <View>
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#334155', marginBottom: 6 }}>
+                  DM Auto-Reply Mode
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {([
+                    { key: 'ai_24x7', label: '24×7 AI' },
+                    { key: 'welcome_flow', label: 'Welcome Flow' },
+                    { key: 'human_only', label: 'Human Only' },
+                  ] as const).map((opt) => {
+                    const active = flowDmMode === opt.key;
+                    return (
+                      <Pressable
+                        key={opt.key}
+                        onPress={() => setFlowDmMode(opt.key)}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: active ? colors.brand : '#E2E8F0',
+                          backgroundColor: active ? '#F0FDF4' : '#F8FAFC',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#15803D' : '#475569' }}>
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <Pressable
+                disabled={savingFlow}
+                onPress={async () => {
+                  setSavingFlow(true);
+                  try {
+                    await apiRequest('/api/omnichannel/reply-flows', {
+                      method: 'PATCH',
+                      body: {
+                        comment: {
+                          mode: flowCommentMode,
+                          triggerType: flowTriggerType,
+                          keywords: flowKeywordsText.split(',').map((s) => s.trim()).filter(Boolean),
+                          publicReplyTemplate: flowPublicReply,
+                          dmTemplate: flowDmTemplate,
+                          dmLink: flowDmLink,
+                        },
+                        dm: { mode: flowDmMode },
+                      },
+                    });
+                    await metaComments.refresh();
+                    setFlowModalOpen(false);
+                    Alert.alert('Saved', 'Comment & DM reply flow updated.');
+                  } catch (err) {
+                    Alert.alert('Error', err instanceof Error ? err.message : 'Failed to save flow.');
+                  } finally {
+                    setSavingFlow(false);
+                  }
+                }}
+                style={{
+                  marginTop: 4,
+                  backgroundColor: colors.brand,
+                  borderRadius: 12,
+                  minHeight: 46,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: savingFlow ? 0.6 : 1,
+                }}
+              >
+                {savingFlow ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={{ color: '#FFFFFF', fontSize: 14.5, fontWeight: '700' }}>
+                    Save Reply Flow
+                  </Text>
+                )}
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
       </Modal>
     </Screen>
   );

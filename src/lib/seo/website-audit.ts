@@ -382,25 +382,22 @@ export async function fetchPageSpeedInsights(targetUrl: string): Promise<CoreWeb
     process.env.GOOGLE_MAPS_SERVER_API_KEY ||
     process.env.GOOGLE_MAPS_API_KEY ||
     '';
-  if (!apiKey) {
-    return {
-      available: false,
-      performanceScore: null,
-      lcpMs: null,
-      cls: null,
-      inpMs: null,
-      reason: 'Google PageSpeed Insights API key not configured',
-    };
-  }
 
   try {
-    const psiUrl = new URL('https://www.googleapis.com/pagespeedonline/v5/runPagespeed');
-    psiUrl.searchParams.set('url', targetUrl);
-    psiUrl.searchParams.set('strategy', 'mobile');
-    psiUrl.searchParams.set('category', 'performance');
-    psiUrl.searchParams.set('key', apiKey);
+    const buildPsiUrl = (useKey: boolean) => {
+      const psiUrl = new URL('https://www.googleapis.com/pagespeedonline/v5/runPagespeed');
+      psiUrl.searchParams.set('url', targetUrl);
+      psiUrl.searchParams.set('strategy', 'mobile');
+      psiUrl.searchParams.set('category', 'performance');
+      if (useKey && apiKey) psiUrl.searchParams.set('key', apiKey);
+      return psiUrl.toString();
+    };
 
-    const res = await fetch(psiUrl.toString(), { signal: AbortSignal.timeout(15000) });
+    let res = await fetch(buildPsiUrl(Boolean(apiKey)), { signal: AbortSignal.timeout(15000) });
+    if (res.status === 403 && apiKey) {
+      // Retry without API key when the configured Google key doesn't have PageSpeed Insights API enabled
+      res = await fetch(buildPsiUrl(false), { signal: AbortSignal.timeout(15000) });
+    }
     if (!res.ok) {
       return {
         available: false,
