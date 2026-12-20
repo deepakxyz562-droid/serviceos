@@ -784,6 +784,55 @@ export async function processBusinessPlaybookTurn(params: {
     }
   }
 
+  // 1D. Budget-Based Top-3 Product / Service Recommender (e.g. "budget 4000", "under 2500")
+  const budgetMatch =
+    state.stage === 'idle' || state.stage === 'browsing'
+      ? cleanText.match(/(?:budget|under|below|within|upto|up\s+to|max)\s*(?:₹|rs\.?|inr|\$)?\s*([\d,]{2,7})/i)
+      : null;
+  if (budgetMatch && !interactiveId) {
+    const budgetAmt = Number(budgetMatch[1].replace(/,/g, ''));
+    if (Number.isFinite(budgetAmt) && budgetAmt > 0) {
+      const topMatches = activeItems
+        .filter((it) => typeof it.price === 'number' && it.price > 0 && it.price <= budgetAmt)
+        .sort((a, b) => b.price - a.price)
+        .slice(0, 3);
+      state.stage = 'browsing';
+      if (topMatches.length > 0) {
+        const lines = topMatches.map(
+          (it, idx) =>
+            `${idx + 1}. *${it.name}* — ${currency}${it.price}${it.description ? `\n   _${it.description.slice(0, 70)}_` : ''}`,
+        );
+        return {
+          handled: true,
+          state,
+          outbound: [
+            {
+              type: 'interactive',
+              message: `✨ Top ${topMatches.length} picks within *${currency}${budgetAmt}* at *${bizName}*:\n\n${lines.join('\n\n')}\n\nTap any option below to select or order:`,
+              interactiveButtons: topMatches.map((it) => ({
+                id: `flow_item_${it.id}`,
+                title: `${it.name}`.slice(0, 20),
+              })),
+            },
+          ],
+        };
+      }
+      return {
+        handled: true,
+        state,
+        outbound: [
+          {
+            type: 'interactive',
+            message: `We couldn't find items priced under *${currency}${budgetAmt}* right now. Tap below to browse our full catalog:`,
+            interactiveButtons: [
+              { id: 'flow_browse', title: isBookingIndustry(playbook.industry) ? 'View Services' : 'View Catalog' },
+            ],
+          },
+        ],
+      };
+    }
+  }
+
   // 2. Greeting / Browse Catalog / "Today's Menu"
   if (isGreetingOrBrowseTrigger(cleanText, interactiveId) && state.stage !== 'awaiting_address') {
     const headerMsg =

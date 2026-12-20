@@ -225,6 +225,9 @@ function WhatsAppCampaignsScreen() {
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [addingMembers, setAddingMembers] = useState(false);
   const [candidateSearch, setCandidateSearch] = useState('');
+  const [aiGoalPrompt, setAiGoalPrompt] = useState('');
+  const [aiCouponCode, setAiCouponCode] = useState('');
+  const [generatingAiCampaign, setGeneratingAiCampaign] = useState(false);
 
   useEffect(() => {
     const savedBrochure = workspaceRes.data?.links?.brochure;
@@ -1223,6 +1226,68 @@ function WhatsAppCampaignsScreen() {
               </View>
 
               {/* Clean 2-Mode Segmented Switcher */}
+              <View style={{ backgroundColor: '#F0FDF4', borderRadius: 12, padding: 10, borderWidth: 1, borderColor: '#BBF7D0', gap: 8 }}>
+                <View style={[ui.row, { alignItems: 'center', gap: 6 }]}>
+                  <MaterialIcons name="auto-awesome" size={16} color="#15803D" />
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#15803D' }}>
+                    AI Campaign &amp; Coupon Generator
+                  </Text>
+                </View>
+                <TextInput
+                  value={aiGoalPrompt}
+                  onChangeText={setAiGoalPrompt}
+                  placeholder="Describe your goal (e.g. Weekend 20% off facials)"
+                  placeholderTextColor="#64748B"
+                  style={{ backgroundColor: '#FFFFFF', borderRadius: 9, borderWidth: 1, borderColor: '#CBD5E1', paddingHorizontal: 10, paddingVertical: 8, fontSize: 12.5, color: '#0F172A' }}
+                />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TextInput
+                    value={aiCouponCode}
+                    onChangeText={setAiCouponCode}
+                    placeholder="Coupon (e.g. SAVE20)"
+                    autoCapitalize="characters"
+                    placeholderTextColor="#64748B"
+                    style={{ flex: 1, backgroundColor: '#FFFFFF', borderRadius: 9, borderWidth: 1, borderColor: '#CBD5E1', paddingHorizontal: 10, paddingVertical: 8, fontSize: 12.5, color: '#0F172A' }}
+                  />
+                  <Pressable
+                    disabled={generatingAiCampaign || !aiGoalPrompt.trim()}
+                    onPress={async () => {
+                      setGeneratingAiCampaign(true);
+                      try {
+                        const res = await apiRequest<{ title?: string; message?: string }>(
+                          '/api/whatsapp/ai-campaign',
+                          {
+                            method: 'POST',
+                            body: {
+                              goal: aiGoalPrompt.trim(),
+                              couponCode: aiCouponCode.trim() || undefined,
+                            },
+                          },
+                        );
+                        if (res.title) setCampaignTitle(res.title);
+                        if (res.message) setWhatsappMessage(res.message.replace(/\{\{name\}\}/gi, '{FirstName}'));
+                        Alert.alert('Generated', 'AI campaign copy & coupon added below.');
+                      } catch (err) {
+                        Alert.alert('Error', err instanceof Error ? err.message : 'Could not generate campaign.');
+                      } finally {
+                        setGeneratingAiCampaign(false);
+                      }
+                    }}
+                    style={{
+                      paddingHorizontal: 14,
+                      borderRadius: 9,
+                      backgroundColor: aiGoalPrompt.trim() ? '#16A34A' : '#94A3B8',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                      {generatingAiCampaign ? '…' : 'Generate'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
               {audienceData?.whatsappConnected ? (
                 <View
                   style={{

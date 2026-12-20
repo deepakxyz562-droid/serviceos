@@ -183,6 +183,13 @@ export function WhatsAppAgentPanel({
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [requestingOtp, setRequestingOtp] = useState(false);
+  const [billingUsage, setBillingUsage] = useState<{
+    billingMode: 'customer_direct' | 'bgos_managed' | 'provider_managed';
+    metaBillingUrl: string;
+    bgosMetaChargesCollected: number;
+    totalDelivered: number;
+    breakdown: { marketing: number; utility: number; authentication: number; service: number };
+  } | null>(null);
   const [verifyingOtp, setVerifyingOtp] = useState(false);
 
   const loadSummary = useCallback(async (silent = false, notifyParent = false) => {
@@ -224,6 +231,12 @@ export function WhatsAppAgentPanel({
   useEffect(() => {
     void loadSummary();
     void loadOwnedNumbers();
+    authFetch('/api/whatsapp/billing-usage')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.breakdown) setBillingUsage(json);
+      })
+      .catch(() => {});
   }, [loadSummary, loadOwnedNumbers]);
 
   // Poll incoming SMS OTP live while the user is linking a newly purchased number on Meta
@@ -1316,6 +1329,49 @@ export function WhatsAppAgentPanel({
                 </span>
               </div>
             </div>
+          </div>
+
+          {/* Card 5: WhatsApp Billing & Usage */}
+          <div className="rounded-xl border border-[#E3E7F7] dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-2xs space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold text-[#1D2452] dark:text-slate-200">
+                  WhatsApp Billing &amp; Usage
+                </h4>
+                <p className="text-[11px] text-[#646D8A] dark:text-slate-400 mt-0.5">
+                  {billingUsage?.billingMode === 'bgos_managed'
+                    ? 'BGOS Managed Credits'
+                    : 'Customer-Owned WABA (Meta bills your card directly)'}
+                </p>
+              </div>
+              <span className="rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[10px] font-bold text-[#15803D]">
+                ₹{billingUsage?.bgosMetaChargesCollected ?? 0} BGOS Fee
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-2 text-center">
+              {[
+                { label: 'Delivered', val: billingUsage?.totalDelivered ?? 0 },
+                { label: 'Marketing', val: billingUsage?.breakdown.marketing ?? 0 },
+                { label: 'Utility', val: billingUsage?.breakdown.utility ?? 0 },
+                { label: 'Service', val: billingUsage?.breakdown.service ?? 0 },
+              ].map((stat) => (
+                <div key={stat.label} className="rounded-lg bg-[#F5F6FC] dark:bg-slate-800/50 p-2">
+                  <div className="text-xs font-extrabold text-[#1D2452] dark:text-slate-100">{stat.val}</div>
+                  <div className="text-[10px] text-[#646D8A] dark:text-slate-400">{stat.label}</div>
+                </div>
+              ))}
+            </div>
+
+            <a
+              href={billingUsage?.metaBillingUrl || 'https://business.facebook.com/billing_hub/payment_settings'}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-3 py-1.5 text-[11px] font-bold text-blue-700 hover:bg-blue-100"
+            >
+              Add Payment Method in Meta Billing
+              <ExternalLink className="size-3" />
+            </a>
           </div>
         </div>
       )}

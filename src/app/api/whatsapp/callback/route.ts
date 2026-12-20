@@ -463,6 +463,25 @@ async function handleIncomingMessage(
       return;
     }
 
+    // ─── Click-to-WhatsApp Ad Referral Attribution & Drip Auto-Stop ────────
+    const referralPayload = (message as { referral?: Record<string, any> }).referral;
+    const cbMetadata = (value as { metadata?: { phone_number_id?: string } })?.metadata;
+    if (cbMetadata?.phone_number_id) {
+      const resolvedTenantId = await resolveTenantIdByPhoneNumberId(cbMetadata.phone_number_id, true).catch(() => null);
+      if (resolvedTenantId) {
+        const { captureCtwaAdReferral, stopDripsForPhone } = await import('@/lib/whatsapp/drip-campaigns');
+        void stopDripsForPhone(resolvedTenantId, senderPhone).catch(() => {});
+        if (referralPayload) {
+          void captureCtwaAdReferral({
+            tenantId: resolvedTenantId,
+            senderPhone,
+            senderName: contactProfileName,
+            referral: referralPayload,
+          }).catch(() => {});
+        }
+      }
+    }
+
     // ─── Plain-text inbound branch ──────────────────────────────────────────
     // Triggered when there's no `interactive` field. Delegates to
     // handlePlainTextInbound which creates a Conversation + InboxMessage and

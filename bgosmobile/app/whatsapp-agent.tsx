@@ -107,9 +107,42 @@ function WhatsAppAgentScreen() {
     '/api/whatsapp/numbers',
   );
   const growthRes = useResource<WhatsappGrowthControls>('/api/bgos/whatsapp-growth');
+  const billingUsageRes = useResource<{
+    billingMode: 'customer_direct' | 'bgos_managed' | 'provider_managed';
+    wabaConnected: boolean;
+    metaBillingUrl: string;
+    bgosMetaChargesCollected: number;
+    totalDelivered: number;
+    breakdown: { marketing: number; utility: number; authentication: number; service: number };
+  }>('/api/whatsapp/billing-usage');
+  const recipesRes = useResource<{
+    templates: Array<{
+      id: string;
+      name: string;
+      description: string;
+      category: string;
+      installed: boolean;
+      installedActive: boolean;
+    }>;
+  }>('/api/whatsapp/workflows');
+  const [installingRecipeId, setInstallingRecipeId] = useState<string | null>(null);
+  const dripsRes = useResource<{
+    campaigns: Array<{
+      id: string;
+      name: string;
+      trigger: string;
+      enabled: boolean;
+      steps: Array<{ dayOffset: number; title: string }>;
+    }>;
+    enrollmentsCount: number;
+  }>('/api/whatsapp/drips');
+  const [savingDripId, setSavingDripId] = useState<string | null>(null);
   const data = agentRes.data;
   const ownedNumber = numbersRes.data?.primaryNumber || null;
   const growth = growthRes.data;
+  const billingUsage = billingUsageRes.data;
+  const recipes = recipesRes.data?.templates || [];
+  const dripCampaigns = dripsRes.data?.campaigns || [];
 
   const [connecting, setConnecting] = useState(false);
   const [setupMode, setSetupMode] = useState<'cloud_api' | 'coexistence'>('cloud_api');
@@ -1298,6 +1331,186 @@ function WhatsAppAgentScreen() {
               </View>
             </View>
           </Card>
+
+          {/* Card 5: WhatsApp Billing & Usage (Option A Customer-Direct) */}
+          <Card style={{ gap: 12 }}>
+            <View style={styles.rowBetween}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardHeading}>WhatsApp Billing &amp; Usage</Text>
+                <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
+                  {billingUsage?.billingMode === 'bgos_managed'
+                    ? 'BGOS Managed Credits'
+                    : 'Customer-Owned WABA (Meta bills your card directly)'}
+                </Text>
+              </View>
+              <View style={[styles.activeTag, { backgroundColor: '#DCFCE7' }]}>
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#15803D' }}>
+                  ₹{billingUsage?.bgosMetaChargesCollected ?? 0} BGOS Fee
+                </Text>
+              </View>
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={styles.metricTile}>
+                <View style={styles.metricBox}>
+                  <Text style={styles.metricValue}>{billingUsage?.totalDelivered ?? 0}</Text>
+                </View>
+                <Text style={styles.metricLabel}>30d Delivered</Text>
+              </View>
+              <View style={styles.metricTile}>
+                <View style={styles.metricBox}>
+                  <Text style={styles.metricValue}>{billingUsage?.breakdown.marketing ?? 0}</Text>
+                </View>
+                <Text style={styles.metricLabel}>Marketing</Text>
+              </View>
+              <View style={styles.metricTile}>
+                <View style={styles.metricBox}>
+                  <Text style={styles.metricValue}>{billingUsage?.breakdown.service ?? 0}</Text>
+                </View>
+                <Text style={styles.metricLabel}>Service</Text>
+              </View>
+            </View>
+
+            <Pressable
+              onPress={() =>
+                void Linking.openURL(
+                  billingUsage?.metaBillingUrl ||
+                    'https://business.facebook.com/billing_hub/payment_settings',
+                )
+              }
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                paddingVertical: 10,
+                borderRadius: 10,
+                backgroundColor: '#EFF6FF',
+                borderWidth: 1,
+                borderColor: '#BFDBFE',
+              }}
+            >
+              <MaterialIcons name="credit-card" size={16} color="#1D4ED8" />
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#1D4ED8' }}>
+                Add Payment Method in Meta Billing ↗
+              </Text>
+            </Pressable>
+          </Card>
+
+          {/* Card 6: 1-Click Automation Marketplace */}
+          {recipes.length > 0 ? (
+            <Card style={{ gap: 10 }}>
+              <View>
+                <Text style={styles.cardHeading}>1-Click Automation Marketplace</Text>
+                <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
+                  Activate ready-made WhatsApp workflows for your business
+                </Text>
+              </View>
+              {recipes.slice(0, 5).map((rec) => (
+                <View key={rec.id} style={styles.pillarRow}>
+                  <View style={[styles.pillarIconBox, { backgroundColor: '#F0FDF4' }]}>
+                    <MaterialIcons name="auto-awesome" size={18} color="#16A34A" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.pillarTitle}>{rec.name}</Text>
+                    <Text style={styles.pillarSub} numberOfLines={2}>
+                      {rec.description}
+                    </Text>
+                  </View>
+                  {rec.installed ? (
+                    <View style={[styles.activeTag, { backgroundColor: '#DCFCE7' }]}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#15803D' }}>
+                        Active
+                      </Text>
+                    </View>
+                  ) : (
+                    <Pressable
+                      disabled={installingRecipeId === rec.id}
+                      onPress={async () => {
+                        setInstallingRecipeId(rec.id);
+                        try {
+                          await apiRequest('/api/whatsapp/workflows', {
+                            method: 'POST',
+                            body: { templateId: rec.id, active: true },
+                          });
+                          await recipesRes.refresh();
+                          Alert.alert('Activated', `${rec.name} is now active.`);
+                        } catch (err) {
+                          Alert.alert(
+                            'Could not activate',
+                            err instanceof Error ? err.message : 'Try again shortly.',
+                          );
+                        } finally {
+                          setInstallingRecipeId(null);
+                        }
+                      }}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 8,
+                        backgroundColor: '#16A34A',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#FFFFFF' }}>
+                        {installingRecipeId === rec.id ? '…' : 'Activate'}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+            </Card>
+          ) : null}
+
+          {/* Card 7: Multi-Step Drip & Win-Back Sequences */}
+          {dripCampaigns.length > 0 ? (
+            <Card style={{ gap: 10 }}>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardHeading}>Drip &amp; Win-Back Sequences</Text>
+                  <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
+                    Auto-stops as soon as customer replies · {dripsRes.data?.enrollmentsCount ?? 0} active
+                  </Text>
+                </View>
+              </View>
+              {dripCampaigns.map((drip) => (
+                <View key={drip.id} style={styles.pillarRow}>
+                  <View style={[styles.pillarIconBox, { backgroundColor: '#FAF5FF' }]}>
+                    <MaterialIcons name="schedule-send" size={18} color="#7C3AED" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.pillarTitle}>{drip.name}</Text>
+                    <Text style={styles.pillarSub}>
+                      {drip.steps.map((s) => `Day ${s.dayOffset}`).join(' → ')}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={drip.enabled}
+                    disabled={savingDripId === drip.id}
+                    onValueChange={async (val) => {
+                      setSavingDripId(drip.id);
+                      try {
+                        await apiRequest('/api/whatsapp/drips', {
+                          method: 'POST',
+                          body: {
+                            id: drip.id,
+                            name: drip.name,
+                            trigger: drip.trigger,
+                            enabled: val,
+                            steps: drip.steps,
+                          },
+                        });
+                        await dripsRes.refresh();
+                      } finally {
+                        setSavingDripId(null);
+                      }
+                    }}
+                    trackColor={{ false: '#CBD5E1', true: '#16A34A' }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+              ))}
+            </Card>
+          ) : null}
         </View>
       )}
 
