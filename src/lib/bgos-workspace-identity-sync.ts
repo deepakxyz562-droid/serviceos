@@ -222,7 +222,7 @@ export async function syncWorkspaceBusinessIdentity(
         businessName: nextTitle,
         publicSlug: nextCanonicalSlug,
       };
-      const nextHostedUrl = `https://bgos.site/${nextCanonicalSlug}`;
+      const nextHostedUrl = `https://${nextCanonicalSlug}.bgos.site`;
       if (isFieserosHostedUrl(tenant.website)) {
         tenantUpdate.website = nextHostedUrl;
       }
