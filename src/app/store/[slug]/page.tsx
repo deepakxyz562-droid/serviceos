@@ -310,31 +310,34 @@ export default async function StorePage({ params, searchParams }: StorePageProps
     if (bp?.countryCode) countryCode = bp.countryCode;
   } catch {}
 
+  let parsedTenantSettings: Record<string, any> = {};
+  try {
+    parsedTenantSettings = JSON.parse(tenant?.settingsJson || '{}');
+  } catch {
+    parsedTenantSettings = {};
+  }
+
+  const bgosCatalog = parseBgosProducts(tenant?.settingsJson)
+    .filter((p) => p.inStock !== false)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      title: p.name,
+      description: p.description || '',
+      price: p.price ?? 0,
+      category: p.category || 'Store',
+      imageUrl: p.imageUrl || undefined,
+      inStock: true,
+    }));
+
   let catalog: any[] = [];
-  if (config?.catalogJson) {
+  if (bgosCatalog.length > 0) {
+    catalog = bgosCatalog;
+  } else if (config?.catalogJson) {
     try {
       catalog = JSON.parse(config.catalogJson);
     } catch {
       catalog = [];
-    }
-  }
-
-  // Fallback to BGOS Products & Catalog from tenant.settingsJson before starter items
-  if (!catalog || catalog.length === 0) {
-    const bgosCatalog = parseBgosProducts(tenant?.settingsJson)
-      .filter((p) => p.inStock !== false)
-      .map((p) => ({
-        id: p.id,
-        name: p.name,
-        title: p.name,
-        description: p.description || '',
-        price: p.price ?? 0,
-        category: p.category || 'Store',
-        imageUrl: p.imageUrl || undefined,
-        inStock: true,
-      }));
-    if (bgosCatalog.length > 0) {
-      catalog = bgosCatalog;
     }
   }
 
@@ -432,16 +435,29 @@ export default async function StorePage({ params, searchParams }: StorePageProps
     currencySymbol = countryCode === 'IN' || currency === 'INR' ? '₹' : '$';
   }
 
+  const resolvedLogoUrl =
+    parsedTenantSettings?.bookingPageConfig?.logoUrl ||
+    parsedTenantSettings?.brandBrain?.brandDetails?.logoUrl ||
+    tenant?.logo ||
+    '';
+  const resolvedUpiId =
+    config?.upiId ||
+    bgosStoreSettings.upiId ||
+    parsedTenantSettings?.bookingPageConfig?.paymentConfig?.upiId ||
+    parsedTenantSettings?.upiId ||
+    '';
+
   return (
     <StoreClient
       businessId={businessId}
       businessName={businessName}
       businessPhone={businessPhone}
       businessAddress={businessAddress}
+      logoUrl={resolvedLogoUrl}
       currency={currency}
       currencySymbol={currencySymbol}
       businessType={businessType}
-      upiId={config?.upiId || ''}
+      upiId={resolvedUpiId}
       paymentQrUrl={paymentQrUrl}
       enableOnlinePayment={enableOnlinePayment}
       greeting={config?.greetingMessage || `Welcome to ${businessName}!`}

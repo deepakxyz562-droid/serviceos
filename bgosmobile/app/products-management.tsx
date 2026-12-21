@@ -1349,6 +1349,12 @@ export default function ProductsManagementScreen() {
               placeholder="e.g. 299"
             />
             <Field
+              label="Store UPI ID (for Online / QR Payments on Storefront)"
+              value={storeSettings.upiId || ''}
+              onChangeText={(t) => setStoreSettings((prev) => ({ ...prev, upiId: t }))}
+              placeholder="e.g. yourbusiness@okicici or 9876543210@ybl"
+            />
+            <Field
               label="External Ordering URL (Optional — defaults to your BGOS Page)"
               value={storeSettings.orderActionUrl || ''}
               onChangeText={(t) => setStoreSettings((prev) => ({ ...prev, orderActionUrl: t }))}

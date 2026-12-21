@@ -150,6 +150,7 @@ export interface BgosStoreSettings {
   orderActionUrl?: string;
   deliveryRadius?: string;
   minOrderAmount?: number | null;
+  upiId?: string;
   offer?: BgosStoreOffer;
 }
 

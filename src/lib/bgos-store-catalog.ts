@@ -130,6 +130,16 @@ export function parseBgosStoreSettings(settingsRaw: unknown): BgosStoreSettings 
         }
       : undefined;
 
+  const fallbackUpi =
+    typeof store.upiId === 'string' && store.upiId.trim()
+      ? store.upiId.trim()
+      : typeof settings?.bookingPageConfig?.paymentConfig?.upiId === 'string' &&
+          settings.bookingPageConfig.paymentConfig.upiId.trim()
+        ? settings.bookingPageConfig.paymentConfig.upiId.trim()
+        : typeof settings?.upiId === 'string'
+          ? settings.upiId.trim()
+          : '';
+
   return {
     pickupEnabled: store.pickupEnabled !== false,
     deliveryEnabled: Boolean(store.deliveryEnabled),
@@ -141,6 +151,7 @@ export function parseBgosStoreSettings(settingsRaw: unknown): BgosStoreSettings 
       minOrderRaw !== null && Number.isFinite(minOrderRaw) && minOrderRaw >= 0
         ? minOrderRaw
         : null,
+    upiId: fallbackUpi,
     ...(offer ? { offer } : {}),
   };
 }
@@ -183,12 +194,29 @@ export async function persistStoreCatalogAndSync(params: {
     if (url) cleanSocial[key] = url;
   }
 
+  const cleanUpiId = typeof params.storeSettings.upiId === 'string' ? params.storeSettings.upiId.trim() : '';
+  const prevBookingCfg = safeObj(params.settings.bookingPageConfig);
+  const prevPaymentCfg = safeObj(prevBookingCfg.paymentConfig);
+
   const nextSettings: Record<string, any> = {
     ...params.settings,
     bgosProducts: params.products,
     activeGbpProducts: params.products.filter((p) => p.inStock).map((p) => p.name),
     bgosStoreSettings: params.storeSettings,
     socialProfiles: cleanSocial,
+    ...(cleanUpiId
+      ? {
+          upiId: cleanUpiId,
+          bookingPageConfig: {
+            ...prevBookingCfg,
+            paymentConfig: {
+              ...prevPaymentCfg,
+              enabled: true,
+              upiId: cleanUpiId,
+            },
+          },
+        }
+      : {}),
   };
 
   await db.tenant.update({
@@ -242,7 +270,10 @@ export async function persistStoreCatalogAndSync(params: {
       await (db as any).gptformCommerceConfig
         ?.updateMany?.({
           where: { businessId: { in: bizIds } },
-          data: { catalogJson: JSON.stringify(syncedCatalog) },
+          data: {
+            catalogJson: JSON.stringify(syncedCatalog),
+            ...(cleanUpiId ? { upiId: cleanUpiId } : {}),
+          },
         })
         ?.catch(() => {});
     }

@@ -79,6 +79,7 @@ interface StoreClientProps {
   businessName: string;
   businessPhone: string;
   businessAddress?: string;
+  logoUrl?: string;
   currency: string;
   currencySymbol: string;
   businessType?: string;
@@ -102,6 +103,7 @@ export function StoreClient({
   businessName,
   businessPhone,
   businessAddress,
+  logoUrl,
   currency,
   currencySymbol,
   businessType,
@@ -1006,9 +1008,17 @@ export function StoreClient({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-4">
           {/* Left: Store Logo & Brand */}
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-black text-xl flex items-center justify-center shadow-sm shrink-0">
-              <Store className="h-6 w-6 text-white" />
-            </div>
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={businessName}
+                className="w-11 h-11 rounded-2xl border border-slate-200 bg-white object-contain p-0.5 shadow-sm shrink-0"
+              />
+            ) : (
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-black text-xl flex items-center justify-center shadow-sm shrink-0">
+                <Store className="h-6 w-6 text-white" />
+              </div>
+            )}
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight truncate flex items-center gap-1.5">
                 {businessName}

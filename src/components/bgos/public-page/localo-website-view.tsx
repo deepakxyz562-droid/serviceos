@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import {
   Calendar,
@@ -18,7 +18,6 @@ import {
 import { formatCurrency } from '@/lib/currency';
 import type { BgosPublicBusinessProfile } from '@/lib/bgos-public-business';
 import { BgosBusinessChatWidget } from '@/components/bgos/bgos-business-chat-widget';
-import { CounterCheckinCard } from '@/components/bgos/public-page/counter-checkin-card';
 import { getAccentContrastColor, getInitials } from '@/components/bgos/public-page/profile-helpers';
 
 function cleanPostSummary(raw: string): { headline: string; snippet: string } {
@@ -141,13 +140,6 @@ export function LocaloWebsiteView({
 
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const [isCheckinMode, setIsCheckinMode] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const sp = new URLSearchParams(window.location.search);
-    if (sp.get('mode') === 'checkin') setIsCheckinMode(true);
-  }, []);
 
   const heroImg = profile.coverImage || profile.gallery?.[0]?.url || null;
   const telHref = profile.phone ? `tel:${profile.phone.replace(/[^+\d]/g, '')}` : null;
@@ -705,21 +697,6 @@ export function LocaloWebsiteView({
               })}
             </div>
           </div>
-        </section>
-      )}
-
-      {/* Counter Loyalty & Rewards Section (All Templates) */}
-      {profile.loyaltyConfig?.enabled && (
-        <section id="rewards" className="scroll-mt-20 mx-auto max-w-6xl px-4 py-10">
-          <CounterCheckinCard
-            slug={profile.slug}
-            businessName={profile.businessName}
-            accent={accent}
-            loyaltyConfig={profile.loyaltyConfig}
-            instagramUrl={profile.socialLinks?.instagram || null}
-            googleReviewUrl={profile.reviewUrl || (profile.slug ? `/r/${profile.slug}` : null)}
-            isCheckinMode={isCheckinMode}
-          />
         </section>
       )}
 

@@ -129,6 +129,7 @@ export default function QrStandeeScreen() {
   const [selectedTemplateId, setSelectedTemplateId] = useState('google_grexa_standee');
   const [selectedSize, setSelectedSize] = useState<'a5' | 'table_tent' | 'square_badge'>('a5');
   const [qrTarget, setQrTarget] = useState<QrTargetKey>('review');
+  const [studioTab, setStudioTab] = useState<'preview' | 'customize' | 'loyalty'>('preview');
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
   const [loyaltyPreset, setLoyaltyPreset] = useState<'cafe' | 'salon' | 'clinic' | 'retail' | 'fitness' | 'custom'>('retail');
   const [stampsRequired, setStampsRequired] = useState('5');
@@ -381,7 +382,7 @@ export default function QrStandeeScreen() {
         (qrTarget === 'page'
           ? data?.pageUrl
           : qrTarget === 'checkin'
-            ? (data?.pageUrl ? `${data.pageUrl}?mode=checkin&src=qr` : undefined)
+            ? (data?.targets?.checkin?.url || (data?.pageUrl ? `${data.pageUrl}/rewards?src=qr` : undefined))
             : qrTarget === 'store'
               ? (data?.pageUrl ? `${data.pageUrl}/store?src=qr` : undefined)
               : data?.mapsUrl)) ||
@@ -475,9 +476,57 @@ export default function QrStandeeScreen() {
           <Text style={{ marginTop: 12, color: colors.muted, fontSize: 13 }}>Loading review QR studio...</Text>
         </View>
       ) : (
-        <View style={{ gap: 16 }}>
-          {/* 0. QR TARGET DESTINATION SWITCHER */}
-          <Card style={{ gap: 10 }}>
+        <View style={{ gap: 14 }}>
+          {/* JOTFORM-STYLE 3-TAB STUDIO SWITCHER */}
+          <View
+            style={{
+              flexDirection: 'row',
+              backgroundColor: '#E2E8F0',
+              borderRadius: 12,
+              padding: 4,
+              gap: 4,
+            }}
+          >
+            {(
+              [
+                { key: 'preview', label: 'Preview & Print' },
+                { key: 'customize', label: 'Design & Text' },
+                { key: 'loyalty', label: 'Loyalty & Rewards' },
+              ] as const
+            ).map((t) => {
+              const active = studioTab === t.key;
+              return (
+                <Pressable
+                  key={t.key}
+                  onPress={() => setStudioTab(t.key)}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 9,
+                    paddingHorizontal: 6,
+                    borderRadius: 9,
+                    alignItems: 'center',
+                    backgroundColor: active ? '#FFFFFF' : 'transparent',
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: active ? '800' : '600',
+                      color: active ? '#0F172A' : '#475569',
+                    }}
+                  >
+                    {t.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {studioTab === 'preview' ? (
+            <>
+              {/* 0. QR TARGET DESTINATION SWITCHER */}
+              <Card style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <Text style={{ fontSize: 13, fontWeight: '800', color: colors.ink }}>
                 What should customers scan to open?
@@ -555,15 +604,15 @@ export default function QrStandeeScreen() {
                     key={opt.id}
                     onPress={() => selectQrTarget(opt.id)}
                     style={{
-                      flex: 1,
+                      width: '48%',
+                      flexDirection: 'row',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 4,
+                      gap: 8,
                       paddingVertical: 10,
-                      paddingHorizontal: 4,
+                      paddingHorizontal: 10,
                       borderRadius: 12,
                       backgroundColor: selected ? opt.activeBg : '#F8FAFC',
-                      borderWidth: selected ? 2 : 1,
+                      borderWidth: selected ? 1.5 : 1,
                       borderColor: selected ? opt.activeColor : '#E2E8F0',
                     }}
                   >
@@ -583,27 +632,27 @@ export default function QrStandeeScreen() {
                         color={selected ? '#FFFFFF' : '#64748B'}
                       />
                     </View>
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        fontSize: 11.5,
-                        fontWeight: selected ? '800' : '600',
-                        color: selected ? opt.activeColor : colors.ink,
-                        textAlign: 'center',
-                      }}
-                    >
-                      {opt.label}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        fontSize: 9.5,
-                        color: selected ? opt.activeColor : '#64748B',
-                        textAlign: 'center',
-                      }}
-                    >
-                      {opt.sub}
-                    </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: selected ? '800' : '700',
+                          color: selected ? opt.activeColor : colors.ink,
+                        }}
+                      >
+                        {opt.label}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontSize: 9.5,
+                          color: selected ? opt.activeColor : '#64748B',
+                        }}
+                      >
+                        {opt.sub}
+                      </Text>
+                    </View>
                   </Pressable>
                 );
               })}
@@ -864,7 +913,59 @@ export default function QrStandeeScreen() {
             </View>
           </Card>
 
-          {/* 2. THEME & TEMPLATE SELECTOR */}
+              {/* ACTIONS: GENERATE & SHARE */}
+              <View style={{ gap: 10 }}>
+                <Pressable
+                  onPress={handleGenerate}
+                  disabled={generating}
+                  style={{
+                    backgroundColor: colors.brand,
+                    paddingVertical: 14,
+                    borderRadius: 14,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexDirection: 'row',
+                    gap: 8,
+                  }}
+                >
+                  {generating ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <MaterialIcons name="print" size={20} color="#FFFFFF" />
+                      <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
+                        Generate Print-Ready Standee
+                      </Text>
+                    </>
+                  )}
+                </Pressable>
+
+                <Pressable
+                  onPress={handleShareLink}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1.5,
+                    borderColor: '#E2E8F0',
+                    paddingVertical: 12,
+                    borderRadius: 14,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexDirection: 'row',
+                    gap: 8,
+                  }}
+                >
+                  <MaterialIcons name="share" size={18} color={colors.ink} />
+                  <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '700' }}>
+                    {qrTarget === 'review' ? 'Share Direct Review Link' : 'Share QR Target Link'}
+                  </Text>
+                </Pressable>
+              </View>
+            </>
+          ) : null}
+
+          {studioTab === 'customize' ? (
+            <>
+              {/* 2. THEME & TEMPLATE SELECTOR */}
           <Card style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <Text style={ui.heading}>Design Theme</Text>
@@ -1060,53 +1161,6 @@ export default function QrStandeeScreen() {
                 );
               })}
             </View>
-
-            {qrTarget === 'review' ? (
-              <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F1F5F9', gap: 8 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>
-                  AFTER QR SCAN BEHAVIOR
-                </Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {(
-                    [
-                      {
-                        id: 'ai' as const,
-                        label: 'AI 5★ Pre-Written',
-                        sub: 'Instant positive review + Copy & Google',
-                      },
-                      {
-                        id: 'direct' as const,
-                        label: 'Direct Google Link',
-                        sub: 'Blank Google Maps popup',
-                      },
-                    ] as const
-                  ).map((modeOpt) => {
-                    const active = reviewMode === modeOpt.id;
-                    return (
-                      <Pressable
-                        key={modeOpt.id}
-                        onPress={() => void switchReviewMode(modeOpt.id)}
-                        style={{
-                          flex: 1,
-                          padding: 10,
-                          borderRadius: 11,
-                          borderWidth: active ? 1.5 : 1,
-                          borderColor: active ? colors.brand : '#E2E8F0',
-                          backgroundColor: active ? colors.brandSoft : '#F8FAFC',
-                        }}
-                      >
-                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: active ? colors.brand : colors.ink }}>
-                          {modeOpt.label}
-                        </Text>
-                        <Text style={{ fontSize: 10, color: '#64748B', marginTop: 2 }}>
-                          {modeOpt.sub}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            ) : null}
           </Card>
 
           {/* 4. CUSTOMIZE HEADINGS & TOGGLES */}
@@ -1229,55 +1283,12 @@ export default function QrStandeeScreen() {
               </View>
             )}
           </Card>
+            </>
+          ) : null}
 
-          {/* 6. ACTIONS: GENERATE & SHARE */}
-          <View style={{ gap: 10, marginBottom: 30 }}>
-            <Pressable
-              onPress={handleGenerate}
-              disabled={generating}
-              style={{
-                backgroundColor: colors.brand,
-                paddingVertical: 14,
-                borderRadius: 14,
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexDirection: 'row',
-                gap: 8,
-              }}
-            >
-              {generating ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <>
-                  <MaterialIcons name="print" size={20} color="#FFFFFF" />
-                  <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
-                    Generate Print-Ready Standee
-                  </Text>
-                </>
-              )}
-            </Pressable>
-
-            <Pressable
-              onPress={handleShareLink}
-              style={{
-                backgroundColor: '#FFFFFF',
-                borderWidth: 1.5,
-                borderColor: '#E2E8F0',
-                paddingVertical: 12,
-                borderRadius: 14,
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexDirection: 'row',
-                gap: 8,
-              }}
-            >
-              <MaterialIcons name="share" size={18} color={colors.ink} />
-              <Text style={{ color: colors.ink, fontSize: 13, fontWeight: '700' }}>
-                {qrTarget === 'review' ? 'Share Direct Review Link' : 'Share QR Target Link'}
-              </Text>
-            </Pressable>
-
-            {/* COUNTER LOYALTY & STAMP REWARDS */}
+          {studioTab === 'loyalty' ? (
+            <>
+              {/* COUNTER LOYALTY & STAMP REWARDS */}
             <Card style={{ gap: 12, marginTop: 4 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <View style={{ flex: 1 }}>
@@ -1457,7 +1468,8 @@ export default function QrStandeeScreen() {
                 </View>
               )}
             </Card>
-          </View>
+            </>
+          ) : null}
         </View>
       )}
 

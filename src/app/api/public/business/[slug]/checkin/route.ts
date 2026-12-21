@@ -8,6 +8,7 @@ import {
   normalizeLoyaltyPhoneDigits,
   parseLoyaltyMetadata,
   resolveBgosLoyaltyConfig,
+  verifyRewardsQrToken,
   type LoyaltyCouponRecord,
 } from '@/lib/bgos-loyalty';
 
@@ -16,6 +17,7 @@ export const runtime = 'nodejs';
 const checkinBodySchema = z.object({
   phone: z.string().trim().min(5, 'Please enter your WhatsApp / mobile number').max(40),
   name: z.string().trim().max(160).optional().or(z.literal('')),
+  qrToken: z.string().trim().min(4, 'Counter QR scan required').max(64),
 });
 
 function parseSettings(raw?: string | null): Record<string, any> {
@@ -92,6 +94,13 @@ export async function GET(
       return NextResponse.json({ error: 'Business not found' }, { status: 404 });
     }
 
+    if (!verifyRewardsQrToken(tenant.id, parsed.data.qrToken)) {
+      return NextResponse.json(
+        { error: 'Please scan the in-store counter QR code to collect your visit stamp.' },
+        { status: 403 },
+      );
+    }
+
     const settings = parseSettings(tenant.settingsJson);
     const loyaltyConfig = resolveBgosLoyaltyConfig(settings?.bookingPageConfig?.loyaltyConfig);
     const customer = await findCustomerByPhone(tenant.id, phone);
@@ -158,6 +167,13 @@ export async function POST(
     const tenant = await resolveTenantBySlug(slug);
     if (!tenant) {
       return NextResponse.json({ error: 'Business not found' }, { status: 404 });
+    }
+
+    if (!verifyRewardsQrToken(tenant.id, parsed.data.qrToken)) {
+      return NextResponse.json(
+        { error: 'Please scan the in-store counter QR code to collect your visit stamp.' },
+        { status: 403 },
+      );
     }
 
     if (

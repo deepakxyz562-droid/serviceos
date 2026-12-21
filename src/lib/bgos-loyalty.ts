@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'crypto';
 import type { BgosLoyaltyConfig, BgosLoyaltyPresetKey } from '../../shared/bgos-contracts';
 
 export interface BgosLoyaltyPreset {
@@ -157,5 +158,33 @@ export function parseLoyaltyMetadata(raw?: string | null): LoyaltyMetadataPayloa
     return parsed && typeof parsed === 'object' ? (parsed as LoyaltyMetadataPayload) : {};
   } catch {
     return {};
+  }
+}
+
+function getRewardsQrSecret(): string {
+  return (
+    process.env.NEXTAUTH_SECRET ||
+    process.env.JWT_SECRET ||
+    process.env.META_APP_SECRET ||
+    'bgos-rewards-qr-secret'
+  ).trim();
+}
+
+export function signRewardsQrToken(tenantId: string): string {
+  return createHmac('sha256', getRewardsQrSecret())
+    .update(`rewards_qr:${tenantId}`)
+    .digest('hex')
+    .slice(0, 16);
+}
+
+export function verifyRewardsQrToken(tenantId: string, token?: string | null): boolean {
+  if (!tenantId || !token || typeof token !== 'string') return false;
+  const expected = signRewardsQrToken(tenantId);
+  try {
+    const a = Buffer.from(expected, 'utf8');
+    const b = Buffer.from(token.trim(), 'utf8');
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
   }
 }

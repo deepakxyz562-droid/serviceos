@@ -9,6 +9,7 @@ import { fetchGoogleBusinessPlaceDetails } from '@/lib/social/adapters/googlebus
 export const dynamic = 'force-dynamic';
 
 import { type StandeeTemplate, TEMPLATES } from '@/lib/bgos-qr-standee';
+import { signRewardsQrToken } from '@/lib/bgos-loyalty';
 
 /**
  * Generates Grexa-style Google Premier Standee with 4-color wave background,
@@ -527,7 +528,7 @@ export async function GET(request: NextRequest) {
       targetParam === 'page' || targetParam === 'maps' || targetParam === 'checkin' || targetParam === 'store'
         ? targetParam
         : 'review';
-    const checkinUrl = `${pageUrl}?mode=checkin&src=qr`;
+    const checkinUrl = `${pageUrl}/rewards?qr=${encodeURIComponent(signRewardsQrToken(user.tenantId))}&src=qr`;
     const activeOffer = parsedSettings?.bgosStoreSettings?.offer;
     const storeUrl = `${pageUrl}/store${
       activeOffer?.enabled && activeOffer?.code
@@ -809,7 +810,7 @@ export async function POST(request: NextRequest) {
       (resolvedPlaceId
         ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(resolvedPlaceId)}`
         : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${businessName} ${address}`.trim())}`);
-    const checkinUrl = `${pageUrl}?mode=checkin&src=qr`;
+    const checkinUrl = `${pageUrl}/rewards?qr=${encodeURIComponent(signRewardsQrToken(user.tenantId))}&src=qr`;
     const activeOffer = parsedSettings?.bgosStoreSettings?.offer;
     const storeUrl = `${pageUrl}/store${
       activeOffer?.enabled && activeOffer?.code
