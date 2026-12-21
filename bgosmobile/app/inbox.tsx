@@ -1497,14 +1497,14 @@ function Thread({
             />
           }
         >
-          {thread.loading && !thread.data?.length ? (
+          {thread.loading && !(thread.data?.length || conversation.messages?.length) ? (
             <Loading />
-          ) : !thread.data?.length ? (
+          ) : !(thread.data?.length || conversation.messages?.length) ? (
             <View style={{ flex: 1, justifyContent: 'center', paddingVertical: 40 }}>
               <Empty title="No messages yet" detail="Reply below to message this customer." />
             </View>
           ) : (
-            thread.data.map((m) => {
+            (thread.data?.length ? thread.data : conversation.messages || []).map((m) => {
               const isCustomer = m.sender === 'customer';
               return (
                 <View

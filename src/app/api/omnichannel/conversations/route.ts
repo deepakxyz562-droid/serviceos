@@ -28,15 +28,10 @@ export async function GET(request: NextRequest) {
     const where: Record<string, unknown> = {}
     const andConditions: Record<string, unknown>[] = []
 
-    // Scope to tenant & active workspace (include legacy/webhook rows with workspaceId = null,
-    // matching canAccessConversation() so inbound WhatsApp threads appear in Unified Inbox)
+    // Scope to tenant so all inbound WhatsApp/Meta/Web threads for this tenant
+    // appear in Unified Inbox regardless of workspaceId differences.
     if (tenantId) {
       andConditions.push({ tenantId })
-      if (authUser.workspaceId && !authUser.isSuperAdmin) {
-        andConditions.push({
-          OR: [{ workspaceId: authUser.workspaceId }, { workspaceId: null }],
-        })
-      }
     }
 
     // Filter by channel
@@ -175,8 +170,8 @@ export async function GET(request: NextRequest) {
       // Check if there was an auto-lead-creation system message
       const autoLeadMsg = msgs.find(m => m.senderType === 'system' && m.metadataJson?.includes('autoLeadCreated'))
 
-      // Transform messages to the ConversationMessage format
-      const transformedMessages = msgs.map((msg) => ({
+      // Transform messages to the ConversationMessage format (fall back to messagesJson if InboxMessage is empty)
+      let transformedMessages = msgs.map((msg) => ({
         id: msg.id,
         conversationId: conv.id, // Use the database id, not conversationId
         content: msg.content,
@@ -187,6 +182,27 @@ export async function GET(request: NextRequest) {
         timestamp: toISOString(msg.createdAt as Date | string),
         channel: conv.channel as string,
       }))
+
+      if (transformedMessages.length === 0 && conv.messagesJson) {
+        try {
+          const parsed = JSON.parse(conv.messagesJson)
+          if (Array.isArray(parsed)) {
+            transformedMessages = parsed
+              .filter((m: any) => m && typeof (m.body ?? m.content) === 'string')
+              .map((m: any, idx: number) => ({
+                id: String(m.id || `${conv.id}_json_${idx}`),
+                conversationId: conv.id,
+                content: String(m.body ?? m.content ?? ''),
+                sender: m.direction === 'outbound' ? ('agent' as const) : ('customer' as const),
+                senderName: m.direction === 'outbound' ? 'Team' : conv.customerName || undefined,
+                timestamp: toISOString(m.timestamp || conv.lastMessageAt || conv.createdAt),
+                channel: conv.channel as string,
+              }))
+          }
+        } catch {
+          // ignore malformed messagesJson
+        }
+      }
 
       return {
         id: conv.id,
@@ -218,8 +234,86 @@ export async function GET(request: NextRequest) {
       }
     })
 
+    // Include Mini-Site / Web Chat PublicChatSession threads when not filtered to another channel
+    const includePublicChatSessions =
+      !channel || channel === 'web' || channel === 'web_chat' || channel === 'website' || channel === 'live_chat'
+    const publicSessions = includePublicChatSessions && tenantId
+      ? await db.publicChatSession
+          .findMany({
+            where: {
+              tenantId,
+              ...(status === 'closed'
+                ? { status: 'closed' }
+                : status === 'active'
+                  ? { status: { in: ['active', 'claimed'] } }
+                  : {}),
+            },
+            include: {
+              messages: {
+                orderBy: { createdAt: 'asc' },
+                take: 30,
+              },
+            },
+            orderBy: { updatedAt: 'desc' },
+            take: 25,
+          })
+          .catch(() => [])
+      : []
+
+    const existingConvExtIds = new Set(result.map((r) => r.externalConversationId || r.id))
+    const filteredPublicSessions = publicSessions.filter((s) => {
+      if (existingConvExtIds.has(s.id)) return false
+      if (!s.messages || s.messages.length === 0) return false
+      if (search) {
+        const q = search.toLowerCase()
+        const hay = `${s.visitorName || ''} ${s.visitorEmail || ''} ${s.visitorPhone || ''} ${s.messages.map((m) => m.content).join(' ')}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+
+    const mappedPublicSessions = filteredPublicSessions.map((session) => {
+      const msgs = session.messages || []
+      const lastMsg = msgs[msgs.length - 1]
+      return {
+        id: session.id,
+        externalConversationId: session.id,
+        aiPaused: session.status === 'claimed',
+        customerName: session.visitorName || session.visitorEmail || session.visitorPhone || `Visitor #${session.id.slice(-4)}`,
+        customerPhone: session.visitorPhone || undefined,
+        customerEmail: session.visitorEmail || undefined,
+        channel: 'web',
+        lastMessage: lastMsg?.content || '',
+        lastMessageTime:
+          toISOString((lastMsg?.createdAt || session.updatedAt || session.createdAt) as Date | string) || '',
+        unreadCount: lastMsg && lastMsg.role === 'user' ? 1 : 0,
+        status: session.status === 'closed' ? ('closed' as const) : ('active' as const),
+        messages: msgs.map((m) => ({
+          id: m.id,
+          conversationId: session.id,
+          content: m.content,
+          sender:
+            m.role === 'user'
+              ? ('customer' as const)
+              : m.senderType === 'system'
+                ? ('system' as const)
+                : ('agent' as const),
+          senderName: m.senderType === 'agent' ? 'Team' : session.visitorName || undefined,
+          timestamp: toISOString(m.createdAt as Date | string),
+          channel: 'web',
+        })),
+        autoLeadCreated: false,
+      }
+    })
+
+    const merged = [...result, ...mappedPublicSessions].sort((a, b) => {
+      const ta = new Date(a.lastMessageTime || 0).getTime()
+      const tb = new Date(b.lastMessageTime || 0).getTime()
+      return tb - ta
+    })
+
     // Return a flat array (the frontend expects Conversation[], not { conversations: [...] })
-    return NextResponse.json(result)
+    return NextResponse.json(merged)
   } catch (error) {
     console.error('[Omnichannel] Error listing conversations:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

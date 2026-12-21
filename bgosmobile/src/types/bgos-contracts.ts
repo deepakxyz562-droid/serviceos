@@ -273,6 +273,7 @@ export interface BgosWorkspace {
 export interface BgosConversation {
   id: string; externalConversationId?: string; customerName: string; customerPhone?: string; channel: string; lastMessage: string;
   lastMessageTime: string; unreadCount: number; aiPaused: boolean; status: string;
+  messages?: BgosMessage[];
 }
 export interface BgosMessage {
   id: string; content: string; sender: 'customer' | 'agent' | 'system'; timestamp: string;

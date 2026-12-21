@@ -21,7 +21,34 @@ export async function GET(
     })
 
     if (!conversation) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+      const publicSession = await db.publicChatSession
+        .findFirst({
+          where: { id, ...(tenantId ? { tenantId } : {}) },
+        })
+        .catch(() => null)
+      if (!publicSession) {
+        return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+      }
+      const sessionMsgs = await db.publicChatMessage.findMany({
+        where: { sessionId: publicSession.id },
+        orderBy: { createdAt: 'asc' },
+      })
+      return NextResponse.json(
+        sessionMsgs.map((msg) => ({
+          id: msg.id,
+          conversationId: publicSession.id,
+          content: msg.content,
+          sender:
+            msg.role === 'user'
+              ? ('customer' as const)
+              : msg.senderType === 'system'
+                ? ('system' as const)
+                : ('agent' as const),
+          senderName: msg.senderType === 'agent' ? 'Team' : publicSession.visitorName || undefined,
+          timestamp: toISOString(msg.createdAt as Date | string),
+          channel: 'web',
+        })),
+      )
     }
 
     // Tenant scope check
@@ -30,16 +57,16 @@ export async function GET(
     }
 
     // Load all messages for this conversation from InboxMessage table
+    // (parent Conversation access was already verified via canAccessConversation)
     const messages = await db.inboxMessage.findMany({
       where: {
         conversationId: { in: [conversation.conversationId, conversation.id] },
-        ...(tenantId ? { tenantId } : {}),
       },
       orderBy: { createdAt: 'asc' },
     })
 
     // Transform to the frontend's ConversationMessage format
-    const transformed = messages.map((msg) => ({
+    let transformed = messages.map((msg) => ({
       id: msg.id,
       conversationId: conversation.id,
       content: msg.content,
@@ -50,6 +77,27 @@ export async function GET(
       timestamp: toISOString(msg.createdAt as Date | string),
       channel: conversation.channel,
     }))
+
+    if (transformed.length === 0 && conversation.messagesJson) {
+      try {
+        const parsed = JSON.parse(conversation.messagesJson)
+        if (Array.isArray(parsed)) {
+          transformed = parsed
+            .filter((m: any) => m && typeof m.body === 'string')
+            .map((m: any, idx: number) => ({
+              id: String(m.id || `${conversation.id}_json_${idx}`),
+              conversationId: conversation.id,
+              content: String(m.body || m.content || ''),
+              sender: m.direction === 'outbound' ? ('agent' as const) : ('customer' as const),
+              senderName: m.direction === 'outbound' ? 'Team' : conversation.customerName || undefined,
+              timestamp: toISOString(m.timestamp || conversation.lastMessageAt || conversation.createdAt),
+              channel: conversation.channel,
+            }))
+        }
+      } catch {
+        // ignore malformed messagesJson
+      }
+    }
 
     return NextResponse.json(transformed)
   } catch (error) {
@@ -90,7 +138,37 @@ export async function POST(
     })
 
     if (!conversation) {
-      return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+      const publicSession = await db.publicChatSession
+        .findFirst({
+          where: { id, ...(tenantId ? { tenantId } : {}) },
+        })
+        .catch(() => null)
+      if (!publicSession) {
+        return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
+      }
+      const created = await db.publicChatMessage.create({
+        data: {
+          sessionId: publicSession.id,
+          role: 'assistant',
+          senderType: 'agent',
+          content: content.trim(),
+        },
+      })
+      await db.publicChatSession
+        .update({
+          where: { id: publicSession.id },
+          data: { status: 'claimed', updatedAt: new Date() },
+        })
+        .catch(() => {})
+      return NextResponse.json({
+        id: created.id,
+        conversationId: publicSession.id,
+        content: created.content,
+        sender: 'agent',
+        senderName: authUser?.name || 'Agent',
+        timestamp: toISOString(created.createdAt as Date | string),
+        channel: 'web',
+      })
     }
 
     // Tenant scope check
