@@ -35,20 +35,16 @@ export async function GET(request: NextRequest) {
         where: { id: user.tenantId },
         select: { id: true, name: true, currency: true, country: true, address: true, phone: true },
       }),
-      db.communicationProvider.findFirst({
-        where: { tenantId: user.tenantId, channel: 'whatsapp', isActive: true },
-        select: { id: true },
-      }),
+      db.communicationProvider
+        .findFirst({
+          where: { tenantId: user.tenantId, channel: 'whatsapp', isActive: true },
+          select: { id: true },
+        })
+        .catch(() => null),
       db.lead.findMany({
         where: {
           tenantId: user.tenantId,
           deletedAt: null,
-          OR: [
-            { title: { startsWith: '[Product Order]' } },
-            { serviceType: { startsWith: '[Order' } },
-            { serviceType: { startsWith: 'Product Order' } },
-            { tagsJson: { contains: '"product_order"' } },
-          ],
         },
         select: {
           id: true,
@@ -67,7 +63,7 @@ export async function GET(request: NextRequest) {
           updatedAt: true,
         },
         orderBy: { createdAt: 'desc' },
-        take: 100,
+        take: 250,
       }),
     ]);
 

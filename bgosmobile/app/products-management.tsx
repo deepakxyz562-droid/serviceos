@@ -45,6 +45,7 @@ type StoreApiResponse = {
   socialProfiles: BgosSocialProfiles;
   currency: string;
   canonicalUrl: string;
+  storeUrl?: string;
   productsFeedUrl?: string;
 };
 
@@ -149,7 +150,8 @@ export default function ProductsManagementScreen() {
   const products = storeRes.data?.products || [];
   const orders = ordersRes.data?.orders || [];
   const pendingOrderCount = ordersRes.data?.pendingCount || 0;
-  const storefrontUrl = `${storeRes.data?.canonicalUrl || workspaceRes.data?.links?.profile || 'https://bgos.site'}#products`;
+  const rawBaseUrl = (storeRes.data?.canonicalUrl || workspaceRes.data?.links?.profile || 'https://bgos.site').replace(/\/+$/, '');
+  const storefrontUrl = storeRes.data?.storeUrl || `${rawBaseUrl}/store`;
 
   const filteredOrders = useMemo(() => {
     if (orderFilter === 'pending') return orders.filter((o) => o.status === 'pending');
@@ -1351,6 +1353,150 @@ export default function ProductsManagementScreen() {
               value={storeSettings.orderActionUrl || ''}
               onChangeText={(t) => setStoreSettings((prev) => ({ ...prev, orderActionUrl: t }))}
               placeholder={storeRes.data?.canonicalUrl || 'https://bgos.site/your-business'}
+            />
+          </Card>
+
+          {/* Generic Store Offer / Promo Settings */}
+          <Card style={{ gap: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A' }}>
+                  Store Offer &amp; Promo QR
+                </Text>
+                <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                  Auto-apply a welcome or counter QR offer on your Digital Menu / Storefront.
+                </Text>
+              </View>
+              <Switch
+                value={Boolean(storeSettings.offer?.enabled)}
+                onValueChange={(v) =>
+                  setStoreSettings((prev) => ({
+                    ...prev,
+                    offer: {
+                      enabled: v,
+                      title: prev.offer?.title || '10% Off Your Order',
+                      code: prev.offer?.code || 'ORDER10',
+                      discountType: prev.offer?.discountType || 'percent',
+                      discountValue: prev.offer?.discountValue || 10,
+                      minOrderAmount: prev.offer?.minOrderAmount ?? null,
+                    },
+                  }))
+                }
+                trackColor={{ true: colors.brand }}
+              />
+            </View>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {[
+                { label: '10% Off', title: '10% Off Your Order', code: 'ORDER10', type: 'percent' as const, val: 10, min: null },
+                { label: '15% Off', title: '15% Off First Order', code: 'WELCOME15', type: 'percent' as const, val: 15, min: null },
+                { label: `${currencySymbol}100 Off`, title: `${currencySymbol}100 Off Above ${currencySymbol}499`, code: 'SAVE100', type: 'flat' as const, val: 100, min: 499 },
+              ].map((preset) => (
+                <Pressable
+                  key={preset.code}
+                  onPress={() =>
+                    setStoreSettings((prev) => ({
+                      ...prev,
+                      offer: {
+                        enabled: true,
+                        title: preset.title,
+                        code: preset.code,
+                        discountType: preset.type,
+                        discountValue: preset.val,
+                        minOrderAmount: preset.min,
+                      },
+                    }))
+                  }
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: storeSettings.offer?.code === preset.code ? colors.brand : '#E2E8F0',
+                    backgroundColor: storeSettings.offer?.code === preset.code ? colors.brandSoft : '#FFFFFF',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: '700',
+                      color: storeSettings.offer?.code === preset.code ? colors.brand : '#0F172A',
+                    }}
+                  >
+                    {preset.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Field
+              label="Offer Headline"
+              value={storeSettings.offer?.title || ''}
+              onChangeText={(t) =>
+                setStoreSettings((prev) => ({
+                  ...prev,
+                  offer: {
+                    enabled: prev.offer?.enabled ?? true,
+                    title: t,
+                    code: prev.offer?.code || 'ORDER10',
+                    discountType: prev.offer?.discountType || 'percent',
+                    discountValue: prev.offer?.discountValue || 10,
+                    minOrderAmount: prev.offer?.minOrderAmount ?? null,
+                  },
+                }))
+              }
+              placeholder="e.g. 10% Off Your Order"
+            />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Field
+                  label="Promo Code"
+                  value={storeSettings.offer?.code || ''}
+                  onChangeText={(t) =>
+                    setStoreSettings((prev) => ({
+                      ...prev,
+                      offer: {
+                        enabled: prev.offer?.enabled ?? true,
+                        title: prev.offer?.title || '10% Off Your Order',
+                        code: t.toUpperCase().replace(/[^A-Z0-9_-]/g, ''),
+                        discountType: prev.offer?.discountType || 'percent',
+                        discountValue: prev.offer?.discountValue || 10,
+                        minOrderAmount: prev.offer?.minOrderAmount ?? null,
+                      },
+                    }))
+                  }
+                  placeholder="ORDER10"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Field
+                  label={storeSettings.offer?.discountType === 'flat' ? `Flat Off (${currencySymbol})` : 'Discount (%)'}
+                  value={storeSettings.offer?.discountValue ? String(storeSettings.offer.discountValue) : ''}
+                  onChangeText={(t) => {
+                    const num = Number(t.replace(/[^0-9]/g, '')) || 0;
+                    setStoreSettings((prev) => ({
+                      ...prev,
+                      offer: {
+                        enabled: prev.offer?.enabled ?? true,
+                        title: prev.offer?.title || 'Special Offer',
+                        code: prev.offer?.code || 'ORDER10',
+                        discountType: prev.offer?.discountType || 'percent',
+                        discountValue: num,
+                        minOrderAmount: prev.offer?.minOrderAmount ?? null,
+                      },
+                    }));
+                  }}
+                  keyboardType="numeric"
+                  placeholder="10"
+                />
+              </View>
+            </View>
+
+            <Action
+              secondary
+              label="Generate Order & Offer QR Standee"
+              icon="qr-code-2"
+              onPress={() => router.push('/qr-standee')}
             />
           </Card>
 

@@ -35,7 +35,7 @@ interface StandeeTemplate {
   cardBorder: string;
 }
 
-type QrTargetKey = 'review' | 'checkin' | 'page' | 'maps';
+type QrTargetKey = 'review' | 'checkin' | 'store' | 'page' | 'maps';
 
 interface QrTargetEntry {
   url: string;
@@ -382,7 +382,9 @@ export default function QrStandeeScreen() {
           ? data?.pageUrl
           : qrTarget === 'checkin'
             ? (data?.pageUrl ? `${data.pageUrl}?mode=checkin&src=qr` : undefined)
-            : data?.mapsUrl)) ||
+            : qrTarget === 'store'
+              ? (data?.pageUrl ? `${data.pageUrl}/store?src=qr` : undefined)
+              : data?.mapsUrl)) ||
     data?.reviewUrl ||
     '';
   const activeQrDataUrl = activeTargetEntry?.qrDataUrl || data?.qrDataUrl || '';
@@ -393,12 +395,14 @@ export default function QrStandeeScreen() {
     if (meta?.headline) setHeadline(meta.headline);
     else if (next === 'page') setHeadline('Scan to Book & Order Online');
     else if (next === 'checkin') setHeadline('Scan to Earn Rewards & Follow Us');
+    else if (next === 'store') setHeadline('Scan to View Menu & Order');
     else if (next === 'maps') setHeadline('Scan to Find Us on Google Maps');
     else setHeadline('Scan to Rate Us on Google');
 
     if (meta?.subheadline) setSubheadline(meta.subheadline);
     else if (next === 'page') setSubheadline('Browse services, products & chat instantly!');
     else if (next === 'checkin') setSubheadline('Collect visit stamps, unlock coupons & follow on Instagram!');
+    else if (next === 'store') setSubheadline('Browse live menu, apply offer & order via COD or UPI!');
     else if (next === 'maps') setSubheadline('Directions, photos, hours & Google profile');
     else setSubheadline('Your feedback helps our team grow!');
   };
@@ -491,9 +495,11 @@ export default function QrStandeeScreen() {
                     ? 'Verified Review'
                     : qrTarget === 'checkin'
                       ? 'Stamps + IG + Review'
-                      : qrTarget === 'page'
-                        ? 'Catalog & Assistant'
-                        : 'Maps Navigation'}
+                      : qrTarget === 'store'
+                        ? 'Digital Menu & Offer'
+                        : qrTarget === 'page'
+                          ? 'Catalog & Assistant'
+                          : 'Maps Navigation'}
                 </Text>
               </View>
             </View>
@@ -508,6 +514,14 @@ export default function QrStandeeScreen() {
                     icon: 'star',
                     activeColor: '#EA4335',
                     activeBg: '#FEF2F2',
+                  },
+                  {
+                    id: 'store',
+                    label: 'Order & Offer',
+                    sub: 'Menu + Promo QR',
+                    icon: 'shopping-bag',
+                    activeColor: '#D97706',
+                    activeBg: '#FFFBEB',
                   },
                   {
                     id: 'checkin',

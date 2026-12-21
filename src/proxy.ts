@@ -292,7 +292,12 @@ export async function proxy(request: NextRequest) {
       !isBgosStaticAssetPath(pathname)
     ) {
       const url = request.nextUrl.clone();
-      url.pathname = pathname === '/' || pathname === '' ? `/b/${slug}` : (pathname.startsWith('/b/') ? pathname : `/b/${slug}${pathname}`);
+      if (pathname === '/store' || pathname.startsWith('/store/')) {
+        const subSuffix = pathname === '/store' ? '' : pathname.slice('/store'.length);
+        url.pathname = `/store/${slug}${subSuffix}`;
+      } else {
+        url.pathname = pathname === '/' || pathname === '' ? `/b/${slug}` : (pathname.startsWith('/b/') ? pathname : `/b/${slug}${pathname}`);
+      }
       const response = NextResponse.rewrite(url);
       response.headers.set('x-app-product', 'bgos');
       response.headers.set('X-Request-Id', generateRequestId());

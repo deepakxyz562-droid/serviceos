@@ -59,6 +59,7 @@ async function loadTenantStoreContext(tenantId: string, request: NextRequest) {
     socialProfiles,
     currency: tenant.currency || (tenant.country === 'IN' ? 'INR' : 'USD'),
     canonicalUrl: urls.profileUrl,
+    storeUrl: urls.storeUrl,
     productsFeedUrl: urls.productsFeedUrl,
   };
 }
@@ -80,6 +81,7 @@ export async function GET(request: NextRequest) {
       socialProfiles: ctx.socialProfiles,
       currency: ctx.currency,
       canonicalUrl: ctx.canonicalUrl,
+      storeUrl: ctx.storeUrl,
       productsFeedUrl: ctx.productsFeedUrl,
     });
   } catch (err) {

@@ -100,6 +100,36 @@ export function parseBgosStoreSettings(settingsRaw: unknown): BgosStoreSettings 
       ? null
       : Number(store.minOrderAmount);
 
+  const offerRaw = safeObj(store.offer);
+  const offerDiscountVal = Number(offerRaw.discountValue);
+  const offerMinRaw =
+    offerRaw.minOrderAmount === null || offerRaw.minOrderAmount === undefined || offerRaw.minOrderAmount === ''
+      ? null
+      : Number(offerRaw.minOrderAmount);
+  const offer =
+    Object.keys(offerRaw).length > 0
+      ? {
+          enabled: Boolean(offerRaw.enabled),
+          title:
+            typeof offerRaw.title === 'string' && offerRaw.title.trim()
+              ? offerRaw.title.trim().slice(0, 100)
+              : '10% Off Your Order',
+          code:
+            typeof offerRaw.code === 'string' && offerRaw.code.trim()
+              ? offerRaw.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 20) || 'OFFER10'
+              : 'OFFER10',
+          discountType: (offerRaw.discountType === 'flat' ? 'flat' : 'percent') as 'percent' | 'flat',
+          discountValue:
+            Number.isFinite(offerDiscountVal) && offerDiscountVal > 0
+              ? Math.min(offerRaw.discountType === 'flat' ? 100000 : 90, Math.round(offerDiscountVal))
+              : 10,
+          minOrderAmount:
+            offerMinRaw !== null && Number.isFinite(offerMinRaw) && offerMinRaw >= 0
+              ? offerMinRaw
+              : null,
+        }
+      : undefined;
+
   return {
     pickupEnabled: store.pickupEnabled !== false,
     deliveryEnabled: Boolean(store.deliveryEnabled),
@@ -111,6 +141,7 @@ export function parseBgosStoreSettings(settingsRaw: unknown): BgosStoreSettings 
       minOrderRaw !== null && Number.isFinite(minOrderRaw) && minOrderRaw >= 0
         ? minOrderRaw
         : null,
+    ...(offer ? { offer } : {}),
   };
 }
 

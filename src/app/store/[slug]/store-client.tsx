@@ -370,6 +370,15 @@ export function StoreClient({
 
   const [promoCodeInput, setPromoCodeInput] = useState('');
   const [appliedDiscount, setAppliedDiscount] = useState<DiscountRule | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !discounts || discounts.length === 0) return;
+    const sp = new URLSearchParams(window.location.search);
+    const offerCode = sp.get('offer')?.trim().toUpperCase();
+    if (!offerCode) return;
+    const match = discounts.find((d) => d.code.toUpperCase() === offerCode);
+    if (match) setAppliedDiscount(match);
+  }, [discounts]);
   const [promoError, setPromoError] = useState('');
   const [callServerSuccess, setCallServerSuccess] = useState(false);
   const [whatsappUpdatesOptIn, setWhatsappUpdatesOptIn] = useState(false);

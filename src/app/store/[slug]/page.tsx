@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { StoreClient } from './store-client';
 import { computeStoreAvailabilityFromConfig } from '@/lib/commerce/store-availability';
 import { formatStoreAddress } from '@/lib/format-utils';
+import { parseBgosProducts, parseBgosStoreSettings } from '@/lib/bgos-store-catalog';
 import { INDUSTRY_STARTER_CATALOGS } from '../../../../shared/blueprint/presets';
 
 export const dynamic = 'force-dynamic';
@@ -318,6 +319,25 @@ export default async function StorePage({ params, searchParams }: StorePageProps
     }
   }
 
+  // Fallback to BGOS Products & Catalog from tenant.settingsJson before starter items
+  if (!catalog || catalog.length === 0) {
+    const bgosCatalog = parseBgosProducts(tenant?.settingsJson)
+      .filter((p) => p.inStock !== false)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        title: p.name,
+        description: p.description || '',
+        price: p.price ?? 0,
+        category: p.category || 'Store',
+        imageUrl: p.imageUrl || undefined,
+        inStock: true,
+      }));
+    if (bgosCatalog.length > 0) {
+      catalog = bgosCatalog;
+    }
+  }
+
   // If merchant has no catalog yet, provide blueprint-appropriate starter catalog
   if (!catalog || catalog.length === 0) {
     const starterItems = (INDUSTRY_STARTER_CATALOGS as Record<string, any[]>)[businessType];
@@ -379,6 +399,26 @@ export default async function StorePage({ params, searchParams }: StorePageProps
         }));
     }
   } catch {}
+
+  // Merge generic BGOS Store Offer from tenant.settingsJson.bgosStoreSettings.offer
+  const bgosStoreSettings = parseBgosStoreSettings(tenant?.settingsJson);
+  if (bgosStoreSettings.offer?.enabled) {
+    const storeOffer = bgosStoreSettings.offer;
+    const offerRule = {
+      code: storeOffer.code,
+      type: storeOffer.discountType === 'flat' ? 'fixed' : 'percentage',
+      value: storeOffer.discountValue,
+      minOrder: storeOffer.minOrderAmount ?? undefined,
+      label: storeOffer.title,
+    };
+    discountsConfig = [
+      offerRule,
+      ...discountsConfig.filter((d) => String(d.code).toUpperCase() !== storeOffer.code.toUpperCase()),
+    ];
+    if (!bannerText) {
+      bannerText = `${storeOffer.title} • Use code ${storeOffer.code}`;
+    }
+  }
 
   const availability = computeStoreAvailabilityFromConfig(config, businessName);
 

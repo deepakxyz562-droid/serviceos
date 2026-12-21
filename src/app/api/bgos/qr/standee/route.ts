@@ -524,10 +524,16 @@ export async function GET(request: NextRequest) {
     const reviewUrl = reviewMode === 'direct' ? directReviewUrl : smartReviewUrl;
     const targetParam = searchParams.get('target');
     const target =
-      targetParam === 'page' || targetParam === 'maps' || targetParam === 'checkin'
+      targetParam === 'page' || targetParam === 'maps' || targetParam === 'checkin' || targetParam === 'store'
         ? targetParam
         : 'review';
     const checkinUrl = `${pageUrl}?mode=checkin&src=qr`;
+    const activeOffer = parsedSettings?.bgosStoreSettings?.offer;
+    const storeUrl = `${pageUrl}/store${
+      activeOffer?.enabled && activeOffer?.code
+        ? `?offer=${encodeURIComponent(String(activeOffer.code))}&src=qr`
+        : '?src=qr'
+    }`;
     const formatParam = searchParams.get('format');
     const reqTemplateId = searchParams.get('templateId') || 'google_grexa_standee';
     const reqSizeParam = searchParams.get('size');
@@ -542,9 +548,11 @@ export async function GET(request: NextRequest) {
           ? mapsUrl
           : target === 'checkin'
             ? checkinUrl
-            : reviewUrl;
+            : target === 'store'
+              ? storeUrl
+              : reviewUrl;
 
-    const [qrReviewUrl, qrPageUrl, qrMapsUrl, qrCheckinUrl] = await Promise.all([
+    const [qrReviewUrl, qrPageUrl, qrMapsUrl, qrCheckinUrl, qrStoreUrl] = await Promise.all([
       QRCode.toDataURL(reviewUrl, {
         width: 720,
         margin: 2,
@@ -569,6 +577,12 @@ export async function GET(request: NextRequest) {
         errorCorrectionLevel: 'H',
         color: { dark: '#0F172A', light: '#FFFFFF' },
       }),
+      QRCode.toDataURL(storeUrl, {
+        width: 720,
+        margin: 2,
+        errorCorrectionLevel: 'H',
+        color: { dark: '#0F172A', light: '#FFFFFF' },
+      }),
     ]);
 
     const qrDataUrl =
@@ -578,7 +592,9 @@ export async function GET(request: NextRequest) {
           ? qrMapsUrl
           : target === 'checkin'
             ? qrCheckinUrl
-            : qrReviewUrl;
+            : target === 'store'
+              ? qrStoreUrl
+              : qrReviewUrl;
 
     const logoUrl = parsedSettings?.bookingPageConfig?.logoUrl || brandBrain?.brandDetails?.logoUrl || tenant?.logo || null;
 
@@ -590,14 +606,18 @@ export async function GET(request: NextRequest) {
           ? 'Scan to View Us on Google Maps'
           : target === 'checkin'
             ? 'Scan to Earn Rewards & Follow Us'
-            : 'Scan to Review Us on Google');
+            : target === 'store'
+              ? (activeOffer?.enabled && activeOffer?.title ? `Scan to Order • ${activeOffer.title}` : 'Scan to View Menu & Order')
+              : 'Scan to Review Us on Google');
     const defaultSubheadline =
       searchParams.get('subheadline') ||
       (target === 'page'
         ? 'View services, products, hours & chat with us!'
         : target === 'checkin'
           ? 'Collect visit stamps, unlock coupons & follow on Instagram!'
-          : 'Your 5-star review helps our local team grow!');
+          : target === 'store'
+            ? (activeOffer?.enabled && activeOffer?.code ? `Use code ${activeOffer.code} • Fast COD & UPI checkout!` : 'Browse live menu, add to cart & order in seconds!')
+            : 'Your 5-star review helps our local team grow!');
 
     const defaultSvg = generateStandeeSvg({
       template: reqTemplate,
@@ -661,6 +681,12 @@ export async function GET(request: NextRequest) {
           qrDataUrl: qrCheckinUrl,
           headline: 'Scan to Earn Rewards & Follow Us',
           subheadline: 'Collect visit stamps, unlock coupons & follow on Instagram!',
+        },
+        store: {
+          url: storeUrl,
+          qrDataUrl: qrStoreUrl,
+          headline: activeOffer?.enabled && activeOffer?.title ? `Scan to Order • ${activeOffer.title}` : 'Scan to View Menu & Order',
+          subheadline: activeOffer?.enabled && activeOffer?.code ? `Use code ${activeOffer.code} • Fast COD & UPI checkout!` : 'Browse live menu, add to cart & order in seconds!',
         },
       },
       defaultSvg,
@@ -784,8 +810,14 @@ export async function POST(request: NextRequest) {
         ? `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(resolvedPlaceId)}`
         : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${businessName} ${address}`.trim())}`);
     const checkinUrl = `${pageUrl}?mode=checkin&src=qr`;
+    const activeOffer = parsedSettings?.bgosStoreSettings?.offer;
+    const storeUrl = `${pageUrl}/store${
+      activeOffer?.enabled && activeOffer?.code
+        ? `?offer=${encodeURIComponent(String(activeOffer.code))}&src=qr`
+        : '?src=qr'
+    }`;
     const target =
-      body?.target === 'page' || body?.target === 'maps' || body?.target === 'checkin'
+      body?.target === 'page' || body?.target === 'maps' || body?.target === 'checkin' || body?.target === 'store'
         ? body.target
         : 'review';
     const chosenUrl =
@@ -795,7 +827,9 @@ export async function POST(request: NextRequest) {
           ? mapsUrl
           : target === 'checkin'
             ? checkinUrl
-            : reviewUrl;
+            : target === 'store'
+              ? storeUrl
+              : reviewUrl;
 
     const qrDataUrl = await QRCode.toDataURL(chosenUrl, {
       width: 720,

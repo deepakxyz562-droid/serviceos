@@ -4,10 +4,12 @@ import {
   Alert,
   Linking,
   Pressable,
+  Share,
   Text,
   View,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { Screen, Card, colors } from '../src/components/ui';
 import { apiRequest } from '../src/lib/api';
 
@@ -46,24 +48,39 @@ const STATUS_BADGE: Record<
   BgosOrderRow['status'],
   { label: string; bg: string; fg: string }
 > = {
-  pending: { label: 'New / Pending', bg: '#FEF3C7', fg: '#92400E' },
+  pending: { label: 'New', bg: '#FEF3C7', fg: '#92400E' },
   confirmed: { label: 'Packing', bg: '#DBEAFE', fg: '#1E40AF' },
-  ready: { label: 'Ready / Out', bg: '#E0E7FF', fg: '#3730A3' },
+  ready: { label: 'Ready', bg: '#EDE9FE', fg: '#5B21B6' },
   completed: { label: 'Delivered', bg: '#DCFCE7', fg: '#166534' },
   cancelled: { label: 'Cancelled', bg: '#FEE2E2', fg: '#991B1B' },
 };
 
+function getPaymentBadge(notes?: string | null): { label: string; bg: string; fg: string } {
+  const txt = (notes || '').toLowerCase();
+  if (txt.includes('upi') || txt.includes('online')) {
+    return { label: 'UPI / Online', bg: '#ECFDF5', fg: '#047857' };
+  }
+  return { label: 'Cash / COD', bg: '#FFF7ED', fg: '#C2410C' };
+}
+
 export default function OrdersScreen() {
+  const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'active' | 'all' | 'completed'>('active');
+  const [filter, setFilter] = useState<'pending' | 'confirmed' | 'ready' | 'completed' | 'all'>('pending');
   const [data, setData] = useState<OrdersResponse | null>(null);
+  const [storeUrl, setStoreUrl] = useState<string>('https://bgos.site');
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiRequest<OrdersResponse>('/api/bgos/orders');
-      setData(res);
+      const [ordersRes, prodRes] = await Promise.all([
+        apiRequest<OrdersResponse>('/api/bgos/orders'),
+        apiRequest<{ storeUrl?: string; canonicalUrl?: string }>('/api/bgos/products').catch(() => null),
+      ]);
+      setData(ordersRes);
+      if (prodRes?.storeUrl) setStoreUrl(prodRes.storeUrl);
+      else if (prodRes?.canonicalUrl) setStoreUrl(`${prodRes.canonicalUrl.replace(/\/+$/, '')}/store`);
     } catch (e: any) {
       Alert.alert('Error', e?.message || 'Failed to load orders');
     } finally {
@@ -94,12 +111,10 @@ export default function OrdersScreen() {
     }
   };
 
-  const orders = (data?.orders || []).filter((o) => {
-    if (filter === 'active') {
-      return o.status === 'pending' || o.status === 'confirmed' || o.status === 'ready';
-    }
-    if (filter === 'completed') return o.status === 'completed';
-    return true;
+  const allOrders = data?.orders || [];
+  const orders = allOrders.filter((o) => {
+    if (filter === 'all') return true;
+    return o.status === filter;
   });
 
   const currencySymbol = data?.currency === 'USD' ? '$' : '₹';
@@ -107,37 +122,96 @@ export default function OrdersScreen() {
   return (
     <Screen
       title="Orders & Packing"
-      subtitle="Incoming Digital Menu & WhatsApp AI orders."
+      subtitle="Live Digital Menu & WhatsApp AI orders."
       onRefresh={loadOrders}
     >
-      {/* Summary & Filter */}
-      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-        <Card style={{ flex: 1, alignItems: 'center', paddingVertical: 10 }}>
-          <Text style={{ fontSize: 18, fontWeight: '800', color: '#B45309' }}>
-            {data?.pendingCount ?? 0}
-          </Text>
-          <Text style={{ fontSize: 11, color: colors.muted }}>Pending</Text>
-        </Card>
-        <Card style={{ flex: 1, alignItems: 'center', paddingVertical: 10 }}>
-          <Text style={{ fontSize: 18, fontWeight: '800', color: colors.brand }}>
-            {data?.activeCount ?? 0}
-          </Text>
-          <Text style={{ fontSize: 11, color: colors.muted }}>Ready to Pack</Text>
-        </Card>
-        <Card style={{ flex: 1, alignItems: 'center', paddingVertical: 10 }}>
-          <Text style={{ fontSize: 18, fontWeight: '800', color: colors.ink }}>
-            {data?.orders?.length ?? 0}
-          </Text>
-          <Text style={{ fontSize: 11, color: colors.muted }}>Total Orders</Text>
-        </Card>
-      </View>
+      {/* Top Digital Menu / Storefront Card */}
+      <Card
+        style={{
+          marginBottom: 12,
+          backgroundColor: '#F0FDF4',
+          borderColor: '#BBF7D0',
+          gap: 10,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#14532D' }}>
+              Digital Menu & Storefront
+            </Text>
+            <Text style={{ fontSize: 11.5, color: '#166534', marginTop: 2 }} numberOfLines={1}>
+              {storeUrl.replace(/^https?:\/\//, '')}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => router.push('/products-management')}
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderWidth: 1,
+              borderColor: '#BBF7D0',
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 8,
+            }}
+          >
+            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#166534' }}>
+              Edit Menu
+            </Text>
+          </Pressable>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Pressable
+            onPress={() => Linking.openURL(storeUrl).catch(() => {})}
+            style={{
+              flex: 1,
+              backgroundColor: colors.brand,
+              paddingVertical: 9,
+              borderRadius: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+            }}
+          >
+            <MaterialIcons name="storefront" size={16} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>
+              Open Storefront
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() =>
+              void Share.share({
+                message: `Browse our Digital Menu & order online:\n${storeUrl}`,
+                url: storeUrl,
+              }).catch(() => {})
+            }
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderWidth: 1,
+              borderColor: '#BBF7D0',
+              paddingHorizontal: 14,
+              paddingVertical: 9,
+              borderRadius: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+            }}
+          >
+            <MaterialIcons name="share" size={16} color="#166534" />
+            <Text style={{ color: '#166534', fontSize: 12.5, fontWeight: '700' }}>Share</Text>
+          </Pressable>
+        </View>
+      </Card>
 
-      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+      {/* Pipeline Tabs */}
+      <View style={{ flexDirection: 'row', gap: 6, marginBottom: 14, flexWrap: 'wrap' }}>
         {(
           [
-            { key: 'active', label: 'Active' },
-            { key: 'completed', label: 'Delivered' },
-            { key: 'all', label: 'All' },
+            { key: 'pending', label: `New (${allOrders.filter((o) => o.status === 'pending').length})` },
+            { key: 'confirmed', label: `Packing (${allOrders.filter((o) => o.status === 'confirmed').length})` },
+            { key: 'ready', label: `Ready (${allOrders.filter((o) => o.status === 'ready').length})` },
+            { key: 'completed', label: `Done (${allOrders.filter((o) => o.status === 'completed').length})` },
+            { key: 'all', label: `All (${allOrders.length})` },
           ] as const
         ).map((tab) => {
           const active = filter === tab.key;
@@ -146,10 +220,9 @@ export default function OrdersScreen() {
               key={tab.key}
               onPress={() => setFilter(tab.key)}
               style={{
-                flex: 1,
-                paddingVertical: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 7,
                 borderRadius: 10,
-                alignItems: 'center',
                 backgroundColor: active ? colors.brand : '#FFFFFF',
                 borderWidth: 1,
                 borderColor: active ? colors.brand : '#E2E8F0',
@@ -157,7 +230,7 @@ export default function OrdersScreen() {
             >
               <Text
                 style={{
-                  fontSize: 12.5,
+                  fontSize: 11.5,
                   fontWeight: '700',
                   color: active ? '#FFFFFF' : colors.ink,
                 }}
@@ -177,45 +250,61 @@ export default function OrdersScreen() {
         <Card style={{ alignItems: 'center', paddingVertical: 28, gap: 8 }}>
           <MaterialIcons name="inventory-2" size={32} color={colors.muted} />
           <Text style={{ fontSize: 14, fontWeight: '700', color: colors.ink }}>
-            No orders in this view
+            No orders in this stage
           </Text>
           <Text style={{ fontSize: 12, color: colors.muted, textAlign: 'center' }}>
-            Orders placed from your Digital Menu link or WhatsApp AI Agent will appear here ready to pack.
+            Orders placed from your Digital Menu link or WhatsApp AI Agent appear here automatically.
           </Text>
         </Card>
       ) : (
         <View style={{ gap: 12 }}>
           {orders.map((order) => {
             const badge = STATUS_BADGE[order.status] || STATUS_BADGE.pending;
+            const payBadge = getPaymentBadge(order.notes);
             const isUpdating = updatingId === order.id;
             return (
               <Card key={order.id} style={{ gap: 10 }}>
                 <View
                   style={{
                     flexDirection: 'row',
-                    alignItems: 'center',
+                    alignItems: 'flex-start',
                     justifyContent: 'space-between',
+                    gap: 8,
                   }}
                 >
-                  <View>
+                  <View style={{ flex: 1 }}>
                     <Text style={{ fontSize: 14, fontWeight: '800', color: colors.ink }}>
                       #{order.orderNumber} • {order.customerName}
                     </Text>
-                    <Text style={{ fontSize: 11.5, color: colors.muted }}>
+                    <Text style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
                       {order.customerPhone} • {order.fulfillment}
                     </Text>
                   </View>
-                  <View
-                    style={{
-                      backgroundColor: badge.bg,
-                      paddingHorizontal: 8,
-                      paddingVertical: 4,
-                      borderRadius: 8,
-                    }}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: badge.fg }}>
-                      {badge.label}
-                    </Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <View
+                      style={{
+                        backgroundColor: payBadge.bg,
+                        paddingHorizontal: 7,
+                        paddingVertical: 4,
+                        borderRadius: 7,
+                      }}
+                    >
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: payBadge.fg }}>
+                        {payBadge.label}
+                      </Text>
+                    </View>
+                    <View
+                      style={{
+                        backgroundColor: badge.bg,
+                        paddingHorizontal: 8,
+                        paddingVertical: 4,
+                        borderRadius: 7,
+                      }}
+                    >
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: badge.fg }}>
+                        {badge.label}
+                      </Text>
+                    </View>
                   </View>
                 </View>
 
@@ -241,11 +330,6 @@ export default function OrdersScreen() {
                   {order.address ? (
                     <Text style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
                       📍 {order.address}
-                    </Text>
-                  ) : null}
-                  {order.notes ? (
-                    <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }}>
-                      {order.notes}
                     </Text>
                   ) : null}
                 </View>

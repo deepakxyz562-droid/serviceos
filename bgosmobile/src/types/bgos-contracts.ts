@@ -113,6 +113,15 @@ export interface BgosProduct {
   updatedAt?: string;
 }
 
+export interface BgosStoreOffer {
+  enabled: boolean;
+  title: string;
+  code: string;
+  discountType: 'percent' | 'flat';
+  discountValue: number;
+  minOrderAmount?: number | null;
+}
+
 export interface BgosStoreSettings {
   pickupEnabled: boolean;
   deliveryEnabled: boolean;
@@ -121,6 +130,7 @@ export interface BgosStoreSettings {
   orderActionUrl?: string;
   deliveryRadius?: string;
   minOrderAmount?: number | null;
+  offer?: BgosStoreOffer;
 }
 
 export interface BgosSocialProfiles {

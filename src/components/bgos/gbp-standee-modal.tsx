@@ -68,7 +68,7 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
   // Customization
   const [selectedTemplateId, setSelectedTemplateId] = useState('google_verified');
   const [selectedSize, setSelectedSize] = useState<'a5' | 'table_tent' | 'square_badge'>('a5');
-  const [qrTarget, setQrTarget] = useState<'review' | 'checkin' | 'page' | 'maps'>('review');
+  const [qrTarget, setQrTarget] = useState<'review' | 'checkin' | 'store' | 'page' | 'maps'>('review');
   const [reviewMode, setReviewMode] = useState<'ai' | 'direct'>('ai');
   const [headline, setHeadline] = useState('Scan to Review Us on Google');
   const [subheadline, setSubheadline] = useState('Your feedback helps our local team grow!');
@@ -246,6 +246,13 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
                       desc: 'Stamps + IG Follow + Review',
                       headline: 'Scan to Earn Rewards & Follow Us',
                       subheadline: 'Collect visit stamps, unlock coupons & follow on Instagram!',
+                    },
+                    {
+                      id: 'store' as const,
+                      title: 'Order & Offer QR',
+                      desc: 'Digital menu, cart & promo code',
+                      headline: 'Scan to View Menu & Order',
+                      subheadline: 'Browse live menu, apply offer & order via COD or UPI!',
                     },
                     {
                       id: 'page' as const,

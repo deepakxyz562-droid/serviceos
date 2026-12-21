@@ -20,6 +20,7 @@ export interface TenantPublicUrls {
   slug: string;
   origin: string;
   profileUrl: string;
+  storeUrl: string;
   bookingUrl: string;
   aiModeBookingUrl: string;
   productsFeedUrl: string;
@@ -62,16 +63,18 @@ export function resolveTenantPublicUrls(
     process.env.BGOS_PUBLIC_URL ||
     'https://bgos.site'
   ).replace(/\/+$/, '');
-  const profileUrl = `${origin}/${encodeURIComponent(slug)}`;
+  const subdomainBase = `https://${encodeURIComponent(slug)}.bgos.site`;
+  const profileUrl = subdomainBase;
+  const storeUrl = `${subdomainBase}/store`;
   const customBooking =
     typeof settings?.bookingLink === 'string' && /^https?:\/\//i.test(settings.bookingLink.trim())
       ? settings.bookingLink.trim()
       : '';
-  const aiModeBookingUrl = `${origin}/${encodeURIComponent(slug)}/book?utm_source=google_ai_mode`;
+  const aiModeBookingUrl = `${subdomainBase}/book?utm_source=google_ai_mode`;
   const bookingUrl = customBooking || aiModeBookingUrl;
   const productsFeedUrl = `${origin}/api/public/business/${encodeURIComponent(slug)}/products-feed`;
-  const defaultOrderUrl = `${profileUrl}#products`;
-  return { slug, origin, profileUrl, bookingUrl, aiModeBookingUrl, productsFeedUrl, defaultOrderUrl };
+  const defaultOrderUrl = storeUrl;
+  return { slug, origin, profileUrl, storeUrl, bookingUrl, aiModeBookingUrl, productsFeedUrl, defaultOrderUrl };
 }
 
 /**
