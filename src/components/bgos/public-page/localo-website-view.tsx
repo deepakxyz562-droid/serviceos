@@ -751,7 +751,11 @@ export function LocaloWebsiteView({
                       <div key={h.day} className="flex items-center justify-between border-b border-dashed border-current/10 pb-1">
                         <span className="font-semibold capitalize">{h.day}</span>
                         <span className={theme.muted}>
-                          {h.isClosed ? 'Closed' : `${h.open} – ${h.close}`}
+                          {!h.open
+                            ? 'Closed'
+                            : h.openTime && h.closeTime
+                              ? `${h.openTime} – ${h.closeTime}`
+                              : 'Open'}
                         </span>
                       </div>
                     ))}
