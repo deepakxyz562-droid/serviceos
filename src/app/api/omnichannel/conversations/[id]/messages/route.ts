@@ -99,6 +99,20 @@ export async function GET(
       }
     }
 
+    if (transformed.length === 0 && conversation.lastMessageBody) {
+      transformed = [
+        {
+          id: `${conversation.id}_last`,
+          conversationId: conversation.id,
+          content: conversation.lastMessageBody,
+          sender: conversation.lastDirection === 'outbound' ? ('agent' as const) : ('customer' as const),
+          senderName: conversation.lastDirection === 'outbound' ? 'Team' : conversation.customerName || undefined,
+          timestamp: toISOString(conversation.lastMessageAt || conversation.createdAt),
+          channel: conversation.channel,
+        },
+      ]
+    }
+
     return NextResponse.json(transformed)
   } catch (error) {
     console.error('[Omnichannel] Error loading messages:', error)

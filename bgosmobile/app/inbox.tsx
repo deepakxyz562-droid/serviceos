@@ -896,7 +896,7 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
                       fontWeight: hasUnread ? '600' : '400',
                     }}
                   >
-                    {c.lastMessage || 'New inquiry received'}
+                    {c.lastMessage || c.messages?.[c.messages.length - 1]?.content || 'Tap to view conversation'}
                   </Text>
 
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>

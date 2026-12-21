@@ -1255,12 +1255,28 @@ async function handlePlainTextInbound(
 
       if (existingConv) {
         conversationId = existingConv.conversationId;
+        let nextMessagesJson: string | undefined;
+        try {
+          const prevArr = JSON.parse((existingConv as any).messagesJson || '[]');
+          const arr = Array.isArray(prevArr) ? prevArr : [];
+          arr.push({
+            id: messageId || `wa_${Date.now()}`,
+            direction: 'inbound',
+            body: textBody,
+            timestamp: timestamp ? new Date(Number(timestamp) * 1000).toISOString() : new Date().toISOString(),
+            providerSid: messageId || undefined,
+          });
+          nextMessagesJson = JSON.stringify(arr.slice(-100));
+        } catch {
+          // ignore malformed messagesJson
+        }
         await db.conversation.update({
           where: { id: existingConv.id },
           data: {
             lastMessageAt: new Date(),
             lastMessageBody: textBody,
             lastDirection: 'inbound',
+            ...(nextMessagesJson ? { messagesJson: nextMessagesJson } : {}),
             ...(matchedCustomer?.id && !existingConv.customerId
               ? { customerId: matchedCustomer.id }
               : {}),
@@ -1334,6 +1350,29 @@ async function handlePlainTextInbound(
         inboxWritten = true;
       } catch (err) {
         console.error('[WhatsApp Callback] InboxMessage create failed (pre-O1 migration?), falling back to UnifiedMessage:', err);
+      }
+      if (!inboxWritten) {
+        // Fallback 1: minimal legacy InboxMessage create without O1 columns (e.g. channel/attachmentsJson)
+        try {
+          await db.inboxMessage.create({
+            data: {
+              conversationId,
+              senderType: 'customer',
+              senderId: from,
+              senderName: resolvedCustomerName,
+              content: textBody,
+              messageType,
+              direction: 'inbound',
+              status: 'delivered',
+              metadataJson: JSON.stringify({ whatsappMessageId: messageId, phoneNumberId }),
+              tenantId,
+              workspaceId: workspaceId || null,
+            },
+          });
+          inboxWritten = true;
+        } catch {
+          // Fallback 2: UnifiedMessage
+        }
       }
       if (!inboxWritten) {
         // Fallback: write to the legacy UnifiedMessage table so the message

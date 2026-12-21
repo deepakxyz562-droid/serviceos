@@ -28,10 +28,15 @@ export async function GET(request: NextRequest) {
     const where: Record<string, unknown> = {}
     const andConditions: Record<string, unknown>[] = []
 
-    // Scope to tenant so all inbound WhatsApp/Meta/Web threads for this tenant
-    // appear in Unified Inbox regardless of workspaceId differences.
+    // Scope to tenant & active workspace (include legacy/webhook rows with workspaceId = null,
+    // matching canAccessConversation() so inbound WhatsApp threads appear in Unified Inbox)
     if (tenantId) {
       andConditions.push({ tenantId })
+      if (authUser.workspaceId && !authUser.isSuperAdmin) {
+        andConditions.push({
+          OR: [{ workspaceId: authUser.workspaceId }, { workspaceId: null }],
+        })
+      }
     }
 
     // Filter by channel
@@ -107,16 +112,16 @@ export async function GET(request: NextRequest) {
     // conversation with thousands of messages doesn't pull the entire history
     // into the list response. The inbox detail view lazy-loads older messages
     // on scroll, so the list only needs the most recent batch.
-    // We fetch the latest 50 per conversation by ordering desc + take, then
-    // reverse in JS so the thread still reads oldest→newest.
-    const MESSAGES_PER_CONV = 50;
+    // Fetch only the latest 5 messages per conversation for list previews/unread counts
+    // (full history loads on demand via /api/omnichannel/conversations/[id]/messages).
+    const MESSAGES_PER_CONV = 5;
     const allMessages = allMessageLookupIds.length > 0
       ? await db.inboxMessage.findMany({
           where: {
             conversationId: { in: allMessageLookupIds },
           },
           orderBy: { createdAt: 'desc' },
-          take: conversationIds.length * MESSAGES_PER_CONV,
+          take: Math.max(25, conversationIds.length * MESSAGES_PER_CONV),
           select: {
             id: true,
             conversationId: true,
@@ -124,6 +129,7 @@ export async function GET(request: NextRequest) {
             senderType: true,
             senderName: true,
             direction: true,
+            status: true,
             messageType: true,
             createdAt: true,
             metadataJson: true,
@@ -140,21 +146,6 @@ export async function GET(request: NextRequest) {
       existing.push(msg)
       messagesByConvId.set(msg.conversationId, existing)
     }
-
-    // Count unread (inbound messages with status 'sent') per conversation
-    const unreadCounts = conversationIds.length > 0
-      ? await db.inboxMessage.groupBy({
-          by: ['conversationId'],
-          where: {
-            conversationId: { in: conversationIds },
-            direction: 'inbound',
-            status: 'sent',
-          },
-          _count: { id: true },
-        })
-      : []
-
-    const unreadMap = new Map(unreadCounts.map(item => [item.conversationId, item._count.id]))
 
     // Transform to the format the frontend expects
     const result = conversations.map((conv) => {
@@ -204,6 +195,14 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      const fallbackPreview =
+        transformedMessages.length > 0
+          ? transformedMessages[transformedMessages.length - 1]?.content || ''
+          : '';
+      const unreadCount = msgs.filter(
+        (m) => m.direction === 'inbound' && (m.status === 'sent' || m.status === 'delivered'),
+      ).length;
+
       return {
         id: conv.id,
         externalConversationId: conv.conversationId,
@@ -212,9 +211,9 @@ export async function GET(request: NextRequest) {
         customerPhone: conv.customerPhone || undefined,
         customerEmail: conv.lead?.source ? undefined : undefined,
         channel: conv.channel,
-        lastMessage: conv.lastMessageBody || '',
+        lastMessage: conv.lastMessageBody || fallbackPreview,
         lastMessageTime: toISOString(conv.lastMessageAt as Date | string | null) || toISOString(conv.createdAt as Date | string) || '',
-        unreadCount: unreadMap.get(conv.conversationId) || 0,
+        unreadCount,
         status: conv.status === 'completed' || conv.status === 'archived' ? 'closed' as const : conv.status as 'active' | 'closed' | 'pending',
         leadId: conv.leadId || undefined,
         lead: conv.lead ? {
@@ -237,8 +236,8 @@ export async function GET(request: NextRequest) {
     // Include Mini-Site / Web Chat PublicChatSession threads when not filtered to another channel
     const includePublicChatSessions =
       !channel || channel === 'web' || channel === 'web_chat' || channel === 'website' || channel === 'live_chat'
-    const publicSessions = includePublicChatSessions && tenantId
-      ? await db.publicChatSession
+    const publicSessions = includePublicChatSessions && tenantId && (db as any).publicChatSession?.findMany
+      ? await (db as any).publicChatSession
           .findMany({
             where: {
               tenantId,
@@ -250,8 +249,8 @@ export async function GET(request: NextRequest) {
             },
             include: {
               messages: {
-                orderBy: { createdAt: 'asc' },
-                take: 30,
+                orderBy: { createdAt: 'desc' },
+                take: 5,
               },
             },
             orderBy: { updatedAt: 'desc' },
@@ -273,7 +272,7 @@ export async function GET(request: NextRequest) {
     })
 
     const mappedPublicSessions = filteredPublicSessions.map((session) => {
-      const msgs = session.messages || []
+      const msgs = [...(session.messages || [])].reverse()
       const lastMsg = msgs[msgs.length - 1]
       return {
         id: session.id,
