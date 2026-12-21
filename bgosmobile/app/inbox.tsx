@@ -63,8 +63,10 @@ function formatInboxTimestamp(raw?: string | null): string {
   if (isSameDay) {
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
-  const diffDays = Math.floor((now.getTime() - date.getTime()) / 86400000);
-  if (diffDays === 1) return 'Yesterday';
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diffCalendarDays = Math.round((startOfToday - startOfDate) / 86400000);
+  if (diffCalendarDays === 1) return 'Yesterday';
   return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
@@ -172,9 +174,18 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
   useEffect(() => {
     if (autoSyncedMetaRef.current) return;
     autoSyncedMetaRef.current = true;
-    apiRequest('/api/omnichannel/sync-meta', { method: 'POST' })
-      .then(() => Promise.all([inbox.refresh(), metaComments.refresh()]))
-      .catch(() => {});
+    const timer = setTimeout(() => {
+      apiRequest<{ syncedConversations?: number; syncedComments?: number }>(
+        '/api/omnichannel/sync-meta',
+        { method: 'POST' },
+      )
+        .then((res) => {
+          if ((res?.syncedConversations ?? 0) > 0) void inbox.refresh();
+          if ((res?.syncedComments ?? 0) > 0) void metaComments.refresh();
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => clearTimeout(timer);
   }, []);
   const [activeTab, setActiveTab] = useState<'inbox' | 'engage' | 'tickets'>('inbox');
   const [selected, setSelected] = useState<BgosConversation | null>(null);
@@ -896,7 +907,7 @@ export function InboxView({ embedded = false }: { embedded?: boolean }) {
                       fontWeight: hasUnread ? '600' : '400',
                     }}
                   >
-                    {c.lastMessage || c.messages?.[c.messages.length - 1]?.content || 'Tap to view conversation'}
+                    {c.lastMessage || c.messages?.[c.messages.length - 1]?.content || 'No messages yet'}
                   </Text>
 
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>

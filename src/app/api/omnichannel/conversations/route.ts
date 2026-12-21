@@ -260,18 +260,18 @@ export async function GET(request: NextRequest) {
       : []
 
     const existingConvExtIds = new Set(result.map((r) => r.externalConversationId || r.id))
-    const filteredPublicSessions = publicSessions.filter((s) => {
+    const filteredPublicSessions = publicSessions.filter((s: any) => {
       if (existingConvExtIds.has(s.id)) return false
       if (!s.messages || s.messages.length === 0) return false
       if (search) {
         const q = search.toLowerCase()
-        const hay = `${s.visitorName || ''} ${s.visitorEmail || ''} ${s.visitorPhone || ''} ${s.messages.map((m) => m.content).join(' ')}`.toLowerCase()
+        const hay = `${s.visitorName || ''} ${s.visitorEmail || ''} ${s.visitorPhone || ''} ${s.messages.map((m: any) => m.body ?? m.content ?? '').join(' ')}`.toLowerCase()
         if (!hay.includes(q)) return false
       }
       return true
     })
 
-    const mappedPublicSessions = filteredPublicSessions.map((session) => {
+    const mappedPublicSessions = filteredPublicSessions.map((session: any) => {
       const msgs = [...(session.messages || [])].reverse()
       const lastMsg = msgs[msgs.length - 1]
       return {
@@ -282,22 +282,22 @@ export async function GET(request: NextRequest) {
         customerPhone: session.visitorPhone || undefined,
         customerEmail: session.visitorEmail || undefined,
         channel: 'web',
-        lastMessage: lastMsg?.content || '',
+        lastMessage: lastMsg?.body ?? lastMsg?.content ?? '',
         lastMessageTime:
           toISOString((lastMsg?.createdAt || session.updatedAt || session.createdAt) as Date | string) || '',
-        unreadCount: lastMsg && lastMsg.role === 'user' ? 1 : 0,
+        unreadCount: lastMsg && (lastMsg.senderType === 'visitor' || lastMsg.role === 'user') ? 1 : 0,
         status: session.status === 'closed' ? ('closed' as const) : ('active' as const),
-        messages: msgs.map((m) => ({
+        messages: msgs.map((m: any) => ({
           id: m.id,
           conversationId: session.id,
-          content: m.content,
+          content: m.body ?? m.content ?? '',
           sender:
-            m.role === 'user'
+            m.senderType === 'visitor' || m.role === 'user'
               ? ('customer' as const)
               : m.senderType === 'system'
                 ? ('system' as const)
                 : ('agent' as const),
-          senderName: m.senderType === 'agent' ? 'Team' : session.visitorName || undefined,
+          senderName: m.senderType === 'admin' || m.senderType === 'agent' ? m.senderName || 'Team' : session.visitorName || undefined,
           timestamp: toISOString(m.createdAt as Date | string),
           channel: 'web',
         })),

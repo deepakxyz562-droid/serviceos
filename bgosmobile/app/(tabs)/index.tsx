@@ -7,7 +7,7 @@ import { Card, Screen, Action, ErrorNotice, MenuRow, Badge, MetricCard, ui, colo
 import { detectDeviceCountryAndTimezone, getGreetingForLocalTime } from '../../src/lib/country-codes';
 import { extractCityOrLocality, formatDisplayAddress } from '../../src/lib/address';
 import { BGOS_PUBLIC_WEB_URL } from '../../src/lib/constants';
-import { useResource, seedResourceEntry } from '../../src/hooks/use-resource';
+import { useResource, seedResourceEntry, prefetchResourceEntry } from '../../src/hooks/use-resource';
 import { apiRequest } from '../../src/lib/api';
 import { useStartupOverlaySettled } from '../../src/lib/startup-gate';
 import { useAuthStore } from '../../src/stores/auth-store';
@@ -493,7 +493,15 @@ export default function HomeScreen() {
     if (bootstrap.data?.workspace) {
       seedResourceEntry(user, '/api/bgos/workspace', bootstrap.data.workspace);
     }
-  }, [bootstrap.data?.workspace, user]);
+    if (!bootstrap.data || !user) return;
+    const timer = setTimeout(() => {
+      prefetchResourceEntry(user, '/api/reviews?source=google&limit=40');
+      prefetchResourceEntry(user, '/api/gbp/place');
+      prefetchResourceEntry(user, '/api/omnichannel/conversations');
+      prefetchResourceEntry(user, '/api/brand-profile');
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [bootstrap.data, user]);
 
   const billingRegion = bootstrap.data?.workspace?.billing?.region;
   const isIndiaOfferRegion = useMemo(() => {

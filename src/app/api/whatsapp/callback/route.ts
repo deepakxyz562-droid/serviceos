@@ -1225,13 +1225,25 @@ async function handlePlainTextInbound(
         },
         select: { id: true, name: true },
       }).catch(() => null),
-      db.workspace
+      (db.workspace
         ?.findFirst?.({
-          where: { tenantId },
+          where: { tenantId, productType: 'bgos' },
           orderBy: { createdAt: 'asc' },
           select: { id: true },
         })
-        ?.catch(() => null) ?? Promise.resolve(null),
+        ?.catch(() => null) ?? Promise.resolve(null)
+      ).then(async (bgosWs) => {
+        if (bgosWs?.id) return bgosWs;
+        return (
+          db.workspace
+            ?.findFirst?.({
+              where: { tenantId },
+              orderBy: { createdAt: 'asc' },
+              select: { id: true },
+            })
+            ?.catch(() => null) ?? null
+        );
+      }),
     ]);
     const workspaceId = resolvedWorkspace?.id || null;
     const resolvedCustomerName = contactProfileName || matchedCustomer?.name || from;

@@ -24,6 +24,7 @@ export async function syncMetaDmToInbox(params: {
   content: string;
   externalId?: string | null;
   status?: 'received' | 'sent' | 'delivered' | 'failed';
+  messageAt?: Date | string | null;
 }): Promise<{ conversationDbId: string; aiPaused: boolean } | null> {
   const cleanUserId = (params.externalUserId || '').trim();
   if (!cleanUserId || !params.tenantId) return null;
@@ -36,9 +37,27 @@ export async function syncMetaDmToInbox(params: {
   let existing = await db.conversation
     .findUnique({
       where: { conversationId },
-      select: { id: true, aiPaused: true },
+      select: { id: true, aiPaused: true, lastMessageAt: true },
     })
     .catch(() => null);
+
+  // Check duplicate BEFORE touching Conversation.lastMessageAt so re-syncing
+  // historical Instagram/Messenger messages never overwrites their timestamp to now().
+  if (params.externalId && existing) {
+    const dup = await db.inboxMessage
+      .findFirst({
+        where: { tenantId: params.tenantId, channel: params.channel, externalId: params.externalId },
+        select: { id: true },
+      })
+      .catch(() => null);
+    if (dup) {
+      return { conversationDbId: existing.id, aiPaused: Boolean(existing.aiPaused) };
+    }
+  }
+
+  const parsedMsgAt = params.messageAt ? new Date(params.messageAt) : null;
+  const effectiveMsgAt =
+    parsedMsgAt && !Number.isNaN(parsedMsgAt.getTime()) ? parsedMsgAt : new Date();
 
   const extractedEmail =
     params.direction === 'inbound'
@@ -61,22 +80,28 @@ export async function syncMetaDmToInbox(params: {
           channel: params.channel,
           status: 'active',
           currentStage: 'greeting',
-          lastMessageAt: new Date(),
+          lastMessageAt: effectiveMsgAt,
           lastMessageBody: params.content.slice(0, 500),
           lastDirection: params.direction,
           tenantId: params.tenantId,
         },
-        select: { id: true, aiPaused: true },
+        select: { id: true, aiPaused: true, lastMessageAt: true },
       })
       .catch(() => null);
   } else {
+    const prevAtMs = existing.lastMessageAt ? new Date(existing.lastMessageAt).getTime() : 0;
+    const isNewer = !prevAtMs || effectiveMsgAt.getTime() >= prevAtMs;
     await db.conversation
       .update({
         where: { id: existing.id },
         data: {
-          lastMessageAt: new Date(),
-          lastMessageBody: params.content.slice(0, 500),
-          lastDirection: params.direction,
+          ...(isNewer
+            ? {
+                lastMessageAt: effectiveMsgAt,
+                lastMessageBody: params.content.slice(0, 500),
+                lastDirection: params.direction,
+              }
+            : {}),
           ...(params.senderName ? { customerName: params.senderName } : {}),
           ...(extractedEmail ? { customerEmail: extractedEmail } : {}),
           ...(extractedPhone ? { customerPhone: extractedPhone } : {}),
@@ -86,18 +111,6 @@ export async function syncMetaDmToInbox(params: {
   }
 
   if (!existing) return null;
-
-  if (params.externalId) {
-    const dup = await db.inboxMessage
-      .findFirst({
-        where: { tenantId: params.tenantId, channel: params.channel, externalId: params.externalId },
-        select: { id: true },
-      })
-      .catch(() => null);
-    if (dup) {
-      return { conversationDbId: existing.id, aiPaused: Boolean(existing.aiPaused) };
-    }
-  }
 
   await db.inboxMessage
     .create({
@@ -255,6 +268,7 @@ export async function syncMetaInboxForTenant(tenantId: string): Promise<MetaInbo
           content: msg.message,
           externalId: msg.id,
           status: msg.direction === 'outbound' ? 'sent' : 'received',
+          messageAt: (msg as any).timestamp || (msg as any).createdTime || null,
         });
         dmMessagesSynced++;
       }
@@ -285,6 +299,7 @@ export async function syncMetaInboxForTenant(tenantId: string): Promise<MetaInbo
       content: u.content,
       externalId: u.externalId || u.id,
       status: u.direction === 'outbound' ? 'sent' : 'received',
+      messageAt: (u as any).createdAt || null,
     });
     backfilledUnified++;
   }

@@ -34,17 +34,17 @@ export async function GET(
         orderBy: { createdAt: 'asc' },
       })
       return NextResponse.json(
-        sessionMsgs.map((msg) => ({
+        sessionMsgs.map((msg: any) => ({
           id: msg.id,
           conversationId: publicSession.id,
-          content: msg.content,
+          content: msg.body ?? msg.content ?? '',
           sender:
-            msg.role === 'user'
+            msg.senderType === 'visitor' || msg.role === 'user'
               ? ('customer' as const)
               : msg.senderType === 'system'
                 ? ('system' as const)
                 : ('agent' as const),
-          senderName: msg.senderType === 'agent' ? 'Team' : publicSession.visitorName || undefined,
+          senderName: msg.senderType === 'admin' || msg.senderType === 'agent' ? msg.senderName || 'Team' : publicSession.visitorName || undefined,
           timestamp: toISOString(msg.createdAt as Date | string),
           channel: 'web',
         })),
@@ -163,21 +163,22 @@ export async function POST(
       const created = await db.publicChatMessage.create({
         data: {
           sessionId: publicSession.id,
-          role: 'assistant',
-          senderType: 'agent',
-          content: content.trim(),
+          senderType: 'admin',
+          senderId: authUser?.id || null,
+          senderName: authUser?.name || 'Team',
+          body: content.trim(),
         },
       })
       await db.publicChatSession
         .update({
           where: { id: publicSession.id },
-          data: { status: 'claimed', updatedAt: new Date() },
+          data: { status: 'claimed', lastMessageAt: new Date(), updatedAt: new Date() },
         })
         .catch(() => {})
       return NextResponse.json({
         id: created.id,
         conversationId: publicSession.id,
-        content: created.content,
+        content: (created as any).body ?? (created as any).content ?? content.trim(),
         sender: 'agent',
         senderName: authUser?.name || 'Agent',
         timestamp: toISOString(created.createdAt as Date | string),

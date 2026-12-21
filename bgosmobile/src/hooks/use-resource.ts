@@ -34,3 +34,13 @@ export function seedResourceEntry<T>(
   const key = JSON.stringify([sessionRevision(), user.id, user.tenantId, user.workspaceId, resourcePartition(), path]);
   getResource<T>(key).seedIfEmpty(data);
 }
+
+export function prefetchResourceEntry<T>(
+  user: { id?: string; tenantId?: string; workspaceId?: string } | null | undefined,
+  path: string,
+  maxAgeMs = 180000,
+) {
+  if (!user) return;
+  const key = JSON.stringify([sessionRevision(), user.id, user.tenantId, user.workspaceId, resourcePartition(), path]);
+  void getResource<T>(key).read(() => apiRequest<T>(path, { retryTransient: 1 }), maxAgeMs);
+}
