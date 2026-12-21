@@ -42,6 +42,9 @@ import type { BgosConversation, BgosMessage, BgosWorkspace } from '../src/types/
 
 function normalizeInboxChannel(raw?: string | null): string {
   const ch = (raw || 'web').toLowerCase().trim();
+  if (ch.includes('whatsapp')) {
+    return 'whatsapp';
+  }
   if (ch === 'website' || ch === 'live_chat' || ch === 'livechat' || ch === 'chatbot') {
     return 'web';
   }

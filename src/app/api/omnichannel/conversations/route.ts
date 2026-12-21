@@ -199,6 +199,17 @@ export async function GET(request: NextRequest) {
         transformedMessages.length > 0
           ? transformedMessages[transformedMessages.length - 1]?.content || ''
           : '';
+      const latestMsgTimestamp =
+        transformedMessages.length > 0
+          ? transformedMessages[transformedMessages.length - 1]?.timestamp || ''
+          : '';
+      const isMetaSyncedChannel = conv.channel === 'instagram' || conv.channel === 'messenger';
+      const resolvedLastMessageTime =
+        (isMetaSyncedChannel && latestMsgTimestamp) ||
+        toISOString(conv.lastMessageAt as Date | string | null) ||
+        latestMsgTimestamp ||
+        toISOString(conv.createdAt as Date | string) ||
+        '';
       const unreadCount = msgs.filter(
         (m) => m.direction === 'inbound' && (m.status === 'sent' || m.status === 'delivered'),
       ).length;
@@ -212,7 +223,7 @@ export async function GET(request: NextRequest) {
         customerEmail: conv.lead?.source ? undefined : undefined,
         channel: conv.channel,
         lastMessage: conv.lastMessageBody || fallbackPreview,
-        lastMessageTime: toISOString(conv.lastMessageAt as Date | string | null) || toISOString(conv.createdAt as Date | string) || '',
+        lastMessageTime: resolvedLastMessageTime,
         unreadCount,
         status: conv.status === 'completed' || conv.status === 'archived' ? 'closed' as const : conv.status as 'active' | 'closed' | 'pending',
         leadId: conv.leadId || undefined,
