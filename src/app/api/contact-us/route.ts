@@ -1,7 +1,9 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { sendEmail } from '@/lib/email-send';
 import { BRAND } from '@/lib/brand';
 import { RateLimiter, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
+import { checkFormSpam } from '@/lib/form-spam-guard';
 
 /**
  * POST /api/contact-us
@@ -26,6 +28,93 @@ import { RateLimiter, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 // 5 submissions per 15 minutes per IP — generous enough for legit users,
 // tight enough to block spam bots hammering the form.
 const contactLimiter = new RateLimiter(15 * 60 * 1000, 5);
+const challengeLimiter = new RateLimiter(15 * 60 * 1000, 30);
+
+const CAPTCHA_TTL_MS = 10 * 60 * 1000;
+const MIN_FILL_MS = 2500;
+const usedChallengeNonces = new Set<string>();
+
+function getCaptchaSecret(): string {
+  return (
+    process.env.TURNSTILE_SECRET_KEY ||
+    process.env.AUTH_SECRET ||
+    process.env.JWT_SECRET ||
+    process.env.NEXTAUTH_SECRET ||
+    'fieseros-contact-captcha-v1'
+  );
+}
+
+function signChallengePayload(payloadB64: string): string {
+  return crypto.createHmac('sha256', getCaptchaSecret()).update(payloadB64).digest('base64url');
+}
+
+function createCaptchaChallenge(): { question: string; token: string } {
+  const a = crypto.randomInt(2, 15);
+  const b = crypto.randomInt(2, 15);
+  const useSub = a > b && crypto.randomInt(0, 2) === 1;
+  const answer = useSub ? a - b : a + b;
+  const question = useSub ? `${a} − ${b} = ?` : `${a} + ${b} = ?`;
+  const payload = {
+    n: crypto.randomBytes(12).toString('hex'),
+    ans: answer,
+    iat: Date.now(),
+    exp: Date.now() + CAPTCHA_TTL_MS,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = signChallengePayload(payloadB64);
+  return { question, token: `${payloadB64}.${sig}` };
+}
+
+function verifyCaptchaChallenge(token: string, userAnswer: string): { ok: boolean; error?: string } {
+  if (!token || !token.includes('.')) {
+    return { ok: false, error: 'Please complete the human verification challenge.' };
+  }
+  const [payloadB64, sig] = token.split('.', 2);
+  if (!payloadB64 || !sig) {
+    return { ok: false, error: 'Invalid verification token. Please refresh and try again.' };
+  }
+  const expectedSig = signChallengePayload(payloadB64);
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return { ok: false, error: 'Invalid verification token. Please refresh and try again.' };
+  }
+  let parsed: { n?: string; ans?: number; iat?: number; exp?: number } = {};
+  try {
+    parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+  } catch {
+    return { ok: false, error: 'Invalid verification token. Please refresh and try again.' };
+  }
+  const now = Date.now();
+  if (!parsed.exp || now > parsed.exp) {
+    return { ok: false, error: 'Verification challenge expired. Please refresh and try again.' };
+  }
+  if (parsed.iat && now - parsed.iat < MIN_FILL_MS) {
+    return { ok: false, error: 'Please take a moment to review your message before submitting.' };
+  }
+  if (!parsed.n || usedChallengeNonces.has(parsed.n)) {
+    return { ok: false, error: 'Verification challenge already used. Please refresh and try again.' };
+  }
+  const numericAnswer = Number(String(userAnswer || '').trim());
+  if (!Number.isFinite(numericAnswer) || numericAnswer !== parsed.ans) {
+    return { ok: false, error: 'Incorrect verification answer. Please try again.' };
+  }
+  if (usedChallengeNonces.size > 5000) {
+    usedChallengeNonces.clear();
+  }
+  usedChallengeNonces.add(parsed.n);
+  return { ok: true };
+}
+
+export async function GET(request: NextRequest) {
+  const ip = getClientIp(request);
+  const rl = challengeLimiter.check(ip);
+  if (!rl.success) {
+    return rateLimitResponse(rl.resetAtMs);
+  }
+  const challenge = createCaptchaChallenge();
+  return NextResponse.json(challenge);
+}
 
 // Map form subjects to internal inbox addresses. Kept in sync with the
 // subjectOptions in contact-form.tsx.
@@ -60,6 +149,41 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
     }
 
+    const turnstileConfigured = Boolean(
+      process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY,
+    );
+
+    const spamResult = await checkFormSpam({
+      endpoint: {
+        id: 'public-contact-us',
+        honeypotEnabled: true,
+        rateLimitPerMin: 3,
+        rateLimitPerHour: 10,
+      },
+      endpointId: 'public-contact-us',
+      payload: body as Record<string, unknown>,
+      origin: request.headers.get('origin'),
+      referer: request.headers.get('referer'),
+      ip,
+      requireTurnstile: turnstileConfigured,
+      turnstileToken: typeof body.turnstileToken === 'string' ? body.turnstileToken : null,
+    });
+
+    if (spamResult.blocked) {
+      if (spamResult.silent) {
+        return NextResponse.json({ success: true, messageId: `contact-filtered-${Date.now()}` });
+      }
+      return NextResponse.json({ error: spamResult.reason }, { status: spamResult.status });
+    }
+
+    const captchaCheck = verifyCaptchaChallenge(
+      String(body.captchaToken || ''),
+      String(body.captchaAnswer || ''),
+    );
+    if (!captchaCheck.ok) {
+      return NextResponse.json({ error: captchaCheck.error }, { status: 400 });
+    }
+
     const name = String(body.name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
     const company = String(body.company || '').trim();
@@ -70,6 +194,13 @@ export async function POST(request: NextRequest) {
     if (!name || !email || !subject || !message) {
       return NextResponse.json(
         { error: 'Name, email, subject, and message are required.' },
+        { status: 400 },
+      );
+    }
+    // Reject purely numeric / gibberish bot messages (e.g. "3072076448")
+    if (/^\d+$/.test(message) || message.length < 5) {
+      return NextResponse.json(
+        { error: 'Please enter a descriptive message (at least 5 characters, not numbers only).' },
         { status: 400 },
       );
     }

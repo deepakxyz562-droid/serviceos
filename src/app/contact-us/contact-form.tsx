@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Send,
   Loader2,
@@ -18,6 +18,7 @@ import {
   HelpCircle,
   ShieldCheck,
   Handshake,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -103,9 +104,35 @@ export default function ContactForm() {
   const [company, setCompany] = useState("");
   const [subject, setSubject] = useState("Sales & Pricing");
   const [message, setMessage] = useState("");
+  const [honeypot, setHoneypot] = useState("");
+  const [captchaQuestion, setCaptchaQuestion] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaAnswer, setCaptchaAnswer] = useState("");
+  const [loadingCaptcha, setLoadingCaptcha] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [lastSubmissionRef, setLastSubmissionRef] = useState("");
+
+  const loadCaptcha = useCallback(async () => {
+    setLoadingCaptcha(true);
+    try {
+      const res = await fetch("/api/contact-us");
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.question && data?.token) {
+        setCaptchaQuestion(data.question);
+        setCaptchaToken(data.token);
+        setCaptchaAnswer("");
+      }
+    } catch {
+      // ignore network error; user can retry with refresh
+    } finally {
+      setLoadingCaptcha(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCaptcha();
+  }, [loadCaptcha]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,13 +142,27 @@ export default function ContactForm() {
       return;
     }
 
+    if (!captchaToken || !captchaAnswer.trim()) {
+      toast.error("Please answer the human verification question.");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
       const res = await fetch("/api/contact-us", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, company, subject, message }),
+        body: JSON.stringify({
+          name,
+          email,
+          company,
+          subject,
+          message,
+          website: honeypot,
+          captchaToken,
+          captchaAnswer: captchaAnswer.trim(),
+        }),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -132,12 +173,14 @@ export default function ContactForm() {
         } else {
           toast.error(data?.error || "Failed to send message. Please try again.");
         }
+        void loadCaptcha();
         return;
       }
 
       const refId = data?.messageId || `ref-${Date.now().toString(36)}`;
       setLastSubmissionRef(refId);
       setIsSubmitted(true);
+      void loadCaptcha();
 
       toast.success("Message sent successfully!", {
         description: "Our team will respond to your inbox within 24 hours.",
@@ -350,6 +393,54 @@ export default function ContactForm() {
               onChange={(e) => setMessage(e.target.value)}
               required
             />
+          </div>
+
+          {/* Honeypot field — hidden from humans, catches automated bots */}
+          <div aria-hidden="true" className="hidden">
+            <label htmlFor="contact-website-hp">Website</label>
+            <input
+              id="contact-website-hp"
+              name="website"
+              type="text"
+              tabIndex={-1}
+              autoComplete="off"
+              value={honeypot}
+              onChange={(e) => setHoneypot(e.target.value)}
+            />
+          </div>
+
+          {/* Human Verification CAPTCHA */}
+          <div className="rounded-lg border border-border/70 bg-muted/40 p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="captcha-answer" className="text-xs font-medium flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                Human Verification <span className="text-destructive">*</span>
+              </Label>
+              <button
+                type="button"
+                onClick={() => void loadCaptcha()}
+                disabled={loadingCaptcha}
+                className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <RefreshCw className={cn("h-3 w-3", loadingCaptcha && "animate-spin")} />
+                New question
+              </button>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="px-3 py-2 rounded-md bg-background border border-border text-sm font-semibold tabular-nums shrink-0">
+                {captchaQuestion || (loadingCaptcha ? "Loading..." : "Refresh challenge")}
+              </div>
+              <Input
+                id="captcha-answer"
+                type="number"
+                inputMode="numeric"
+                placeholder="Enter answer"
+                value={captchaAnswer}
+                onChange={(e) => setCaptchaAnswer(e.target.value)}
+                className="h-9 max-w-[160px] text-sm focus-visible:ring-emerald-500"
+                required
+              />
+            </div>
           </div>
 
           {/* Submit Action Bar */}
