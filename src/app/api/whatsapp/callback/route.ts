@@ -516,7 +516,7 @@ async function handleIncomingMessage(
       try { flowData = JSON.parse(rawJson); } catch {}
       const phoneNumberId =
         (value as { metadata?: { phone_number_id?: string } })?.metadata?.phone_number_id || '';
-      const tenantId = await resolveTenantIdByPhoneNumberId(phoneNumberId, true);
+      const tenantId = await resolveTenantIdByPhoneNumberId(phoneNumberId, true, senderPhone);
       if (tenantId) {
         const contactName =
           String(flowData.full_name || flowData.name || contactProfileName || senderPhone).trim();
@@ -586,7 +586,7 @@ async function handleIncomingMessage(
 
       const listMetadata = (value as { metadata?: { display_phone_number?: string; phone_number_id?: string } })?.metadata;
       if (selectedId?.startsWith('concierge_') || isBgosConciergeWebhookTarget(listMetadata)) {
-        const tenantId = await resolveTenantIdByPhoneNumberId(listMetadata?.phone_number_id || '', true);
+        const tenantId = await resolveTenantIdByPhoneNumberId(listMetadata?.phone_number_id || '', true, senderPhone);
         if (tenantId) {
           await handleBgosConciergeInbound({
             senderPhone,
@@ -602,7 +602,7 @@ async function handleIncomingMessage(
       }
 
       if (selectedId?.startsWith('flow_')) {
-        const tenantId = await resolveTenantIdByPhoneNumberId(listMetadata?.phone_number_id || '', true);
+        const tenantId = await resolveTenantIdByPhoneNumberId(listMetadata?.phone_number_id || '', true, senderPhone);
         if (tenantId) {
           const conversationId = await upsertWhatsAppInboxConversation({
             tenantId,
@@ -663,7 +663,7 @@ async function handleIncomingMessage(
 
       const btnMetadata = (value as { metadata?: { display_phone_number?: string; phone_number_id?: string } })?.metadata;
       if (buttonId.startsWith('concierge_') || isBgosConciergeWebhookTarget(btnMetadata)) {
-        const tenantId = await resolveTenantIdByPhoneNumberId(btnMetadata?.phone_number_id || '', true);
+        const tenantId = await resolveTenantIdByPhoneNumberId(btnMetadata?.phone_number_id || '', true, senderPhone);
         if (tenantId) {
           await handleBgosConciergeInbound({
             senderPhone,
@@ -679,7 +679,7 @@ async function handleIncomingMessage(
       }
 
       if (buttonId.startsWith('flow_')) {
-        const tenantId = await resolveTenantIdByPhoneNumberId(btnMetadata?.phone_number_id || '', true);
+        const tenantId = await resolveTenantIdByPhoneNumberId(btnMetadata?.phone_number_id || '', true, senderPhone);
         if (tenantId) {
           const conversationId = await upsertWhatsAppInboxConversation({
             tenantId,
@@ -741,7 +741,7 @@ async function handleIncomingMessage(
       if (!hasWorkflowAction && !handledJobAction && (buttonTitle || buttonId)) {
         const phoneNumberId =
           (value as { metadata?: { phone_number_id?: string } })?.metadata?.phone_number_id || '';
-        const tenantId = await resolveTenantIdByPhoneNumberId(phoneNumberId, true);
+        const tenantId = await resolveTenantIdByPhoneNumberId(phoneNumberId, true, senderPhone);
 
         if (buttonId === 'bgos_view_brochure' && tenantId) {
           const tenantRow = await db.tenant
@@ -1206,7 +1206,7 @@ async function handlePlainTextInbound(
     // ── 1. Resolve tenant from phone_number_id ────────────────────────────
     const phoneNumberId =
       (value as { metadata?: { phone_number_id?: string } })?.metadata?.phone_number_id || '';
-    const tenantId = await resolveTenantIdByPhoneNumberId(phoneNumberId, true);
+    const tenantId = await resolveTenantIdByPhoneNumberId(phoneNumberId, true, from);
 
 
     if (!tenantId) {

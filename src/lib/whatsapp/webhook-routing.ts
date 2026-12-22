@@ -50,14 +50,51 @@ export async function subscribeWabaToAppWebhooks(params: {
 }
 
 /**
+ * Find the most recent active WhatsApp Conversation matching a customer's
+ * phone number so replies to a shared/platform WhatsApp number route back
+ * to the tenant that messaged them.
+ */
+async function resolveTenantIdByRecentConversation(senderPhone?: string): Promise<string | null> {
+  const cleaned = (senderPhone || '').trim();
+  const digits = cleaned.replace(/\D/g, '');
+  if (!digits) return null;
+  const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+
+  const phoneClauses: Array<Record<string, unknown>> = [
+    { customerPhone: cleaned },
+    { customerPhone: digits },
+    { customerPhone: `+${digits}` },
+  ];
+  if (last10.length >= 10) {
+    phoneClauses.push({ customerPhone: { endsWith: last10 } });
+  }
+
+  const recentConv = await db.conversation
+    ?.findFirst?.({
+      where: {
+        channel: 'whatsapp',
+        status: 'active',
+        OR: phoneClauses,
+      },
+      orderBy: { lastMessageAt: 'desc' },
+      select: { tenantId: true },
+    })
+    ?.catch(() => null);
+
+  return recentConv?.tenantId || null;
+}
+
+/**
  * Resolve the tenant owning an inbound Meta `phone_number_id`.
- * Checks both `active` and `pending` tenant providers cleanly (promoting `pending`
- * when live Meta webhook traffic confirms the number is reachable) before any
- * platform default fallback.
+ * Checks dedicated BYO providers (`isPlatform: false`) first; when the inbound
+ * number is a shared/platform provider (`isPlatform: true`) or falls back to
+ * platform default, checks `senderPhone` against active WhatsApp conversations
+ * so customer replies route back to the originating tenant.
  */
 export async function resolveTenantIdByPhoneNumberId(
   phoneNumberId: string,
   allowPlatformFallback = true,
+  senderPhone?: string,
 ): Promise<string | null> {
   const cleanPhoneId = (phoneNumberId || '').trim();
   if (cleanPhoneId) {
@@ -69,7 +106,7 @@ export async function resolveTenantIdByPhoneNumberId(
         },
         orderBy: [{ isPlatform: 'asc' }, { isDefault: 'desc' }, { updatedAt: 'desc' }],
         take: 500,
-        select: { id: true, tenantId: true, status: true, sendingEnabled: true, configJson: true },
+        select: { id: true, tenantId: true, status: true, sendingEnabled: true, isPlatform: true, configJson: true },
       });
 
       const exactMatches = candidates.filter((prov) => {
@@ -89,6 +126,12 @@ export async function resolveTenantIdByPhoneNumberId(
         null;
 
       if (picked?.tenantId) {
+        if (picked.isPlatform) {
+          const convTenantId = await resolveTenantIdByRecentConversation(senderPhone);
+          if (convTenantId) {
+            return convTenantId;
+          }
+        }
         // Real Meta webhook traffic proves this phone_number_id is active; promote pending BYO providers.
         if (picked.status === 'pending' || !picked.sendingEnabled) {
           let updatedConfigJson = picked.configJson || undefined;
@@ -136,6 +179,11 @@ export async function resolveTenantIdByPhoneNumberId(
 
   if (!allowPlatformFallback) {
     return null;
+  }
+
+  const convTenantId = await resolveTenantIdByRecentConversation(senderPhone);
+  if (convTenantId) {
+    return convTenantId;
   }
 
   try {

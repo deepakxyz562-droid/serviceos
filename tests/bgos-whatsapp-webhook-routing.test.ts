@@ -10,6 +10,9 @@ const { mockDb } = vi.hoisted(() => ({
     tenant: {
       findFirst: vi.fn(),
     },
+    conversation: {
+      findFirst: vi.fn(),
+    },
   },
 }));
 
@@ -86,5 +89,25 @@ describe('WhatsApp webhook subscription & tenant routing resilience', () => {
     const tenantId = await resolveTenantIdByPhoneNumberId('1122334455', true);
     expect(tenantId).toBe('tenant_siftly_direct');
     expect(mockDb.communicationProvider.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('routes inbound replies on a shared platform number back to the tenant with an active conversation', async () => {
+    mockDb.communicationProvider.findMany.mockResolvedValueOnce([
+      {
+        id: 'prov_platform',
+        tenantId: 'tenant_platform_admin',
+        status: 'active',
+        sendingEnabled: true,
+        isPlatform: true,
+        configJson: JSON.stringify({ phoneNumberId: '1000000001' }),
+      },
+    ]);
+    mockDb.conversation.findFirst.mockResolvedValueOnce({
+      tenantId: 'tenant_business_a',
+    });
+
+    const tenantId = await resolveTenantIdByPhoneNumberId('1000000001', true, '918505945123');
+    expect(tenantId).toBe('tenant_business_a');
+    expect(mockDb.conversation.findFirst).toHaveBeenCalled();
   });
 });
