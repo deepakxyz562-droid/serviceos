@@ -785,7 +785,19 @@ export function OmnichannelView({
         const data = await convRes.value.json();
         const rawList = Array.isArray(data) ? data : (Array.isArray(data?.conversations) ? data.conversations : []);
         if (rawList.length > 0) {
-          setConversations(rawList);
+          setConversations((prev) => {
+            const prevById = new Map(prev.map((c) => [c.id, c]));
+            return rawList.map((c: any) => {
+              const existing = prevById.get(c.id);
+              const incomingMsgs = Array.isArray(c.messages) ? c.messages : [];
+              if (existing && Array.isArray(existing.messages) && existing.messages.length > incomingMsgs.length) {
+                const seen = new Set(existing.messages.map((m: any) => m.id));
+                const newOnes = incomingMsgs.filter((m: any) => !seen.has(m.id));
+                return { ...c, messages: [...existing.messages, ...newOnes] };
+              }
+              return c;
+            });
+          });
           if (!selectedConversationId || !rawList.some((c: any) => c.id === selectedConversationId)) {
             setSelectedConversationId(rawList[0].id);
           }
@@ -819,6 +831,30 @@ export function OmnichannelView({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const selectedLastMessageTime =
+    conversations.find((c) => c.id === selectedConversationId)?.lastMessageTime || '';
+
+  // Load full message history for the currently selected conversation
+  useEffect(() => {
+    if (isDemo || !auth.isAuthenticated || !selectedConversationId) return;
+    let cancelled = false;
+    fetch(`${API_BASE}/conversations/${selectedConversationId}/messages`)
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((msgs) => {
+        if (cancelled || !Array.isArray(msgs) || msgs.length === 0) return;
+        setConversations((prev) =>
+          prev.map((c) => (c.id === selectedConversationId ? { ...c, messages: msgs } : c)),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemo, auth.isAuthenticated, selectedConversationId, selectedLastMessageTime]);
 
   useEffect(() => {
     if (isDemo || !auth.isAuthenticated || autoSyncedMetaRef.current) return;

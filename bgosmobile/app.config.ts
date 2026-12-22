@@ -19,7 +19,7 @@ export default ({ config, projectRoot }: ConfigContext): any => {
   description: FULL_TITLE,
   slug: 'bgos',
   owner: process.env.EXPO_PUBLIC_EAS_OWNER || 'deepakchandra076',
-  version: '1.0.3',
+  version: '1.0.4',
   icon: './assets/icon.png',
   splash: { image: './assets/splash-icon.png', resizeMode: 'contain', backgroundColor: '#F7FAF8' },
   orientation: 'portrait',
@@ -28,7 +28,7 @@ export default ({ config, projectRoot }: ConfigContext): any => {
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.fieseros.bgos',
-    buildNumber: '5',
+    buildNumber: '6',
     usesAppleSignIn: true,
     associatedDomains: ['applinks:bgos.site'],
     entitlements: {
@@ -51,7 +51,7 @@ export default ({ config, projectRoot }: ConfigContext): any => {
   },
   android: {
     package: 'com.fieseros.bgos',
-    versionCode: 77,
+    versionCode: 78,
     googleServicesFile: './google-services.json',
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: '#F7FAF8' },
     compileSdkVersion: 37,

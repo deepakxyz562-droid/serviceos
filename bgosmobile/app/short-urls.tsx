@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Clipboard,
+  Keyboard,
+  KeyboardAvoidingView,
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   Share,
@@ -12,6 +16,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -87,6 +92,29 @@ export default function ShortUrlsScreen() {
   const [label, setLabel] = useState('');
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
+      setAndroidKeyboardHeight(e.endCoordinates?.height || 0);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setAndroidKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const items = data?.shortUrls || [];
 
@@ -186,6 +214,16 @@ export default function ShortUrlsScreen() {
     }
   };
 
+  const handleCopy = (item: ShortUrlItem) => {
+    Clipboard.setString(item.shortUrl);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setCopiedId(item.id);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      setCopiedId((prev) => (prev === item.id ? null : prev));
+    }, 1800);
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: '#F7FAF8' }}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) + 8 }]}>
@@ -270,9 +308,11 @@ export default function ShortUrlsScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <View style={styles.titleBadgeRow}>
-                      <Text style={styles.shortUrlText} numberOfLines={1}>
-                        {item.shortUrl}
-                      </Text>
+                      <Pressable onPress={() => handleCopy(item)} style={{ flex: 1 }} hitSlop={4}>
+                        <Text style={styles.shortUrlText} numberOfLines={1}>
+                          {item.shortUrl}
+                        </Text>
+                      </Pressable>
                       <Badge label={meta.label} accent />
                     </View>
                     {item.label ? (
@@ -293,6 +333,28 @@ export default function ShortUrlsScreen() {
                     {item.clicks} {item.clicks === 1 ? 'click' : 'clicks'}
                   </Text>
                   <View style={styles.actionRow}>
+                    <Pressable
+                      onPress={() => handleCopy(item)}
+                      style={[
+                        styles.copyActionBtn,
+                        copiedId === item.id && styles.copyActionBtnActive,
+                      ]}
+                      accessibilityLabel="Copy short URL"
+                    >
+                      <MaterialIcons
+                        name={copiedId === item.id ? 'check' : 'content-copy'}
+                        size={15}
+                        color={copiedId === item.id ? '#15803D' : '#16A34A'}
+                      />
+                      <Text
+                        style={[
+                          styles.copyActionText,
+                          copiedId === item.id && styles.copyActionTextActive,
+                        ]}
+                      >
+                        {copiedId === item.id ? 'Copied' : 'Copy'}
+                      </Text>
+                    </Pressable>
                     <Pressable
                       onPress={() => void Linking.openURL(item.shortUrl)}
                       style={styles.iconActionBtn}
@@ -335,7 +397,15 @@ export default function ShortUrlsScreen() {
       </ScrollView>
 
       <Modal visible={modalOpen} animationType="slide" transparent onRequestClose={() => setModalOpen(false)}>
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[
+            styles.modalBackdrop,
+            Platform.OS === 'android' && androidKeyboardHeight > 0
+              ? { paddingBottom: androidKeyboardHeight }
+              : null,
+          ]}
+        >
           <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
@@ -346,7 +416,12 @@ export default function ShortUrlsScreen() {
               </Pressable>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+              contentContainerStyle={{ gap: 14, paddingBottom: 8 }}
+            >
               <View>
                 <Text style={styles.fieldLabel}>Link Type</Text>
                 <View style={styles.typeGrid}>
@@ -446,7 +521,7 @@ export default function ShortUrlsScreen() {
               </Pressable>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -641,6 +716,29 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  copyActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+  },
+  copyActionBtnActive: {
+    backgroundColor: '#DCFCE7',
+    borderColor: '#16A34A',
+  },
+  copyActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#16A34A',
+  },
+  copyActionTextActive: {
+    color: '#15803D',
   },
   modalBackdrop: {
     flex: 1,

@@ -542,6 +542,29 @@ async function handleIncomingMessage(
             metadataJson: JSON.stringify({ flowData, rawBody: nfm?.body || null }),
           },
         }).catch(() => null);
+        const flowSummary = `Submitted WhatsApp Form (${nfm?.name || 'flow'}): ${Object.entries(flowData)
+          .slice(0, 6)
+          .map(([k, v]) => `${k}: ${String(v)}`)
+          .join(', ')}`;
+        const flowConvId = await upsertWhatsAppInboxConversation({
+          tenantId,
+          customerPhone: senderPhone,
+          direction: 'inbound',
+          previewBody: flowSummary,
+        }).catch(() => null);
+        if (flowConvId) {
+          await createInboundMessage({
+            tenantId,
+            conversationId: flowConvId,
+            channel: 'whatsapp',
+            senderId: senderPhone,
+            senderName: contactName,
+            content: flowSummary,
+            messageType: 'interactive',
+            externalId: (message as { id?: string }).id || undefined,
+            metadataJson: { interactiveType: 'nfm_reply', flowData },
+          }).catch(() => {});
+        }
         await sendWhatsAppMessage({
           tenantId,
           to: senderPhone,
@@ -587,6 +610,17 @@ async function handleIncomingMessage(
             direction: 'inbound',
             previewBody: selectedTitle || selectedId,
           });
+          await createInboundMessage({
+            tenantId,
+            conversationId,
+            channel: 'whatsapp',
+            senderId: senderPhone,
+            senderName: contactProfileName || senderPhone,
+            content: selectedTitle || selectedId || '',
+            messageType: 'interactive',
+            externalId: (message as { id?: string }).id || undefined,
+            metadataJson: { interactiveType: 'list_reply', selectedId },
+          }).catch(() => {});
           const { handleBusinessPlaybookInbound } = await import('@/lib/whatsapp/business-flow-engine');
           const res = await handleBusinessPlaybookInbound({
             tenantId,
@@ -653,6 +687,17 @@ async function handleIncomingMessage(
             direction: 'inbound',
             previewBody: buttonTitle || buttonId,
           });
+          await createInboundMessage({
+            tenantId,
+            conversationId,
+            channel: 'whatsapp',
+            senderId: senderPhone,
+            senderName: contactProfileName || senderPhone,
+            content: buttonTitle || buttonId,
+            messageType: 'interactive',
+            externalId: (message as { id?: string }).id || undefined,
+            metadataJson: { interactiveType: 'button_reply', buttonId },
+          }).catch(() => {});
           const { handleBusinessPlaybookInbound } = await import('@/lib/whatsapp/business-flow-engine');
           const res = await handleBusinessPlaybookInbound({
             tenantId,
@@ -1050,6 +1095,12 @@ function extractInboundMessageText(message: Record<string, unknown>): {
   const messageType = String((message as { type?: string }).type || 'text').toLowerCase();
   const rawText = ((message as { text?: { body?: string } }).text?.body || '').toString().trim();
   if (rawText) return { textBody: rawText, messageType };
+
+  if (messageType === 'button') {
+    const btn = (message as { button?: { text?: string; payload?: string } }).button;
+    const btnText = (btn?.text || btn?.payload || '').toString().trim();
+    if (btnText) return { textBody: btnText, messageType };
+  }
 
   const mediaObj = (message[messageType] || {}) as { caption?: string; filename?: string };
   const caption = typeof mediaObj?.caption === 'string' ? mediaObj.caption.trim() : '';

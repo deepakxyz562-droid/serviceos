@@ -195,6 +195,20 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      if (transformedMessages.length === 0 && conv.lastMessageBody) {
+        transformedMessages = [
+          {
+            id: `${conv.id}_last`,
+            conversationId: conv.id,
+            content: conv.lastMessageBody,
+            sender: conv.lastDirection === 'outbound' ? ('agent' as const) : ('customer' as const),
+            senderName: conv.lastDirection === 'outbound' ? 'Team' : conv.customerName || undefined,
+            timestamp: toISOString(conv.lastMessageAt || conv.createdAt),
+            channel: conv.channel as string,
+          },
+        ]
+      }
+
       const fallbackPreview =
         transformedMessages.length > 0
           ? transformedMessages[transformedMessages.length - 1]?.content || ''

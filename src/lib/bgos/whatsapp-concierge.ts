@@ -107,10 +107,20 @@ async function logConciergeMessage(params: {
   senderName?: string;
 }): Promise<void> {
   try {
+    // InboxMessage.conversationId references Conversation.conversationId (the @unique string),
+    // NOT Conversation.id (the CUID primary key).
+    const conv = await db.conversation
+      .findUnique({
+        where: { id: params.conversationDbId },
+        select: { conversationId: true },
+      })
+      .catch(() => null);
+    const targetConversationId = conv?.conversationId || params.conversationDbId;
+
     await db.inboxMessage.create({
       data: {
         tenantId: params.tenantId,
-        conversationId: params.conversationDbId,
+        conversationId: targetConversationId,
         channel: 'whatsapp',
         direction: params.direction,
         senderType: params.direction === 'outbound' ? 'bot' : 'customer',
@@ -128,8 +138,8 @@ async function logConciergeMessage(params: {
         metadataJson: '{}',
       },
     });
-  } catch {
-    // Non-fatal
+  } catch (err) {
+    console.warn('[WhatsApp Concierge] Failed to log InboxMessage:', err);
   }
 }
 
