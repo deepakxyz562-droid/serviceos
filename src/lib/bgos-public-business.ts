@@ -837,8 +837,16 @@ export async function getBgosPublicBusinessProfileUncached(
     const coverImage = isCoverCategoryMismatch ? null : rawCover;
 
     // ── Rating & Reviews ──
+    const SOCIAL_COMMENT_SOURCES = new Set([
+      'instagram_comment',
+      'facebook_comment',
+      'instagram',
+      'facebook',
+    ]);
     const reviews: BgosPublicReview[] = dbReviews
       .filter((r) => {
+        const src = String(r.source || '').toLowerCase().trim();
+        if (SOCIAL_COMMENT_SOURCES.has(src)) return false;
         const resp = safeJsonObject(r.responseJson);
         return resp?.flagReport?.hideOnPublicPage !== true;
       })

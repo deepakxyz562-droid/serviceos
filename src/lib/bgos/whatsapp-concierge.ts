@@ -113,6 +113,7 @@ async function logConciergeMessage(params: {
         conversationId: params.conversationDbId,
         channel: 'whatsapp',
         direction: params.direction,
+        senderType: params.direction === 'outbound' ? 'bot' : 'customer',
         senderName:
           params.senderName ||
           (params.direction === 'outbound' ? 'BGOS Growth AI' : 'Prospect'),
@@ -120,6 +121,11 @@ async function logConciergeMessage(params: {
         messageType: 'text',
         externalId: params.externalId || undefined,
         status: params.direction === 'outbound' ? 'sent' : 'delivered',
+        isInternalNote: false,
+        mentionsJson: '[]',
+        reactionsJson: '[]',
+        attachmentsJson: '[]',
+        metadataJson: '{}',
       },
     });
   } catch {

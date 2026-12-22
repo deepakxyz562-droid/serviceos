@@ -716,11 +716,26 @@ function WhatsAppCampaignsScreen() {
       }
 
       if (mode === 'whatsapp_api') {
-        const errHint = res.errors?.length ? `\n\nSample issue: ${res.errors[0]}` : '';
+        const firstErr = res.errors?.[0] || '';
+        const isPaymentErr = /payment|eligibility|131042/i.test(firstErr);
+        const errHint = firstErr
+          ? isPaymentErr
+            ? '\n\n⚠️ Meta Billing Required: Add a valid card/UPI in Meta Business Manager → Billing & Payments for your WhatsApp Business Account.'
+            : `\n\nSample issue: ${firstErr}`
+          : '';
         const skippedHint = res.skippedAlreadySent ? `\nAlready sent (filtered): ${res.skippedAlreadySent}` : '';
         Alert.alert(
           'WhatsApp Dispatch Complete',
           `Sent: ${res.sentCount ?? 0} of ${res.totalRecipients}${res.failedCount ? `\nFailed: ${res.failedCount}` : ''}${skippedHint}${errHint}`,
+          isPaymentErr
+            ? [
+                { text: 'OK', style: 'cancel' },
+                {
+                  text: 'Open Meta Billing',
+                  onPress: () => void Linking.openURL('https://business.facebook.com/billing_hub/accounts').catch(() => {}),
+                },
+              ]
+            : undefined,
         );
         await loadAudience(audience);
       } else {

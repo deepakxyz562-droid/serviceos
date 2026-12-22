@@ -535,11 +535,6 @@ export default function SettingsScreen() {
           <Text style={styles.appVersionText}>
             Version {Constants.expoConfig?.version || '1.0.0'}
           </Text>
-          <View style={styles.poweredByWrap}>
-            <Text style={styles.poweredByText}>
-              Powered by <Text style={styles.poweredByBrand}>smart10x</Text>
-            </Text>
-          </View>
         </View>
       </ScrollView>
 
