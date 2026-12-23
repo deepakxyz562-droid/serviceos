@@ -118,6 +118,7 @@ const RESERVED_ROOT_SEGMENTS = new Set([
   'static',
   'assets',
   'favicon.ico',
+  'bgos-site',
   'robots.txt',
   'sitemap.xml',
 ])
