@@ -8,6 +8,7 @@ import { detectDeviceCountryAndTimezone, getGreetingForLocalTime } from '../../s
 import { extractCityOrLocality, formatDisplayAddress } from '../../src/lib/address';
 import { BGOS_PUBLIC_WEB_URL } from '../../src/lib/constants';
 import { useResource, seedResourceEntry, prefetchResourceEntry } from '../../src/hooks/use-resource';
+import { markGoogleSyncNow } from '../../src/lib/resource-cache';
 import { apiRequest } from '../../src/lib/api';
 import { useStartupOverlaySettled } from '../../src/lib/startup-gate';
 import { useAuthStore } from '../../src/stores/auth-store';
@@ -639,6 +640,7 @@ export default function HomeScreen() {
   const agency = workspace.data?.mode === 'agency';
 
   const refresh = async () => {
+    markGoogleSyncNow('default');
     await Promise.all([
       apiRequest('/api/reviews/sync-google', { method: 'POST', timeoutMs: 90_000 }).catch(() => null),
       apiRequest('/api/gbp/place?refresh=true').catch(() => null),

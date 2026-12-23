@@ -956,20 +956,24 @@ Instructions: Tell the customer their exact order status and details warmly!`;
       suggestedFormId = primaryConnectedForm.id;
     }
 
-    // Sync conversation into PublicChatSession
-    const syncRes = await syncChatConversation({
-      sessionId: body.sessionId || null,
-      tenantId: effectiveTenantId,
-      workspaceId: effectiveWorkspaceId,
-      formId: primaryConnectedForm?.id || null,
-      agentId: agent.id && agent.id !== 'preview' ? agent.id : null,
-      visitorName: body.visitorName || null,
-      visitorEmail: body.visitorEmail || null,
-      visitorPhone: body.visitorPhone || null,
-      userMessage: message,
-      aiReply: replyText,
-      agentName: agent.name,
-    });
+    const shouldPersistSession = id !== 'preview' && body.skipPersist !== true;
+
+    // Sync conversation into PublicChatSession (skip for internal preview / AI Suggest calls)
+    const syncRes = shouldPersistSession
+      ? await syncChatConversation({
+          sessionId: body.sessionId || null,
+          tenantId: effectiveTenantId,
+          workspaceId: effectiveWorkspaceId,
+          formId: primaryConnectedForm?.id || null,
+          agentId: agent.id && agent.id !== 'preview' ? agent.id : null,
+          visitorName: body.visitorName || null,
+          visitorEmail: body.visitorEmail || null,
+          visitorPhone: body.visitorPhone || null,
+          userMessage: message,
+          aiReply: replyText,
+          agentName: agent.name,
+        })
+      : null;
 
     // ── Phase A: Output Guardrail — redact PII, detect system prompt leaks ──
     const outputCheck = outputGuardrail(replyText, guardrailConfig);
@@ -1002,7 +1006,7 @@ Instructions: Tell the customer their exact order status and details warmly!`;
       updateSessionMemory(syncRes.sessionId, extractedFields).catch(() => {});
     }
 
-    if (bookingResult?.success || extractedVisitorEmail || extractedVisitorPhone) {
+    if (shouldPersistSession && (bookingResult?.success || extractedVisitorEmail || extractedVisitorPhone)) {
       void dispatchAgentWebhookAndCrmSync({
         tenantId: effectiveTenantId,
         agent,

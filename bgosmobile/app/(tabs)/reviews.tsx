@@ -1,4 +1,5 @@
 import { pendingCountPath } from '../../src/hooks/use-pending-replies';
+import { getLastGoogleSyncAt, markGoogleSyncNow } from '../../src/lib/resource-cache';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -176,9 +177,9 @@ export default function ReviewRepliesScreen() {
   const pendingCount = useResource<{total:number}>(pendingCountPath,0,false);
   const [pendingPage,setPendingPage] = useState(1);
   const pendingFeed = useResource<ReviewsResponse>(`/api/reviews?source=google&needsReply=true&limit=40&page=${pendingPage}`,0,filter==='needs_reply');
-  const reviews = useResource<ReviewsResponse>('/api/reviews?source=google&limit=40');
+  const reviews = useResource<ReviewsResponse>('/api/reviews?source=google&limit=40', 0, filter !== 'needs_reply');
   const gbpPlace = useResource<GbpPlaceResult>('/api/gbp/place');
-  const discover = useResource<DiscoverResponse>('/api/gbp/accounts/discover');
+  const discover = useResource<DiscoverResponse>('/api/gbp/accounts/discover', 0, settingsOpen || gbpPlace.data?.connectionState === 'select_profile');
   const autoReplyConfig = useResource<{
     enabled: boolean;
     autoPublish: boolean;
@@ -305,7 +306,7 @@ export default function ReviewRepliesScreen() {
   const pending = useMemo(() => all.filter(isPending), [all, isPending]);
   const failed = useMemo(() => all.filter(isSyncFailed), [all, isSyncFailed]);
   const replied = useMemo(() => all.filter(isLiveReplied), [all, isLiveReplied]);
-  const counts = reviews.data?.counts;
+  const counts = reviews.data?.counts ?? pendingFeed.data?.counts;
   const effectiveTotalReviews =
     counts?.all ??
     (reviews.data?.pagination?.total && reviews.data.pagination.total > 0
@@ -567,7 +568,9 @@ export default function ReviewRepliesScreen() {
         });
         if (profileSyncKey) {
           autoSyncedAtRef.current[profileSyncKey] = Date.now();
+          markGoogleSyncNow(profileSyncKey);
         }
+        markGoogleSyncNow('default');
         const hasChanges = (res.newReviewsCount || 0) > 0 || (res.updatedReviewsCount || 0) > 0;
         const syncMsg = res.message || `Synced ${res.totalFetched || 0} reviews from Google Maps.`;
         if (!silent || hasChanges) {
@@ -578,9 +581,7 @@ export default function ReviewRepliesScreen() {
         }
         if (!silent || opts?.forceRefresh || hasChanges || (res.totalFetched || 0) > 0 || all.length === 0) {
           await Promise.all([
-            reviews.refresh(),
-            pendingFeed.refresh(),
-            pendingCount.refresh(),
+            ...(filter === 'needs_reply' ? [pendingFeed.refresh()] : [reviews.refresh()]),
             gbpPlace.refresh(),
           ]);
         }
@@ -640,17 +641,22 @@ export default function ReviewRepliesScreen() {
   }, [metaSyncBusy, pendingCount, pendingFeed, reviews, router]);
 
   useEffect(() => {
+    const activeFeed = filter === 'needs_reply' ? pendingFeed : reviews;
     if (
       !profileSyncKey ||
       connectionState !== 'connected' ||
-      reviews.loading ||
-      !reviews.data ||
-      reviews.error ||
+      activeFeed.loading ||
+      !activeFeed.data ||
+      activeFeed.error ||
       syncBusy
     ) {
       return;
     }
-    const lastSyncAt = autoSyncedAtRef.current[profileSyncKey] || 0;
+    const lastSyncAt = Math.max(
+      autoSyncedAtRef.current[profileSyncKey] || 0,
+      getLastGoogleSyncAt(profileSyncKey),
+      getLastGoogleSyncAt('default'),
+    );
     if (Date.now() - lastSyncAt < SYNC_COOLDOWN_MS) {
       return;
     }
@@ -658,8 +664,12 @@ export default function ReviewRepliesScreen() {
     autoSyncedAtRef.current[profileSyncKey] = Date.now() - SYNC_COOLDOWN_MS + 10_000;
     void handleSyncGoogle({ silent: true });
   }, [
+    filter,
     profileSyncKey,
     connectionState,
+    pendingFeed.loading,
+    pendingFeed.data,
+    pendingFeed.error,
     reviews.loading,
     reviews.data,
     reviews.error,

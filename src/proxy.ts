@@ -481,7 +481,28 @@ export async function proxy(request: NextRequest) {
   // request volume per IP.
   if (pathname.startsWith('/api/') && !isExemptFromGlobalLimit(pathname)) {
     const ip = getClientIp(request);
-    const rl = apiLimiter.check(ip);
+    // Key authenticated callers by a fast hash of their bearer token / session cookie
+    // so users behind shared mobile carrier CGNAT IPs don't share one global bucket.
+    const authHeader = request.headers.get('authorization');
+    const sessionCookie =
+      request.cookies.get('auth-token')?.value ||
+      request.cookies.get('bgos_session')?.value ||
+      request.cookies.get('__session')?.value;
+    const rawCred =
+      (authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '') ||
+      sessionCookie ||
+      '';
+    let rateKey = `ip:${ip}`;
+    if (rawCred.length > 8) {
+      let h = 2166136261;
+      const start = Math.max(0, rawCred.length - 64);
+      for (let i = start; i < rawCred.length; i++) {
+        h ^= rawCred.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      rateKey = `tok:${(h >>> 0).toString(36)}`;
+    }
+    const rl = apiLimiter.check(rateKey);
     if (!rl.success) {
       const retryAfter = Math.ceil((rl.resetAtMs - Date.now()) / 1000);
       return NextResponse.json(

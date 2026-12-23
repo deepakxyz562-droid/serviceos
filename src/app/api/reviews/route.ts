@@ -7,6 +7,39 @@ import { toIsoStringSafe } from '@/lib/safe-date';
 import { parseReviewFlagReport } from '@/lib/reviews/report-review';
 import { NextRequest, NextResponse } from 'next/server';
 
+export const dynamic = 'force-dynamic';
+
+type ReviewCountsSummary = {
+  all: number;
+  fiveStars: number;
+  fourStars: number;
+  threeStars: number;
+  critical: number;
+  needsReply: number;
+  replied: number;
+};
+
+const REVIEW_COUNTS_CACHE = new Map<string, { data: ReviewCountsSummary; expiresAt: number }>();
+const REVIEW_COUNTS_TTL_MS = 20_000;
+
+function getCachedReviewCounts(key: string): ReviewCountsSummary | null {
+  const hit = REVIEW_COUNTS_CACHE.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    REVIEW_COUNTS_CACHE.delete(key);
+    return null;
+  }
+  return hit.data;
+}
+
+function setCachedReviewCounts(key: string, data: ReviewCountsSummary): void {
+  if (REVIEW_COUNTS_CACHE.size >= 500) {
+    const oldest = REVIEW_COUNTS_CACHE.keys().next().value;
+    if (oldest !== undefined) REVIEW_COUNTS_CACHE.delete(oldest);
+  }
+  REVIEW_COUNTS_CACHE.set(key, { data, expiresAt: Date.now() + REVIEW_COUNTS_TTL_MS });
+}
+
 // GET /api/reviews — List reviews with filters
 //
 // Customer sessions: scoped to the logged-in customer's own reviews
@@ -117,79 +150,71 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ total: await db.review.count({ where }) });
     }
 
-    // Compute rating breakdown across all reviews so mobile & web can show accurate counts
-    let counts: {
-      all: number;
-      fiveStars: number;
-      fourStars: number;
-      threeStars: number;
-      critical: number;
-      needsReply: number;
-      replied: number;
-    } | undefined;
+    // Compute rating breakdown across all reviews with a single lightweight projection
+    // (avoids PostgREST PGRST123 groupBy fallback's 10+ sequential count queries).
+    const skipCounts = searchParams.get('skipCounts') === 'true';
+    const isNeedsReplyOnly = searchParams.get('needsReply') === 'true';
+    const profileIdParam = searchParams.get('profileId') || 'all';
+    let counts: ReviewCountsSummary | undefined;
 
-    try {
-      const scopeConditions = Array.isArray(where.AND)
-        ? (where.AND as Array<Record<string, unknown>>).filter((c: any) => !c.OR)
-        : [];
+    if (!skipCounts) {
+      const countsCacheKey =
+        user.role === 'customer'
+          ? `cust:${user.id}:${source || 'all'}`
+          : `t:${user.tenantId}:${source || 'all'}:${profileIdParam}`;
+      const cachedCounts = getCachedReviewCounts(countsCacheKey);
+      if (cachedCounts) {
+        counts = cachedCounts;
+      } else {
+        try {
+          const scopeConditions = Array.isArray(where.AND)
+            ? (where.AND as Array<Record<string, unknown>>).filter((c: any) => !c.OR)
+            : [];
 
-      const baseWhere: Record<string, unknown> = user.role === 'customer'
-        ? { customerId: user.id }
-        : {
-            tenantId: user.tenantId,
-            ...(sourceList.length === 1
-              ? { source: sourceList[0] }
-              : sourceList.length > 1
-                ? { source: { in: sourceList } }
-                : {}),
-            ...(scopeConditions.length > 0 ? { AND: scopeConditions } : {}),
+          const baseWhere: Record<string, unknown> = user.role === 'customer'
+            ? { customerId: user.id }
+            : {
+                tenantId: user.tenantId,
+                ...(sourceList.length === 1
+                  ? { source: sourceList[0] }
+                  : sourceList.length > 1
+                    ? { source: { in: sourceList } }
+                    : {}),
+                ...(scopeConditions.length > 0 ? { AND: scopeConditions } : {}),
+              };
+
+          const allRows = await db.review.findMany({
+            where: baseWhere,
+            select: { rating: true, responseJson: true },
+            take: 2500,
+          });
+
+          const rCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+          let needsReplyTotal = 0;
+          const replyMarker = source === 'google' ? '"publishedToGoogle":true' : '"text":';
+          for (const row of allRows) {
+            const r = Math.min(5, Math.max(1, Math.round(Number(row.rating) || 5)));
+            rCounts[r] = (rCounts[r] || 0) + 1;
+            const rawJson = typeof row.responseJson === 'string' ? row.responseJson : '';
+            if (!rawJson.includes(replyMarker)) {
+              needsReplyTotal += 1;
+            }
+          }
+          const allTotal = allRows.length;
+          counts = {
+            all: allTotal,
+            fiveStars: rCounts[5] || 0,
+            fourStars: rCounts[4] || 0,
+            threeStars: rCounts[3] || 0,
+            critical: (rCounts[1] || 0) + (rCounts[2] || 0),
+            needsReply: needsReplyTotal,
+            replied: Math.max(0, allTotal - needsReplyTotal),
           };
-
-      const [ratingGroups, needsReplyTotal] = await Promise.all([
-        db.review.groupBy({
-          by: ['rating'],
-          where: baseWhere,
-          _count: { _all: true },
-        }),
-        db.review.count({
-          where: {
-            ...baseWhere,
-            NOT: {
-              responseJson: {
-                contains: source === 'google' ? '"publishedToGoogle":true' : '"text":',
-              },
-            },
-          },
-        }),
-      ]);
-
-      const rCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-      let allTotal = 0;
-      for (const g of ratingGroups) {
-        const r = Math.round(Number(g.rating) || 5);
-        const c =
-          typeof g._count === 'number'
-            ? g._count
-            : typeof (g._count as any)?._all === 'number'
-              ? (g._count as any)._all
-              : typeof (g._count as any)?.id === 'number'
-                ? (g._count as any).id
-                : (Object.values((g._count as any) || {})[0] as number) || 0;
-        rCounts[r] = (rCounts[r] || 0) + c;
-        allTotal += c;
+          setCachedReviewCounts(countsCacheKey, counts);
+        } catch (countErr) {
+          console.warn('[api/reviews] Error computing rating counts summary:', countErr);
+        }
       }
-
-      counts = {
-        all: allTotal,
-        fiveStars: rCounts[5] || 0,
-        fourStars: rCounts[4] || 0,
-        threeStars: rCounts[3] || 0,
-        critical: (rCounts[1] || 0) + (rCounts[2] || 0),
-        needsReply: needsReplyTotal,
-        replied: Math.max(0, allTotal - needsReplyTotal),
-      };
-    } catch (countErr) {
-      console.warn('[api/reviews] Error computing rating counts summary:', countErr);
     }
 
     // When fetching page 1 of Google reviews sorted by newest date, widen the DB read
@@ -199,6 +224,8 @@ export async function GET(request: NextRequest) {
       source === 'google' && sortBy === 'createdAt' && page === 1 && limit < 250;
     const dbTake = shouldPreSortWiden ? Math.max(limit, 250) : limit;
 
+    const canReuseCountsTotal =
+      Boolean(counts) && !status && !employeeId && !customerIdParam && !minRating && !search;
     const [reviews, total] = await Promise.all([
       db.review.findMany({
         where,
@@ -206,7 +233,9 @@ export async function GET(request: NextRequest) {
         skip: (page - 1) * limit,
         take: dbTake,
       }),
-      db.review.count({ where }),
+      canReuseCountsTotal
+        ? Promise.resolve(isNeedsReplyOnly ? counts!.needsReply : counts!.all)
+        : db.review.count({ where }),
     ]);
 
     const normalizedReviews = reviews.map((review: any) => {

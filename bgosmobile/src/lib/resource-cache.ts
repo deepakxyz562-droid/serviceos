@@ -26,14 +26,20 @@ export function createResource<T>() {
       // A post-mutation refresh supersedes a GET that started before the write.
       if (pending && force) { revision++; pending = undefined; }
       if (pending) return pending;
-      if (updated && !snapshot.error && Date.now()-updated < maxAge) return Promise.resolve();
+      const age = Date.now() - updated;
+      if (!force && updated && (!snapshot.error ? age < maxAge : age < Math.min(maxAge, 10_000))) {
+        return Promise.resolve();
+      }
       const current = revision;
       pending = Promise.resolve().then(load).then(data => {
         if (current !== revision) return;
         snapshot = {data, loading:false, error:null};
         updated = Date.now();
       }, error => {
-        if (current === revision) snapshot = {...snapshot, loading:false, error:error instanceof Error ? error.message : 'Could not load data. Please retry.'};
+        if (current === revision) {
+          snapshot = {...snapshot, loading:false, error:error instanceof Error ? error.message : 'Could not load data. Please retry.'};
+          updated = Date.now();
+        }
       }).finally(() => {
         if (current === revision) { pending = undefined; notify(); }
       });
@@ -63,5 +69,12 @@ const listeners = new Set<() => void>();
 export const resourcePartition = () => partition;
 export function subscribePartition(listener: () => void) {listeners.add(listener);return () => { listeners.delete(listener); };}
 export function invalidateResourceScope() {
-  entries.clear(); partition++; listeners.forEach(listener => listener());
+  entries.clear(); partition++; googleSyncAt.clear(); listeners.forEach(listener => listener());
+}
+const googleSyncAt = new Map<string, number>();
+export function getLastGoogleSyncAt(key: string): number {
+  return googleSyncAt.get(key) || 0;
+}
+export function markGoogleSyncNow(key: string): void {
+  googleSyncAt.set(key, Date.now());
 }

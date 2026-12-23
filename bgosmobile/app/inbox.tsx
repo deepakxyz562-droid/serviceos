@@ -1345,6 +1345,7 @@ function Thread({
       const res = await apiRequest<{ reply: string }>('/api/forms/agents/preview/chat', {
         method: 'POST',
         body: {
+          skipPersist: true,
           message: `Suggest a concise, friendly WhatsApp/customer reply for ${conversation.customerName || 'customer'} on ${conversation.channel}. Last message: ${conversation.lastMessage || 'General inquiry'}`,
         },
       });

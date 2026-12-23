@@ -26,6 +26,15 @@ import { revalidatePublicBusiness } from '@/lib/public-business';
 
 export const dynamic = 'force-dynamic';
 
+const DISCOVER_CACHE = new Map<string, { payload: Record<string, unknown>; expiresAt: number }>();
+const DISCOVER_CACHE_TTL_MS = 45_000;
+
+function invalidateDiscoverCache(tenantId: string) {
+  for (const key of Array.from(DISCOVER_CACHE.keys())) {
+    if (key.includes(`:${tenantId}:`)) DISCOVER_CACHE.delete(key);
+  }
+}
+
 export interface GbpDiscoveredProfile {
   id: string;
   name: string;
@@ -46,6 +55,16 @@ export async function GET(request: NextRequest) {
     const tenantId = user.tenantId;
     const rawRefresh = String(request.nextUrl.searchParams.get('refresh') || '').toLowerCase();
     const refreshLive = rawRefresh === '1' || rawRefresh === 'true';
+    const discoverCacheKey = `${user.id}:${tenantId}:${user.workspaceId || ''}`;
+
+    if (!refreshLive) {
+      const cached = DISCOVER_CACHE.get(discoverCacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return NextResponse.json(cached.payload, {
+          headers: { 'Cache-Control': 'private, max-age=30, stale-while-revalidate=60' },
+        });
+      }
+    }
 
     let tenant = await db.tenant.findUnique({
       where: { id: user.tenantId },
@@ -281,7 +300,7 @@ export async function GET(request: NextRequest) {
         })
       : null;
 
-    return NextResponse.json({
+    const payload = {
       email: googleEmail,
       count: enrichedProfiles.length,
       hasConnectedGbp: true,
@@ -296,7 +315,13 @@ export async function GET(request: NextRequest) {
       profiles: enrichedProfiles,
       phone: tenant?.phone || '',
       version: 'BGOS v2.0',
-    });
+    };
+    if (DISCOVER_CACHE.size >= 500) {
+      const oldest = DISCOVER_CACHE.keys().next().value;
+      if (oldest !== undefined) DISCOVER_CACHE.delete(oldest);
+    }
+    DISCOVER_CACHE.set(discoverCacheKey, { payload, expiresAt: Date.now() + DISCOVER_CACHE_TTL_MS });
+    return NextResponse.json(payload);
   } catch (err: unknown) {
     console.error('[api/gbp/accounts/discover] GET error:', err);
     return NextResponse.json({ error: 'Failed to discover Google Business accounts' }, { status: 500 });
@@ -312,6 +337,16 @@ export async function POST(request: NextRequest) {
     const tenantId = user.tenantId;
     const rawRefresh = String(request.nextUrl.searchParams.get('refresh') || '').toLowerCase();
     const refreshLive = rawRefresh === '1' || rawRefresh === 'true';
+    const discoverCacheKey = `${user.id}:${tenantId}:${user.workspaceId || ''}`;
+
+    if (!refreshLive) {
+      const cached = DISCOVER_CACHE.get(discoverCacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return NextResponse.json(cached.payload, {
+          headers: { 'Cache-Control': 'private, max-age=30, stale-while-revalidate=60' },
+        });
+      }
+    }
 
     if (refreshLive) {
       const liveAccount = await prepareGoogleAccount(tenantId).catch(() => null);
@@ -634,6 +669,7 @@ export async function POST(request: NextRequest) {
     invalidatePlacePayloadCache(user.tenantId);
     invalidateBootstrapCache(user.tenantId);
     invalidateBusinessIntelligence(user.tenantId);
+    invalidateDiscoverCache(user.tenantId);
     if (nextSlug && nextSlug !== tenant?.slug) {
       if (tenant?.slug) {
         try { revalidatePublicBusiness(tenant.slug); } catch {}

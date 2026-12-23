@@ -5,12 +5,14 @@ import { detectDeviceCountryAndTimezone } from './country-codes';
 export class ApiError extends Error {
   statusCode: number;
   data: any;
+  retryAfterMs?: number;
 
-  constructor(message: string, statusCode: number, data?: any) {
+  constructor(message: string, statusCode: number, data?: any, retryAfterMs?: number) {
     super(message);
     this.name = 'ApiError';
     this.statusCode = statusCode;
     this.data = data;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -85,9 +87,13 @@ export async function apiRequest<T = any>(
     } catch (err) {
       if (options.signal?.aborted) throw err;
       const status = err instanceof ApiError ? err.statusCode : -1;
-      const isRetryable = isTransientGatewayStatus(status) || (status === 0 && method === 'GET');
+      const isRetryable =
+        isTransientGatewayStatus(status) ||
+        (status === 429 && method === 'GET') ||
+        (status === 0 && method === 'GET');
       if (attempt < maxTransientRetries && isRetryable) {
-        const backoffMs = attempt === 0 ? 450 : 1000;
+        const retryAfter = err instanceof ApiError && err.retryAfterMs ? Math.min(err.retryAfterMs, 3000) : 0;
+        const backoffMs = status === 429 ? Math.max(retryAfter, 1200) : attempt === 0 ? 450 : 1000;
         attempt += 1;
         await new Promise((r) => setTimeout(r, backoffMs));
         if (options.signal?.aborted) throw err;
@@ -241,10 +247,13 @@ async function performApiRequest<T = any>(
           : isHtml
             ? `Server returned an unexpected HTML error page (HTTP ${response.status}).`
             : rawText.trim().slice(0, 180) || response.statusText || 'Request failed';
+    const retryAfterSec = Number(response.headers?.get?.('retry-after') || '0');
+    const retryAfterMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : undefined;
     throw new ApiError(
       errorData?.error || errorData?.message || fallbackMessage,
       response.status,
       errorData,
+      retryAfterMs,
     );
   }
 
