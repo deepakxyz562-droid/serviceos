@@ -17,6 +17,21 @@ import type { PublicAuditResponse } from '@/app/api/bgos/public-audit/route';
 import { buildBgosPlayStoreTrialUrl } from '@/lib/bgos-landing-locale';
 
 function ToolConversionCallout({ title, subtitle }: { title: string; subtitle: string }) {
+  const [webTrialHref, setWebTrialHref] = useState('https://bgos.site/app?product=bgos&auth=register&utm_source=free_tools');
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const next = new URLSearchParams({ product: 'bgos', auth: 'register' });
+      next.set('utm_source', sp.get('utm_source') || 'free_tools');
+      if (sp.get('utm_medium')) next.set('utm_medium', sp.get('utm_medium')!);
+      if (sp.get('listingId')) next.set('listingId', sp.get('listingId')!);
+      if (sp.get('business')) next.set('business', sp.get('business')!);
+      setWebTrialHref(`https://bgos.site/app?${next.toString()}`);
+    } catch {
+      // keep default
+    }
+  }, []);
+
   return (
     <div className="mt-8 rounded-2xl bg-slate-900 p-6 text-white sm:flex sm:items-center sm:justify-between sm:gap-6">
       <div>
@@ -26,14 +41,22 @@ function ToolConversionCallout({ title, subtitle }: { title: string; subtitle: s
         <h3 className="mt-1 text-lg font-extrabold">{title}</h3>
         <p className="mt-1 text-sm text-slate-300">{subtitle}</p>
       </div>
-      <a
-        href={buildBgosPlayStoreTrialUrl({ plan: 'growth', source: 'free_tools_cta' })}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mt-4 inline-flex shrink-0 items-center justify-center rounded-full bg-[#009F50] px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-600 sm:mt-0"
-      >
-        Start 7-Day Free Trial →
-      </a>
+      <div className="mt-4 flex shrink-0 flex-wrap items-center gap-2.5 sm:mt-0">
+        <a
+          href={webTrialHref}
+          className="inline-flex items-center justify-center rounded-full bg-[#009F50] px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-600"
+        >
+          Start 7-Day Free Trial →
+        </a>
+        <a
+          href={buildBgosPlayStoreTrialUrl({ plan: 'growth', source: 'free_tools_cta' })}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center justify-center rounded-full border border-slate-600 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-slate-400 hover:text-white"
+        >
+          Get Mobile App
+        </a>
+      </div>
     </div>
   );
 }
@@ -389,9 +412,8 @@ export function FreeLocalRankCheckerTool() {
   const [result, setResult] = useState<PublicAuditResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const handleCheck = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!businessName.trim() || !keyword.trim()) return;
+  const runRankCheck = async (biz: string, kw: string, ct: string) => {
+    if (!biz.trim() || !kw.trim()) return;
     setLoading(true);
     setError(null);
     try {
@@ -399,9 +421,9 @@ export function FreeLocalRankCheckerTool() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          businessName: businessName.trim(),
-          city: city.trim(),
-          keyword: keyword.trim(),
+          businessName: biz.trim(),
+          city: ct.trim(),
+          keyword: kw.trim(),
           mode: 'rank',
         }),
       });
@@ -416,6 +438,28 @@ export function FreeLocalRankCheckerTool() {
     } finally {
       setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const qBiz = sp.get('business')?.trim() || '';
+      const qKw = sp.get('keyword')?.trim() || '';
+      const qCity = sp.get('city')?.trim() || '';
+      if (qBiz) setBusinessName(qBiz);
+      if (qKw) setKeyword(qKw);
+      if (qCity) setCity(qCity);
+      if (qBiz && qKw) {
+        void runRankCheck(qBiz, qKw, qCity);
+      }
+    } catch {
+      // ignore invalid URL search
+    }
+  }, []);
+
+  const handleCheck = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runRankCheck(businessName, keyword, city);
   };
 
   return (

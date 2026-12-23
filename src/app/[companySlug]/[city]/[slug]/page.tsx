@@ -71,6 +71,7 @@ import {
   type MarketplaceCardType,
 } from '@/lib/marketplace-featured'
 import { ClaimBusinessBanner } from '@/components/marketplace/claim-business-banner'
+import { BgosRankCheckerCard } from '@/components/marketplace/bgos-rank-checker-card'
 import { CrmCtaSection } from '@/components/marketplace/crm-cta-section'
 import { FieserosPromoCard } from '@/components/public/fieseros-promo-card'
 import { ImpressionTracker } from '@/components/public/impression-tracker'
@@ -898,6 +899,14 @@ export default async function PublicBusinessHubPage({
             {/* Right: sticky CTA card + contact info */}
             <div className="lg:col-span-1">
               <div className="lg:sticky lg:top-20 space-y-4">
+                <BgosRankCheckerCard
+                  placement="detail_sidebar"
+                  businessName={business.name}
+                  city={business.city}
+                  industry={business.industry}
+                  listingId={business.id}
+                  listingSlug={business.slug}
+                />
                 {/* Claim / Verified-owner banner — shown to ALL non-owner
                     visitors. Unclaimed listings show a "Claim this business"
                     CTA; claimed listings show a "✓ Verified owner" notice.

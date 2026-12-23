@@ -9,6 +9,7 @@ import { useMarketplaceCounts } from './use-marketplace-counts';
 import type { ProviderListItem } from './types';
 import { getIndustry, VERTICALS } from '@/lib/industry-catalog';
 import { ClaimBusinessButton } from './claim-business-button';
+import { BgosRankCheckerCard } from './bgos-rank-checker-card';
 
 /**
  * MarketplaceSidebar
@@ -376,6 +377,10 @@ export function MarketplaceSidebar({
     <aside className={className ?? "hidden lg:flex w-[280px] shrink-0 h-full flex-col gap-3 overflow-hidden select-none pl-3 sm:pl-3 lg:pl-3 py-4 pr-3 border-r border-border/40"}>
       {/* ─── Scrollable content region ──────────────────────────────────── */}
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1.5 marketplace-sidebar-scroll">
+          <BgosRankCheckerCard
+            placement="browse_sidebar"
+            industry={currentIndustry}
+          />
           {/* ─── Categories ─────────────────────────────────────────────── */}
           <div>
           <h2 className="mb-2 border-b border-border pb-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
