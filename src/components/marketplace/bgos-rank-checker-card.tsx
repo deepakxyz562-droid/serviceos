@@ -10,6 +10,20 @@ interface BgosRankCheckerCardProps {
   listingSlug?: string | null;
 }
 
+const INDUSTRY_KEYWORD_MAP: Record<string, string> = {
+  automotive: 'auto repair & car dealers',
+  plumbing: 'plumber',
+  electrical: 'electrician',
+  hvac: 'HVAC repair',
+  restaurants: 'best restaurant',
+  salons: 'hair salon',
+  'beauty-wellness': 'salon & spa',
+  clinics: 'medical clinic',
+  dental: 'dentist',
+  'real-estate': 'real estate agent',
+  'home-services': 'home services',
+};
+
 function buildRankCheckerHref({
   placement,
   businessName,
@@ -22,8 +36,9 @@ function buildRankCheckerHref({
   if (businessName && businessName.trim()) params.set('business', businessName.trim());
   if (city && city.trim()) params.set('city', city.trim());
   if (industry && industry.trim()) {
-    const cleanKeyword = industry.replace(/[-_]+/g, ' ').trim();
-    if (cleanKeyword) params.set('keyword', city?.trim() ? `${cleanKeyword} in ${city.trim()}` : `${cleanKeyword} near me`);
+    const slug = industry.trim().toLowerCase();
+    const mapped = INDUSTRY_KEYWORD_MAP[slug] || industry.replace(/[-_]+/g, ' ').trim();
+    if (mapped) params.set('keyword', city?.trim() ? `${mapped} in ${city.trim()}` : mapped);
   }
   if (listingId) params.set('listingId', listingId);
   if (listingSlug) params.set('listingSlug', listingSlug);

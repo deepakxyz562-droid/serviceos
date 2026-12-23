@@ -404,15 +404,31 @@ export function FreeGbpAuditTool() {
 /**
  * 3. Free Google Map Pack Quick Rank Checker Tool
  */
+const KEYWORD_SUGGESTION_GROUPS: Array<{ match: RegExp; chips: string[] }> = [
+  { match: /caravan|rv|motorhome|auto|car|garage|mechanic/i, chips: ['caravan dealers', 'RV dealers', 'auto repair near me', 'car service'] },
+  { match: /plumb/i, chips: ['plumber near me', 'emergency plumber', 'drain cleaning', 'water heater repair'] },
+  { match: /electric/i, chips: ['electrician near me', 'licensed electrician', 'electrical repair'] },
+  { match: /restaur|cafe|food|pizza|bakery|biryani|hotel/i, chips: ['best restaurant', 'family dining', 'cafe near me', 'takeaway food'] },
+  { match: /salon|hair|spa|beauty|barber/i, chips: ['hair salon', 'beauty parlour', 'bridal makeup', 'barbershop'] },
+  { match: /clinic|dental|dentist|doctor|medical|hospital/i, chips: ['dentist near me', 'dental clinic', 'family doctor', 'medical clinic'] },
+];
+
 export function FreeLocalRankCheckerTool() {
   const [businessName, setBusinessName] = useState('');
   const [keyword, setKeyword] = useState('');
   const [city, setCity] = useState('');
+  const [country, setCountry] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<PublicAuditResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const runRankCheck = async (biz: string, kw: string, ct: string) => {
+  const runRankCheck = async (
+    biz: string,
+    kw: string,
+    ct: string,
+    ctry = country,
+    selectedPlaceId?: string,
+  ) => {
     if (!biz.trim() || !kw.trim()) return;
     setLoading(true);
     setError(null);
@@ -423,7 +439,9 @@ export function FreeLocalRankCheckerTool() {
         body: JSON.stringify({
           businessName: biz.trim(),
           city: ct.trim(),
+          country: ctry.trim(),
           keyword: kw.trim(),
+          selectedPlaceId,
           mode: 'rank',
         }),
       });
@@ -446,11 +464,13 @@ export function FreeLocalRankCheckerTool() {
       const qBiz = sp.get('business')?.trim() || '';
       const qKw = sp.get('keyword')?.trim() || '';
       const qCity = sp.get('city')?.trim() || '';
+      const qCountry = sp.get('country')?.trim() || '';
       if (qBiz) setBusinessName(qBiz);
       if (qKw) setKeyword(qKw);
       if (qCity) setCity(qCity);
+      if (qCountry) setCountry(qCountry);
       if (qBiz && qKw) {
-        void runRankCheck(qBiz, qKw, qCity);
+        void runRankCheck(qBiz, qKw, qCity, qCountry);
       }
     } catch {
       // ignore invalid URL search
@@ -459,62 +479,118 @@ export function FreeLocalRankCheckerTool() {
 
   const handleCheck = async (e: React.FormEvent) => {
     e.preventDefault();
-    await runRankCheck(businessName, keyword, city);
+    await runRankCheck(businessName, keyword, city, country);
   };
+
+  const suggestedKeywords = (() => {
+    const context = `${result?.category || ''} ${businessName} ${keyword}`;
+    const found = KEYWORD_SUGGESTION_GROUPS.find((g) => g.match.test(context));
+    const base = found?.chips || ['best services', 'top rated near me', 'local specialist'];
+    const ct = city.trim();
+    return base.map((c) => (ct && !c.includes('near me') ? `${c} in ${ct}` : c));
+  })();
+
+  const trialSignupHref = (() => {
+    const next = new URLSearchParams({ product: 'bgos', auth: 'register', utm_source: 'local_seo_audit' });
+    if (businessName.trim()) next.set('business', businessName.trim());
+    if (result?.category) next.set('category', result.category);
+    if (city.trim()) next.set('city', city.trim());
+    if (country.trim()) next.set('country', country.trim());
+    if (keyword.trim()) next.set('keyword', keyword.trim());
+    return `https://bgos.site/app?${next.toString()}`;
+  })();
 
   return (
     <div className="space-y-6">
-      <form onSubmit={handleCheck} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:grid-cols-4">
-        <div>
-          <label htmlFor="rk-biz" className="block text-xs font-bold uppercase tracking-wide text-slate-600">
-            Business Name
-          </label>
-          <input
-            id="rk-biz"
-            required
-            type="text"
-            value={businessName}
-            onChange={(e) => setBusinessName(e.target.value)}
-            placeholder="e.g. Siftly"
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
-          />
+      {/* Section 1: Search Experience */}
+      <form onSubmit={handleCheck} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="grid gap-3 md:grid-cols-5">
+          <div className="md:col-span-2">
+            <label htmlFor="rk-biz" className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+              Business Name
+            </label>
+            <input
+              id="rk-biz"
+              required
+              type="text"
+              value={businessName}
+              onChange={(e) => setBusinessName(e.target.value)}
+              placeholder="e.g. Siftly"
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label htmlFor="rk-kw" className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+              Target Keyword
+            </label>
+            <input
+              id="rk-kw"
+              required
+              type="text"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="e.g. software company"
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label htmlFor="rk-city" className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+              City
+            </label>
+            <input
+              id="rk-city"
+              type="text"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              placeholder="e.g. Patna"
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label htmlFor="rk-country" className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+              Country
+            </label>
+            <input
+              id="rk-country"
+              type="text"
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              placeholder="e.g. India / USA"
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+            />
+          </div>
         </div>
-        <div>
-          <label htmlFor="rk-kw" className="block text-xs font-bold uppercase tracking-wide text-slate-600">
-            Target Keyword
-          </label>
-          <input
-            id="rk-kw"
-            required
-            type="text"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder="e.g. software company"
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
-          />
-        </div>
-        <div>
-          <label htmlFor="rk-city" className="block text-xs font-bold uppercase tracking-wide text-slate-600">
-            City
-          </label>
-          <input
-            id="rk-city"
-            type="text"
-            value={city}
-            onChange={(e) => setCity(e.target.value)}
-            placeholder="e.g. Patna"
-            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
-          />
-        </div>
-        <div className="flex items-end">
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#009F50] px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
-          >
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />}
-            <span>{loading ? 'Scanning...' : 'Check Rank'}</span>
-          </button>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-500">Try keyword:</span>
+            {suggestedKeywords.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => {
+                  setKeyword(chip);
+                  if (businessName.trim()) {
+                    void runRankCheck(businessName, chip, city, country);
+                  }
+                }}
+                className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-[11px] text-slate-500">Free initial scan · No credit card required</span>
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#009F50] px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+            >
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />}
+              <span>{loading ? 'Scanning...' : 'Run Local Audit'}</span>
+            </button>
+          </div>
         </div>
       </form>
 
@@ -525,127 +601,309 @@ export function FreeLocalRankCheckerTool() {
       )}
 
       {result && (
-        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          {!result.isLivePlacesData && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
-              Could not match an exact Google Maps listing for &ldquo;{result.biz}&rdquo;{result.city ? ` in ${result.city}` : ''}. Showing an estimated preview — enter your exact Google Business name and city for live Map Pack data.
+        <div className="space-y-6">
+          {/* Candidate Disambiguation (if multiple matches) */}
+          {result.auditStatus === 'multiple_matches' && result.candidates && result.candidates.length > 1 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5">
+              <h3 className="text-sm font-bold text-amber-950">
+                Multiple matching Google listings found — confirm your exact business:
+              </h3>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {result.candidates.map((cand) => (
+                  <button
+                    key={cand.placeId}
+                    type="button"
+                    onClick={() => void runRankCheck(businessName, keyword, city, country, cand.placeId)}
+                    className={`rounded-xl border p-3 text-left transition-colors ${
+                      cand.placeId === result.placeId
+                        ? 'border-emerald-600 bg-white ring-1 ring-emerald-600'
+                        : 'border-amber-200 bg-white/80 hover:border-emerald-500'
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-slate-900">{cand.name}</div>
+                    {cand.address ? <div className="mt-0.5 text-[11px] text-slate-500">{cand.address}</div> : null}
+                    <div className="mt-1 text-[11px] font-semibold text-emerald-700">
+                      {cand.rating != null ? `${cand.rating.toFixed(1)}★` : '—'} · {cand.reviewCount} reviews
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-emerald-100 px-3 py-0.5 text-xs font-bold text-emerald-800">
-                  Keyword: &ldquo;{result.keyword || keyword}&rdquo;
-                </span>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    result.isLivePlacesData
-                      ? 'bg-slate-900 text-emerald-300'
-                      : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  {result.isLivePlacesData ? 'Live Google Maps' : 'Estimated Preview'}
-                </span>
+          {/* Honest Recovery Banner when Business Not Matched or API Unavailable */}
+          {(result.auditStatus === 'not_found' || result.auditStatus === 'api_error') && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-xs text-amber-950">
+              <div className="font-bold">
+                {result.auditStatus === 'api_error'
+                  ? 'Google Places lookup is temporarily unavailable.'
+                  : `Could not uniquely match "${result.biz}"${result.city ? ` in ${result.city}` : ''} on Google Places.`}
               </div>
-              <h2 className="mt-2 text-xl font-extrabold text-slate-900">{result.biz}</h2>
-              {result.address ? (
-                <p className="mt-1 text-xs text-slate-500">{result.address}</p>
-              ) : null}
-              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-700">
-                <span>{result.ratingText}</span>
-                <span>·</span>
-                <span>{result.completeText}</span>
-                {result.googleMapsUri ? (
-                  <>
-                    <span>·</span>
-                    <a
-                      href={result.googleMapsUri}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-emerald-700 hover:underline"
-                    >
-                      View on Google Maps
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </>
-                ) : null}
-              </div>
-            </div>
-            <div className="rounded-xl bg-slate-900 px-4 py-2.5 text-center text-white">
-              <div className="text-2xl font-black text-emerald-400">
-                {result.rank != null ? `#${result.rank}` : '20+'}
-              </div>
-              <div className="text-[11px] text-slate-300">Single-Point Map Position</div>
-            </div>
-          </div>
-
-          <div>
-            <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-              Top Local Competitors for This Search
-            </h3>
-            {result.competitors.length === 0 ? (
-              <p className="mt-2 text-sm text-slate-500">
-                No competing listings found in this search radius. Try a broader category keyword or city.
+              <p className="mt-1 text-amber-900/90">
+                Business not matched does not mean your business has no Google listing or ranks outside the top 20. Below are the live local search results returned for your keyword so you can benchmark nearby competitors.
               </p>
-            ) : (
-              <div className="mt-3 space-y-2.5">
-                {result.competitors.map((comp) => (
-                  <div
-                    key={`${comp.rank}-${comp.name}`}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"
-                  >
-                    <div className="min-w-0">
-                      <span className="mr-2 font-black text-emerald-700">#{comp.rank}</span>
-                      <span className="font-bold text-slate-900">{comp.name}</span>
+              {city.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCity('');
+                    void runRankCheck(businessName, keyword, '', country);
+                  }}
+                  className="mt-2 inline-flex items-center rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                >
+                  Retry search without city filter
+                </button>
+              ) : null}
+            </div>
+          )}
+
+          {/* Section 2: Ranking Result Dashboard */}
+          <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-emerald-100 px-3 py-0.5 text-xs font-bold text-emerald-800">
+                    Query: &ldquo;{result.methodology?.queryUsed || result.keyword || keyword}&rdquo;
+                  </span>
+                  <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                    {result.auditStatus === 'matched' || result.auditStatus === 'multiple_matches'
+                      ? 'Places Search Snapshot'
+                      : result.competitors.length > 0
+                        ? 'Live Competitor Snapshot'
+                        : 'Lookup Unavailable'}
+                  </span>
+                </div>
+                <h2 className="mt-2 text-xl font-extrabold text-slate-900">{result.biz}</h2>
+                {result.address ? <p className="mt-1 text-xs text-slate-500">{result.address}</p> : null}
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-700">
+                  <span>{result.ratingText}</span>
+                  <span>·</span>
+                  <span>{result.completeText}</span>
+                  {result.googleMapsUri ? (
+                    <>
+                      <span>·</span>
+                      <a
+                        href={result.googleMapsUri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-emerald-700 hover:underline"
+                      >
+                        Google Maps Attribution
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-900 px-5 py-3 text-center text-white">
+                <div className="text-2xl font-black text-emerald-400">
+                  {result.auditStatus === 'not_found' || result.auditStatus === 'api_error'
+                    ? '—'
+                    : result.rank != null
+                      ? `#${result.rank}`
+                      : '20+'}
+                </div>
+                <div className="text-[11px] text-slate-300">Observed Places Position</div>
+              </div>
+            </div>
+
+            {/* 4-Card Benchmark Strip */}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Your Rating</div>
+                <div className="mt-1 text-lg font-extrabold text-slate-900">
+                  {result.rating != null ? `${result.rating.toFixed(1)} ★` : 'Not matched'}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {result.reviewCount != null ? `${result.reviewCount} reviews` : 'Refine listing to match'}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Top 3 Avg. Rating</div>
+                <div className="mt-1 text-lg font-extrabold text-slate-900">
+                  {result.benchmarks?.top3AverageRating != null
+                    ? `${result.benchmarks.top3AverageRating.toFixed(1)} ★`
+                    : '—'}
+                </div>
+                <div className="text-[11px] text-slate-500">Competitor benchmark</div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Top 3 Avg. Reviews</div>
+                <div className="mt-1 text-lg font-extrabold text-slate-900">
+                  {result.benchmarks?.top3AverageReviews != null
+                    ? `${result.benchmarks.top3AverageReviews}`
+                    : '—'}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {result.benchmarks?.reviewCountDifference && result.benchmarks.reviewCountDifference > 0
+                    ? `${result.benchmarks.reviewCountDifference} fewer than Top 3 avg`
+                    : 'Competitor benchmark'}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Websites in Sample</div>
+                <div className="mt-1 text-lg font-extrabold text-slate-900">
+                  {result.benchmarks
+                    ? `${result.benchmarks.competitorsWithWebsite}/${result.benchmarks.totalCompetitorsSampled}`
+                    : '—'}
+                </div>
+                <div className="text-[11px] text-slate-500">Competitors with website listed</div>
+              </div>
+            </div>
+
+            {/* Section 3: Competitor Comparison */}
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                Observed Local Competitors (Places Snapshot)
+              </h3>
+              {result.competitors.length === 0 ? (
+                <p className="mt-2 text-sm text-slate-500">
+                  No competing listings were returned for this query. Try a broader category keyword or city.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-2.5">
+                  {result.competitors.map((comp) => (
+                    <div
+                      key={`${comp.rank}-${comp.name}`}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-black text-emerald-700">#{comp.rank}</span>
+                          <span className="font-bold text-slate-900">{comp.name}</span>
+                          {comp.category ? (
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 border border-slate-200">
+                              {comp.category}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-3 text-xs font-semibold text-slate-600">
+                        <span>{comp.rating != null ? `${comp.rating.toFixed(1)}★` : '—'} · {comp.reviewCount} reviews</span>
+                        <span className={comp.hasWebsite ? 'text-emerald-700' : 'text-slate-400'}>
+                          {comp.hasWebsite ? 'Website ✓' : 'No website'}
+                        </span>
+                      </div>
                     </div>
-                    <span className="shrink-0 text-xs font-semibold text-slate-600">
-                      {comp.rating != null ? `${comp.rating.toFixed(1)}★` : '—'} · {comp.reviewCount} reviews
-                    </span>
+                  ))}
+                </div>
+              )}
+              {result.benchmarks?.reviewCountDifference && result.benchmarks.reviewCountDifference > 0 ? (
+                <p className="mt-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 border border-slate-200">
+                  Your business has fewer reviews than the leading competitors in this scan. Building a consistent, genuine review-generation process may improve customer trust.
+                </p>
+              ) : null}
+            </div>
+
+            {/* Section 4: 3x3 Geo-Grid Preview (Honest Gate — no fake rank numbers) */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 sm:flex sm:items-center sm:justify-between sm:gap-6">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                  3×3 &amp; 5×5 Neighborhood Geo-Grid (BGOS Pro)
+                </div>
+                <p className="mt-1 text-xs text-slate-600">
+                  Single-point scans only show one reference point. Unlock location-specific multi-pin neighborhood visibility &amp; weekly monitoring inside BGOS.
+                </p>
+              </div>
+              <div className="mt-3 grid shrink-0 grid-cols-3 gap-1.5 sm:mt-0" aria-label="Geo-grid preview">
+                {Array.from({ length: 9 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex h-9 w-9 items-center justify-center rounded-lg border text-[10px] font-bold ${
+                      idx === 4
+                        ? 'border-emerald-500 bg-emerald-600 text-white'
+                        : 'border-slate-300 bg-white text-slate-400'
+                    }`}
+                  >
+                    {idx === 4 ? (result.rank != null ? `#${result.rank}` : 'Pin') : 'Pro'}
                   </div>
                 ))}
+              </div>
+            </div>
+
+            {/* Section 5: Evidence-Based Action Plan */}
+            {Array.isArray(result.diagnostics) && result.diagnostics.length > 0 && (
+              <div className="border-t border-slate-200 pt-4">
+                <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                  Your Local SEO Improvement Opportunities
+                </h3>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {result.diagnostics.map((item) => (
+                    <div
+                      key={item.title}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-slate-900">{item.title}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            item.status === 'critical'
+                              ? 'bg-rose-100 text-rose-700'
+                              : item.status === 'warning'
+                                ? 'bg-amber-100 text-amber-800'
+                                : item.status === 'unassessed'
+                                  ? 'bg-slate-200 text-slate-700'
+                                  : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-xs text-slate-600">{item.text}</p>
+                      <div className="mt-2 text-[11px] font-semibold text-emerald-700">
+                        BGOS Solution: {item.bgosFeature || item.fixLabel}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
-          </div>
 
-          {Array.isArray(result.diagnostics) && result.diagnostics.length > 0 && (
-            <div className="border-t border-slate-200 pt-4">
-              <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-                Key Ranking Gaps &amp; Quick Wins
-              </h3>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                {result.diagnostics.map((item) => (
-                  <div
-                    key={item.title}
-                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900">{item.title}</span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          item.status === 'critical'
-                            ? 'bg-rose-100 text-rose-700'
-                            : item.status === 'warning'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 text-xs text-slate-600">{item.text}</p>
-                  </div>
-                ))}
+            {/* Methodology & Limitations Footer */}
+            {result.methodology ? (
+              <div className="border-t border-slate-200 pt-3 text-[11px] text-slate-500">
+                <span className="font-semibold text-slate-700">Methodology:</span>{' '}
+                {result.methodology.provider} · {result.methodology.searchType} ·{' '}
+                {result.methodology.resultDepth} results sampled ·{' '}
+                {new Date(result.methodology.searchedAt).toLocaleString()}
+                <div className="mt-1">{result.methodology.limitations.join(' ')}</div>
               </div>
-            </div>
-          )}
+            ) : null}
+          </div>
         </div>
       )}
 
-      <ToolConversionCallout
-        title="Need a Full 3×3 or 5×5 Neighborhood Geo-Grid Heatmap?"
-        subtitle="BGOS scans up to 25 GPS points across your city (top 60 listings per pin) with zero DataForSEO fees."
-      />
+      {/* Section 6: Feature-Mapped BGOS Conversion */}
+      <div className="rounded-2xl bg-slate-900 p-6 text-white sm:flex sm:items-center sm:justify-between sm:gap-6">
+        <div>
+          <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+            Save Your Audit &amp; Automate Growth
+          </div>
+          <h3 className="mt-1 text-lg font-extrabold">
+            Your competitors are working on their local visibility. Are you?
+          </h3>
+          <p className="mt-1 text-sm text-slate-300">
+            Let BGOS manage AI review replies, publish Google updates, track local rankings, and capture enquiries from one platform.
+          </p>
+        </div>
+        <div className="mt-4 flex shrink-0 flex-wrap items-center gap-2.5 sm:mt-0">
+          <a
+            href={trialSignupHref}
+            className="inline-flex items-center justify-center rounded-full bg-[#009F50] px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-600"
+          >
+            Start Your 7-Day BGOS Free Trial →
+          </a>
+          <a
+            href={buildBgosPlayStoreTrialUrl({ plan: 'growth', source: 'free_tools_cta' })}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center rounded-full border border-slate-600 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:border-slate-400 hover:text-white"
+          >
+            Get Mobile App
+          </a>
+        </div>
+      </div>
     </div>
   );
 }

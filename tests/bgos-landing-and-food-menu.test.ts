@@ -192,4 +192,49 @@ describe('BGOS Track A & Track B: Landing Tools, Food Business Detection & GBP F
     expect(json.rank).toBe(2);
     expect(json.reviewLink).toContain('ChIJ123');
   });
+
+  it('returns honest not_found status with live independent competitors instead of fake ranks', async () => {
+    process.env.GOOGLE_MAPS_SERVER_API_KEY = 'AIzaTestKeyForVitestOnly123';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    // 1) biz + city -> empty
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ places: [] }), { status: 200 }));
+    // 2) retry biz without city -> empty
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ places: [] }), { status: 200 }));
+    // 3) independent keyword + city competitor scan -> real results
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          places: [
+            {
+              id: 'places/ChIJComp1',
+              displayName: { text: 'Dallas RV Center' },
+              rating: 4.8,
+              userRatingCount: 210,
+              websiteUri: 'https://dallasrv.example.com',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const req = new NextRequest('http://localhost/api/bgos/public-audit', {
+      method: 'POST',
+      body: JSON.stringify({
+        businessName: 'Boutique Caravans Australia',
+        city: 'Dallas',
+        keyword: 'caravan dealers in Dallas',
+        mode: 'rank',
+      }),
+    });
+    const res = await postPublicAudit(req);
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(json.auditStatus).toBe('not_found');
+    expect(json.rank).toBeNull();
+    expect(json.competitors.length).toBe(1);
+    expect(json.competitors[0].name).toBe('Dallas RV Center');
+  });
 });

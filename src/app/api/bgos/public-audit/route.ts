@@ -27,13 +27,31 @@ interface RawPlaceV1 {
   types?: string[];
 }
 
+export type PublicAuditStatus =
+  | 'matched'
+  | 'multiple_matches'
+  | 'not_found'
+  | 'partial_results'
+  | 'api_error';
+
+export interface PublicAuditCandidate {
+  placeId: string;
+  name: string;
+  address?: string;
+  category?: string;
+  rating: number | null;
+  reviewCount: number;
+  googleMapsUri?: string;
+}
+
 export interface PublicAuditDiagnosticItem {
   title: string;
   badge: string;
-  status: 'critical' | 'warning' | 'good';
+  status: 'critical' | 'warning' | 'good' | 'unassessed';
   text: string;
   fixLabel: string;
   fixNote: string;
+  bgosFeature: string;
 }
 
 export interface PublicCompetitorBenchmark {
@@ -42,14 +60,18 @@ export interface PublicCompetitorBenchmark {
   rating: number | null;
   reviewCount: number;
   category?: string;
+  hasWebsite?: boolean;
+  googleMapsUri?: string;
 }
 
 export interface PublicAuditResponse {
+  auditStatus: PublicAuditStatus;
   isLivePlacesData: boolean;
-  source: 'google_places' | 'estimated_fallback';
+  source: 'google_places' | 'google_places_competitors_only' | 'unavailable';
   mode: 'audit' | 'rank';
   biz: string;
   city: string;
+  country?: string;
   keyword?: string;
   placeId?: string;
   category?: string;
@@ -69,6 +91,22 @@ export interface PublicAuditResponse {
   ratingText: string;
   completeText: string;
   missedText: string;
+  candidates?: PublicAuditCandidate[];
+  benchmarks?: {
+    top3AverageRating: number | null;
+    top3AverageReviews: number | null;
+    reviewCountDifference: number | null;
+    competitorsWithWebsite: number;
+    totalCompetitorsSampled: number;
+  };
+  methodology?: {
+    provider: string;
+    searchType: string;
+    resultDepth: number;
+    searchedAt: string;
+    queryUsed: string;
+    limitations: string[];
+  };
   competitors: PublicCompetitorBenchmark[];
   diagnostics: PublicAuditDiagnosticItem[];
 }
@@ -136,99 +174,148 @@ function buildDiagnosticsFromAudit(input: {
   const items: PublicAuditDiagnosticItem[] = [
     {
       title: 'Review Velocity & 12s Replies',
-      badge: reviewOk ? 'Strong Signal' : 'Action Needed',
+      badge: reviewOk ? 'Strong Signal' : 'Opportunity',
       status: reviewOk ? 'good' : 'critical',
       text:
         input.rating != null
-          ? `Rated ${input.rating.toFixed(1)}★ (${reviewVolume} reviews). Fast owner replies boost local conversion & prominence.`
-          : 'No verified rating data detected yet — consistent 5★ review collection & 12s AI replies raise Map Pack trust.',
-      fixLabel: 'Enable 12s AI Reviews',
+          ? `Rated ${input.rating.toFixed(1)}★ (${reviewVolume} reviews). Consistent review generation and fast owner replies strengthen customer trust.`
+          : 'No rating data observed yet. Consistent 5★ review collection & fast AI replies help build local trust.',
+      fixLabel: 'AI Review Management',
       fixNote: 'Review Agent auto-replies 24/7 with neighborhood keywords.',
+      bgosFeature: 'AI Review Management',
     },
     {
       title: input.isFoodBusiness ? 'Google Food Menu & Photos' : 'Profile Completeness & Media',
-      badge: input.hasHours && input.photoCount >= 5 ? 'Healthy' : 'Gap Found',
+      badge: input.hasHours && input.photoCount >= 5 ? 'Observed' : 'Recommended',
       status: input.hasHours && input.photoCount >= 5 ? 'good' : 'warning',
       text: input.isFoodBusiness
-        ? `${input.photoCount} storefront photos & ${input.hasHours ? 'hours listed' : 'hours missing'}. Syncing a Google Food Menu unlocks dish search visibility.`
-        : `${input.photoCount} storefront photos & ${input.hasHours ? 'hours listed' : 'hours missing'}. Weekly geo-tagged posts drive 2.7x actions.`,
-      fixLabel: input.isFoodBusiness ? 'Sync Food Menu' : 'Auto-Schedule Media',
+        ? `${input.photoCount} storefront photos & ${input.hasHours ? 'hours listed' : 'hours not returned'}. Syncing a Google Food Menu unlocks dish search visibility.`
+        : `${input.photoCount} storefront photos & ${input.hasHours ? 'hours listed' : 'hours not returned'}. Regular photos and Google updates keep your profile active.`,
+      fixLabel: 'Social & Google Post Scheduler',
       fixNote: input.isFoodBusiness
         ? 'Restaurant Menu Manager syncs dishes & QR ordering links.'
         : 'Poster Studio schedules weekly offers & geo-tagged photos.',
+      bgosFeature: 'Social & Google Post Scheduler',
     },
     {
-      title: 'Local 3-Pack Map Visibility',
-      badge: input.rank != null && input.rank <= 3 ? 'Top 3 Ranked' : 'Gap Found',
+      title: 'Local Keyword & Map Visibility',
+      badge: input.rank != null && input.rank <= 3 ? 'In Top 3 Snapshot' : 'Opportunity',
       status: input.rank != null && input.rank <= 3 ? 'good' : 'warning',
       text:
         input.rank != null
-          ? `Found at #${input.rank} in local "${input.category || 'category'}" search around ${input.city}. Geo-Grid scanning maps every neighborhood street.`
-          : `Outside Top 20 for primary "${input.category || 'local'}" searches in ${input.city}.`,
-      fixLabel: 'Optimize Categories',
-      fixNote: '3×3 Geo-Grid pinpoints exact streets where rivals outrank you.',
+          ? `Observed at #${input.rank} in this single-point "${input.category || 'local'}" snapshot around ${input.city}. Rankings vary by neighborhood and searcher location.`
+          : `Not observed in the top 20 results for this single-point "${input.category || 'local'}" snapshot in ${input.city}.`,
+      fixLabel: 'Local Rank Tracker',
+      fixNote: 'Track multi-point local rankings and category relevance over time.',
+      bgosFeature: 'Local Rank Tracker',
     },
     {
-      title: 'Direct Website & Lead Capture',
-      badge: input.hasWebsite && input.hasPhone ? 'Connected' : 'Missing Funnel',
-      status: input.hasWebsite && input.hasPhone ? 'good' : 'warning',
+      title: 'Direct Website & Enquiry Capture',
+      badge: input.hasWebsite && input.hasPhone ? 'Connected' : 'Not Assessed / Unlisted',
+      status: input.hasWebsite && input.hasPhone ? 'good' : 'unassessed',
       text: input.hasWebsite
-        ? `Website & ${input.hasPhone ? 'phone' : 'missing phone'} detected. Pair Maps traffic with an instant bgos.site/${slug} conversion card.`
-        : `No linked website on Google Maps. Launch bgos.site/${slug} free with QR bookings & WhatsApp/SMS rescue.`,
-      fixLabel: 'Activate Bio & Rescue',
-      fixNote: 'Deploys free bgos.site link hub + missed-call rescue.',
+        ? `Website URL observed on this profile (${input.hasPhone ? 'phone listed' : 'phone not returned'}). Pair Maps traffic with instant bgos.site/${slug} lead capture.`
+        : `No website URL was returned in this Places record. Verify your website link in GBP or launch bgos.site/${slug} with QR & WhatsApp capture.`,
+      fixLabel: 'Omnichannel Inbox',
+      fixNote: 'Capture website chat, WhatsApp, and Google enquiries in one inbox.',
+      bgosFeature: 'Omnichannel Inbox',
     },
   ];
 
   return items;
 }
 
-function buildFallbackAudit(biz: string, city: string, mode: 'audit' | 'rank', keyword?: string): PublicAuditResponse {
-  const isFood = isFoodBusinessCategory(biz);
-  const key = `${biz}:${city}`.toLowerCase();
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = key.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const score = 62 + (Math.abs(hash) % 22);
-  const rank = 4 + (Math.abs(hash) % 4);
-  const reviews = 48 + (Math.abs(hash) % 110);
+function buildHonestUnavailableAudit(params: {
+  biz: string;
+  city: string;
+  country?: string;
+  keyword?: string;
+  mode: 'audit' | 'rank';
+  status: 'not_found' | 'api_error';
+  competitors?: PublicCompetitorBenchmark[];
+  queryUsed?: string;
+  resultDepth?: number;
+}): PublicAuditResponse {
+  const { biz, city, country, keyword, mode, status, competitors = [], queryUsed = '', resultDepth = 0 } = params;
+  const top3 = competitors.slice(0, 3);
+  const ratedTop3 = top3.filter((c) => typeof c.rating === 'number') as Array<PublicCompetitorBenchmark & { rating: number }>;
+  const top3AvgRating =
+    ratedTop3.length > 0
+      ? Number((ratedTop3.reduce((s, c) => s + c.rating, 0) / ratedTop3.length).toFixed(1))
+      : null;
+  const top3AvgReviews =
+    top3.length > 0
+      ? Math.round(top3.reduce((s, c) => s + (c.reviewCount || 0), 0) / top3.length)
+      : null;
 
   return {
-    isLivePlacesData: false,
-    source: 'estimated_fallback',
+    auditStatus: status,
+    isLivePlacesData: competitors.length > 0,
+    source: competitors.length > 0 ? 'google_places_competitors_only' : 'unavailable',
     mode,
     biz,
     city,
+    country,
     keyword,
-    isFoodBusiness: isFood,
-    rating: 4.3,
-    reviewCount: reviews,
-    photoCount: 4,
-    hasHours: true,
-    score,
-    rank,
-    rankText: `#${rank} Estimated Local Pack`,
-    ratingText: `4.3★ (${reviews} est. reviews)`,
-    completeText: `${score}% Estimated`,
-    missedText: 'Missed-Call Rescue: Inactive',
-    competitors: [
-      { rank: 1, name: `Top Local ${isFood ? 'Dining' : 'Leader'} in ${city}`, rating: 4.9, reviewCount: 312 },
-      { rank: 2, name: `Verified Neighborhood Rival`, rating: 4.7, reviewCount: 194 },
+    isFoodBusiness: isFoodBusinessCategory(biz),
+    rating: null,
+    reviewCount: null,
+    photoCount: 0,
+    hasHours: false,
+    score: 0,
+    rank: null,
+    rankText:
+      status === 'api_error'
+        ? 'Places API temporarily unavailable'
+        : 'Business not matched in this search',
+    ratingText: 'Not matched on Google Places',
+    completeText: 'Not assessed (business not matched)',
+    missedText: 'Select or refine business name to assess',
+    benchmarks: {
+      top3AverageRating: top3AvgRating,
+      top3AverageReviews: top3AvgReviews,
+      reviewCountDifference: null,
+      competitorsWithWebsite: competitors.filter((c) => c.hasWebsite).length,
+      totalCompetitorsSampled: competitors.length,
+    },
+    methodology: {
+      provider: 'Google Places API (Text Search)',
+      searchType: 'Single-point Places search snapshot',
+      resultDepth,
+      searchedAt: new Date().toISOString(),
+      queryUsed: queryUsed || `${keyword || biz}${city ? ` in ${city}` : ''}`,
+      limitations: [
+        'Business not matched does not mean your business has no Google listing or ranks outside the top 20.',
+        'Google Places Text Search results vary by searcher location, query phrasing, and time.',
+      ],
+    },
+    competitors,
+    diagnostics: [
+      {
+        title: 'Business Profile Match',
+        badge: status === 'api_error' ? 'API Unavailable' : 'Not Matched',
+        status: 'unassessed',
+        text:
+          status === 'api_error'
+            ? 'Google Places lookup could not be completed right now. Please retry in a moment.'
+            : `We could not uniquely match "${biz}"${city ? ` in ${city}` : ''} via Google Places. Try your exact Google Business Profile title or remove the city filter if you operate as a service-area business.`,
+        fixLabel: 'Connect Google Business Profile',
+        fixNote: 'Connect your Google account inside BGOS for verified profile & insight sync.',
+        bgosFeature: 'SEO Growth Dashboard',
+      },
+      {
+        title: 'Local Competitor Benchmark',
+        badge: competitors.length > 0 ? `${competitors.length} Live Rivals` : 'Not Assessed',
+        status: competitors.length > 0 ? 'warning' : 'unassessed',
+        text:
+          top3AvgRating != null && top3AvgReviews != null
+            ? `The top 3 local results for this search average ${top3AvgRating.toFixed(1)}★ and ${top3AvgReviews} reviews.`
+            : 'No competitor benchmark data was returned for this query.',
+        fixLabel: 'AI Review Management',
+        fixNote: 'Build steady customer reviews and fast owner replies with BGOS.',
+        bgosFeature: 'AI Review Management',
+      },
     ],
-    diagnostics: buildDiagnosticsFromAudit({
-      biz,
-      city,
-      isFoodBusiness: isFood,
-      rating: 4.3,
-      reviewCount: reviews,
-      hasWebsite: false,
-      hasHours: true,
-      hasPhone: true,
-      photoCount: 4,
-      rank,
-      score,
-    }),
   };
 }
 
@@ -241,13 +328,17 @@ export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as {
     businessName?: string;
     city?: string;
+    country?: string;
     keyword?: string;
+    selectedPlaceId?: string;
     mode?: 'audit' | 'rank';
   };
 
   const biz = (body.businessName || '').trim().slice(0, 120);
   const city = (body.city || '').trim().slice(0, 100);
+  const country = (body.country || '').trim().slice(0, 80);
   const keyword = (body.keyword || '').trim().slice(0, 120);
+  const selectedPlaceId = (body.selectedPlaceId || '').replace(/^places\//, '').trim().slice(0, 120);
   const mode: 'audit' | 'rank' = body.mode === 'rank' ? 'rank' : 'audit';
 
   if (!biz) {
@@ -255,7 +346,8 @@ export async function POST(request: NextRequest) {
   }
 
   const cleanCity = city;
-  const cacheKey = `bgos:public-audit:v2:${mode}:${biz.toLowerCase()}:${cleanCity.toLowerCase()}:${keyword.toLowerCase()}`;
+  const locationLabel = [cleanCity, country].filter(Boolean).join(', ');
+  const cacheKey = `bgos:public-audit:v3:${mode}:${biz.toLowerCase()}:${cleanCity.toLowerCase()}:${country.toLowerCase()}:${keyword.toLowerCase()}:${selectedPlaceId}`;
   const cached = cache.get<PublicAuditResponse>(cacheKey);
   if (cached) {
     return NextResponse.json(cached);
@@ -263,24 +355,100 @@ export async function POST(request: NextRequest) {
 
   const { key: apiKey } = getGooglePlacesKeyInfo();
   if (!apiKey) {
-    return NextResponse.json(buildFallbackAudit(biz, cleanCity || 'India', mode, keyword || undefined));
+    return NextResponse.json(
+      buildHonestUnavailableAudit({
+        biz,
+        city: cleanCity,
+        country: country || undefined,
+        keyword: keyword || undefined,
+        mode,
+        status: 'api_error',
+      }),
+    );
   }
 
-  try {
-    const query = cleanCity ? `${biz} ${cleanCity}`.trim() : biz;
-    const candidates = await searchPlacesV1({ apiKey, textQuery: query, pageSize: 5 });
+  const buildRankQuery = (fallbackCategory?: string, inferredCity?: string): string => {
+    const cityForQuery = inferredCity || cleanCity;
+    const locSuffix = [cityForQuery, country].filter(Boolean).join(', ');
+    if (mode === 'rank' && keyword) {
+      const kwLower = keyword.toLowerCase();
+      if (/\bnear me\b/i.test(keyword)) {
+        return locSuffix
+          ? keyword.replace(/\bnear me\b/gi, `in ${locSuffix}`).trim()
+          : keyword;
+      }
+      if (cityForQuery && kwLower.includes(cityForQuery.toLowerCase())) {
+        return country && !kwLower.includes(country.toLowerCase()) ? `${keyword}, ${country}` : keyword;
+      }
+      return locSuffix ? `${keyword} in ${locSuffix}` : keyword;
+    }
+    return `${fallbackCategory || biz}${locSuffix ? ` in ${locSuffix}` : ''}`;
+  };
 
-    if (candidates.length === 0) {
-      return NextResponse.json(buildFallbackAudit(biz, cleanCity || 'Local Area', mode, keyword || undefined));
+  try {
+    const query = [biz, cleanCity, country].filter(Boolean).join(' ').trim();
+    let candidates = await searchPlacesV1({ apiKey, textQuery: query, pageSize: 5 });
+
+    // Retry without city/country if initial lookup returns 0 (useful for service-area businesses)
+    if (candidates.length === 0 && (cleanCity || country)) {
+      candidates = await searchPlacesV1({ apiKey, textQuery: biz, pageSize: 5 });
     }
 
-    const matched =
-      candidates.find((c) =>
-        matchesGooglePlaceListing(
-          { id: c.id, name: c.displayName?.text },
-          { businessName: biz },
-        ),
-      ) || candidates[0];
+    // If business still isn't matched, still fetch real local competitors independently for rankQuery
+    if (candidates.length === 0) {
+      const independentQuery = buildRankQuery(undefined, cleanCity);
+      const packResults =
+        mode === 'rank' && independentQuery
+          ? await searchPlacesV1({
+              apiKey,
+              textQuery: independentQuery,
+              pageSize: 20,
+              radiusMeters: 15000,
+            })
+          : [];
+      const liveCompetitors: PublicCompetitorBenchmark[] = packResults.slice(0, 5).map((p, idx) => ({
+        rank: idx + 1,
+        name: p.displayName?.text?.trim() || `Local Result #${idx + 1}`,
+        rating: typeof p.rating === 'number' ? p.rating : null,
+        reviewCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : 0,
+        category: p.primaryTypeDisplayName?.text,
+        hasWebsite: Boolean(p.websiteUri),
+        googleMapsUri: p.googleMapsUri,
+      }));
+      return NextResponse.json(
+        buildHonestUnavailableAudit({
+          biz,
+          city: cleanCity,
+          country: country || undefined,
+          keyword: keyword || undefined,
+          mode,
+          status: 'not_found',
+          competitors: liveCompetitors,
+          queryUsed: independentQuery,
+          resultDepth: packResults.length,
+        }),
+      );
+    }
+
+    const nameMatches = candidates.filter((c) =>
+      matchesGooglePlaceListing(
+        { id: c.id, name: c.displayName?.text },
+        { businessName: biz },
+      ),
+    );
+
+    let matched: RawPlaceV1 | undefined;
+    if (selectedPlaceId) {
+      matched = candidates.find(
+        (c) => (c.id || '').replace(/^places\//, '').trim() === selectedPlaceId,
+      );
+    }
+    if (!matched) {
+      matched = nameMatches[0] || candidates[0];
+    }
+
+    const hasMultipleDistinctMatches =
+      mode === 'rank' && !selectedPlaceId && nameMatches.length > 1;
 
     const placeId = (matched.id || '').replace(/^places\//, '').trim() || undefined;
     const displayName = matched.displayName?.text?.trim() || biz;
@@ -308,22 +476,7 @@ export async function POST(request: NextRequest) {
       (addressParts.length >= 3 ? addressParts[addressParts.length - 3] : addressParts[0]) ||
       '';
 
-    let rankQuery = `${category || biz}${inferredCity ? ` in ${inferredCity}` : ''}`;
-    if (mode === 'rank' && keyword) {
-      const kwLower = keyword.toLowerCase();
-      const cityLower = inferredCity.toLowerCase();
-      if (/\bnear me\b/i.test(keyword)) {
-        rankQuery = inferredCity
-          ? keyword.replace(/\bnear me\b/gi, `in ${inferredCity}`).trim()
-          : keyword;
-      } else if (cityLower && kwLower.includes(cityLower)) {
-        rankQuery = keyword;
-      } else if (inferredCity) {
-        rankQuery = `${keyword} in ${inferredCity}`;
-      } else {
-        rankQuery = keyword;
-      }
-    }
+    const rankQuery = buildRankQuery(category, inferredCity);
 
     const packResults = await searchPlacesV1({
       apiKey,
@@ -352,9 +505,24 @@ export async function POST(request: NextRequest) {
           rating: typeof p.rating === 'number' ? p.rating : null,
           reviewCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : 0,
           category: p.primaryTypeDisplayName?.text,
+          hasWebsite: Boolean(p.websiteUri),
+          googleMapsUri: p.googleMapsUri,
         });
       }
     });
+
+    const top3 = packResults.slice(0, 3);
+    const ratedTop3 = top3.filter((p) => typeof p.rating === 'number') as Array<RawPlaceV1 & { rating: number }>;
+    const top3AverageRating =
+      ratedTop3.length > 0
+        ? Number((ratedTop3.reduce((sum, p) => sum + p.rating, 0) / ratedTop3.length).toFixed(1))
+        : null;
+    const top3AverageReviews =
+      top3.length > 0
+        ? Math.round(top3.reduce((sum, p) => sum + (p.userRatingCount || 0), 0) / top3.length)
+        : null;
+    const reviewCountDifference =
+      top3AverageReviews != null ? Math.max(0, top3AverageReviews - reviewCount) : null;
 
     // Compute deterministic 0..100 Google Completeness Score from real Places signals
     let score = 22; // Claimed & active GBP listing on Google
@@ -376,11 +544,13 @@ export async function POST(request: NextRequest) {
     const completePct = Math.round((completeCount / 4) * 100);
 
     const payload: PublicAuditResponse = {
+      auditStatus: hasMultipleDistinctMatches ? 'multiple_matches' : 'matched',
       isLivePlacesData: true,
       source: 'google_places',
       mode,
       biz: displayName,
-      city: cleanCity,
+      city: inferredCity || cleanCity,
+      country: country || undefined,
       keyword: mode === 'rank' ? keyword || rankQuery : undefined,
       placeId,
       category,
@@ -410,10 +580,39 @@ export async function POST(request: NextRequest) {
           : `${reviewCount} reviews`,
       completeText: `${completePct}% Core Signals (${photoCount} photos)`,
       missedText: hasWebsite ? 'Website Linked · Needs Rescue Funnel' : 'No Instant Booking Link',
+      candidates: hasMultipleDistinctMatches
+        ? nameMatches.slice(0, 5).map((c) => ({
+            placeId: (c.id || '').replace(/^places\//, '').trim(),
+            name: c.displayName?.text?.trim() || biz,
+            address: c.formattedAddress,
+            category: c.primaryTypeDisplayName?.text,
+            rating: typeof c.rating === 'number' ? c.rating : null,
+            reviewCount: typeof c.userRatingCount === 'number' ? c.userRatingCount : 0,
+            googleMapsUri: c.googleMapsUri,
+          }))
+        : undefined,
+      benchmarks: {
+        top3AverageRating,
+        top3AverageReviews,
+        reviewCountDifference,
+        competitorsWithWebsite: competitors.filter((c) => c.hasWebsite).length,
+        totalCompetitorsSampled: competitors.length,
+      },
+      methodology: {
+        provider: 'Google Places API (Text Search)',
+        searchType: 'Single-point Places search snapshot',
+        resultDepth: packResults.length,
+        searchedAt: new Date().toISOString(),
+        queryUsed: rankQuery,
+        limitations: [
+          'Observed position reflects a single-point Google Places Text Search snapshot, not a universal Google Maps ranking.',
+          locationLabel ? `Scoped to ${locationLabel}; rankings vary by neighborhood and searcher context.` : 'Rankings vary by neighborhood and searcher context.',
+        ],
+      },
       competitors,
       diagnostics: buildDiagnosticsFromAudit({
         biz: displayName,
-        city: cleanCity,
+        city: inferredCity || cleanCity || 'your area',
         category,
         isFoodBusiness: isFood,
         rating,
@@ -430,7 +629,16 @@ export async function POST(request: NextRequest) {
     cache.set(cacheKey, payload, 10 * 60 * 1000);
     return NextResponse.json(payload);
   } catch (err) {
-    console.warn('[bgos/public-audit] Places lookup error, returning fallback:', err);
-    return NextResponse.json(buildFallbackAudit(biz, cleanCity, mode, keyword || undefined));
+    console.warn('[bgos/public-audit] Places lookup error:', err);
+    return NextResponse.json(
+      buildHonestUnavailableAudit({
+        biz,
+        city: cleanCity,
+        country: country || undefined,
+        keyword: keyword || undefined,
+        mode,
+        status: 'api_error',
+      }),
+    );
   }
 }
