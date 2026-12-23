@@ -525,13 +525,52 @@ export function FreeLocalRankCheckerTool() {
       )}
 
       {result && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-            <div>
-              <span className="rounded-full bg-emerald-100 px-3 py-0.5 text-xs font-bold text-emerald-800">
-                Keyword: &ldquo;{result.keyword || keyword}&rdquo;
-              </span>
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          {!result.isLivePlacesData && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+              Could not match an exact Google Maps listing for &ldquo;{result.biz}&rdquo;{result.city ? ` in ${result.city}` : ''}. Showing an estimated preview — enter your exact Google Business name and city for live Map Pack data.
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-emerald-100 px-3 py-0.5 text-xs font-bold text-emerald-800">
+                  Keyword: &ldquo;{result.keyword || keyword}&rdquo;
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    result.isLivePlacesData
+                      ? 'bg-slate-900 text-emerald-300'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {result.isLivePlacesData ? 'Live Google Maps' : 'Estimated Preview'}
+                </span>
+              </div>
               <h2 className="mt-2 text-xl font-extrabold text-slate-900">{result.biz}</h2>
+              {result.address ? (
+                <p className="mt-1 text-xs text-slate-500">{result.address}</p>
+              ) : null}
+              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-700">
+                <span>{result.ratingText}</span>
+                <span>·</span>
+                <span>{result.completeText}</span>
+                {result.googleMapsUri ? (
+                  <>
+                    <span>·</span>
+                    <a
+                      href={result.googleMapsUri}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-emerald-700 hover:underline"
+                    >
+                      View on Google Maps
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </>
+                ) : null}
+              </div>
             </div>
             <div className="rounded-xl bg-slate-900 px-4 py-2.5 text-center text-white">
               <div className="text-2xl font-black text-emerald-400">
@@ -541,25 +580,65 @@ export function FreeLocalRankCheckerTool() {
             </div>
           </div>
 
-          <h3 className="mt-5 text-sm font-bold uppercase tracking-wide text-slate-500">
-            Top Local Competitors for This Search
-          </h3>
-          <div className="mt-3 space-y-2.5">
-            {result.competitors.map((comp) => (
-              <div
-                key={`${comp.rank}-${comp.name}`}
-                className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"
-              >
-                <div>
-                  <span className="mr-2 font-black text-emerald-700">#{comp.rank}</span>
-                  <span className="font-bold text-slate-900">{comp.name}</span>
-                </div>
-                <span className="text-xs font-semibold text-slate-600">
-                  {comp.rating != null ? `${comp.rating.toFixed(1)}★` : '—'} · {comp.reviewCount} reviews
-                </span>
+          <div>
+            <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+              Top Local Competitors for This Search
+            </h3>
+            {result.competitors.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-500">
+                No competing listings found in this search radius. Try a broader category keyword or city.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-2.5">
+                {result.competitors.map((comp) => (
+                  <div
+                    key={`${comp.rank}-${comp.name}`}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <span className="mr-2 font-black text-emerald-700">#{comp.rank}</span>
+                      <span className="font-bold text-slate-900">{comp.name}</span>
+                    </div>
+                    <span className="shrink-0 text-xs font-semibold text-slate-600">
+                      {comp.rating != null ? `${comp.rating.toFixed(1)}★` : '—'} · {comp.reviewCount} reviews
+                    </span>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
+
+          {Array.isArray(result.diagnostics) && result.diagnostics.length > 0 && (
+            <div className="border-t border-slate-200 pt-4">
+              <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                Key Ranking Gaps &amp; Quick Wins
+              </h3>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {result.diagnostics.map((item) => (
+                  <div
+                    key={item.title}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900">{item.title}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          item.status === 'critical'
+                            ? 'bg-rose-100 text-rose-700'
+                            : item.status === 'warning'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs text-slate-600">{item.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

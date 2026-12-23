@@ -79,6 +79,7 @@ async function searchPlacesV1(params: {
   pageSize?: number;
   centerLat?: number;
   centerLng?: number;
+  radiusMeters?: number;
 }): Promise<RawPlaceV1[]> {
   const body: Record<string, unknown> = {
     textQuery: params.textQuery,
@@ -93,7 +94,7 @@ async function searchPlacesV1(params: {
     body.locationBias = {
       circle: {
         center: { latitude: params.centerLat, longitude: params.centerLng },
-        radius: 5000,
+        radius: params.radiusMeters ?? 5000,
       },
     };
   }
@@ -253,8 +254,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Please enter a business name.' }, { status: 400 });
   }
 
-  const cleanCity = city || 'India';
-  const cacheKey = `bgos:public-audit:v1:${mode}:${biz.toLowerCase()}:${cleanCity.toLowerCase()}:${keyword.toLowerCase()}`;
+  const cleanCity = city;
+  const cacheKey = `bgos:public-audit:v2:${mode}:${biz.toLowerCase()}:${cleanCity.toLowerCase()}:${keyword.toLowerCase()}`;
   const cached = cache.get<PublicAuditResponse>(cacheKey);
   if (cached) {
     return NextResponse.json(cached);
@@ -262,15 +263,15 @@ export async function POST(request: NextRequest) {
 
   const { key: apiKey } = getGooglePlacesKeyInfo();
   if (!apiKey) {
-    return NextResponse.json(buildFallbackAudit(biz, cleanCity, mode, keyword || undefined));
+    return NextResponse.json(buildFallbackAudit(biz, cleanCity || 'India', mode, keyword || undefined));
   }
 
   try {
-    const query = `${biz} ${cleanCity}`.trim();
+    const query = cleanCity ? `${biz} ${cleanCity}`.trim() : biz;
     const candidates = await searchPlacesV1({ apiKey, textQuery: query, pageSize: 5 });
 
     if (candidates.length === 0) {
-      return NextResponse.json(buildFallbackAudit(biz, cleanCity, mode, keyword || undefined));
+      return NextResponse.json(buildFallbackAudit(biz, cleanCity || 'Local Area', mode, keyword || undefined));
     }
 
     const matched =
@@ -298,10 +299,31 @@ export async function POST(request: NextRequest) {
       industry: displayName,
     });
 
-    const rankQuery =
-      mode === 'rank' && keyword
-        ? `${keyword} in ${cleanCity}`
-        : `${category || biz} in ${cleanCity}`;
+    const addressParts = (matched.formattedAddress || '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const inferredCity =
+      cleanCity ||
+      (addressParts.length >= 3 ? addressParts[addressParts.length - 3] : addressParts[0]) ||
+      '';
+
+    let rankQuery = `${category || biz}${inferredCity ? ` in ${inferredCity}` : ''}`;
+    if (mode === 'rank' && keyword) {
+      const kwLower = keyword.toLowerCase();
+      const cityLower = inferredCity.toLowerCase();
+      if (/\bnear me\b/i.test(keyword)) {
+        rankQuery = inferredCity
+          ? keyword.replace(/\bnear me\b/gi, `in ${inferredCity}`).trim()
+          : keyword;
+      } else if (cityLower && kwLower.includes(cityLower)) {
+        rankQuery = keyword;
+      } else if (inferredCity) {
+        rankQuery = `${keyword} in ${inferredCity}`;
+      } else {
+        rankQuery = keyword;
+      }
+    }
 
     const packResults = await searchPlacesV1({
       apiKey,
@@ -309,6 +331,7 @@ export async function POST(request: NextRequest) {
       pageSize: mode === 'rank' ? 20 : 10,
       centerLat: lat,
       centerLng: lng,
+      radiusMeters: mode === 'rank' ? 15000 : 5000,
     });
 
     let rank: number | null = null;
