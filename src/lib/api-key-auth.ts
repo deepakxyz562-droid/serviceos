@@ -20,6 +20,7 @@ export interface ApiKeyUser {
   userId: string;
   tenantId: string | null;
   workspaceId: string | null;
+  role?: string | null;
   scopes: string[];
   apiKeyId: string;
 }
@@ -83,6 +84,7 @@ export async function validateApiKeyRequest(request: NextRequest): Promise<ApiKe
             id: true,
             tenantId: true,
             workspaceId: true,
+            role: true,
           },
         },
       },
@@ -107,6 +109,7 @@ export async function validateApiKeyRequest(request: NextRequest): Promise<ApiKe
       userId: apiKeyRecord.userId,
       tenantId: apiKeyRecord.user.tenantId,
       workspaceId: apiKeyRecord.user.workspaceId,
+      role: apiKeyRecord.user.role ?? null,
       scopes,
       apiKeyId: apiKeyRecord.id,
     };

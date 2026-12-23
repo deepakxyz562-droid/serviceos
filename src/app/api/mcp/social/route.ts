@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  extractApiKeyFromRequest,
   hasScope,
   validateApiKeyRequest,
   type ApiKeyUser,
@@ -348,6 +349,27 @@ export async function POST(request: NextRequest) {
       const id = (body.id as string | number | null | undefined) ?? null;
       const method = String(body.method || '');
       const params = (body.params as Record<string, unknown>) || {};
+      const reqId = request.headers.get('x-request-id') || 'none';
+
+      // If a caller provides an API key during initialize/tools/list, validate it
+      // immediately so invalid keys fail fast with 401 instead of passing handshake.
+      if ((method === 'initialize' || method === 'tools/list') && extractApiKeyFromRequest(request)) {
+        const handshakeUser = await validateApiKeyRequest(request);
+        if (!handshakeUser) {
+          console.warn(`[mcp/social] 401 invalid API key during ${method} reqId=${reqId}`);
+          return NextResponse.json(
+            {
+              jsonrpc: '2.0',
+              id,
+              error: {
+                code: -32001,
+                message: 'Unauthorized: invalid or revoked BGOS Social MCP API key.',
+              },
+            },
+            { status: 401, headers: CORS_HEADERS },
+          );
+        }
+      }
 
       if (method === 'initialize') {
         return NextResponse.json(
@@ -392,6 +414,7 @@ export async function POST(request: NextRequest) {
       if (method === 'tools/call') {
         const user = await validateApiKeyRequest(request);
         if (!user) {
+          console.warn(`[mcp/social] 401 missing/invalid API key on tools/call reqId=${reqId}`);
           return NextResponse.json(
             {
               jsonrpc: '2.0',
@@ -405,8 +428,15 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        const gate = await requireBgosEntitled({ id: user.userId, tenantId: user.tenantId });
+        const gate = await requireBgosEntitled({
+          id: user.userId,
+          tenantId: user.tenantId,
+          role: user.role ?? null,
+        });
         if (!gate.ok || !gate.entitlement?.isPaid) {
+          console.warn(
+            `[mcp/social] 402 subscription required userId=${user.userId} tenantId=${user.tenantId || 'none'} plan=${gate.entitlement?.plan || 'unknown'} reqId=${reqId}`,
+          );
           return NextResponse.json(
             {
               jsonrpc: '2.0',
@@ -467,7 +497,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const gate = await requireBgosEntitled({ id: user.userId, tenantId: user.tenantId });
+    const gate = await requireBgosEntitled({
+      id: user.userId,
+      tenantId: user.tenantId,
+      role: user.role ?? null,
+    });
     if (!gate.ok && gate.response) {
       return gate.response;
     }
