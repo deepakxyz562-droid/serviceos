@@ -110,6 +110,8 @@ export function CornerstoneFooter() {
   ];
 
   const compareLinks = [
+    { href: "/fieseros-vs-jobber", label: "Fieseros vs Jobber" },
+    { href: "/fieseros-vs-housecall-pro", label: "Fieseros vs Housecall Pro" },
     { href: "/jobber-alternatives", label: "Jobber Alternatives" },
     { href: "/housecall-pro-alternatives", label: "Housecall Pro Alternatives" },
     { href: "/servicetitan-alternatives", label: "ServiceTitan Alternatives" },
