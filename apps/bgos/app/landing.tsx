@@ -51,6 +51,7 @@ import {
 } from '@/lib/bgos-landing-locale';
 import { detectMobilePlatform, type MobilePlatform } from '@/lib/bgos/open-handoff';
 import { BGOS_BLOG_ARTICLES } from '@/lib/bgos-blog';
+import { BgosHandleClaimWidget } from '@/components/bgos/bgos-handle-claim-widget';
 import type { PublicAuditResponse } from '@/app/api/bgos/public-audit/route';
 
 const PLAY_STORE_URL = BGOS_PLAY_STORE_URL;
@@ -692,6 +693,10 @@ export default function Landing({
                     <Play size={16} fill="#00a854" color="#00a854" />
                     <span>See How It Works</span>
                   </button>
+                </div>
+
+                <div style={{ marginTop: 14 }}>
+                  <BgosHandleClaimWidget compact />
                 </div>
 
                 <div className={s.heroTrust}>

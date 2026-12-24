@@ -46,17 +46,18 @@ export async function POST(request: NextRequest) {
     ]);
 
     const settings = parseWorkspaceJson(switched.tenant.settingsJson);
-    const hasGbpBinding = Boolean(
+    const hasOnboardingOrGbp = Boolean(
       settings.boundGbpLocationId ||
       settings.activeGbpLocationId ||
       settings.bgosOnboardingCompleted ||
+      switched.tenant.onboardingCompleted ||
       switched.productWorkspace?.onboardingCompleted,
     );
 
     const response = NextResponse.json(
       {
         success: true,
-        onboardingRequired: !hasGbpBinding,
+        onboardingRequired: !hasOnboardingOrGbp,
         workspace: workspaces.find((w) => w.workspaceId === switched.workspace.id) || null,
         workspaces,
         ...session,

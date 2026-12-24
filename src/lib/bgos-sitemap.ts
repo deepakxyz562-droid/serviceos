@@ -257,10 +257,11 @@ async function buildBgosBusinessesSitemapUncached(): Promise<MetadataRoute.Sitem
       );
       if (visibility.published === false) continue;
 
+      const isLinkBioMode = settings.bgosOnboardingMode === 'link_bio';
       const subRow = subByTenantId.get(t.id) ?? null;
       const prodSubRow = wsList.map((wsId) => prodSubByWsId.get(wsId)).find(Boolean) ?? null;
       const hasBillingState = Boolean(t.planStatus || t.trialEndsAt || subRow || prodSubRow);
-      if (hasBillingState) {
+      if (hasBillingState && !isLinkBioMode) {
         const entitlement = evaluateBgosEntitlement({
           tenant: {
             plan: t.plan,

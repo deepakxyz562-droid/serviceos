@@ -96,11 +96,12 @@ export async function POST(request: NextRequest) {
       ),
     ]);
 
+    const skipGbp = body.skipGbp === true || body.mode === 'link_bio';
     const response = NextResponse.json(
       {
         success: true,
         alreadyExisted: result.alreadyExisted,
-        onboardingRequired: !result.workspace.boundGbpLocationId,
+        onboardingRequired: skipGbp ? false : !result.workspace.boundGbpLocationId,
         workspace: result.workspace,
         workspaces,
         ...(session || {}),

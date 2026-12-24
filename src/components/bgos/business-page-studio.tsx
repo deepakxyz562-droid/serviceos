@@ -235,6 +235,35 @@ export function BgosBusinessPageStudio() {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
 
+  // Short Links (Bitly / Linktree short URLs on bgos.site/<code>)
+  const [shortUrls, setShortUrls] = useState<
+    Array<{
+      id: string;
+      code: string;
+      type: 'redirect' | 'bio' | 'vcard' | 'review';
+      targetUrl?: string | null;
+      label?: string | null;
+      clicks: number;
+      shortUrl: string;
+    }>
+  >([]);
+  const [shortType, setShortType] = useState<'redirect' | 'bio' | 'vcard' | 'review'>('redirect');
+  const [shortCode, setShortCode] = useState('');
+  const [shortTargetUrl, setShortTargetUrl] = useState('');
+  const [shortLabel, setShortLabel] = useState('');
+  const [savingShortUrl, setSavingShortUrl] = useState(false);
+
+  const loadShortUrls = useCallback(async () => {
+    try {
+      const res = await authFetch('/api/bgos/short-urls');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.shortUrls)) {
+        setShortUrls(data.shortUrls);
+      }
+    } catch {}
+  }, []);
+
   const hydrateFromWorkspace = useCallback((ws: BgosWorkspace) => {
     setWorkspace(ws);
     const cfg = ws.bookingPageConfig || {};
@@ -295,7 +324,55 @@ export function BgosBusinessPageStudio() {
 
   useEffect(() => {
     void loadWorkspace();
-  }, [loadWorkspace]);
+    void loadShortUrls();
+  }, [loadWorkspace, loadShortUrls]);
+
+  const handleCreateShortUrl = async () => {
+    if (shortType === 'redirect' && !shortTargetUrl.trim()) {
+      toast.error('Enter destination URL for redirect short link');
+      return;
+    }
+    setSavingShortUrl(true);
+    try {
+      const res = await authFetch('/api/bgos/short-urls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: shortType,
+          code: shortCode.trim() || undefined,
+          targetUrl: shortType === 'redirect' ? shortTargetUrl.trim() : undefined,
+          label: shortLabel.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json?.error || 'Could not create short link');
+        return;
+      }
+      toast.success(`Created ${json.shortUrl}`);
+      setShortCode('');
+      setShortTargetUrl('');
+      setShortLabel('');
+      await loadShortUrls();
+    } catch {
+      toast.error('Failed to create short link');
+    } finally {
+      setSavingShortUrl(false);
+    }
+  };
+
+  const handleDeleteShortUrl = async (id: string) => {
+    try {
+      const res = await authFetch(`/api/bgos/short-urls?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) throw new Error('Failed');
+      setShortUrls((prev) => prev.filter((item) => item.id !== id));
+      toast.success('Short link removed');
+    } catch {
+      toast.error('Could not delete short link');
+    }
+  };
 
   useEffect(() => {
     if (tab === 'analytics') {
@@ -993,6 +1070,143 @@ export function BgosBusinessPageStudio() {
                         >
                           <Trash2 className="h-3.5 w-3.5 text-rose-500" />
                         </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Short Links Manager (bgos.site/<code>) */}
+              <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+                      <Link2 className="h-4 w-4 text-emerald-600" />
+                      Custom Short Links (<span className="font-mono text-xs">bgos.site/code</span>)
+                    </h2>
+                    <p className="text-[11px] text-muted-foreground">
+                      Works without Google Business Profile — shorten any URL, share your Bio card, or link a vCard with click tracking.
+                    </p>
+                  </div>
+                  <Badge variant="outline" className="text-[10px]">
+                    {shortUrls.length} links
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(
+                    [
+                      { id: 'redirect', label: 'URL Redirect' },
+                      { id: 'bio', label: 'Bio Card' },
+                      { id: 'vcard', label: 'Save Contact' },
+                      { id: 'review', label: 'Review Link' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setShortType(opt.id)}
+                      className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
+                        shortType === opt.id
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                          : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="flex items-center rounded-md border border-input bg-background overflow-hidden">
+                    <span className="px-2.5 text-xs font-mono text-muted-foreground bg-muted/50 h-9 flex items-center border-r">
+                      bgos.site/
+                    </span>
+                    <Input
+                      value={shortCode}
+                      onChange={(e) => setShortCode(e.target.value.toLowerCase())}
+                      placeholder="custom-alias (optional)"
+                      className="h-9 border-0 focus-visible:ring-0 font-mono text-xs"
+                    />
+                  </div>
+                  <Input
+                    value={shortLabel}
+                    onChange={(e) => setShortLabel(e.target.value)}
+                    placeholder="Label (e.g. Summer Promo)"
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                {shortType === 'redirect' && (
+                  <Input
+                    value={shortTargetUrl}
+                    onChange={(e) => setShortTargetUrl(e.target.value)}
+                    placeholder="Destination URL (https://...)"
+                    className="h-9 text-xs"
+                  />
+                )}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleCreateShortUrl}
+                  disabled={savingShortUrl}
+                  className="bg-[#009F50] hover:bg-emerald-700 text-xs font-semibold"
+                >
+                  {savingShortUrl ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-1.5 h-3.5 w-3.5" />}
+                  Create Short Link
+                </Button>
+
+                {shortUrls.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-border">
+                    {shortUrls.map((su) => (
+                      <div
+                        key={su.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <a
+                              href={su.shortUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-mono font-bold text-emerald-700 hover:underline truncate"
+                            >
+                              {su.shortUrl.replace(/^https?:\/\//, '')}
+                            </a>
+                            <Badge variant="secondary" className="text-[10px]">
+                              {su.type}
+                            </Badge>
+                            <span className="text-[10px] text-muted-foreground">{su.clicks} clicks</span>
+                          </div>
+                          {(su.label || su.targetUrl) && (
+                            <p className="truncate text-[11px] text-muted-foreground">
+                              {su.label ? `${su.label} · ` : ''}
+                              {su.targetUrl || ''}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(su.shortUrl);
+                              toast.success('Copied short link');
+                            }}
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => void handleDeleteShortUrl(su.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                          </Button>
+                        </div>
                       </div>
                     ))}
                   </div>

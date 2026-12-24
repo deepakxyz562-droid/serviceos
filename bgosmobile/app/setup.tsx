@@ -146,6 +146,61 @@ export default function SetupScreen() {
   const [isUploadingPdf, setIsUploadingPdf] = useState(false);
   const [aiFilling, setAiFilling] = useState(false);
 
+  // Quick Link-in-Bio & Short Links setup (without GBP)
+  const [linkBioOpen, setLinkBioOpen] = useState(false);
+  const [linkBioName, setLinkBioName] = useState('');
+  const [linkBioSlug, setLinkBioSlug] = useState('');
+  const [linkBioSlugMsg, setLinkBioSlugMsg] = useState<string | null>(null);
+  const [linkBioSlugOk, setLinkBioSlugOk] = useState<boolean | null>(null);
+  const [launchingLinkBio, setLaunchingLinkBio] = useState(false);
+
+  async function handleCheckLinkBioSlug(raw?: string) {
+    const val = (raw ?? linkBioSlug).trim();
+    if (!val) return;
+    try {
+      const res = await apiRequest<{ available?: boolean; slug?: string; error?: string }>(
+        `/api/bgos/slug/check?slug=${encodeURIComponent(val)}&businessName=${encodeURIComponent(linkBioName)}`,
+      );
+      setLinkBioSlugOk(Boolean(res?.available));
+      if (res?.available) {
+        if (res.slug) setLinkBioSlug(res.slug);
+        setLinkBioSlugMsg(`✓ Available: bgos.site/${res.slug || val}`);
+      } else {
+        setLinkBioSlugMsg(res?.error || 'That handle is taken — try another.');
+      }
+    } catch {
+      setLinkBioSlugMsg('Could not check availability right now.');
+    }
+  }
+
+  async function handleLaunchWithoutGbp() {
+    const cleanName = linkBioName.trim() || data?.businessName || '';
+    if (!cleanName) {
+      Alert.alert('Name Required', 'Enter your creator, brand, or shop name.');
+      return;
+    }
+    setLaunchingLinkBio(true);
+    try {
+      const res = await apiRequest<{ success?: boolean; publicUrl?: string }>('/api/bgos/onboarding', {
+        method: 'POST',
+        body: {
+          skipGbp: true,
+          mode: 'link_bio',
+          displayName: cleanName,
+          publicSlug: linkBioSlug.trim() || undefined,
+        },
+      });
+      await setOnboardingCompleted(true);
+      await checkAuth();
+      Alert.alert('Ready!', `Your Link-in-Bio (${res?.publicUrl || 'bgos.site'}) and Short Links are live!`);
+      router.replace('/(tabs)');
+    } catch (e: any) {
+      Alert.alert('Could Not Create', e?.message || 'Handle may already be taken.');
+    } finally {
+      setLaunchingLinkBio(false);
+    }
+  }
+
   async function handleAiAutoFillProfile() {
     setAiFilling(true);
     try {
@@ -793,6 +848,108 @@ export default function SetupScreen() {
                     <MaterialIcons name="open-in-new" size={16} color="#EA4335" />
                     <Text style={styles.createGbpButtonText}>Create Business Profile on Google Maps ↗</Text>
                   </Pressable>
+                </View>
+
+                {/* Linktree & Short Links without GBP */}
+                <View
+                  style={{
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: linkBioOpen ? '#10B981' : '#E2E8F0',
+                    backgroundColor: linkBioOpen ? '#ECFDF5' : '#F8FAFC',
+                    padding: 14,
+                    gap: 10,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.ink }}>
+                        Only need Link-in-Bio &amp; Short Links?
+                      </Text>
+                      <Text style={{ fontSize: 12, color: colors.muted, marginTop: 2 }}>
+                        Claim bgos.site/yourname &amp; create short links without connecting Google Business.
+                      </Text>
+                    </View>
+                    {!linkBioOpen ? (
+                      <Pressable
+                        onPress={() => setLinkBioOpen(true)}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          backgroundColor: '#059669',
+                        }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>Skip GBP</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {linkBioOpen ? (
+                    <View style={{ gap: 8 }}>
+                      <TextInput
+                        value={linkBioName}
+                        onChangeText={setLinkBioName}
+                        placeholder="Creator / Shop / Brand Name *"
+                        style={{
+                          borderWidth: 1,
+                          borderColor: '#CBD5E1',
+                          backgroundColor: '#FFFFFF',
+                          borderRadius: 10,
+                          paddingHorizontal: 12,
+                          paddingVertical: 9,
+                          fontSize: 13,
+                          color: colors.ink,
+                        }}
+                      />
+                      <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                        <TextInput
+                          value={linkBioSlug}
+                          onChangeText={(v) => {
+                            setLinkBioSlug(v.toLowerCase());
+                            setLinkBioSlugMsg(null);
+                          }}
+                          placeholder="handle (e.g. yourname)"
+                          autoCapitalize="none"
+                          style={{
+                            flex: 1,
+                            borderWidth: 1,
+                            borderColor: '#CBD5E1',
+                            backgroundColor: '#FFFFFF',
+                            borderRadius: 10,
+                            paddingHorizontal: 12,
+                            paddingVertical: 9,
+                            fontSize: 13,
+                            color: colors.ink,
+                          }}
+                        />
+                        <Pressable
+                          onPress={() => void handleCheckLinkBioSlug()}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 10,
+                            borderRadius: 10,
+                            borderWidth: 1,
+                            borderColor: '#059669',
+                            backgroundColor: '#FFFFFF',
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>Check</Text>
+                        </Pressable>
+                      </View>
+                      {linkBioSlugMsg ? (
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: linkBioSlugOk ? '#059669' : '#DC2626' }}>
+                          {linkBioSlugMsg}
+                        </Text>
+                      ) : null}
+                      <Action
+                        label={launchingLinkBio ? 'Creating your bgos.site link…' : 'Launch Free Link-in-Bio & Short Links'}
+                        icon="rocket-launch"
+                        disabled={launchingLinkBio}
+                        onPress={handleLaunchWithoutGbp}
+                      />
+                    </View>
+                  ) : null}
                 </View>
 
                 <Text style={{ fontSize: 11, color: colors.muted, textAlign: 'center' }}>

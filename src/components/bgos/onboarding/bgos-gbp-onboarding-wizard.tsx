@@ -108,6 +108,18 @@ export function BgosGbpOnboardingWizard({
   // Multi-location modal
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
 
+  // Quick Link-in-Bio & Short Links setup (without Google Business Profile)
+  const [linkBioModeOpen, setLinkBioModeOpen] = useState(false);
+  const [linkBioName, setLinkBioName] = useState('');
+  const [linkBioSlug, setLinkBioSlug] = useState('');
+  const [linkBioSlugStatus, setLinkBioSlugStatus] = useState<{
+    checked?: boolean;
+    available?: boolean;
+    message?: string;
+    suggestions?: string[];
+  }>({});
+  const [launchingLinkBio, setLaunchingLinkBio] = useState(false);
+
   // Load state
   const loadOnboardingState = async () => {
     try {
@@ -156,8 +168,78 @@ export function BgosGbpOnboardingWizard({
   };
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const claim = sp.get('claimSlug');
+      if (claim) {
+        setLinkBioSlug(claim);
+        setLinkBioModeOpen(true);
+      }
+    }
     loadOnboardingState();
   }, []);
+
+  const handleCheckLinkBioSlug = async (raw?: string) => {
+    const val = (raw ?? linkBioSlug).trim();
+    if (!val) return;
+    try {
+      const res = await fetch(
+        `/api/bgos/slug/check?slug=${encodeURIComponent(val)}&businessName=${encodeURIComponent(linkBioName)}`,
+      );
+      const json = await res.json();
+      setLinkBioSlugStatus({
+        checked: true,
+        available: Boolean(json.available),
+        message: json.available
+          ? `✓ Available: bgos.site/${json.slug}`
+          : json.error || `bgos.site/${json.slug} is already taken`,
+        suggestions: Array.isArray(json.suggestions) ? json.suggestions : [],
+      });
+      if (json.slug && json.available) setLinkBioSlug(json.slug);
+    } catch {
+      toast.error('Could not check handle availability');
+    }
+  };
+
+  const handleLaunchWithoutGbp = async () => {
+    const nameClean = linkBioName.trim() || data?.businessName || '';
+    if (!nameClean) {
+      toast.error('Enter your name, shop, or brand name');
+      return;
+    }
+    try {
+      setLaunchingLinkBio(true);
+      const res = await fetch('/api/bgos/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          skipGbp: true,
+          mode: 'link_bio',
+          displayName: nameClean,
+          publicSlug: linkBioSlug.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json?.error || 'Could not create your bgos.site link page');
+        if (Array.isArray(json?.suggestions)) {
+          setLinkBioSlugStatus({
+            checked: true,
+            available: false,
+            message: json.error,
+            suggestions: json.suggestions,
+          });
+        }
+        return;
+      }
+      toast.success(`Live at ${json.publicUrl || 'bgos.site'}! Redirecting to your workspace…`);
+      onComplete();
+    } catch {
+      toast.error('Network error while setting up your Link-in-Bio page');
+    } finally {
+      setLaunchingLinkBio(false);
+    }
+  };
 
   const saveStepProgress = async (nextStep: number, complete = false) => {
     try {
@@ -367,6 +449,115 @@ export function BgosGbpOnboardingWizard({
                   <p className="text-xs text-slate-400">
                     Secure Google OAuth · We never modify your profile without your consent.
                   </p>
+
+                  {/* No Google Business Profile yet? Continue with Link-in-Bio & Short Links */}
+                  <div className="pt-4 border-t border-slate-200 max-w-lg mx-auto text-left">
+                    {!linkBioModeOpen ? (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">
+                            No Google Business Profile yet?
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            Create a free Linktree-style bio page (<span className="font-mono">bgos.site/yourname</span>) &amp; custom short links without connecting Google.
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setLinkBioModeOpen(true)}
+                          className="shrink-0 border-emerald-300 text-emerald-700 hover:bg-emerald-50 font-semibold text-xs"
+                        >
+                          Create Without Google →
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-emerald-900">
+                            Quick Start: Free Link-in-Bio &amp; Short Links
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setLinkBioModeOpen(false)}
+                            className="text-[11px] text-slate-500 hover:text-slate-700"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                        <div className="space-y-2">
+                          <Input
+                            placeholder="Your Name / Brand / Shop Name *"
+                            value={linkBioName}
+                            onChange={(e) => setLinkBioName(e.target.value)}
+                            className="h-9 bg-white text-xs"
+                          />
+                          <div className="flex gap-2">
+                            <div className="flex flex-1 items-center rounded-md border border-slate-200 bg-white overflow-hidden">
+                              <span className="px-2.5 text-xs font-mono text-slate-500 bg-slate-50 h-9 flex items-center border-r">
+                                bgos.site/
+                              </span>
+                              <Input
+                                placeholder="your-handle"
+                                value={linkBioSlug}
+                                onChange={(e) => {
+                                  setLinkBioSlug(e.target.value);
+                                  setLinkBioSlugStatus({});
+                                }}
+                                className="h-9 border-0 focus-visible:ring-0 text-xs font-mono"
+                              />
+                            </div>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void handleCheckLinkBioSlug()}
+                              className="h-9 bg-white text-xs"
+                            >
+                              Check
+                            </Button>
+                          </div>
+                          {linkBioSlugStatus.message && (
+                            <p
+                              className={`text-[11px] font-medium ${
+                                linkBioSlugStatus.available ? 'text-emerald-700' : 'text-rose-600'
+                              }`}
+                            >
+                              {linkBioSlugStatus.message}
+                            </p>
+                          )}
+                          {linkBioSlugStatus.suggestions && linkBioSlugStatus.suggestions.length > 0 && !linkBioSlugStatus.available && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {linkBioSlugStatus.suggestions.slice(0, 3).map((sug) => (
+                                <button
+                                  key={sug}
+                                  type="button"
+                                  onClick={() => {
+                                    setLinkBioSlug(sug);
+                                    void handleCheckLinkBioSlug(sug);
+                                  }}
+                                  className="rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 text-[10px] font-mono text-emerald-700 hover:bg-emerald-50"
+                                >
+                                  bgos.site/{sug}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <Button
+                          type="button"
+                          onClick={() => void handleLaunchWithoutGbp()}
+                          disabled={launchingLinkBio}
+                          className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-9"
+                        >
+                          {launchingLinkBio
+                            ? 'Creating your bgos.site page…'
+                            : 'Launch Free Link-in-Bio & Short Links'}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
                 /* Verified Business Profile Card (Screenshots 2 & 4) */

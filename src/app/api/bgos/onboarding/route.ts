@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getAuthUser } from '@/lib/auth';
+import { checkBgosSlugAvailability, normalizeBgosSlug } from '@/lib/bgos-slug-service';
 import { trainBgosChatbotKnowledge } from '@/lib/bgos-onboarding-knowledge';
 import { ensureOnboardingCategoryPack } from '@/lib/designs/category-image-engine';
 
@@ -112,7 +113,13 @@ export async function GET(request: NextRequest) {
     };
 
     const hasConnectedGbp = discoveredLocations.length > 0;
-    const onboardingCompleted = Boolean(tenant.onboardingCompleted) && hasConnectedGbp;
+    const onboardingMode =
+      tenantSettings.bgosOnboardingMode === 'link_bio' ? 'link_bio' : 'gbp';
+    const isLinkBioDone =
+      onboardingMode === 'link_bio' &&
+      Boolean(tenant.onboardingCompleted || tenantSettings.bgosOnboardingCompleted);
+    const onboardingCompleted =
+      (Boolean(tenant.onboardingCompleted) && hasConnectedGbp) || isLinkBioDone;
     const step = tenant.onboardingStep || (hasConnectedGbp ? 2 : 1);
     const effectivePhone =
       tenantSettings.locationPhone ||
@@ -120,9 +127,17 @@ export async function GET(request: NextRequest) {
       user.phone ||
       activeLocation?.phone ||
       '';
+    const effectiveSlug = String(
+      (tenant as any).publicSlug ||
+        tenantSettings?.bookingPageConfig?.publicSlug ||
+        tenant.slug ||
+        '',
+    ).trim();
 
     return NextResponse.json({
       onboardingCompleted,
+      onboardingMode,
+      publicSlug: effectiveSlug,
       onboardingStep: step,
       hasConnectedGbp,
       activeLocation,
@@ -159,6 +174,10 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const {
       step,
+      mode,
+      skipGbp,
+      publicSlug,
+      displayName,
       activeLocationId,
       locationName,
       locationAddress,
@@ -279,14 +298,63 @@ export async function POST(request: NextRequest) {
       tenantSettings.phone = effectiveSubmittedPhone;
     }
 
+    const isLinkBioQuickSetup = skipGbp === true || mode === 'link_bio';
+    const resolvedDisplayName =
+      (typeof displayName === 'string' && displayName.trim()) ||
+      (typeof locationName === 'string' && locationName.trim()) ||
+      undefined;
+
+    let validatedPublicSlug: string | undefined;
+    if (isLinkBioQuickSetup) {
+      tenantSettings.bgosOnboardingMode = 'link_bio';
+      tenantSettings.bgosOnboardingCompleted = true;
+      const requestedSlug =
+        typeof publicSlug === 'string' && publicSlug.trim()
+          ? normalizeBgosSlug(publicSlug)
+          : normalizeBgosSlug(resolvedDisplayName || tenant.name || '');
+
+      if (requestedSlug) {
+        const check = await checkBgosSlugAvailability({
+          slug: requestedSlug,
+          excludeTenantId: user.tenantId,
+          businessName: resolvedDisplayName || tenant.name,
+        });
+        if (check.available) {
+          validatedPublicSlug = check.slug;
+        } else if (typeof publicSlug === 'string' && publicSlug.trim()) {
+          return NextResponse.json(
+            {
+              error: check.error || `Handle "${requestedSlug}" is unavailable.`,
+              suggestions: check.suggestions,
+            },
+            { status: 409 },
+          );
+        }
+      }
+
+      const prevBookingCfg =
+        tenantSettings.bookingPageConfig && typeof tenantSettings.bookingPageConfig === 'object'
+          ? tenantSettings.bookingPageConfig
+          : {};
+      tenantSettings.bookingPageConfig = {
+        ...prevBookingCfg,
+        theme: prevBookingCfg.theme || 'bio_card',
+        ...(validatedPublicSlug ? { publicSlug: validatedPublicSlug } : {}),
+        ...(resolvedDisplayName ? { businessName: resolvedDisplayName } : {}),
+      };
+    }
+
     const nextStep = typeof step === 'number' ? Math.min(Math.max(step, 1), 5) : tenant.onboardingStep;
-    const shouldComplete = complete === true;
+    const shouldComplete = complete === true || isLinkBioQuickSetup;
+    const finalName = resolvedDisplayName || (locationName ? String(locationName).trim() : undefined);
 
     await db.tenant.update({
       where: { id: user.tenantId },
       data: {
         settingsJson: JSON.stringify(tenantSettings),
-        ...(locationName ? { name: String(locationName).trim() } : {}),
+        ...(finalName ? { name: finalName } : {}),
+        ...(validatedPublicSlug ? { publicSlug: validatedPublicSlug } : {}),
+        ...(isLinkBioQuickSetup ? { publicProfileEnabled: true } : {}),
         ...(locationAddress ? { address: String(locationAddress).trim() } : {}),
         ...(locationCategory ? { industry: String(locationCategory).trim() } : {}),
         ...(effectiveWebsite !== undefined ? { website: effectiveWebsite } : {}),
@@ -295,6 +363,15 @@ export async function POST(request: NextRequest) {
         ...(shouldComplete ? { onboardingCompleted: true } : {}),
       },
     });
+
+    if (shouldComplete && user.workspaceId && typeof (db as any).productWorkspace?.updateMany === 'function') {
+      await (db as any).productWorkspace
+        .updateMany({
+          where: { workspaceId: user.workspaceId, product: 'bgos' },
+          data: { onboardingCompleted: true, onboardingStep: 5 },
+        })
+        .catch(() => {});
+    }
 
     if (effectiveSubmittedPhone) {
       await db.user.updateMany({
@@ -334,9 +411,13 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const activePublicSlug = validatedPublicSlug || (tenant as any).publicSlug || tenant.slug || '';
     return NextResponse.json({
       success: true,
       onboardingCompleted: shouldComplete,
+      onboardingMode: isLinkBioQuickSetup ? 'link_bio' : (tenantSettings.bgosOnboardingMode || 'gbp'),
+      publicSlug: activePublicSlug,
+      publicUrl: activePublicSlug ? `https://bgos.site/${activePublicSlug}` : 'https://bgos.site',
       onboardingStep: shouldComplete ? 5 : nextStep,
       message: shouldComplete ? 'Onboarding completed successfully' : 'Progress saved',
     });
