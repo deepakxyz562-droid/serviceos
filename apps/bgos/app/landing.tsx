@@ -20,7 +20,6 @@ import {
   Link2,
   Mail,
   MapPin,
-  Menu,
   MessageSquare,
   Play,
   QrCode,
@@ -35,6 +34,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { BgosSiteFooter, BgosSiteHeader } from '@/components/bgos/bgos-site-chrome';
 import s from './landing.module.css';
 import {
   BGOS_DOWNLOAD_URL,
@@ -78,36 +78,6 @@ function AppleStoreIcon({ size = 20 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.08-.52 2.72-1.3z" />
     </svg>
-  );
-}
-
-function Logo({ height = 54 }: { height?: number }) {
-  const [imgError, setImgError] = useState(false);
-  const width = Math.round((height * 1020) / 454);
-  if (imgError) {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 900, fontSize: 22, color: '#1a2b3c', letterSpacing: -0.5 }}>
-        <img
-          src="/bgos/icon-squircle.png?v=20261202"
-          alt=""
-          width={36}
-          height={36}
-          style={{ width: 36, height: 36, objectFit: 'contain', display: 'block', borderRadius: 9 }}
-        />
-        <span>BGOS</span>
-      </div>
-    );
-  }
-  return (
-    <img
-      src="/bgos/brand-lockup-header.png?v=20261202"
-      alt="BGOS — Grow your local business"
-      width={width}
-      height={height}
-      onError={() => setImgError(true)}
-      className={height <= 64 ? s.headerLogoImg : undefined}
-      style={height > 64 ? { height, width: 'auto', objectFit: 'contain', display: 'block' } : undefined}
-    />
   );
 }
 
@@ -552,129 +522,12 @@ export default function Landing({
 
   return (
     <div className={s.site}>
-      {/* ── Sticky Header & Mobile Drawer ─────────────────────────────────── */}
-      <div className={s.headerWrap}>
-        <div className={s.headerAwningBar} aria-hidden="true" />
-        <header className={s.header}>
-          <a href="/" aria-label="BGOS Home" className={s.headerBrandLink}>
-            <Logo height={54} />
-          </a>
-
-          <nav className={s.headerNav} aria-label="Main Navigation">
-            <a href="#audit">
-              Live Audit <span className={s.navBadgeFree}>Free</span>
-            </a>
-            <a href="#features">AI Features</a>
-            <a href="/tools">Free Tools</a>
-            <a href="/agencies">Agencies</a>
-            <a href="/ai-assistants">MCP</a>
-            <a href="/blog">Resources</a>
-            <a href="#pricing">Pricing</a>
-          </nav>
-
-          <div className={s.headerActions}>
-            <a href="/?auth=login" className={s.loginBtn}>
-              Log In
-            </a>
-            <a
-              href={trialHref('growth', 'header')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={s.trialBtn}
-              style={{ textDecoration: 'none' }}
-            >
-              <span>Start Free Trial</span>
-              <ArrowRight size={15} />
-            </a>
-            <button
-              type="button"
-              className={s.mobileMenuBtn}
-              aria-expanded={mobileNavOpen}
-              aria-label={mobileNavOpen ? 'Close mobile navigation' : 'Open mobile navigation'}
-              onClick={() => setMobileNavOpen((prev) => !prev)}
-            >
-              {mobileNavOpen ? <X size={20} /> : <Menu size={20} />}
-            </button>
-          </div>
-        </header>
-      </div>
-
-      {mobileNavOpen && (
-        <>
-          <div className={s.mobileBackdrop} aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
-          <nav className={s.mobileDrawer} aria-label="Mobile Navigation">
-            <a className={s.mobileNavLink} href="#audit" onClick={() => setMobileNavOpen(false)}>
-              <span>Free Google Score Audit</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="/tools" onClick={() => setMobileNavOpen(false)}>
-              <span>7 Free Browser SEO Tools</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="/agencies" onClick={() => setMobileNavOpen(false)}>
-              <span>For Agencies &amp; Freelancers</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="/affiliate" onClick={() => setMobileNavOpen(false)}>
-              <span>30% Affiliate Program</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="#features" onClick={() => setMobileNavOpen(false)}>
-              <span>AI Growth Tools &amp; Food Menu</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="/link-in-bio" onClick={() => setMobileNavOpen(false)}>
-              <span>Free Link in Bio Card</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="/blog" onClick={() => setMobileNavOpen(false)}>
-              <span>Local SEO Blog &amp; Research</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="/industries" onClick={() => setMobileNavOpen(false)}>
-              <span>Industries</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="#pricing" onClick={() => setMobileNavOpen(false)}>
-              <span>Pricing Plans</span>
-              <ArrowRight size={15} />
-            </a>
-            <a className={s.mobileNavLink} href="/contact-us" onClick={() => setMobileNavOpen(false)}>
-              <span>Contact Us</span>
-              <ArrowRight size={15} />
-            </a>
-
-            <div className={s.mobileDrawerCtaRow}>
-              <a
-                href={trialHref('growth', 'mobile_drawer')}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={s.mobileDrawerPrimary}
-                style={{ textDecoration: 'none' }}
-                onClick={() => setMobileNavOpen(false)}
-              >
-                <span>Start Free Trial →</span>
-              </a>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <a href="/?auth=login" className={s.mobileDrawerSecondary} onClick={() => setMobileNavOpen(false)}>
-                  <span>Log In</span>
-                </a>
-                <button
-                  type="button"
-                  className={s.mobileDrawerSecondary}
-                  onClick={() => {
-                    setMobileNavOpen(false);
-                    setQrModalOpen(true);
-                  }}
-                >
-                  <QrCode size={15} />
-                  <span>Scan App QR</span>
-                </button>
-              </div>
-            </div>
-          </nav>
-        </>
-      )}
+      <BgosSiteHeader
+        isLanding
+        trialHref={trialHref('growth', 'header')}
+        onOpenQrModal={() => setQrModalOpen(true)}
+        onMobileOpenChange={setMobileNavOpen}
+      />
 
       <main>
         {/* ── 1. HERO + SEARCH PACK SIMULATION ─────────────────────────────── */}
@@ -1635,6 +1488,31 @@ export default function Landing({
               ))}
             </div>
 
+            <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
+              {[
+                { href: '/industries/restaurants', label: 'Restaurants & Cafes' },
+                { href: '/industries/dentists', label: 'Dental Clinics' },
+                { href: '/industries/salons', label: 'Salons & Spas' },
+                { href: '/industries/plumbers', label: 'Plumbers & HVAC' },
+                { href: '/industries/coaching-centers', label: 'Coaching Centers' },
+                { href: '/industries/plywood-hardware', label: 'Plywood & Hardware' },
+              ].map((pill) => (
+                <a
+                  key={pill.href}
+                  href={pill.href}
+                  className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700"
+                >
+                  {pill.label}
+                </a>
+              ))}
+              <a
+                href="/industries"
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+              >
+                <span>Explore All 30+ Industries →</span>
+              </a>
+            </div>
+
             <div id="comparison" className={s.compareHeaderWrap}>
               <h3>Why Businesses Switch from Chaos to Autopilot</h3>
               <p>Replace 5+ disconnected tools and expensive retainers with one unified local growth OS.</p>
@@ -2014,122 +1892,11 @@ export default function Landing({
         </section>
       </main>
 
-      {/* ── FOOTER ──────────────────────────────────────────────────────────── */}
-      <footer className={s.footer}>
-        <div className={s.container}>
-          <div className={s.footerGrid}>
-            <div className={s.footerBrand}>
-              <a href="/" aria-label="BGOS — Grow Your Local Business">
-                <Logo height={60} />
-              </a>
-              <p>{copy.footerTagline}</p>
-            </div>
-
-            <div>
-              <div className={s.footerColTitle}>Agents</div>
-              <div className={s.footerLinks}>
-                <a href="/features/local-agent">Local Agent</a>
-                <a href="/features/social-agent">Social Agent</a>
-                <a href="/features/web-agent">Website Agent</a>
-                <a href="/features/ads-agent">Ads Agent</a>
-                <a href="/features/growth-manager">Growth Manager</a>
-                <span style={{ fontSize: '12.5px', color: 'var(--navy-muted)', opacity: 0.75 }}>
-                  Listings Agent (coming soon)
-                </span>
-                <a href="/features/bgos-ai-assistant">BGOS AI Assistant</a>
-                <a href="/features/reel-builder">Reel Builder</a>
-                <a href="/pricing">Plans</a>
-              </div>
-            </div>
-
-            <div>
-              <div className={s.footerColTitle}>Features</div>
-              <div className={s.footerLinks}>
-                <a href="/features/reviews">Reviews answered</a>
-                <a href="/features/posts-and-frames">Posts and frames</a>
-                <a href="/features/content-studio">Content studio</a>
-                <a href="/features/social-inbox">Social inbox</a>
-                <a href="/link-in-bio">BGOS site</a>
-                <a href="/features/articles">Articles</a>
-                <a href="/features/campaign-builder">Campaign builder</a>
-                <a href="/features/ad-creatives">Ad creatives</a>
-              </div>
-            </div>
-
-            <div>
-              <div className={s.footerColTitle}>Compare</div>
-              <div className={s.footerLinks}>
-                <a href="/comparisons">All comparisons</a>
-                <a href="/comparisons/best-ai-agent-for-google-business-profile">Best AI agents for GBP</a>
-                <a href="/comparisons/bgos-vs-semrush-gbp-ai-agent">BGOS vs Semrush</a>
-                <a href="/comparisons/bgos-vs-merchynt-paige">BGOS vs Paige</a>
-                <a href="/comparisons/bgos-vs-localo">BGOS vs Localo</a>
-                <a href="/comparisons/bgos-vs-birdeye">BGOS vs Birdeye</a>
-                <a href="/comparisons/bgos-vs-yext">BGOS vs Yext</a>
-                <a href="/comparisons/bgos-vs-moz-local">BGOS vs Moz Local</a>
-                <a href="/comparisons/bgos-vs-brightlocal">BGOS vs BrightLocal</a>
-                <a href="/comparisons/bgos-vs-google-business-profile-agency">BGOS vs an agency</a>
-              </div>
-            </div>
-
-            <div>
-              <div className={s.footerColTitle}>Resources</div>
-              <div className={s.footerLinks}>
-                <a href="/guides">All guides</a>
-                <a href="/ai-assistants">AI assistants</a>
-                <a href="/developers">Developers</a>
-                <a href="/guides/reply-to-1-star-google-review">Reply to a 1-star review</a>
-                <a href="/guides/check-local-rank-google-maps">Check your local rank</a>
-                <a href="/tools">BGOS Growth Hub (17 free tools)</a>
-                <a href="/tools/gbp-audit">Shareable GBP Audit</a>
-                <a href="/tools/google-rating-calculator">Google Rating Calculator</a>
-                <a href="/tools/whatsapp-link-generator">WhatsApp Link &amp; QR Generator</a>
-                <a href="/tools/festival-marketing-calendar">365-Day Festival Calendar</a>
-                <a href="/tools/qr-standee-maker">Printable Review QR Standee</a>
-                <a href="/tools/competitor-gap-analyzer">Competitor Gap Analyzer</a>
-                <a href="/templates">Copy-Paste Marketing Templates</a>
-                <a href="/tools/seo-checker">Website SEO checker</a>
-                <a href="/tools/post-generator">GBP post generator</a>
-                <a href="/tools/review-sentiment-analyzer">Review sentiment analyzer</a>
-                <a href="/tools/review-link-generator">Review link generator</a>
-                <a href="/tools/review-reply-generator">AI review reply generator</a>
-                <a href="/tools/category-finder">GBP category finder</a>
-                <a href="/tools/review-badge-widget">Embeddable rating widget</a>
-                <a href="/tools/local-rank-checker">Local rank checker</a>
-                <a href="/industries">30+ industry guides</a>
-                <a href="/local-seo">India · Australia · USA SEO</a>
-                <a href="/marketing-dictionary">Marketing dictionary</a>
-                <a href="/blog">Blog &amp; research studies</a>
-              </div>
-            </div>
-
-            <div>
-              <div className={s.footerColTitle}>Partners &amp; Company</div>
-              <div className={s.footerLinks}>
-                <a href="/agencies">For Agencies</a>
-                <a href="/freelancers">For Freelancers</a>
-                <a href="/affiliate">30% Affiliate Program</a>
-                <a href="/about">About &amp; Team</a>
-                <a href="/contact-us">Contact</a>
-                <a href="/terms-of-service">Terms</a>
-                <a href="/privacy-policy">Privacy</a>
-                <a href="/cookie-policy">Cookies</a>
-                <button type="button" className={s.footerLinkBtn} onClick={() => setQrModalOpen(true)}>
-                  {isIos ? 'Scan iOS App QR' : isAndroid ? 'Scan Android App QR' : 'Scan Mobile App QR'}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className={s.footerBottom}>
-            <span>© {new Date().getFullYear()} BGOS (bgos.site) • A Fieseros Platform. All rights reserved.</span>
-            <div className={s.footerOpsStatus}>
-              <span className={s.opsDot} />
-              <span>Google Business API Sync: Operational</span>
-            </div>
-          </div>
-        </div>
-      </footer>
+      <BgosSiteFooter
+        tagline={copy.footerTagline}
+        onOpenQrModal={() => setQrModalOpen(true)}
+        qrLabel={isIos ? 'Scan iOS App QR' : isAndroid ? 'Scan Android App QR' : 'Scan Mobile App QR'}
+      />
 
       {/* ── MOBILE STICKY BAR ───────────────────────────────────────────────── */}
       {stickyBarVisible && (

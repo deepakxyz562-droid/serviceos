@@ -1,6 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import type { BgosSeoPageEntry } from '@/lib/bgos-marketing-pages';
+import { BgosMarketingShell } from './bgos-marketing-shell';
 
 export function BgosSeoDetailView({
   entry,
@@ -15,28 +16,17 @@ export function BgosSeoDetailView({
   related?: BgosSeoPageEntry[];
   relatedBasePath?: string;
 }) {
-  return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-          <Link href="/" className="text-lg font-extrabold tracking-tight text-slate-900">
-            BGOS <span className="text-emerald-600">AI</span>
-          </Link>
-          <div className="flex items-center gap-3 text-sm font-semibold">
-            <Link href={backHref} className="text-slate-600 hover:text-slate-900">
-              {backLabel}
-            </Link>
-            <Link
-              href="/app?product=bgos&auth=register"
-              className="rounded-xl bg-emerald-600 px-4 py-2 text-white hover:bg-emerald-700"
-            >
-              Start Free
-            </Link>
-          </div>
-        </div>
-      </header>
+  const activePath = relatedBasePath ? `${relatedBasePath}/${entry.slug}` : backHref;
 
+  return (
+    <BgosMarketingShell activePath={activePath} pageName={entry.title}>
       <section className="mx-auto max-w-4xl px-5 py-14 space-y-8">
+        <div>
+          <Link href={backHref} className="text-xs font-bold uppercase tracking-wide text-emerald-700 hover:underline">
+            ← {backLabel}
+          </Link>
+        </div>
+
         <div className="space-y-4">
           <span className="inline-flex rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
             {entry.badge}
@@ -127,7 +117,7 @@ export function BgosSeoDetailView({
           </div>
         )}
       </section>
-    </main>
+    </BgosMarketingShell>
   );
 }
 
@@ -145,26 +135,7 @@ export function BgosSeoIndexView({
   basePath: string;
 }) {
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-          <Link href="/" className="text-lg font-extrabold tracking-tight text-slate-900">
-            BGOS <span className="text-emerald-600">AI</span>
-          </Link>
-          <div className="flex items-center gap-3 text-sm font-semibold">
-            <Link href="/" className="text-slate-600 hover:text-slate-900">
-              Home
-            </Link>
-            <Link
-              href="/app?product=bgos&auth=register"
-              className="rounded-xl bg-emerald-600 px-4 py-2 text-white hover:bg-emerald-700"
-            >
-              Start Free
-            </Link>
-          </div>
-        </div>
-      </header>
-
+    <BgosMarketingShell activePath={basePath} pageName={title}>
       <section className="mx-auto max-w-5xl px-5 py-14 space-y-8">
         <div className="space-y-3 max-w-3xl">
           <span className="inline-flex rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
@@ -193,6 +164,6 @@ export function BgosSeoIndexView({
           ))}
         </div>
       </section>
-    </main>
+    </BgosMarketingShell>
   );
 }
