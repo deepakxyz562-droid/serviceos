@@ -606,7 +606,7 @@ export async function GET(request: NextRequest) {
         : target === 'maps'
           ? 'Scan to View Us on Google Maps'
           : target === 'checkin'
-            ? 'Scan to Earn Rewards & Follow Us'
+            ? 'Scan After Paying • Stamp Card & Rewards'
             : target === 'store'
               ? (activeOffer?.enabled && activeOffer?.title ? `Scan to Order • ${activeOffer.title}` : 'Scan to View Menu & Order')
               : 'Scan to Review Us on Google');
@@ -615,7 +615,7 @@ export async function GET(request: NextRequest) {
       (target === 'page'
         ? 'View services, products, hours & chat with us!'
         : target === 'checkin'
-          ? 'Collect visit stamps, unlock coupons & follow on Instagram!'
+          ? 'Collect stamps on your phone, unlock rewards & connect on WhatsApp/IG!'
           : target === 'store'
             ? (activeOffer?.enabled && activeOffer?.code ? `Use code ${activeOffer.code} • Fast COD & UPI checkout!` : 'Browse live menu, add to cart & order in seconds!')
             : 'Your 5-star review helps our local team grow!');
@@ -680,8 +680,8 @@ export async function GET(request: NextRequest) {
         checkin: {
           url: checkinUrl,
           qrDataUrl: qrCheckinUrl,
-          headline: 'Scan to Earn Rewards & Follow Us',
-          subheadline: 'Collect visit stamps, unlock coupons & follow on Instagram!',
+          headline: 'Scan After Paying • Stamp Card & Rewards',
+          subheadline: 'Collect stamps on your phone, unlock rewards & connect on WhatsApp/IG!',
         },
         store: {
           url: storeUrl,

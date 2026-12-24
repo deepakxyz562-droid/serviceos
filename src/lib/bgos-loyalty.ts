@@ -68,9 +68,12 @@ export const DEFAULT_BGOS_LOYALTY_CONFIG: BgosLoyaltyConfig = {
   rewardTitle: 'Special Loyalty Reward on 5th Visit',
   rewardCodePrefix: 'VIP',
   cooldownHours: 12,
+  reviewPromptMinVisits: 3,
   showStampCard: true,
   showInstagramFollow: true,
   showGoogleReview: true,
+  showWhatsappChat: true,
+  sendWhatsappReceipt: true,
 };
 
 export function resolveBgosLoyaltyConfig(raw?: unknown): BgosLoyaltyConfig {
@@ -93,6 +96,11 @@ export function resolveBgosLoyaltyConfig(raw?: unknown): BgosLoyaltyConfig {
     Number.isFinite(cooldownRaw) && cooldownRaw >= 0 && cooldownRaw <= 168
       ? Math.round(cooldownRaw)
       : DEFAULT_BGOS_LOYALTY_CONFIG.cooldownHours;
+  const revVisitRaw = Number(obj.reviewPromptMinVisits);
+  const reviewPromptMinVisits =
+    Number.isFinite(revVisitRaw) && revVisitRaw >= 1 && revVisitRaw <= 20
+      ? Math.round(revVisitRaw)
+      : DEFAULT_BGOS_LOYALTY_CONFIG.reviewPromptMinVisits;
 
   const rewardTitle =
     typeof obj.rewardTitle === 'string' && obj.rewardTitle.trim().length > 0
@@ -115,9 +123,12 @@ export function resolveBgosLoyaltyConfig(raw?: unknown): BgosLoyaltyConfig {
     rewardTitle,
     rewardCodePrefix,
     cooldownHours,
+    reviewPromptMinVisits,
     showStampCard: obj.showStampCard !== false,
     showInstagramFollow: obj.showInstagramFollow !== false,
     showGoogleReview: obj.showGoogleReview !== false,
+    showWhatsappChat: obj.showWhatsappChat !== false,
+    sendWhatsappReceipt: obj.sendWhatsappReceipt !== false,
   };
 }
 

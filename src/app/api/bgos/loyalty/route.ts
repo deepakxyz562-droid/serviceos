@@ -51,8 +51,14 @@ export async function GET() {
 
   let totalVisits = 0;
   let repeatVisitors = 0;
+  let regularsCount = 0;
+  let lapsed14dCount = 0;
+  let lapsed30dCount = 0;
   let activeCouponsCount = 0;
   let redeemedCouponsCount = 0;
+
+  const nowMs = Date.now();
+  const minReviewVisits = loyaltyConfig.reviewPromptMinVisits || 3;
 
   const visitors = records.map((r) => {
     const meta = parseLoyaltyMetadata(r.metadataJson);
@@ -61,8 +67,19 @@ export async function GET() {
     const activeCoupons = coupons.filter((c) => c.status === 'active');
     const redeemedCount = coupons.filter((c) => c.status === 'redeemed').length;
 
+    const lastMs = meta.lastCheckinAt ? Date.parse(meta.lastCheckinAt) : NaN;
+    const daysSinceLastVisit = Number.isFinite(lastMs)
+      ? Math.max(0, Math.floor((nowMs - lastMs) / 86_400_000))
+      : null;
+    const isRegular = visits >= minReviewVisits;
+    const isLapsed14d = daysSinceLastVisit !== null && daysSinceLastVisit >= 14;
+    const isLapsed30d = daysSinceLastVisit !== null && daysSinceLastVisit >= 30;
+
     totalVisits += visits;
     if (visits >= 2) repeatVisitors += 1;
+    if (isRegular) regularsCount += 1;
+    if (isLapsed14d) lapsed14dCount += 1;
+    if (isLapsed30d) lapsed30dCount += 1;
     activeCouponsCount += activeCoupons.length;
     redeemedCouponsCount += Math.max(r.totalRedeemed ?? 0, redeemedCount);
 
@@ -75,6 +92,10 @@ export async function GET() {
       stampsRequired: loyaltyConfig.stampsRequired,
       visitCount: visits,
       lastCheckinAt: meta.lastCheckinAt || null,
+      daysSinceLastVisit,
+      isRegular,
+      isLapsed14d,
+      isLapsed30d,
       activeCoupons,
     };
   });
@@ -85,6 +106,9 @@ export async function GET() {
       totalMembers: visitors.length,
       totalVisits,
       repeatVisitors,
+      regularsCount,
+      lapsed14dCount,
+      lapsed30dCount,
       activeCouponsCount,
       redeemedCouponsCount,
     },

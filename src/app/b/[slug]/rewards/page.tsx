@@ -37,6 +37,12 @@ export default async function RewardsCheckinPage({ params, searchParams }: Rewar
     }).catch(() => {});
   }
 
+  const whatsappUrl = profile.whatsappDigits
+    ? `https://wa.me/${profile.whatsappDigits}?text=${encodeURIComponent(
+        `Hi ${profile.businessName}, I just checked my loyalty stamp card!`,
+      )}`
+    : null;
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 flex flex-col items-center justify-center">
       <div className="w-full max-w-md space-y-4">
@@ -60,6 +66,7 @@ export default async function RewardsCheckinPage({ params, searchParams }: Rewar
           accent={profile.accentColor || '#059669'}
           loyaltyConfig={loyaltyConfig}
           instagramUrl={profile.socialLinks?.instagram || null}
+          whatsappUrl={whatsappUrl}
           googleReviewUrl={profile.reviewUrl || (profile.slug ? `/r/${profile.slug}` : null)}
           isCheckinMode
           qrToken={qrToken}

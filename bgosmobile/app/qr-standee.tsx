@@ -134,14 +134,20 @@ export default function QrStandeeScreen() {
   const [loyaltyPreset, setLoyaltyPreset] = useState<'cafe' | 'salon' | 'clinic' | 'retail' | 'fitness' | 'custom'>('retail');
   const [stampsRequired, setStampsRequired] = useState('5');
   const [rewardTitle, setRewardTitle] = useState('Special Loyalty Reward on 5th Visit');
+  const [reviewPromptMinVisits, setReviewPromptMinVisits] = useState('3');
   const [showIgFollow, setShowIgFollow] = useState(true);
   const [showGoogleRev, setShowGoogleRev] = useState(true);
+  const [showWhatsappChat, setShowWhatsappChat] = useState(true);
+  const [sendWhatsappReceipt, setSendWhatsappReceipt] = useState(true);
   const [savingLoyalty, setSavingLoyalty] = useState(false);
   const [redeemingCode, setRedeemingCode] = useState<string | null>(null);
+  const [visitorFilter, setVisitorFilter] = useState<'all' | 'regulars' | 'lapsed'>('all');
   const [loyaltySummary, setLoyaltySummary] = useState<{
     totalMembers: number;
     totalVisits: number;
     repeatVisitors: number;
+    regularsCount?: number;
+    lapsed14dCount?: number;
     activeCouponsCount: number;
   } | null>(null);
   const [loyaltyVisitors, setLoyaltyVisitors] = useState<
@@ -152,6 +158,9 @@ export default function QrStandeeScreen() {
       stamps: number;
       stampsRequired: number;
       visitCount: number;
+      daysSinceLastVisit?: number | null;
+      isRegular?: boolean;
+      isLapsed14d?: boolean;
       activeCoupons: Array<{ code: string; rewardTitle: string; status: string }>;
     }>
   >([]);
@@ -184,8 +193,11 @@ export default function QrStandeeScreen() {
         if (lc.presetKey) setLoyaltyPreset(lc.presetKey);
         if (lc.stampsRequired) setStampsRequired(String(lc.stampsRequired));
         if (lc.rewardTitle) setRewardTitle(lc.rewardTitle);
+        if (lc.reviewPromptMinVisits) setReviewPromptMinVisits(String(lc.reviewPromptMinVisits));
         setShowIgFollow(lc.showInstagramFollow !== false);
         setShowGoogleRev(lc.showGoogleReview !== false);
+        setShowWhatsappChat(lc.showWhatsappChat !== false);
+        setSendWhatsappReceipt(lc.sendWhatsappReceipt !== false);
       }
       if (loyaltyRes?.summary) setLoyaltySummary(loyaltyRes.summary);
       if (Array.isArray(loyaltyRes?.visitors)) setLoyaltyVisitors(loyaltyRes.visitors);
@@ -412,6 +424,7 @@ export default function QrStandeeScreen() {
     setSavingLoyalty(true);
     try {
       const parsedStamps = Math.min(20, Math.max(2, Number(stampsRequired) || 5));
+      const parsedMinRev = Math.min(20, Math.max(1, Number(reviewPromptMinVisits) || 3));
       await apiRequest('/api/bgos/workspace', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -421,8 +434,11 @@ export default function QrStandeeScreen() {
               presetKey: loyaltyPreset,
               stampsRequired: parsedStamps,
               rewardTitle: rewardTitle.trim() || 'Special Loyalty Reward',
+              reviewPromptMinVisits: parsedMinRev,
               showInstagramFollow: showIgFollow,
               showGoogleReview: showGoogleRev,
+              showWhatsappChat,
+              sendWhatsappReceipt,
               showStampCard: true,
             },
           },
@@ -1303,18 +1319,26 @@ export default function QrStandeeScreen() {
               </View>
 
               {loyaltySummary && (
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
                   <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8, alignItems: 'center' }}>
                     <Text style={{ fontSize: 15, fontWeight: '800', color: colors.ink }}>{loyaltySummary.totalVisits}</Text>
-                    <Text style={{ fontSize: 10, color: colors.muted }}>Total Visits</Text>
+                    <Text style={{ fontSize: 10, color: colors.muted }}>Visits</Text>
                   </View>
-                  <View style={{ flex: 1, backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8, alignItems: 'center' }}>
-                    <Text style={{ fontSize: 15, fontWeight: '800', color: colors.ink }}>{loyaltySummary.repeatVisitors}</Text>
-                    <Text style={{ fontSize: 10, color: colors.muted }}>Repeat Guests</Text>
+                  <View style={{ flex: 1, backgroundColor: '#ECFDF5', borderRadius: 10, padding: 8, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#047857' }}>
+                      {loyaltySummary.regularsCount ?? loyaltySummary.repeatVisitors}
+                    </Text>
+                    <Text style={{ fontSize: 10, color: '#065F46' }}>Regulars (3+)</Text>
                   </View>
                   <View style={{ flex: 1, backgroundColor: '#FFFBEB', borderRadius: 10, padding: 8, alignItems: 'center' }}>
-                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#B45309' }}>{loyaltySummary.activeCouponsCount}</Text>
-                    <Text style={{ fontSize: 10, color: '#92400E' }}>Active Coupons</Text>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#B45309' }}>
+                      {loyaltySummary.lapsed14dCount ?? 0}
+                    </Text>
+                    <Text style={{ fontSize: 10, color: '#92400E' }}>Not Returned</Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: '#EEF2FF', borderRadius: 10, padding: 8, alignItems: 'center' }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: '#4338CA' }}>{loyaltySummary.activeCouponsCount}</Text>
+                    <Text style={{ fontSize: 10, color: '#3730A3' }}>Coupons</Text>
                   </View>
                 </View>
               )}
@@ -1356,7 +1380,7 @@ export default function QrStandeeScreen() {
               </View>
 
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ width: 95 }}>
+                <View style={{ width: 92 }}>
                   <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted, marginBottom: 4 }}>Stamps Needed</Text>
                   <TextInput
                     value={stampsRequired}
@@ -1374,8 +1398,26 @@ export default function QrStandeeScreen() {
                     }}
                   />
                 </View>
+                <View style={{ width: 104 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted, marginBottom: 4 }}>Review @ Visit</Text>
+                  <TextInput
+                    value={reviewPromptMinVisits}
+                    onChangeText={setReviewPromptMinVisits}
+                    keyboardType="number-pad"
+                    style={{
+                      borderWidth: 1,
+                      borderColor: '#E2E8F0',
+                      borderRadius: 10,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      fontSize: 13,
+                      fontWeight: '700',
+                      color: colors.ink,
+                    }}
+                  />
+                </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted, marginBottom: 4 }}>Reward on Completion</Text>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: colors.muted, marginBottom: 4 }}>Reward Title</Text>
                   <TextInput
                     value={rewardTitle}
                     onChangeText={setRewardTitle}
@@ -1394,12 +1436,22 @@ export default function QrStandeeScreen() {
               </View>
 
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.ink }}>Show 1-Tap WhatsApp Button</Text>
+                <Switch value={showWhatsappChat} onValueChange={setShowWhatsappChat} />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.ink }}>Show 1-Tap Instagram Follow</Text>
                 <Switch value={showIgFollow} onValueChange={setShowIgFollow} />
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.ink }}>Show Google Review Button</Text>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.ink }}>
+                  Nudge Google Review (Visit {reviewPromptMinVisits || 3}+)
+                </Text>
                 <Switch value={showGoogleRev} onValueChange={setShowGoogleRev} />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.ink }}>Auto-Send WhatsApp Stamp Receipt</Text>
+                <Switch value={sendWhatsappReceipt} onValueChange={setSendWhatsappReceipt} />
               </View>
 
               <Pressable
@@ -1416,6 +1468,83 @@ export default function QrStandeeScreen() {
                   {savingLoyalty ? 'Saving...' : 'Save Loyalty Settings'}
                 </Text>
               </Pressable>
+
+              {loyaltyVisitors.length > 0 && (
+                <View style={{ marginTop: 4, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9', gap: 8 }}>
+                  <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                    {(
+                      [
+                        { id: 'all', label: 'All Guests' },
+                        { id: 'regulars', label: 'Regulars (3+)' },
+                        { id: 'lapsed', label: 'Not Returned (14d+)' },
+                      ] as const
+                    ).map((f) => (
+                      <Pressable
+                        key={f.id}
+                        onPress={() => setVisitorFilter(f.id)}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 999,
+                          backgroundColor: visitorFilter === f.id ? '#0F172A' : '#F1F5F9',
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: visitorFilter === f.id ? '#FFFFFF' : '#475569' }}>
+                          {f.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  {loyaltyVisitors
+                    .filter((v) => {
+                      if (visitorFilter === 'regulars') return Boolean(v.isRegular);
+                      if (visitorFilter === 'lapsed') return Boolean(v.isLapsed14d);
+                      return true;
+                    })
+                    .slice(0, 8)
+                    .map((v) => (
+                      <View
+                        key={v.customerId}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          backgroundColor: '#F8FAFC',
+                          borderWidth: 1,
+                          borderColor: '#E2E8F0',
+                          borderRadius: 10,
+                          padding: 9,
+                        }}
+                      >
+                        <View style={{ flex: 1, paddingRight: 8 }}>
+                          <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.ink }}>
+                            {v.name} ({v.phone})
+                          </Text>
+                          <Text style={{ fontSize: 11, color: colors.muted }}>
+                            {v.visitCount} visit{v.visitCount === 1 ? '' : 's'} • {v.stamps}/{v.stampsRequired} stamps
+                            {v.isLapsed14d ? ` • ${v.daysSinceLastVisit}d ago` : ''}
+                          </Text>
+                        </View>
+                        {v.activeCoupons.length > 0 ? (
+                          <Pressable
+                            onPress={() => handleRedeemCoupon(v.customerId, v.activeCoupons[0].code)}
+                            disabled={redeemingCode === v.activeCoupons[0].code}
+                            style={{
+                              backgroundColor: '#059669',
+                              paddingHorizontal: 10,
+                              paddingVertical: 6,
+                              borderRadius: 8,
+                            }}
+                          >
+                            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>
+                              {redeemingCode === v.activeCoupons[0].code ? '...' : `Redeem ${v.activeCoupons[0].code}`}
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    ))}
+                </View>
+              )}
 
               {loyaltyVisitors.some((v) => v.activeCoupons.length > 0) && (
                 <View style={{ marginTop: 4, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9', gap: 8 }}>

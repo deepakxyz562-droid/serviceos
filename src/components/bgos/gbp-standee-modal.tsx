@@ -23,9 +23,33 @@ import {
   Palette,
   Check,
   Star,
+  Gift,
+  Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { authFetch } from '@/lib/api';
+
+interface LoyaltyVisitor {
+  customerId: string;
+  name: string;
+  phone: string;
+  stamps: number;
+  stampsRequired: number;
+  visitCount: number;
+  daysSinceLastVisit?: number | null;
+  isRegular?: boolean;
+  isLapsed14d?: boolean;
+  activeCoupons: Array<{ code: string; rewardTitle: string; status: string }>;
+}
+
+interface LoyaltySummary {
+  totalMembers: number;
+  totalVisits: number;
+  repeatVisitors: number;
+  regularsCount?: number;
+  lapsed14dCount?: number;
+  activeCouponsCount: number;
+}
 
 interface StandeeTemplate {
   id: string;
@@ -79,10 +103,49 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
   const [previewSvg, setPreviewSvg] = useState<string>('');
   const [printableHtml, setPrintableHtml] = useState<string>('');
 
+  // Studio Tab + Counter Loyalty State
+  const [studioTab, setStudioTab] = useState<'standee' | 'loyalty'>('standee');
+  const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
+  const [stampsRequired, setStampsRequired] = useState(5);
+  const [rewardTitle, setRewardTitle] = useState('Special Loyalty Reward on 5th Visit');
+  const [reviewPromptMinVisits, setReviewPromptMinVisits] = useState(3);
+  const [showIgFollow, setShowIgFollow] = useState(true);
+  const [showGoogleReview, setShowGoogleReview] = useState(true);
+  const [showWhatsappChat, setShowWhatsappChat] = useState(true);
+  const [sendWhatsappReceipt, setSendWhatsappReceipt] = useState(true);
+  const [savingLoyalty, setSavingLoyalty] = useState(false);
+  const [redeemingCode, setRedeemingCode] = useState<string | null>(null);
+  const [visitorFilter, setVisitorFilter] = useState<'all' | 'regulars' | 'lapsed' | 'coupons'>('all');
+  const [loyaltySummary, setLoyaltySummary] = useState<LoyaltySummary | null>(null);
+  const [loyaltyVisitors, setLoyaltyVisitors] = useState<LoyaltyVisitor[]>([]);
+
+  const loadLoyaltyData = async () => {
+    try {
+      const res = await authFetch('/api/bgos/loyalty');
+      if (!res.ok) return;
+      const d = await res.json();
+      if (d?.loyaltyConfig) {
+        setLoyaltyEnabled(d.loyaltyConfig.enabled !== false);
+        setStampsRequired(Number(d.loyaltyConfig.stampsRequired || 5));
+        setRewardTitle(String(d.loyaltyConfig.rewardTitle || 'Special Loyalty Reward on 5th Visit'));
+        setReviewPromptMinVisits(Number(d.loyaltyConfig.reviewPromptMinVisits || 3));
+        setShowIgFollow(d.loyaltyConfig.showInstagramFollow !== false);
+        setShowGoogleReview(d.loyaltyConfig.showGoogleReview !== false);
+        setShowWhatsappChat(d.loyaltyConfig.showWhatsappChat !== false);
+        setSendWhatsappReceipt(d.loyaltyConfig.sendWhatsappReceipt !== false);
+      }
+      if (d?.summary) setLoyaltySummary(d.summary);
+      if (Array.isArray(d?.visitors)) setLoyaltyVisitors(d.visitors);
+    } catch {}
+  };
+
   const loadInitialData = async () => {
     setLoading(true);
     try {
-      const res = await authFetch('/api/bgos/qr/standee');
+      const [res] = await Promise.all([
+        authFetch('/api/bgos/qr/standee'),
+        loadLoyaltyData(),
+      ]);
       if (!res.ok) throw new Error('Failed to load standee studio');
       const data = await res.json();
       setStandeeData(data);
@@ -94,6 +157,56 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
       toast.error('Could not load standee details.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveLoyalty = async () => {
+    setSavingLoyalty(true);
+    try {
+      const res = await authFetch('/api/bgos/workspace', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookingPageConfig: {
+            loyaltyConfig: {
+              enabled: loyaltyEnabled,
+              stampsRequired: Math.min(20, Math.max(2, Number(stampsRequired) || 5)),
+              rewardTitle: rewardTitle.trim() || 'Special Loyalty Reward',
+              reviewPromptMinVisits: Math.min(20, Math.max(1, Number(reviewPromptMinVisits) || 3)),
+              showStampCard: true,
+              showInstagramFollow: showIgFollow,
+              showGoogleReview,
+              showWhatsappChat,
+              sendWhatsappReceipt,
+            },
+          },
+        }),
+      });
+      if (!res.ok) throw new Error('Failed');
+      toast.success('Digital Stamp Card & review rules saved!');
+      await loadLoyaltyData();
+    } catch {
+      toast.error('Could not save loyalty settings.');
+    } finally {
+      setSavingLoyalty(false);
+    }
+  };
+
+  const handleRedeemCoupon = async (customerId: string, code: string) => {
+    setRedeemingCode(code);
+    try {
+      const res = await authFetch('/api/bgos/loyalty', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'redeem', customerId, code }),
+      });
+      if (!res.ok) throw new Error('Failed');
+      toast.success(`Coupon ${code} redeemed!`);
+      await loadLoyaltyData();
+    } catch {
+      toast.error('Could not redeem coupon.');
+    } finally {
+      setRedeemingCode(null);
     }
   };
 
@@ -194,6 +307,205 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
             <Loader2 className="size-8 animate-spin text-primary" />
           </div>
         ) : (
+          <div className="space-y-4 pt-1">
+            <Tabs value={studioTab} onValueChange={(v) => setStudioTab(v as 'standee' | 'loyalty')}>
+              <TabsList className="grid w-full grid-cols-2 rounded-xl bg-slate-100 p-1">
+                <TabsTrigger value="standee" className="gap-1.5 rounded-lg text-xs font-semibold">
+                  <QrCode className="size-3.5" />
+                  QR Standee Studio
+                </TabsTrigger>
+                <TabsTrigger value="loyalty" className="gap-1.5 rounded-lg text-xs font-semibold">
+                  <Gift className="size-3.5" />
+                  Stamp Card &amp; Repeat Visitors ({loyaltySummary?.totalMembers || 0})
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+
+            {studioTab === 'loyalty' ? (
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
+                {/* Loyalty Rules Config */}
+                <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 md:col-span-5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">Digital Stamp Card Rules</p>
+                      <p className="text-[11px] text-slate-500">
+                        Place Counter Rewards QR beside your UPI QR
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={loyaltyEnabled}
+                      onChange={(e) => setLoyaltyEnabled(e.target.checked)}
+                      className="size-4 rounded border-slate-300 text-primary"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-700">Stamps for Reward</label>
+                      <Input
+                        type="number"
+                        min={2}
+                        max={20}
+                        value={stampsRequired}
+                        onChange={(e) => setStampsRequired(Number(e.target.value) || 5)}
+                        className="mt-1 h-8 rounded-lg bg-white text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-700">Review Prompt Visit #</label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={reviewPromptMinVisits}
+                        onChange={(e) => setReviewPromptMinVisits(Number(e.target.value) || 3)}
+                        className="mt-1 h-8 rounded-lg bg-white text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-700">Reward Title</label>
+                    <Input
+                      value={rewardTitle}
+                      onChange={(e) => setRewardTitle(e.target.value)}
+                      placeholder="e.g. Free Coffee / ₹200 Off on 5th Visit"
+                      className="mt-1 h-8 rounded-lg bg-white text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 rounded-xl border border-slate-200/80 bg-white p-2.5 text-xs">
+                    <label className="flex cursor-pointer items-center justify-between">
+                      <span>Show WhatsApp Chat Button</span>
+                      <input type="checkbox" checked={showWhatsappChat} onChange={(e) => setShowWhatsappChat(e.target.checked)} />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between">
+                      <span>Show Instagram Follow</span>
+                      <input type="checkbox" checked={showIgFollow} onChange={(e) => setShowIgFollow(e.target.checked)} />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between">
+                      <span>Nudge Google Review (Visit {reviewPromptMinVisits}+)</span>
+                      <input type="checkbox" checked={showGoogleReview} onChange={(e) => setShowGoogleReview(e.target.checked)} />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between">
+                      <span>Auto-Send WhatsApp Stamp Receipt</span>
+                      <input type="checkbox" checked={sendWhatsappReceipt} onChange={(e) => setSendWhatsappReceipt(e.target.checked)} />
+                    </label>
+                  </div>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleSaveLoyalty}
+                    disabled={savingLoyalty}
+                    className="w-full rounded-xl text-xs font-semibold"
+                  >
+                    {savingLoyalty ? 'Saving...' : 'Save Stamp Card Rules'}
+                  </Button>
+                </div>
+
+                {/* Visitor Analytics & Coupon Redemption */}
+                <div className="space-y-3 md:col-span-7">
+                  <div className="grid grid-cols-4 gap-2">
+                    <div className="rounded-xl border border-slate-200 bg-white p-2.5 text-center">
+                      <p className="text-sm font-bold text-slate-900">{loyaltySummary?.totalVisits || 0}</p>
+                      <p className="text-[10px] text-slate-500">Total Scans</p>
+                    </div>
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-center">
+                      <p className="text-sm font-bold text-emerald-700">{loyaltySummary?.regularsCount || 0}</p>
+                      <p className="text-[10px] text-emerald-700">Regulars (3+)</p>
+                    </div>
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-center">
+                      <p className="text-sm font-bold text-amber-800">{loyaltySummary?.lapsed14dCount || 0}</p>
+                      <p className="text-[10px] text-amber-800">Not Returned</p>
+                    </div>
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-2.5 text-center">
+                      <p className="text-sm font-bold text-indigo-700">{loyaltySummary?.activeCouponsCount || 0}</p>
+                      <p className="text-[10px] text-indigo-700">Coupons</p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: 'All Visitors' },
+                        { id: 'regulars', label: 'Regulars (3+)' },
+                        { id: 'lapsed', label: 'Not Returned (14d+)' },
+                        { id: 'coupons', label: 'Coupons Ready' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setVisitorFilter(f.id)}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                          visitorFilter === f.id
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="max-h-[290px] space-y-2 overflow-y-auto pr-1">
+                    {loyaltyVisitors
+                      .filter((v) => {
+                        if (visitorFilter === 'regulars') return v.isRegular;
+                        if (visitorFilter === 'lapsed') return v.isLapsed14d;
+                        if (visitorFilter === 'coupons') return v.activeCoupons.length > 0;
+                        return true;
+                      })
+                      .map((v) => (
+                        <div
+                          key={v.customerId}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-bold text-slate-900">{v.name}</span>
+                              {v.isRegular && (
+                                <Badge variant="secondary" className="bg-emerald-100 px-1.5 py-0 text-[10px] text-emerald-800">
+                                  Regular
+                                </Badge>
+                              )}
+                              {v.isLapsed14d && (
+                                <Badge variant="secondary" className="bg-amber-100 px-1.5 py-0 text-[10px] text-amber-800">
+                                  {v.daysSinceLastVisit}d ago
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              {v.phone} • {v.visitCount} visit{v.visitCount === 1 ? '' : 's'} • {v.stamps}/{v.stampsRequired} stamps
+                            </p>
+                          </div>
+                          {v.activeCoupons.length > 0 ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={redeemingCode === v.activeCoupons[0].code}
+                              onClick={() => handleRedeemCoupon(v.customerId, v.activeCoupons[0].code)}
+                              className="h-7 shrink-0 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold hover:bg-emerald-700"
+                            >
+                              {redeemingCode === v.activeCoupons[0].code
+                                ? '...'
+                                : `Redeem ${v.activeCoupons[0].code}`}
+                            </Button>
+                          ) : null}
+                        </div>
+                      ))}
+                    {loyaltyVisitors.length === 0 && (
+                      <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                        <Users className="mx-auto mb-1.5 size-5 text-slate-400" />
+                        No counter QR check-ins yet. Print the &quot;Counter Rewards &amp; Follow&quot; standee and place it beside your UPI QR!
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
           <div className="grid grid-cols-1 gap-6 pt-2 md:grid-cols-12">
             {/* LEFT COLUMN: Controls & Settings */}
             <div className="space-y-4 md:col-span-6">
@@ -422,6 +734,8 @@ export function GbpStandeeModal({ open, onOpenChange, businessName }: StandeeMod
                 Rendered at vector 300 DPI for sharp countertop printing
               </span>
             </div>
+          </div>
+            )}
           </div>
         )}
 

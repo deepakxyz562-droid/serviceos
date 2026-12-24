@@ -45,6 +45,8 @@ function formatAudienceLabel(audienceKey: string, groupNamesMap?: Map<string, st
   if (audienceKey === 'past_customers') return 'Past Customers';
   if (audienceKey === 'inactive_60_days') return 'Inactive 60d+';
   if (audienceKey === 'qr_checkin') return 'QR Check-In Visitors';
+  if (audienceKey === 'qr_regulars') return 'QR Regulars (3+ Visits)';
+  if (audienceKey === 'qr_lapsed_14d') return 'QR Not Returned (14d+)';
   if (audienceKey === 'all_leads') return 'New Leads';
   return 'All Contacts';
 }
@@ -74,7 +76,15 @@ function parseAudienceKeyFromCampaign(c: {
 function normalizeAudienceKey(raw?: string | null): string {
   if (!raw) return 'all_leads';
   if (raw.startsWith('group:')) return raw;
-  if (raw === 'past_customers' || raw === 'inactive_60_days' || raw === 'qr_checkin') return raw;
+  if (
+    raw === 'past_customers' ||
+    raw === 'inactive_60_days' ||
+    raw === 'qr_checkin' ||
+    raw === 'qr_regulars' ||
+    raw === 'qr_lapsed_14d'
+  ) {
+    return raw;
+  }
   return 'all_leads';
 }
 
@@ -131,7 +141,7 @@ async function resolveOccasionRecipients(tenantId: string, audience: string) {
     }
   }
 
-  const [customers, leads] = await Promise.all([
+  const [customers, leads, loyaltyRows] = await Promise.all([
     db.customer.findMany({
       where: {
         tenantId,
@@ -157,6 +167,7 @@ async function resolveOccasionRecipients(tenantId: string, audience: string) {
       take: 250,
       select: {
         id: true,
+        customerId: true,
         name: true,
         phone: true,
         email: true,
@@ -164,6 +175,13 @@ async function resolveOccasionRecipients(tenantId: string, audience: string) {
         tagsJson: true,
       },
     }),
+    db.loyaltyPoint
+      ?.findMany?.({
+        where: { tenantId },
+        select: { customerId: true, totalEarned: true, metadataJson: true },
+        take: 300,
+      })
+      ?.catch(() => []) ?? Promise.resolve([]),
   ]);
 
   const mapCustomers = (rows: typeof customers): ResolvedRecipient[] => {
@@ -194,10 +212,31 @@ async function resolveOccasionRecipients(tenantId: string, audience: string) {
     customers.filter((c) => new Date(c.updatedAt).getTime() <= cutoff60d.getTime()),
   );
 
+  const loyaltyByCustomerId = new Map<string, { visitCount: number; daysSinceLastVisit: number | null }>();
+  const nowMs = Date.now();
+  for (const row of loyaltyRows || []) {
+    if (!row.customerId) continue;
+    let visits = row.totalEarned ?? 0;
+    let daysSinceLastVisit: number | null = null;
+    try {
+      const m = row.metadataJson ? JSON.parse(row.metadataJson) : {};
+      if (typeof m.visitCount === 'number') visits = m.visitCount;
+      if (typeof m.lastCheckinAt === 'string') {
+        const ms = Date.parse(m.lastCheckinAt);
+        if (Number.isFinite(ms)) daysSinceLastVisit = Math.max(0, Math.floor((nowMs - ms) / 86_400_000));
+      }
+    } catch {}
+    loyaltyByCustomerId.set(row.customerId, { visitCount: visits, daysSinceLastVisit });
+  }
+
   const leadRecipients: ResolvedRecipient[] = [];
   const qrCheckinRecipients: ResolvedRecipient[] = [];
+  const qrRegularsRecipients: ResolvedRecipient[] = [];
+  const qrLapsed14dRecipients: ResolvedRecipient[] = [];
   const leadSeen = new Set<string>();
   const qrSeen = new Set<string>();
+  const qrRegSeen = new Set<string>();
+  const qrLapsedSeen = new Set<string>();
   for (const l of leads) {
     const phone = normalizePhoneDigits(l.phone);
     if (!phone) continue;
@@ -214,9 +253,23 @@ async function resolveOccasionRecipients(tenantId: string, audience: string) {
     const isQrCheckin =
       (l as any).source === 'counter_qr_checkin' ||
       (typeof (l as any).tagsJson === 'string' && (l as any).tagsJson.includes('qr_checkin'));
-    if (isQrCheckin && !qrSeen.has(key)) {
-      qrSeen.add(key);
-      qrCheckinRecipients.push(recipientObj);
+    if (isQrCheckin) {
+      if (!qrSeen.has(key)) {
+        qrSeen.add(key);
+        qrCheckinRecipients.push(recipientObj);
+      }
+      const lpStats = (l as any).customerId ? loyaltyByCustomerId.get((l as any).customerId) : undefined;
+      const isRegular =
+        (lpStats && lpStats.visitCount >= 3) ||
+        (typeof (l as any).tagsJson === 'string' && (l as any).tagsJson.includes('repeat_visitor'));
+      if (isRegular && !qrRegSeen.has(key)) {
+        qrRegSeen.add(key);
+        qrRegularsRecipients.push(recipientObj);
+      }
+      if (lpStats && lpStats.daysSinceLastVisit !== null && lpStats.daysSinceLastVisit >= 14 && !qrLapsedSeen.has(key)) {
+        qrLapsedSeen.add(key);
+        qrLapsed14dRecipients.push(recipientObj);
+      }
     }
     if (leadSeen.has(key)) continue;
     leadSeen.add(key);
@@ -228,6 +281,8 @@ async function resolveOccasionRecipients(tenantId: string, audience: string) {
     past_customers: pastCustomers.length,
     inactive_60_days: inactiveCustomers.length,
     qr_checkin: qrCheckinRecipients.length,
+    qr_regulars: qrRegularsRecipients.length,
+    qr_lapsed_14d: qrLapsed14dRecipients.length,
   };
   if (audience.startsWith('group:')) {
     counts[audience] = groupRecipients.length;
@@ -242,7 +297,11 @@ async function resolveOccasionRecipients(tenantId: string, audience: string) {
           ? inactiveCustomers
           : audience === 'qr_checkin'
             ? qrCheckinRecipients
-            : leadRecipients;
+            : audience === 'qr_regulars'
+              ? qrRegularsRecipients
+              : audience === 'qr_lapsed_14d'
+                ? qrLapsed14dRecipients
+                : leadRecipients;
 
   return { counts, recipients: list };
 }

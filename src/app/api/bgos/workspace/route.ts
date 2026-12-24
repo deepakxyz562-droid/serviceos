@@ -103,9 +103,12 @@ const loyaltyConfigSchema = z.object({
   rewardTitle: z.string().max(120).optional(),
   rewardCodePrefix: z.string().max(12).optional(),
   cooldownHours: z.number().int().min(0).max(168).optional(),
+  reviewPromptMinVisits: z.number().int().min(1).max(20).optional(),
   showStampCard: z.boolean().optional(),
   showInstagramFollow: z.boolean().optional(),
   showGoogleReview: z.boolean().optional(),
+  showWhatsappChat: z.boolean().optional(),
+  sendWhatsappReceipt: z.boolean().optional(),
 });
 
 const socialProfilesSchema = z.object({

@@ -98,9 +98,12 @@ export interface BgosLoyaltyConfig {
   rewardTitle: string;
   rewardCodePrefix: string;
   cooldownHours: number;
+  reviewPromptMinVisits: number;
   showStampCard: boolean;
   showInstagramFollow: boolean;
   showGoogleReview: boolean;
+  showWhatsappChat: boolean;
+  sendWhatsappReceipt: boolean;
 }
 
 export interface BgosPageAnalyticsSummary {

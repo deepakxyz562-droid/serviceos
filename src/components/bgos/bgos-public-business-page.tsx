@@ -80,6 +80,8 @@ import {
   getBgosThemeTokens,
 } from '@/components/bgos/public-page/smart-links-sections';
 import { parseUpiDeepLink } from '@/lib/upi-qr';
+import { CounterCheckinCard } from '@/components/bgos/public-page/counter-checkin-card';
+import { resolveBgosLoyaltyConfig } from '@/lib/bgos-loyalty';
 import { GOOGLE_AI_MODE_SOURCE, isGoogleAiModeSource } from '@/lib/google-ai-mode';
 import type { BgosCustomLink, BgosPagePaymentConfig } from '../../../shared/bgos-contracts';
 
@@ -2187,6 +2189,25 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                   ))}
                 </div>
               </section>
+            )}
+
+            {/* Digital Loyalty Stamp Card (visible on public business page when enabled) */}
+            {!isFreeLinkMode && profile.loyaltyConfig?.enabled !== false && (
+              <CounterCheckinCard
+                slug={profile.slug}
+                businessName={profile.businessName}
+                accent={accent}
+                loyaltyConfig={profile.loyaltyConfig || resolveBgosLoyaltyConfig(null)}
+                instagramUrl={profile.socialLinks?.instagram || null}
+                whatsappUrl={
+                  whatsappDigits
+                    ? `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
+                        `Hi ${profile.businessName}, I checked my stamp card on your page!`,
+                      )}`
+                    : null
+                }
+                googleReviewUrl={profile.reviewUrl || (profile.slug ? `/r/${profile.slug}` : null)}
+              />
             )}
 
             {/* Verified Customer & Google Reviews (Summary + Swipeable cards on mobile) */}

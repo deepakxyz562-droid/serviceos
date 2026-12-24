@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { evaluateBgosEntitlement } from '@/lib/bgos-entitlement';
 import { recordBgosPublicPageEvent } from '@/lib/bgos-page-analytics';
+import { sendWhatsAppMessage } from '@/lib/whatsapp-send';
 import {
   generateLoyaltyCouponCode,
   normalizeLoyaltyPhoneDigits,
@@ -94,13 +95,6 @@ export async function GET(
       return NextResponse.json({ error: 'Business not found' }, { status: 404 });
     }
 
-    if (!verifyRewardsQrToken(tenant.id, parsed.data.qrToken)) {
-      return NextResponse.json(
-        { error: 'Please scan the in-store counter QR code to collect your visit stamp.' },
-        { status: 403 },
-      );
-    }
-
     const settings = parseSettings(tenant.settingsJson);
     const loyaltyConfig = resolveBgosLoyaltyConfig(settings?.bookingPageConfig?.loyaltyConfig);
     const customer = await findCustomerByPhone(tenant.id, phone);
@@ -110,6 +104,7 @@ export async function GET(
         stamps: 0,
         stampsRequired: loyaltyConfig.stampsRequired,
         visitCount: 0,
+        reviewPromptMinVisits: loyaltyConfig.reviewPromptMinVisits,
         rewardTitle: loyaltyConfig.rewardTitle,
         activeCoupons: [],
       });
@@ -130,6 +125,7 @@ export async function GET(
       stamps: lp?.points ?? 0,
       stampsRequired: loyaltyConfig.stampsRequired,
       visitCount: meta.visitCount ?? lp?.totalEarned ?? 0,
+      reviewPromptMinVisits: loyaltyConfig.reviewPromptMinVisits,
       lastCheckinAt: meta.lastCheckinAt || null,
       rewardTitle: loyaltyConfig.rewardTitle,
       activeCoupons,
@@ -380,6 +376,34 @@ export async function POST(
       targetLabel: `visit_${nextVisitCount}`,
     }).catch(() => {});
 
+    // Best-effort automatic WhatsApp stamp receipt (+ reward code / 3rd-visit review nudge)
+    if (loyaltyConfig.sendWhatsappReceipt !== false && digits.length >= 10) {
+      const publicSlug = tenant.publicSlug || tenant.slug || slug;
+      const baseOrigin =
+        process.env.NEXT_PUBLIC_APP_URL ||
+        process.env.APP_URL ||
+        'https://bgos.site';
+      const cardUrl = `${baseOrigin.replace(/\/$/, '')}/b/${publicSlug}/rewards`;
+      const reviewUrl = `${baseOrigin.replace(/\/$/, '')}/r/${publicSlug}`;
+      const stampsLeft = Math.max(0, loyaltyConfig.stampsRequired - nextStamps);
+      const shouldAskReview =
+        loyaltyConfig.showGoogleReview !== false &&
+        nextVisitCount >= loyaltyConfig.reviewPromptMinVisits;
+
+      const msgLines = [
+        `Hi *${customer.name}*! 👋 Thanks for visiting *${tenant.name}* (Visit #${nextVisitCount}).`,
+        justUnlockedCoupon
+          ? `🎉 *REWARD UNLOCKED!* Show code *${justUnlockedCoupon.code}* on your next bill for: *${justUnlockedCoupon.rewardTitle}*`
+          : `✅ *Stamp Collected:* ${nextStamps}/${loyaltyConfig.stampsRequired} stamps (${stampsLeft} more visit${stampsLeft === 1 ? '' : 's'} for *${loyaltyConfig.rewardTitle}*).`,
+      ];
+      if (shouldAskReview) {
+        msgLines.push(`⭐ Loving our service? Share a quick Google Review here: ${reviewUrl}`);
+      }
+      msgLines.push(`🎟️ View your digital stamp card anytime: ${cardUrl}`);
+
+      void sendWhatsAppMessage(tenant.id, cleanPhone, msgLines.join('\n\n')).catch(() => {});
+    }
+
     return NextResponse.json({
       success: true,
       alreadyCheckedIn: false,
@@ -387,6 +411,10 @@ export async function POST(
       stamps: nextStamps,
       stampsRequired: loyaltyConfig.stampsRequired,
       visitCount: nextVisitCount,
+      reviewPromptMinVisits: loyaltyConfig.reviewPromptMinVisits,
+      shouldPromptReview:
+        loyaltyConfig.showGoogleReview !== false &&
+        nextVisitCount >= loyaltyConfig.reviewPromptMinVisits,
       lastCheckinAt: nowIso,
       rewardTitle: loyaltyConfig.rewardTitle,
       justUnlockedCoupon,

@@ -117,23 +117,56 @@ export async function POST(request: NextRequest) {
 
   // Resolve target audience from contacts + leads (respecting WhatsApp opt-out)
   const audienceType = String(body.audienceType || 'all');
-  const [contacts, leads] = await Promise.all([
-    db.contact.findMany({
-      where: {
-        tenantId: user.tenantId,
-        ...(user.workspaceId ? { OR: [{ workspaceId: user.workspaceId }, { workspaceId: null }] } : {}),
-      },
-      select: { id: true, name: true, phone: true, email: true, customFieldsJson: true },
-      take: 500,
-    }),
-    audienceType === 'leads' || audienceType === 'all'
+  const isQrSegment =
+    audienceType === 'qr_checkin' ||
+    audienceType === 'qr_regulars' ||
+    audienceType === 'qr_lapsed_14d';
+
+  const [contacts, leads, loyaltyRows] = await Promise.all([
+    isQrSegment || audienceType === 'leads'
+      ? Promise.resolve([])
+      : db.contact.findMany({
+          where: {
+            tenantId: user.tenantId,
+            ...(user.workspaceId ? { OR: [{ workspaceId: user.workspaceId }, { workspaceId: null }] } : {}),
+          },
+          select: { id: true, name: true, phone: true, email: true, customFieldsJson: true },
+          take: 500,
+        }),
+    audienceType === 'leads' || audienceType === 'all' || isQrSegment
       ? db.lead.findMany({
-          where: { tenantId: user.tenantId },
-          select: { id: true, name: true, phone: true, email: true },
+          where: { tenantId: user.tenantId, deletedAt: null },
+          select: { id: true, customerId: true, name: true, phone: true, email: true, source: true, tagsJson: true },
           take: 500,
         })
       : Promise.resolve([]),
+    isQrSegment
+      ? db.loyaltyPoint
+          .findMany({
+            where: { tenantId: user.tenantId },
+            select: { customerId: true, totalEarned: true, metadataJson: true },
+            take: 500,
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
   ]);
+
+  const lpMap = new Map<string, { visitCount: number; daysAgo: number | null }>();
+  const nowMs = Date.now();
+  for (const row of loyaltyRows) {
+    if (!row.customerId) continue;
+    let visits = row.totalEarned ?? 0;
+    let daysAgo: number | null = null;
+    try {
+      const m = row.metadataJson ? JSON.parse(row.metadataJson) : {};
+      if (typeof m.visitCount === 'number') visits = m.visitCount;
+      if (typeof m.lastCheckinAt === 'string') {
+        const ms = Date.parse(m.lastCheckinAt);
+        if (Number.isFinite(ms)) daysAgo = Math.max(0, Math.floor((nowMs - ms) / 86_400_000));
+      }
+    } catch {}
+    lpMap.set(row.customerId, { visitCount: visits, daysAgo });
+  }
 
   const seenPhones = new Set<string>();
   const recipients: Array<{ id: string; name: string; phone: string; email: string | null }> = [];
@@ -157,6 +190,22 @@ export async function POST(request: NextRequest) {
 
   for (const l of leads) {
     if (!l.phone) continue;
+    if (isQrSegment) {
+      const isQr =
+        l.source === 'counter_qr_checkin' ||
+        (typeof l.tagsJson === 'string' && l.tagsJson.includes('qr_checkin'));
+      if (!isQr) continue;
+      const stats = l.customerId ? lpMap.get(l.customerId) : undefined;
+      if (audienceType === 'qr_regulars') {
+        const isReg =
+          (stats && stats.visitCount >= 3) ||
+          (typeof l.tagsJson === 'string' && l.tagsJson.includes('repeat_visitor'));
+        if (!isReg) continue;
+      }
+      if (audienceType === 'qr_lapsed_14d') {
+        if (!stats || stats.daysAgo === null || stats.daysAgo < 14) continue;
+      }
+    }
     const digits = l.phone.replace(/\D/g, '');
     if (digits.length < 8) continue;
     const key = digits.slice(-10);

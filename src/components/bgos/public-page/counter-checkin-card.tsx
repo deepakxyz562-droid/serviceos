@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Gift, Instagram, Loader2, Sparkles, Star } from 'lucide-react';
+import { Check, Gift, Instagram, Loader2, MessageCircle, Sparkles, Star } from 'lucide-react';
 import type { BgosLoyaltyConfig } from '../../../../shared/bgos-contracts';
 
 interface ActiveCoupon {
@@ -27,6 +27,7 @@ interface CounterCheckinCardProps {
   accent: string;
   loyaltyConfig: BgosLoyaltyConfig;
   instagramUrl?: string | null;
+  whatsappUrl?: string | null;
   googleReviewUrl?: string | null;
   isCheckinMode?: boolean;
   qrToken?: string | null;
@@ -40,6 +41,7 @@ export function CounterCheckinCard({
   accent,
   loyaltyConfig,
   instagramUrl,
+  whatsappUrl,
   googleReviewUrl,
   isCheckinMode = false,
   qrToken = null,
@@ -166,11 +168,17 @@ export function CounterCheckinCard({
   }
 
   const stampsTotal = Math.max(2, state.stampsRequired || loyaltyConfig.stampsRequired || 5);
+  const reviewMinVisits = Math.max(1, loyaltyConfig.reviewPromptMinVisits ?? 3);
   const showStampCard = loyaltyConfig.enabled && loyaltyConfig.showStampCard !== false;
   const showIg = Boolean(loyaltyConfig.showInstagramFollow !== false && instagramUrl);
-  const showReview = Boolean(loyaltyConfig.showGoogleReview !== false && googleReviewUrl);
+  const showWa = Boolean(loyaltyConfig.showWhatsappChat !== false && whatsappUrl);
+  const showReviewPrompt = Boolean(
+    loyaltyConfig.showGoogleReview !== false &&
+      googleReviewUrl &&
+      state.visitCount >= reviewMinVisits,
+  );
 
-  if (!showStampCard && !showIg && !showReview) return null;
+  if (!showStampCard && !showIg && !showWa && !showReviewPrompt) return null;
 
   return (
     <section
@@ -316,9 +324,45 @@ export function CounterCheckinCard({
         </>
       )}
 
-      {/* 1-Tap Instagram Follow + Google Review */}
-      {(showIg || showReview) && (
+      {/* 3rd+ Visit Google Review Nudge */}
+      {showReviewPrompt && googleReviewUrl && (
+        <div className="mt-4 rounded-xl border border-amber-300 bg-gradient-to-r from-amber-50 to-orange-50 p-3.5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-amber-900">
+                ⭐ Visit #{state.visitCount} — Loved your experience?
+              </p>
+              <p className="mt-0.5 text-[11px] text-amber-800">
+                You&apos;re one of our valued regulars! Share a quick 5-second Google Review to support {businessName}.
+              </p>
+            </div>
+          </div>
+          <a
+            href={googleReviewUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-600 transition"
+          >
+            <Star className="h-3.5 w-3.5 fill-white" />
+            Rate {businessName} on Google
+          </a>
+        </div>
+      )}
+
+      {/* 1-Tap Social & WhatsApp Links */}
+      {(showIg || showWa) && (
         <div className="mt-4 pt-3.5 border-t border-slate-100 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {showWa && whatsappUrl && (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100/70 transition"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Message on WhatsApp
+            </a>
+          )}
           {showIg && instagramUrl && (
             <a
               href={instagramUrl}
@@ -328,17 +372,6 @@ export function CounterCheckinCard({
             >
               <Instagram className="h-4 w-4" />
               Follow on Instagram
-            </a>
-          )}
-          {showReview && googleReviewUrl && (
-            <a
-              href={googleReviewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100/70 transition"
-            >
-              <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
-              Rate Us on Google
             </a>
           )}
         </div>

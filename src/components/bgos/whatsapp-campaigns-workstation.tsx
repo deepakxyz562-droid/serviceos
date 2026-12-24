@@ -497,6 +497,26 @@ export function BgosWhatsappCampaignsWorkstation() {
           </DialogHeader>
 
           <div className="space-y-3 py-2 text-xs max-h-[65vh] overflow-y-auto pr-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2">
+              <span className="text-[11px] font-medium text-amber-900">
+                Bring back counter QR guests on slow weekdays
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setCampName('Slow Weekday Comeback Offer');
+                  setAudienceType('qr_lapsed_14d');
+                  setCampMode('ongoing');
+                }}
+                className="h-7 rounded-lg border-amber-300 bg-white px-2.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                <Sparkles className="mr-1 size-3" />
+                Prefill Weekday Offer
+              </Button>
+            </div>
+
             <div>
               <Label className="text-xs font-semibold">Campaign Name *</Label>
               <Input value={campName} onChange={(e) => setCampName(e.target.value)} placeholder="e.g. Weekend Offer" className="mt-1 h-9 rounded-xl text-xs" />
@@ -520,6 +540,9 @@ export function BgosWhatsappCampaignsWorkstation() {
                   <SelectTrigger className="mt-1 h-9 rounded-xl text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent className="text-xs">
                     <SelectItem value="all">All Opted-In Contacts &amp; Leads</SelectItem>
+                    <SelectItem value="qr_checkin">Counter QR Visitors (All)</SelectItem>
+                    <SelectItem value="qr_regulars">QR Regulars (3+ Visits)</SelectItem>
+                    <SelectItem value="qr_lapsed_14d">QR Not Returned (14+ Days)</SelectItem>
                     <SelectItem value="leads">Leads Only</SelectItem>
                   </SelectContent>
                 </Select>
