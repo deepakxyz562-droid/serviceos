@@ -342,6 +342,10 @@ export async function proxy(request: NextRequest) {
       '/guides',
       '/developers',
       '/ai-assistants',
+      '/agencies',
+      '/freelancers',
+      '/affiliate',
+      '/marketing-dictionary',
     ]);
     const isBgosMarketingNestedRoute =
       cleanRootPath.startsWith('/tools/') ||

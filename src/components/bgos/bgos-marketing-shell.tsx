@@ -17,7 +17,8 @@ const NAV_ITEMS = [
   { href: '/', label: 'Home' },
   { href: '/features', label: 'AI Agents' },
   { href: '/tools', label: 'Free Tools' },
-  { href: '/link-in-bio', label: 'Link in Bio' },
+  { href: '/agencies', label: 'Agencies' },
+  { href: '/ai-assistants', label: 'MCP' },
   { href: '/blog', label: 'Resources' },
   { href: '/pricing', label: 'Pricing' },
 ];
@@ -136,9 +137,12 @@ export function BgosMarketingShell({
                 Solutions &amp; Guides
               </div>
               <ul className="mt-3 space-y-2 text-sm">
+                <li><a href="/agencies" className="hover:text-white">For Marketing Agencies</a></li>
+                <li><a href="/freelancers" className="hover:text-white">For Freelancers</a></li>
+                <li><a href="/affiliate" className="hover:text-white">30% Affiliate Program</a></li>
+                <li><a href="/ai-assistants" className="hover:text-white">BGOS MCP &amp; AI Assistants</a></li>
                 <li><a href="/industries" className="hover:text-white">All Local Industries</a></li>
-                <li><a href="/industries#healthcare" className="hover:text-white">Dental &amp; Clinics</a></li>
-                <li><a href="/industries#restaurants" className="hover:text-white">Restaurants &amp; Cafes (Food Menu)</a></li>
+                <li><a href="/marketing-dictionary" className="hover:text-white">Marketing Dictionary</a></li>
                 <li><a href="/blog" className="hover:text-white">Local SEO Blog &amp; Research</a></li>
               </ul>
             </div>

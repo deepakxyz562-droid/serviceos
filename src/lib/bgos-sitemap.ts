@@ -13,7 +13,7 @@ import {
 } from './bgos-marketing-pages';
 
 const BGOS_ORIGIN = 'https://bgos.site';
-const BGOS_SITE_LASTMOD = '2026-12-04T00:00:00.000Z';
+const BGOS_SITE_LASTMOD = '2026-12-24T00:00:00.000Z';
 
 interface BgosTenantSitemapRow {
   id: string;
@@ -43,10 +43,17 @@ export function buildBgosPagesSitemapEntries(): MetadataRoute.Sitemap {
     '/tools/gbp-audit',
     '/tools/schema-generator',
     '/tools/local-rank-checker',
+    '/tools/review-reply-generator',
+    '/tools/category-finder',
+    '/tools/review-badge-widget',
     '/blog',
+    '/marketing-dictionary',
     '/link-in-bio',
     '/linktree-alternative',
     '/industries',
+    '/agencies',
+    '/freelancers',
+    '/affiliate',
     '/pricing',
     '/about',
     '/contact-us',

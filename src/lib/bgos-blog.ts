@@ -33,6 +33,9 @@ export interface BgosBlogArticle {
   isWhatsNew?: boolean;
   whatsNewSummary?: string[];
   alsoNew?: string[];
+  /** Present for original statistical / benchmark research studies */
+  isResearchStudy?: boolean;
+  studyStat?: string;
 }
 
 export const BGOS_FEATURE_SERIES_TOTAL = 10;
@@ -539,6 +542,127 @@ export const BGOS_BLOG_ARTICLES: BgosBlogArticle[] = [
       },
     ],
   },
+  // ─── Original Local SEO & Commerce Research Studies ────────────────────────
+  {
+    slug: 'study-top-3-google-maps-ranking-factors',
+    category: 'Local SEO Research',
+    readTime: '6 min read',
+    publishedAt: '2026-12-20',
+    accentLabel: 'Research Study #1',
+    isResearchStudy: true,
+    studyStat: '9/10',
+    title: 'Local Discovery Study: Why 9 Out of 10 High-Intent Buyers Pick Top-3 Map Listings',
+    excerpt:
+      'Geo-Grid visibility shifts dramatically every 500 meters across neighborhoods. Learn the category, photo, and profile completeness signals shared by top-3 storefronts.',
+    whereToFind: 'BGOS App → Geo-Grid Rank Tracker & Profile Audit',
+    ctaLabel: 'Run Free Map Rank Check',
+    takeaways: [
+      'Proximity only helps within ~500m unless supported by exact primary + secondary GBP categories.',
+      'Listings with weekly photo updates and structured service menus maintain wider neighborhood visibility.',
+      'Single-point rank checks from inside your own shop consistently overstate real suburb visibility.',
+    ],
+    sections: [
+      {
+        heading: '1. The 500-Meter Drop-Off Phenomenon',
+        body: 'When searchers check "dentist", "cake shop", or "plywood dealer" just 1.5 km away from your storefront, incomplete profiles drop from #2 to #14 almost overnight. Multi-point Geo-Grid tracking exposes these blind spots before leads silently shift to nearby competitors.',
+      },
+      {
+        heading: '2. Exact Category Pairing Beats Keyword Stuffing',
+        body: 'Selecting the sharpest primary GBP category (from Google’s 4,000+ classifications) alongside 2–4 accurate secondary categories outperforms stuffing city names into your business title—and avoids profile suspension risk.',
+      },
+      {
+        heading: '3. Action Plan to Break Into the Top 3',
+        body: 'Audit missing phone, website, and service description fields first using the free BGOS GBP Audit, verify secondary categories in the Category Finder, and maintain a steady weekly cadence of posts and authentic reviews.',
+      },
+    ],
+  },
+  {
+    slug: 'study-12-second-review-reply-call-conversion',
+    category: 'Reputation Research',
+    readTime: '5 min read',
+    publishedAt: '2026-12-21',
+    accentLabel: 'Research Study #2',
+    isResearchStudy: true,
+    studyStat: '12s',
+    title: 'Reputation Speed Study: How Rapid Bilingual Review Replies Lift Customer Calls',
+    excerpt:
+      'Unanswered customer reviews signal neglect to Google Map searchers. Here is how instant context-aware replies—and low-star escalation guardrails—build conversion confidence.',
+    whereToFind: 'BGOS App → Review Autopilot',
+    ctaLabel: 'Try Free AI Review Reply Tool',
+    takeaways: [
+      'Owner responsiveness on the top 5 visible Google reviews strongly shapes first-time buyer trust.',
+      'Natural bilingual (English + Hinglish) replies referencing the actual service avoid robotic template fatigue.',
+      'Holding 1–3 star reviews for calm private escalation protects brand trust better than auto-generated apologies.',
+    ],
+    sections: [
+      {
+        heading: '1. Buyers Read Your Latest 5 Replies Before Calling',
+        body: 'Two nearby businesses with identical 4.6-star ratings convert very differently when one shows thoughtful owner responses from this week and the other leaves months of customer comments unanswered.',
+      },
+      {
+        heading: '2. Why Service Context Matters More Than Star Count Alone',
+        body: 'Owner replies mentioning real details—like same-day AC repair, calibrated plywood delivery, or painless dental hygiene—reinforce topical relevance for both human readers and search engines.',
+      },
+    ],
+  },
+  {
+    slug: 'study-direct-bio-links-vs-aggregator-commissions',
+    category: 'Direct Commerce Research',
+    readTime: '5 min read',
+    publishedAt: '2026-12-22',
+    accentLabel: 'Research Study #3',
+    isResearchStudy: true,
+    studyStat: '0%',
+    title: 'Storefront Margin Study: Direct bgos.site Bio Links & Loyalty QRs vs 25% Marketplace Fees',
+    excerpt:
+      'How cafes, bakeries, salons, and local shops reclaim profit margins using GBP-free Link-in-Bio pages, 0%-fee UPI pay links, and counter stamp cards.',
+    whereToFind: 'BGOS App → Bio Card & Counter Check-in QR',
+    ctaLabel: 'Claim Free bgos.site Handle',
+    takeaways: [
+      'Every aggregator discovery fee makes sense only on a buyer’s first visit—repeat orders belong on your direct channel.',
+      'Placing a Smart Loyalty QR beside the payment QR converts anonymous UPI buyers into trackable regulars.',
+      'Gentle 3rd-visit Google review nudges create a self-sustaining organic flywheel with zero ad spend.',
+    ],
+    sections: [
+      {
+        heading: '1. Stop Renting Your Own Repeat Customers',
+        body: 'Local merchants routinely pay 20–30% commission even when neighborhood regulars re-order from them every Friday. Attaching a clean bgos.site/yourname Link-in-Bio storefront across Instagram, Google Maps, and WhatsApp turns repeat demand into 0% commission direct revenue.',
+      },
+      {
+        heading: '2. Turning Walk-In Checkouts Into Automated Retention',
+        body: 'With a browser-based counter stamp card next to your UPI scanner, customers earn stamps without downloading any app—while your shop can win back lapsed 14-day visitors with one WhatsApp broadcast.',
+      },
+    ],
+  },
+  {
+    slug: 'study-ai-overviews-chatgpt-local-entity-signals',
+    category: 'AI Search Research',
+    readTime: '6 min read',
+    publishedAt: '2026-12-23',
+    accentLabel: 'Research Study #4',
+    isResearchStudy: true,
+    studyStat: 'JSON-LD',
+    title: 'AI Search Study: How Google AI Overviews & ChatGPT Pick Local Businesses to Recommend',
+    excerpt:
+      'Why structured LocalBusiness schema, consistent NAP records, llms.txt summaries, and verified reviews decide which local shops win AI-generated shortlists.',
+    whereToFind: 'BGOS Marketing → Schema Generator & bgos.site Mini-Sites',
+    ctaLabel: 'Generate LocalBusiness Schema',
+    takeaways: [
+      'LLMs synthesize structured entity signals across your website schema, Google Business Profile, and review text.',
+      'Publishing clean machine-readable llms.txt and LocalBusiness JSON-LD prevents AI hallucinations on hours or pricing.',
+      'Connecting an MCP-compatible workflow lets teams keep profile updates fresh across every platform simultaneously.',
+    ],
+    sections: [
+      {
+        heading: '1. Search Is Moving From Ten Blue Links to One AI Shortlist',
+        body: 'When a buyer asks ChatGPT, Gemini, or Google AI Overviews "best family dental clinic open Sunday in Pune", models cross-check structured website data against Google reviews and real hours.',
+      },
+      {
+        heading: '2. Built-In Readiness on Every bgos.site Storefront',
+        body: 'Every published bgos.site page ships with LocalBusiness JSON-LD and a dedicated /llms.txt machine summary—giving local businesses enterprise-grade AI visibility without hiring developers.',
+      },
+    ],
+  },
 ];
 
 export function getBgosBlogBySlug(slug: string): BgosBlogArticle | undefined {
@@ -557,4 +681,8 @@ export function getBgosFeatureSeriesArticleByDay(day: number): BgosBlogArticle |
 
 export function getBgosWhatsNewArticles(): BgosBlogArticle[] {
   return BGOS_BLOG_ARTICLES.filter((a) => a.isWhatsNew === true);
+}
+
+export function getBgosResearchStudyArticles(): BgosBlogArticle[] {
+  return BGOS_BLOG_ARTICLES.filter((a) => a.isResearchStudy === true);
 }

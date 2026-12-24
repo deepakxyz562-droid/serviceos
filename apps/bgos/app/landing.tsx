@@ -194,8 +194,8 @@ const RESEARCH_SLIDES = [
     statSub: 'local buyers choose from Google Maps',
     title: '9 out of 10 High-Intent Local Searchers Click Listings Visible in Top-3 & Active Profiles',
     desc: 'Visibility changes every 500 meters across neighborhoods. Tracking a multi-point Geo-Grid reveals blind spots single-point rank checks hide.',
-    cta: 'Check Your Grid Rank →',
-    href: '/tools/local-rank-checker',
+    cta: 'Read Full Research Study →',
+    href: '/blog/study-top-3-google-maps-ranking-factors',
   },
   {
     eyebrow: 'REPUTATION & RESPONSE SPEED',
@@ -203,17 +203,26 @@ const RESEARCH_SLIDES = [
     statSub: 'BGOS AI review reply benchmark',
     title: 'Consistent, Natural Review Replies Lift Customer Trust & Call Clicks',
     desc: 'Storefronts that reply quickly to reviews in their customer’s actual language build higher conversion confidence than dormant listings.',
-    cta: 'Generate Free Review QR →',
-    href: '/tools/review-link-generator',
+    cta: 'Read Reputation Study →',
+    href: '/blog/study-12-second-review-reply-call-conversion',
   },
   {
     eyebrow: 'RESTAURANT & LOCAL COMMERCE',
-    stat: '2.7×',
-    statSub: 'more customer actions on complete profiles',
-    title: 'Dish-Level Food Menus & Direct bgos.site Links Turn Map Searches Into Orders',
-    desc: 'Restaurants that sync structured Food Menus to Google Maps—and pair them with a direct bgos.site QR page—win searchers before aggregator apps take a commission.',
-    cta: 'Audit Your Profile Now →',
-    href: '#audit',
+    stat: '0%',
+    statSub: 'commission on direct bgos.site & UPI orders',
+    title: 'Direct bgos.site Bio Cards & Counter Loyalty QRs Win Back 25% Marketplace Margins',
+    desc: 'Businesses that pair Google Business menus or Link-in-Bio cards with smart checkout stamp QRs turn one-time visitors into repeat customers.',
+    cta: 'Read Commerce Margin Study →',
+    href: '/blog/study-direct-bio-links-vs-aggregator-commissions',
+  },
+  {
+    eyebrow: 'AI SEARCH & LLMS',
+    stat: 'JSON-LD',
+    statSub: 'structured signals for AI Overviews & ChatGPT',
+    title: 'How Google AI Overviews & ChatGPT Select Local Storefronts to Recommend',
+    desc: 'Learn how LocalBusiness schema, consistent NAP records, and llms.txt summaries put your storefront on AI shortlists.',
+    cta: 'Read AI Search Study →',
+    href: '/blog/study-ai-overviews-chatgpt-local-entity-signals',
   },
 ] as const;
 
@@ -557,6 +566,8 @@ export default function Landing({
             </a>
             <a href="#features">AI Features</a>
             <a href="/tools">Free Tools</a>
+            <a href="/agencies">Agencies</a>
+            <a href="/ai-assistants">MCP</a>
             <a href="/blog">Resources</a>
             <a href="#pricing">Pricing</a>
           </nav>
@@ -597,7 +608,15 @@ export default function Landing({
               <ArrowRight size={15} />
             </a>
             <a className={s.mobileNavLink} href="/tools" onClick={() => setMobileNavOpen(false)}>
-              <span>Free Browser SEO Tools</span>
+              <span>7 Free Browser SEO Tools</span>
+              <ArrowRight size={15} />
+            </a>
+            <a className={s.mobileNavLink} href="/agencies" onClick={() => setMobileNavOpen(false)}>
+              <span>For Agencies &amp; Freelancers</span>
+              <ArrowRight size={15} />
+            </a>
+            <a className={s.mobileNavLink} href="/affiliate" onClick={() => setMobileNavOpen(false)}>
+              <span>30% Affiliate Program</span>
               <ArrowRight size={15} />
             </a>
             <a className={s.mobileNavLink} href="#features" onClick={() => setMobileNavOpen(false)}>
@@ -2061,17 +2080,24 @@ export default function Landing({
                 <a href="/developers">Developers</a>
                 <a href="/guides/reply-to-1-star-google-review">Reply to a 1-star review</a>
                 <a href="/guides/check-local-rank-google-maps">Check your local rank</a>
-                <a href="/tools">All free tools</a>
+                <a href="/tools">All 7 free tools</a>
                 <a href="/tools/gbp-audit">Google profile audit</a>
                 <a href="/tools/review-link-generator">Review link generator</a>
+                <a href="/tools/review-reply-generator">AI review reply generator</a>
+                <a href="/tools/category-finder">GBP category finder</a>
+                <a href="/tools/review-badge-widget">Embeddable rating widget</a>
                 <a href="/tools/local-rank-checker">Local rank checker</a>
-                <a href="/blog">Blog</a>
+                <a href="/marketing-dictionary">Marketing dictionary</a>
+                <a href="/blog">Blog &amp; research studies</a>
               </div>
             </div>
 
             <div>
-              <div className={s.footerColTitle}>Company</div>
+              <div className={s.footerColTitle}>Partners &amp; Company</div>
               <div className={s.footerLinks}>
+                <a href="/agencies">For Agencies</a>
+                <a href="/freelancers">For Freelancers</a>
+                <a href="/affiliate">30% Affiliate Program</a>
                 <a href="/about">About &amp; Team</a>
                 <a href="/contact-us">Contact</a>
                 <a href="/terms-of-service">Terms</a>

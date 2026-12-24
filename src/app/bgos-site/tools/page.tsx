@@ -1,11 +1,11 @@
-import { ArrowRight, Code2, MapPin, QrCode, Search } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Code2, Layers, MapPin, MessageSquareHeart, QrCode, Search } from 'lucide-react';
 import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 
 export const metadata = buildBgosPageMetadata({
   title: 'Free Local SEO Tools Ready From Your Browser — BGOS',
   description:
-    'Instant free Google Business Profile tools: Review Link & QR Generator, Live GBP Score Audit, Map Pack Quick Rank Checker, and LocalBusiness Schema Generator.',
+    '7 free no-login Google Business Profile tools: AI Review Reply Generator, GBP Category Finder, Embeddable Rating Widget, Review QR Generator, Live GBP Score Audit, Map Pack Rank Checker, and Schema Generator.',
   path: '/tools',
 });
 
@@ -32,6 +32,27 @@ const TOOLS = [
     icon: MapPin,
   },
   {
+    href: '/tools/review-reply-generator',
+    title: 'AI Google Review Response Generator',
+    desc: 'Generate 3 natural, keyword-aware owner replies for 5-star praise or sensitive feedback in English and Hinglish.',
+    badge: 'AI Review Replies',
+    icon: MessageSquareHeart,
+  },
+  {
+    href: '/tools/category-finder',
+    title: 'GBP Primary & Secondary Category Finder',
+    desc: 'Discover ideal Google Business categories, map keywords, and ready-to-paste descriptions across 4,000+ trades.',
+    badge: '4,000+ Categories',
+    icon: Layers,
+  },
+  {
+    href: '/tools/review-badge-widget',
+    title: 'Embeddable Review & Booking Badge',
+    desc: 'Copy a lightweight HTML rating badge for WordPress, Shopify, or custom websites wired to your bgos.site handle.',
+    badge: 'Copy-Paste Embed',
+    icon: BadgeCheck,
+  },
+  {
     href: '/tools/schema-generator',
     title: 'LocalBusiness & Restaurant Schema Generator',
     desc: 'Generate valid JSON-LD structured data for Google Search & AI Overviews in 30 seconds.',
@@ -46,17 +67,17 @@ export default function BgosToolsHubPage() {
       <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
         <div className="mx-auto max-w-3xl text-center">
           <span className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-800">
-            Free Browser Tools · No Signup Required
+            7 Free Browser Tools · No Signup Required
           </span>
           <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
             Free Local SEO Tools Ready From Your Browser
           </h1>
           <p className="mt-3 text-base text-slate-600">
-            Diagnose your Google Business Profile, generate customer review QR codes, check local rankings, and build valid schema markup for free.
+            Diagnose your Google Business Profile, craft AI review replies, pick winning categories, embed rating badges, and build schema markup for free.
           </p>
         </div>
 
-        <div className="mt-10 grid gap-6 md:grid-cols-2">
+        <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {TOOLS.map((tool) => {
             const Icon = tool.icon;
             return (
