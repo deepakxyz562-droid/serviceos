@@ -30,9 +30,12 @@ interface RawPlaceV1 {
 export type PublicAuditStatus =
   | 'matched'
   | 'multiple_matches'
+  | 'location_mismatch'
   | 'not_found'
   | 'partial_results'
   | 'api_error';
+
+export type DiagnosticPriority = 'High priority' | 'Medium priority' | 'Good' | 'Not assessed';
 
 export interface PublicAuditCandidate {
   placeId: string;
@@ -46,7 +49,7 @@ export interface PublicAuditCandidate {
 
 export interface PublicAuditDiagnosticItem {
   title: string;
-  badge: string;
+  badge: DiagnosticPriority;
   status: 'critical' | 'warning' | 'good' | 'unassessed';
   text: string;
   fixLabel: string;
@@ -87,10 +90,18 @@ export interface PublicAuditResponse {
   hasHours: boolean;
   score: number;
   rank: number | null;
+  inTargetSample: boolean;
   rankText: string;
   ratingText: string;
   completeText: string;
   missedText: string;
+  locationMismatch?: {
+    matchedLocation: string;
+    matchedCity: string;
+    matchedCountry: string;
+    requestedLocation: string;
+  };
+  suggestedKeywords?: string[];
   candidates?: PublicAuditCandidate[];
   benchmarks?: {
     top3AverageRating: number | null;
@@ -153,6 +164,74 @@ async function searchPlacesV1(params: {
   return Array.isArray(json.places) ? json.places : [];
 }
 
+function extractLocationParts(formattedAddress?: string): {
+  city: string;
+  region: string;
+  country: string;
+  label: string;
+} {
+  const parts = (formattedAddress || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return { city: '', region: '', country: '', label: '' };
+  if (parts.length === 1) return { city: parts[0], region: '', country: '', label: parts[0] };
+  const country = parts[parts.length - 1] || '';
+  const rawSecondLast = (parts[parts.length - 2] || '').replace(/\s+\d[\w-]*$/, '').trim();
+  const stateSplit = rawSecondLast.match(/^(.+?)\s+([A-Z]{2,3})$/);
+  let cityPart = rawSecondLast;
+  let regionPart = '';
+  if (stateSplit) {
+    cityPart = stateSplit[1].trim();
+    regionPart = stateSplit[2].trim();
+  } else if (parts.length >= 4) {
+    cityPart = (parts[parts.length - 3] || '').replace(/\s+\d[\w-]*$/, '').trim();
+    regionPart = rawSecondLast;
+  } else if (parts.length === 3 && !/^\d/.test(parts[0])) {
+    cityPart = parts[0];
+    regionPart = rawSecondLast;
+  }
+  const label = [cityPart, regionPart && regionPart !== cityPart ? regionPart : '', country]
+    .filter(Boolean)
+    .join(', ');
+  return { city: cityPart, region: regionPart, country, label };
+}
+
+function buildCategoryKeywordSuggestions(params: {
+  category?: string;
+  businessName: string;
+  city?: string;
+  region?: string;
+}): string[] {
+  const ctx = `${params.category || ''} ${params.businessName}`.toLowerCase();
+  const city = (params.city || '').trim();
+  const region = (params.region || '').trim();
+  let stems: string[] = [];
+  if (/caravan|rv|camper|motorhome/.test(ctx)) {
+    stems = ['Caravan dealers', 'RV dealers', 'Used caravans'];
+  } else if (/auto|car|mechanic|garage/.test(ctx)) {
+    stems = ['Car dealers', 'Auto repair', 'Car service'];
+  } else if (/plumb/.test(ctx)) {
+    stems = ['Plumber', 'Emergency plumber', 'Drain cleaning'];
+  } else if (/electric/.test(ctx)) {
+    stems = ['Electrician', 'Emergency electrician', 'Electrical repair'];
+  } else if (/restaur|cafe|food|pizza|bakery|biryani/.test(ctx)) {
+    stems = ['Best restaurant', 'Family restaurant', 'Takeaway food'];
+  } else if (/salon|hair|spa|beauty|barber/.test(ctx)) {
+    stems = ['Hair salon', 'Beauty salon', 'Barbershop'];
+  } else if (/clinic|dental|dentist|doctor|medical/.test(ctx)) {
+    stems = ['Dental clinic', 'Dentist', 'Medical clinic'];
+  } else if (params.category) {
+    stems = [params.category, `Best ${params.category.toLowerCase()}`, `Top ${params.category.toLowerCase()}`];
+  } else {
+    stems = ['Local services', 'Best rated near me', 'Trusted specialist'];
+  }
+  return stems.map((stem, idx) => {
+    const loc = idx === 2 && region && region !== city ? region : city;
+    return loc ? `${stem} in ${loc}` : stem;
+  });
+}
+
 function buildDiagnosticsFromAudit(input: {
   biz: string;
   city: string;
@@ -166,58 +245,56 @@ function buildDiagnosticsFromAudit(input: {
   photoCount: number;
   rank: number | null;
   score: number;
+  top3AvgReviews?: number | null;
 }): PublicAuditDiagnosticItem[] {
-  const slug = input.biz.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'business';
   const reviewVolume = input.reviewCount ?? 0;
   const reviewOk = (input.rating ?? 0) >= 4.4 && reviewVolume >= 40;
+  const belowTop3Reviews =
+    input.top3AvgReviews != null && input.top3AvgReviews > reviewVolume;
 
   const items: PublicAuditDiagnosticItem[] = [
     {
-      title: 'Review Velocity & 12s Replies',
-      badge: reviewOk ? 'Strong Signal' : 'Opportunity',
-      status: reviewOk ? 'good' : 'critical',
+      title: 'Review Management & Response Opportunities',
+      badge: reviewOk ? 'Good' : belowTop3Reviews ? 'High priority' : 'Medium priority',
+      status: reviewOk ? 'good' : belowTop3Reviews ? 'critical' : 'warning',
       text:
         input.rating != null
-          ? `Rated ${input.rating.toFixed(1)}★ (${reviewVolume} reviews). Consistent review generation and fast owner replies strengthen customer trust.`
-          : 'No rating data observed yet. Consistent 5★ review collection & fast AI replies help build local trust.',
+          ? `Rated ${input.rating.toFixed(1)}★ (${reviewVolume} reviews). Build a consistent review collection and owner response workflow to strengthen customer trust.`
+          : 'No rating data observed in this Places record. Building a steady customer feedback process helps shoppers compare options.',
       fixLabel: 'AI Review Management',
-      fixNote: 'Review Agent auto-replies 24/7 with neighborhood keywords.',
+      fixNote: 'Automate review reply drafts and post-visit feedback invitations.',
       bgosFeature: 'AI Review Management',
     },
     {
-      title: input.isFoodBusiness ? 'Google Food Menu & Photos' : 'Profile Completeness & Media',
-      badge: input.hasHours && input.photoCount >= 5 ? 'Observed' : 'Recommended',
+      title: input.isFoodBusiness ? 'Menu & Profile Completeness' : 'Profile Completeness & Media',
+      badge: input.hasHours && input.photoCount >= 5 ? 'Good' : 'Medium priority',
       status: input.hasHours && input.photoCount >= 5 ? 'good' : 'warning',
-      text: input.isFoodBusiness
-        ? `${input.photoCount} storefront photos & ${input.hasHours ? 'hours listed' : 'hours not returned'}. Syncing a Google Food Menu unlocks dish search visibility.`
-        : `${input.photoCount} storefront photos & ${input.hasHours ? 'hours listed' : 'hours not returned'}. Regular photos and Google updates keep your profile active.`,
+      text: `${input.photoCount} photos observed in this Places record${input.hasHours ? ' and business hours listed' : '; business hours not returned'}. Keep profile details, categories, and photos up to date.`,
       fixLabel: 'Social & Google Post Scheduler',
-      fixNote: input.isFoodBusiness
-        ? 'Restaurant Menu Manager syncs dishes & QR ordering links.'
-        : 'Poster Studio schedules weekly offers & geo-tagged photos.',
+      fixNote: 'Publish regular Google Business Profile updates and photos.',
       bgosFeature: 'Social & Google Post Scheduler',
     },
     {
-      title: 'Local Keyword & Map Visibility',
-      badge: input.rank != null && input.rank <= 3 ? 'In Top 3 Snapshot' : 'Opportunity',
+      title: 'Local Keyword & Service Visibility',
+      badge: input.rank != null && input.rank <= 3 ? 'Good' : 'Medium priority',
       status: input.rank != null && input.rank <= 3 ? 'good' : 'warning',
       text:
         input.rank != null
-          ? `Observed at #${input.rank} in this single-point "${input.category || 'local'}" snapshot around ${input.city}. Rankings vary by neighborhood and searcher location.`
-          : `Not observed in the top 20 results for this single-point "${input.category || 'local'}" snapshot in ${input.city}.`,
+          ? `Observed at #${input.rank} in this single-point "${input.category || 'local'}" snapshot around ${input.city}. Track specific service keywords across neighborhoods.`
+          : `Not returned in the sampled top 20 results for this query in ${input.city}. Track relevant service-specific keywords to monitor visibility.`,
       fixLabel: 'Local Rank Tracker',
-      fixNote: 'Track multi-point local rankings and category relevance over time.',
+      fixNote: 'Track multi-point local keyword visibility over time.',
       bgosFeature: 'Local Rank Tracker',
     },
     {
-      title: 'Direct Website & Enquiry Capture',
-      badge: input.hasWebsite && input.hasPhone ? 'Connected' : 'Not Assessed / Unlisted',
-      status: input.hasWebsite && input.hasPhone ? 'good' : 'unassessed',
+      title: 'Website Enquiry Conversion & Follow-Up',
+      badge: input.hasWebsite && input.hasPhone ? 'Good' : input.hasWebsite ? 'Medium priority' : 'Not assessed',
+      status: input.hasWebsite && input.hasPhone ? 'good' : input.hasWebsite ? 'warning' : 'unassessed',
       text: input.hasWebsite
-        ? `Website URL observed on this profile (${input.hasPhone ? 'phone listed' : 'phone not returned'}). Pair Maps traffic with instant bgos.site/${slug} lead capture.`
-        : `No website URL was returned in this Places record. Verify your website link in GBP or launch bgos.site/${slug} with QR & WhatsApp capture.`,
+        ? `Website URL is connected on Google Maps${input.hasPhone ? ' along with a phone number' : ''}. Focus on fast enquiry conversion and response management from visitors.`
+        : 'No website URL was returned in this Places record. Verify your website link in Google Business Profile if you operate one.',
       fixLabel: 'Omnichannel Inbox',
-      fixNote: 'Capture website chat, WhatsApp, and Google enquiries in one inbox.',
+      fixNote: 'Manage website, WhatsApp, and Google customer enquiries from one inbox.',
       bgosFeature: 'Omnichannel Inbox',
     },
   ];
@@ -264,6 +341,7 @@ function buildHonestUnavailableAudit(params: {
     hasHours: false,
     score: 0,
     rank: null,
+    inTargetSample: false,
     rankText:
       status === 'api_error'
         ? 'Places API temporarily unavailable'
@@ -293,7 +371,7 @@ function buildHonestUnavailableAudit(params: {
     diagnostics: [
       {
         title: 'Business Profile Match',
-        badge: status === 'api_error' ? 'API Unavailable' : 'Not Matched',
+        badge: 'Not assessed',
         status: 'unassessed',
         text:
           status === 'api_error'
@@ -305,7 +383,7 @@ function buildHonestUnavailableAudit(params: {
       },
       {
         title: 'Local Competitor Benchmark',
-        badge: competitors.length > 0 ? `${competitors.length} Live Rivals` : 'Not Assessed',
+        badge: competitors.length > 0 ? 'Medium priority' : 'Not assessed',
         status: competitors.length > 0 ? 'warning' : 'unassessed',
         text:
           top3AvgRating != null && top3AvgReviews != null
@@ -331,6 +409,7 @@ export async function POST(request: NextRequest) {
     country?: string;
     keyword?: string;
     selectedPlaceId?: string;
+    locationChoice?: 'matched' | 'requested';
     mode?: 'audit' | 'rank';
   };
 
@@ -339,6 +418,10 @@ export async function POST(request: NextRequest) {
   const country = (body.country || '').trim().slice(0, 80);
   const keyword = (body.keyword || '').trim().slice(0, 120);
   const selectedPlaceId = (body.selectedPlaceId || '').replace(/^places\//, '').trim().slice(0, 120);
+  const locationChoice =
+    body.locationChoice === 'matched' || body.locationChoice === 'requested'
+      ? body.locationChoice
+      : undefined;
   const mode: 'audit' | 'rank' = body.mode === 'rank' ? 'rank' : 'audit';
 
   if (!biz) {
@@ -347,7 +430,7 @@ export async function POST(request: NextRequest) {
 
   const cleanCity = city;
   const locationLabel = [cleanCity, country].filter(Boolean).join(', ');
-  const cacheKey = `bgos:public-audit:v3:${mode}:${biz.toLowerCase()}:${cleanCity.toLowerCase()}:${country.toLowerCase()}:${keyword.toLowerCase()}:${selectedPlaceId}`;
+  const cacheKey = `bgos:public-audit:v4:${mode}:${biz.toLowerCase()}:${cleanCity.toLowerCase()}:${country.toLowerCase()}:${keyword.toLowerCase()}:${selectedPlaceId}:${locationChoice || ''}`;
   const cached = cache.get<PublicAuditResponse>(cacheKey);
   if (cached) {
     return NextResponse.json(cached);
@@ -467,23 +550,105 @@ export async function POST(request: NextRequest) {
       industry: displayName,
     });
 
-    const addressParts = (matched.formattedAddress || '')
-      .split(',')
-      .map((p) => p.trim())
-      .filter(Boolean);
-    const inferredCity =
-      cleanCity ||
-      (addressParts.length >= 3 ? addressParts[addressParts.length - 3] : addressParts[0]) ||
-      '';
+    const matchedLoc = extractLocationParts(matched.formattedAddress);
+    const addrLower = (matched.formattedAddress || '').toLowerCase();
+    const cityMismatch =
+      Boolean(cleanCity) &&
+      Boolean(matched.formattedAddress) &&
+      !addrLower.includes(cleanCity.toLowerCase());
+    const countryMismatch =
+      Boolean(country) &&
+      Boolean(matchedLoc.country) &&
+      !addrLower.includes(country.toLowerCase()) &&
+      !country.toLowerCase().includes(matchedLoc.country.toLowerCase());
+    const hasLocationMismatch = mode === 'rank' && !locationChoice && (cityMismatch || countryMismatch);
 
-    const rankQuery = buildRankQuery(category, inferredCity);
+    const suggestedKeywords = buildCategoryKeywordSuggestions({
+      category,
+      businessName: displayName,
+      city: locationChoice === 'requested' ? cleanCity : matchedLoc.city || cleanCity,
+      region: matchedLoc.region,
+    });
+
+    if (hasLocationMismatch) {
+      return NextResponse.json({
+        auditStatus: 'location_mismatch',
+        isLivePlacesData: true,
+        source: 'google_places',
+        mode,
+        biz: displayName,
+        city: cleanCity,
+        country: country || undefined,
+        keyword: keyword || undefined,
+        placeId,
+        category,
+        isFoodBusiness: isFood,
+        address: matched.formattedAddress,
+        phone: matched.nationalPhoneNumber,
+        websiteUri: matched.websiteUri,
+        googleMapsUri:
+          matched.googleMapsUri ||
+          (placeId ? `https://www.google.com/maps/place/?q=place_id:${placeId}` : undefined),
+        reviewLink: placeId
+          ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(placeId)}`
+          : undefined,
+        rating,
+        reviewCount,
+        photoCount,
+        hasHours,
+        score: 0,
+        rank: null,
+        inTargetSample: false,
+        rankText: 'Location confirmation required',
+        ratingText:
+          rating != null
+            ? `${rating.toFixed(1)}★ (${reviewCount} reviews)`
+            : `${reviewCount} reviews`,
+        completeText: 'Confirm location to run competitor scan',
+        missedText: 'Location mismatch detected',
+        locationMismatch: {
+          matchedLocation: matchedLoc.label || matched.formattedAddress || 'Matched listing location',
+          matchedCity: matchedLoc.city,
+          matchedCountry: matchedLoc.country,
+          requestedLocation: locationLabel || cleanCity || country,
+        },
+        suggestedKeywords,
+        competitors: [],
+        diagnostics: [],
+      } satisfies PublicAuditResponse);
+    }
+
+    const useMatchedLocation = locationChoice === 'matched' || (!cityMismatch && !countryMismatch);
+    const activeCity = useMatchedLocation ? matchedLoc.city || cleanCity : cleanCity;
+    const activeCountry = useMatchedLocation ? matchedLoc.country || country : country;
+    const inferredCity = activeCity;
+
+    const buildActiveRankQuery = (): string => {
+      const locSuffix = [activeCity, activeCountry].filter(Boolean).join(', ');
+      if (mode === 'rank' && keyword) {
+        const kwLower = keyword.toLowerCase();
+        if (/\bnear me\b/i.test(keyword)) {
+          return locSuffix ? keyword.replace(/\bnear me\b/gi, `in ${locSuffix}`).trim() : keyword;
+        }
+        if (activeCity && kwLower.includes(activeCity.toLowerCase())) {
+          return activeCountry && !kwLower.includes(activeCountry.toLowerCase())
+            ? `${keyword}, ${activeCountry}`
+            : keyword;
+        }
+        // If user chose matched location while their keyword still referenced the old city, keep user keyword as-is
+        return locSuffix ? `${keyword} in ${locSuffix}` : keyword;
+      }
+      return `${category || biz}${locSuffix ? ` in ${locSuffix}` : ''}`;
+    };
+
+    const rankQuery = buildActiveRankQuery();
 
     const packResults = await searchPlacesV1({
       apiKey,
       textQuery: rankQuery,
       pageSize: mode === 'rank' ? 20 : 10,
-      centerLat: lat,
-      centerLng: lng,
+      centerLat: useMatchedLocation ? lat : undefined,
+      centerLng: useMatchedLocation ? lng : undefined,
       radiusMeters: mode === 'rank' ? 15000 : 5000,
     });
 
@@ -570,16 +735,18 @@ export async function POST(request: NextRequest) {
       hasHours,
       score,
       rank,
+      inTargetSample: rank != null,
       rankText:
         rank != null
-          ? `#${rank} in Local ${rank <= 3 ? '3-Pack' : 'Maps'}`
-          : 'Outside Top 20 in Maps',
+          ? `#${rank} in this Places search sample`
+          : 'Not returned in sampled results',
       ratingText:
         rating != null
           ? `${rating.toFixed(1)}★ (${reviewCount} reviews)`
           : `${reviewCount} reviews`,
       completeText: `${completePct}% Core Signals (${photoCount} photos)`,
-      missedText: hasWebsite ? 'Website Linked · Needs Rescue Funnel' : 'No Instant Booking Link',
+      missedText: hasWebsite ? 'Website Connected' : 'No Website Returned',
+      suggestedKeywords,
       candidates: hasMultipleDistinctMatches
         ? nameMatches.slice(0, 5).map((c) => ({
             placeId: (c.id || '').replace(/^places\//, '').trim(),
@@ -623,6 +790,7 @@ export async function POST(request: NextRequest) {
         photoCount,
         rank,
         score,
+        top3AvgReviews: top3AverageReviews,
       }),
     };
 

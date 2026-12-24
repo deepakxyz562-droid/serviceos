@@ -421,6 +421,7 @@ export function FreeLocalRankCheckerTool() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<PublicAuditResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attribution, setAttribution] = useState<{ utmSource?: string; utmMedium?: string; listingId?: string }>({});
 
   const runRankCheck = async (
     biz: string,
@@ -428,6 +429,7 @@ export function FreeLocalRankCheckerTool() {
     ct: string,
     ctry = country,
     selectedPlaceId?: string,
+    locationChoice?: 'matched' | 'requested',
   ) => {
     if (!biz.trim() || !kw.trim()) return;
     setLoading(true);
@@ -442,6 +444,7 @@ export function FreeLocalRankCheckerTool() {
           country: ctry.trim(),
           keyword: kw.trim(),
           selectedPlaceId,
+          locationChoice,
           mode: 'rank',
         }),
       });
@@ -465,6 +468,11 @@ export function FreeLocalRankCheckerTool() {
       const qKw = sp.get('keyword')?.trim() || '';
       const qCity = sp.get('city')?.trim() || '';
       const qCountry = sp.get('country')?.trim() || '';
+      setAttribution({
+        utmSource: sp.get('utm_source') || undefined,
+        utmMedium: sp.get('utm_medium') || undefined,
+        listingId: sp.get('listingId') || undefined,
+      });
       if (qBiz) setBusinessName(qBiz);
       if (qKw) setKeyword(qKw);
       if (qCity) setCity(qCity);
@@ -483,6 +491,9 @@ export function FreeLocalRankCheckerTool() {
   };
 
   const suggestedKeywords = (() => {
+    if (result?.suggestedKeywords && result.suggestedKeywords.length > 0) {
+      return result.suggestedKeywords;
+    }
     const context = `${result?.category || ''} ${businessName} ${keyword}`;
     const found = KEYWORD_SUGGESTION_GROUPS.find((g) => g.match.test(context));
     const base = found?.chips || ['best services', 'top rated near me', 'local specialist'];
@@ -491,11 +502,17 @@ export function FreeLocalRankCheckerTool() {
   })();
 
   const trialSignupHref = (() => {
-    const next = new URLSearchParams({ product: 'bgos', auth: 'register', utm_source: 'local_seo_audit' });
+    const next = new URLSearchParams({
+      product: 'bgos',
+      auth: 'register',
+      utm_source: attribution.utmSource || 'local_seo_audit',
+    });
+    if (attribution.utmMedium) next.set('utm_medium', attribution.utmMedium);
+    if (attribution.listingId) next.set('listingId', attribution.listingId);
     if (businessName.trim()) next.set('business', businessName.trim());
     if (result?.category) next.set('category', result.category);
-    if (city.trim()) next.set('city', city.trim());
-    if (country.trim()) next.set('country', country.trim());
+    if (result?.city || city.trim()) next.set('city', result?.city || city.trim());
+    if (result?.country || country.trim()) next.set('country', result?.country || country.trim());
     if (keyword.trim()) next.set('keyword', keyword.trim());
     return `https://bgos.site/app?${next.toString()}`;
   })();
@@ -539,10 +556,11 @@ export function FreeLocalRankCheckerTool() {
             </label>
             <input
               id="rk-city"
+              required
               type="text"
               value={city}
               onChange={(e) => setCity(e.target.value)}
-              placeholder="e.g. Patna"
+              placeholder="e.g. Epping"
               className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
             />
           </div>
@@ -552,10 +570,11 @@ export function FreeLocalRankCheckerTool() {
             </label>
             <input
               id="rk-country"
+              required
               type="text"
               value={country}
               onChange={(e) => setCountry(e.target.value)}
-              placeholder="e.g. India / USA"
+              placeholder="e.g. Australia"
               className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
             />
           </div>
@@ -600,7 +619,56 @@ export function FreeLocalRankCheckerTool() {
         </div>
       )}
 
-      {result && (
+      {result && result.auditStatus === 'location_mismatch' && result.locationMismatch && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-6 shadow-sm space-y-4">
+          <div>
+            <span className="rounded-full bg-amber-200 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-950">
+              Location mismatch detected
+            </span>
+            <h2 className="mt-2 text-lg font-extrabold text-slate-900">
+              We found your business, but the location doesn&apos;t match your search.
+            </h2>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-emerald-200 bg-white p-4">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">Matched Business</div>
+              <div className="mt-1 text-sm font-bold text-slate-900">{result.biz}</div>
+              <div className="mt-0.5 text-xs text-slate-600">{result.locationMismatch.matchedLocation}</div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Requested Search Location</div>
+              <div className="mt-1 text-sm font-bold text-slate-900">{keyword}</div>
+              <div className="mt-0.5 text-xs text-slate-600">{result.locationMismatch.requestedLocation}</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                const mc = result.locationMismatch!.matchedCity;
+                const mctry = result.locationMismatch!.matchedCountry;
+                if (mc) setCity(mc);
+                if (mctry) setCountry(mctry);
+                void runRankCheck(businessName, keyword, mc || city, mctry || country, result.placeId, 'matched');
+              }}
+              className="rounded-xl bg-[#009F50] px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+            >
+              Use matched business location ({result.locationMismatch.matchedLocation})
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void runRankCheck(businessName, keyword, city, country, result.placeId, 'requested')
+              }
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              Keep requested location ({result.locationMismatch.requestedLocation})
+            </button>
+          </div>
+        </div>
+      )}
+
+      {result && result.auditStatus !== 'location_mismatch' && (
         <div className="space-y-6">
           {/* Candidate Disambiguation (if multiple matches) */}
           {result.auditStatus === 'multiple_matches' && result.candidates && result.candidates.length > 1 && (
@@ -657,7 +725,7 @@ export function FreeLocalRankCheckerTool() {
             </div>
           )}
 
-          {/* Section 2: Ranking Result Dashboard */}
+          {/* 1. Search Summary + 2. Business Verification + 3. Rank Overview */}
           <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div className="min-w-0 flex-1">
@@ -666,11 +734,10 @@ export function FreeLocalRankCheckerTool() {
                     Query: &ldquo;{result.methodology?.queryUsed || result.keyword || keyword}&rdquo;
                   </span>
                   <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
-                    {result.auditStatus === 'matched' || result.auditStatus === 'multiple_matches'
-                      ? 'Places Search Snapshot'
-                      : result.competitors.length > 0
-                        ? 'Live Competitor Snapshot'
-                        : 'Lookup Unavailable'}
+                    {result.placeId ? 'Business Profile Matched' : 'Competitor Snapshot Only'}
+                  </span>
+                  <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                    {result.inTargetSample ? 'Found in Target Search Sample' : 'Not Returned in Sampled Results'}
                   </span>
                 </div>
                 <h2 className="mt-2 text-xl font-extrabold text-slate-900">{result.biz}</h2>
@@ -698,64 +765,18 @@ export function FreeLocalRankCheckerTool() {
 
               <div className="rounded-xl bg-slate-900 px-5 py-3 text-center text-white">
                 <div className="text-2xl font-black text-emerald-400">
-                  {result.auditStatus === 'not_found' || result.auditStatus === 'api_error'
-                    ? '—'
-                    : result.rank != null
-                      ? `#${result.rank}`
-                      : '20+'}
+                  {result.rank != null ? `#${result.rank}` : '—'}
                 </div>
-                <div className="text-[11px] text-slate-300">Observed Places Position</div>
+                <div className="text-[11px] text-slate-300">
+                  {result.rank != null ? 'Observed Position in Sample' : 'Not Returned in Sample'}
+                </div>
               </div>
             </div>
 
-            {/* 4-Card Benchmark Strip */}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Your Rating</div>
-                <div className="mt-1 text-lg font-extrabold text-slate-900">
-                  {result.rating != null ? `${result.rating.toFixed(1)} ★` : 'Not matched'}
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  {result.reviewCount != null ? `${result.reviewCount} reviews` : 'Refine listing to match'}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Top 3 Avg. Rating</div>
-                <div className="mt-1 text-lg font-extrabold text-slate-900">
-                  {result.benchmarks?.top3AverageRating != null
-                    ? `${result.benchmarks.top3AverageRating.toFixed(1)} ★`
-                    : '—'}
-                </div>
-                <div className="text-[11px] text-slate-500">Competitor benchmark</div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Top 3 Avg. Reviews</div>
-                <div className="mt-1 text-lg font-extrabold text-slate-900">
-                  {result.benchmarks?.top3AverageReviews != null
-                    ? `${result.benchmarks.top3AverageReviews}`
-                    : '—'}
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  {result.benchmarks?.reviewCountDifference && result.benchmarks.reviewCountDifference > 0
-                    ? `${result.benchmarks.reviewCountDifference} fewer than Top 3 avg`
-                    : 'Competitor benchmark'}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Websites in Sample</div>
-                <div className="mt-1 text-lg font-extrabold text-slate-900">
-                  {result.benchmarks
-                    ? `${result.benchmarks.competitorsWithWebsite}/${result.benchmarks.totalCompetitorsSampled}`
-                    : '—'}
-                </div>
-                <div className="text-[11px] text-slate-500">Competitors with website listed</div>
-              </div>
-            </div>
-
-            {/* Section 3: Competitor Comparison */}
+            {/* 4. Competitor Leaderboard */}
             <div>
               <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-                Observed Local Competitors (Places Snapshot)
+                Top Local Competitors (Places Snapshot)
               </h3>
               {result.competitors.length === 0 ? (
                 <p className="mt-2 text-sm text-slate-500">
@@ -789,44 +810,92 @@ export function FreeLocalRankCheckerTool() {
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* 5. Performance Comparison */}
+            <div className="space-y-3 border-t border-slate-200 pt-4">
+              <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                Performance Comparison (This Sample)
+              </h3>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Your Rating</div>
+                  <div className="mt-1 text-lg font-extrabold text-slate-900">
+                    {result.rating != null ? `${result.rating.toFixed(1)} ★` : 'Not matched'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {result.reviewCount != null ? `${result.reviewCount} reviews` : 'Refine listing to match'}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Top 3 Avg. Rating</div>
+                  <div className="mt-1 text-lg font-extrabold text-slate-900">
+                    {result.benchmarks?.top3AverageRating != null
+                      ? `${result.benchmarks.top3AverageRating.toFixed(1)} ★`
+                      : '—'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">In this sample</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Top 3 Avg. Reviews</div>
+                  <div className="mt-1 text-lg font-extrabold text-slate-900">
+                    {result.benchmarks?.top3AverageReviews != null
+                      ? `${result.benchmarks.top3AverageReviews}`
+                      : '—'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {result.benchmarks?.reviewCountDifference && result.benchmarks.reviewCountDifference > 0
+                      ? `${result.benchmarks.reviewCountDifference} fewer than top-3 avg in this sample`
+                      : 'Competitor benchmark'}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Websites in Sample</div>
+                  <div className="mt-1 text-lg font-extrabold text-slate-900">
+                    {result.benchmarks
+                      ? `${result.benchmarks.competitorsWithWebsite}/${result.benchmarks.totalCompetitorsSampled}`
+                      : '—'}
+                  </div>
+                  <div className="text-[11px] text-slate-500">Competitors with website listed</div>
+                </div>
+              </div>
               {result.benchmarks?.reviewCountDifference && result.benchmarks.reviewCountDifference > 0 ? (
-                <p className="mt-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 border border-slate-200">
-                  Your business has fewer reviews than the leading competitors in this scan. Building a consistent, genuine review-generation process may improve customer trust.
+                <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 border border-slate-200">
+                  Your business has {result.benchmarks.reviewCountDifference} fewer reviews than the top-three competitor average in this sample. Reviews alone do not determine Google Maps ranking, though steady customer feedback helps build trust.
                 </p>
               ) : null}
             </div>
 
-            {/* Section 4: 3x3 Geo-Grid Preview (Honest Gate — no fake rank numbers) */}
+            {/* 6. Geo-Grid Visibility (Locked 5x5 Preview — no fake rank numbers) */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 sm:flex sm:items-center sm:justify-between sm:gap-6">
               <div>
                 <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                  3×3 &amp; 5×5 Neighborhood Geo-Grid (BGOS Pro)
+                  5×5 Neighborhood Geo-Grid Monitoring (BGOS)
                 </div>
                 <p className="mt-1 text-xs text-slate-600">
-                  Single-point scans only show one reference point. Unlock location-specific multi-pin neighborhood visibility &amp; weekly monitoring inside BGOS.
+                  Single-point scans only reflect one search reference. BGOS monitors location-specific multi-pin neighborhood visibility across 25 GPS points so you see where nearby customers find you.
                 </p>
               </div>
-              <div className="mt-3 grid shrink-0 grid-cols-3 gap-1.5 sm:mt-0" aria-label="Geo-grid preview">
-                {Array.from({ length: 9 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    className={`flex h-9 w-9 items-center justify-center rounded-lg border text-[10px] font-bold ${
-                      idx === 4
-                        ? 'border-emerald-500 bg-emerald-600 text-white'
-                        : 'border-slate-300 bg-white text-slate-400'
-                    }`}
-                  >
-                    {idx === 4 ? (result.rank != null ? `#${result.rank}` : 'Pin') : 'Pro'}
-                  </div>
-                ))}
+              <div className="mt-3 shrink-0 rounded-xl border border-slate-200 bg-white px-4 py-3 text-center sm:mt-0">
+                <div className="grid grid-cols-5 gap-1">
+                  {Array.from({ length: 25 }).map((_, idx) => (
+                    <span
+                      key={idx}
+                      className={`h-2.5 w-2.5 rounded-sm ${
+                        idx === 12 ? 'bg-emerald-600' : 'bg-slate-200'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <div className="mt-1.5 text-[10px] font-bold text-slate-600">25-Pin GPS Grid</div>
               </div>
             </div>
 
-            {/* Section 5: Evidence-Based Action Plan */}
+            {/* 7. AI Improvement Plan */}
             {Array.isArray(result.diagnostics) && result.diagnostics.length > 0 && (
               <div className="border-t border-slate-200 pt-4">
                 <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-                  Your Local SEO Improvement Opportunities
+                  Actionable Local SEO Recommendations
                 </h3>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {result.diagnostics.map((item) => (
@@ -852,7 +921,7 @@ export function FreeLocalRankCheckerTool() {
                       </div>
                       <p className="mt-1.5 text-xs text-slate-600">{item.text}</p>
                       <div className="mt-2 text-[11px] font-semibold text-emerald-700">
-                        BGOS Solution: {item.bgosFeature || item.fixLabel}
+                        BGOS Tool: {item.bgosFeature || item.fixLabel}
                       </div>
                     </div>
                   ))}
@@ -874,25 +943,31 @@ export function FreeLocalRankCheckerTool() {
         </div>
       )}
 
-      {/* Section 6: Feature-Mapped BGOS Conversion */}
+      {/* 8. Audit-Tailored BGOS Upgrade */}
       <div className="rounded-2xl bg-slate-900 p-6 text-white sm:flex sm:items-center sm:justify-between sm:gap-6">
         <div>
           <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-            Save Your Audit &amp; Automate Growth
+            Powered by BGOS
           </div>
           <h3 className="mt-1 text-lg font-extrabold">
-            Your competitors are working on their local visibility. Are you?
+            Turn your local SEO insights into action.
           </h3>
           <p className="mt-1 text-sm text-slate-300">
-            Let BGOS manage AI review replies, publish Google updates, track local rankings, and capture enquiries from one platform.
+            Manage your Google Business Profile, automate review replies, publish updates, and monitor local visibility from one dashboard.
           </p>
+          <ul className="mt-3 grid gap-1.5 text-xs text-slate-200 sm:grid-cols-2">
+            <li>✓ Automate review management</li>
+            <li>✓ Schedule Google &amp; social posts</li>
+            <li>✓ Track local keyword visibility</li>
+            <li>✓ Manage customer enquiries</li>
+          </ul>
         </div>
         <div className="mt-4 flex shrink-0 flex-wrap items-center gap-2.5 sm:mt-0">
           <a
             href={trialSignupHref}
             className="inline-flex items-center justify-center rounded-full bg-[#009F50] px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-600"
           >
-            Start Your 7-Day BGOS Free Trial →
+            Start Your 7-Day Free Trial →
           </a>
           <a
             href={buildBgosPlayStoreTrialUrl({ plan: 'growth', source: 'free_tools_cta' })}

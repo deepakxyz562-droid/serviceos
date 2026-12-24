@@ -237,4 +237,47 @@ describe('BGOS Track A & Track B: Landing Tools, Food Business Detection & GBP F
     expect(json.competitors.length).toBe(1);
     expect(json.competitors[0].name).toBe('Dallas RV Center');
   });
+
+  it('detects location_mismatch when matched Google listing is in another city/country', async () => {
+    process.env.GOOGLE_MAPS_SERVER_API_KEY = 'AIzaTestKeyForVitestOnly123';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          places: [
+            {
+              id: 'places/ChIJAus1',
+              displayName: { text: 'Boutique Caravans Australia' },
+              formattedAddress: '12 High St, Epping VIC 3076, Australia',
+              primaryTypeDisplayName: { text: 'RV dealer' },
+              rating: 4.8,
+              userRatingCount: 132,
+              websiteUri: 'https://boutiquecaravans.com.au',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const req = new NextRequest('http://localhost/api/bgos/public-audit', {
+      method: 'POST',
+      body: JSON.stringify({
+        businessName: 'Boutique Caravans Australia',
+        city: 'Dallas',
+        country: 'USA',
+        keyword: 'automotive in Dallas',
+        mode: 'rank',
+      }),
+    });
+    const res = await postPublicAudit(req);
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(json.auditStatus).toBe('location_mismatch');
+    expect(json.locationMismatch.matchedCity).toBe('Epping');
+    expect(json.locationMismatch.matchedCountry).toBe('Australia');
+    expect(json.suggestedKeywords[0]).toContain('Epping');
+  });
 });
