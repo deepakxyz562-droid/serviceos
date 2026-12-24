@@ -121,6 +121,29 @@ export interface BgosPageAnalyticsSummary {
 
 export type BgosFulfillmentMode = 'pickup' | 'delivery' | 'food_order' | 'in_store';
 
+export type BgosBusinessMode =
+  | 'order_desk'
+  | 'booking_desk'
+  | 'admission_desk'
+  | 'quote_desk';
+
+export interface BgosDeskModules {
+  catalogOrdering: boolean;
+  slotBooking: boolean;
+  inventoryStock: boolean;
+  deliveryZones: boolean;
+  pauseAndPreOrder: boolean;
+  staffEscalation: boolean;
+}
+
+export interface BgosProductVariant {
+  id: string;
+  label: string;
+  price: number;
+  stockQty?: number | null;
+  inStock: boolean;
+}
+
 export interface BgosProduct {
   id: string;
   name: string;
@@ -129,8 +152,36 @@ export interface BgosProduct {
   category: string;
   imageUrl?: string | null;
   inStock: boolean;
+  stockQty?: number | null;
+  lowStockAt?: number | null;
+  unit?: string | null;
+  variants?: BgosProductVariant[];
   fulfillmentModes?: BgosFulfillmentMode[];
   updatedAt?: string;
+}
+
+export interface BgosDeliveryZone {
+  id: string;
+  name: string;
+  fee: number;
+  minOrder?: number | null;
+  active?: boolean;
+}
+
+export interface BgosOrderDeskSettings {
+  mode: BgosBusinessMode;
+  autoDetected?: boolean;
+  isPaused: boolean;
+  pauseReason?: string;
+  allowNextDayPreOrder: boolean;
+  openTime: string;
+  closeTime: string;
+  closedDays: string[];
+  deliveryZones: BgosDeliveryZone[];
+  freeDeliveryAbove?: number | null;
+  escalationMinutes: number;
+  staffRoutingUserIds: string[];
+  modules: BgosDeskModules;
 }
 
 export interface BgosStoreOffer {
@@ -169,11 +220,15 @@ export type BgosOrderStatus = 'pending' | 'confirmed' | 'ready' | 'completed' | 
 
 export interface BgosOrderItem {
   productId?: string;
+  variantId?: string;
+  variantLabel?: string;
   name: string;
   quantity: number;
   unitPrice: number | null;
   lineTotal: number | null;
 }
+
+export type BgosOrderPaymentStatus = 'unpaid' | 'detection_pending' | 'paid';
 
 export interface BgosProductOrder {
   id: string;
@@ -188,6 +243,18 @@ export interface BgosProductOrder {
   currency: string;
   status: BgosOrderStatus;
   leadStatus: string;
+  paymentStatus?: BgosOrderPaymentStatus;
+  paymentMethod?: string | null;
+  paymentRef?: string | null;
+  markedPaidAt?: string | null;
+  deliveryZoneName?: string | null;
+  deliveryFee?: number | null;
+  scheduledFor?: 'today' | 'tomorrow';
+  assignedStaffId?: string | null;
+  assignedStaffName?: string | null;
+  escalationStep?: number;
+  staffAlertSentAt?: string | null;
+  escalatedAt?: string | null;
   whatsappUrl?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -279,6 +346,7 @@ export interface BgosWorkspace {
   hasSeededDummyServices?: boolean;
   products?: BgosProduct[];
   storeSettings?: BgosStoreSettings;
+  orderDeskSettings?: BgosOrderDeskSettings;
   socialProfiles?: BgosSocialProfiles;
   intakeForm?: { id: string; name: string; slug: string } | null;
   plan: { code: string; status: string };

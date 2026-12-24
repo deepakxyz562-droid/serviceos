@@ -3,6 +3,7 @@ import { sanitizePublicImageUrl } from '@/lib/bgos-business-sanitizers';
 import type {
   BgosFulfillmentMode,
   BgosProduct,
+  BgosProductVariant,
   BgosSocialProfiles,
   BgosStoreSettings,
 } from '../../shared/bgos-contracts';
@@ -55,7 +56,59 @@ export function normalizeBgosProductInput(
       : Number(raw.price);
   const price = parsedPrice !== null && Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : null;
   const imageUrl = sanitizePublicImageUrl(raw?.imageUrl) || null;
-  const inStock = raw?.inStock !== false;
+
+  const parsedStock =
+    raw?.stockQty === null || raw?.stockQty === undefined || raw?.stockQty === ''
+      ? raw?.stock !== undefined && raw?.stock !== null && raw?.stock !== ''
+        ? Number(raw.stock)
+        : null
+      : Number(raw.stockQty);
+  const stockQty =
+    parsedStock !== null && Number.isFinite(parsedStock) && parsedStock >= 0
+      ? Math.round(parsedStock)
+      : null;
+
+  const parsedLow =
+    raw?.lowStockAt === null || raw?.lowStockAt === undefined || raw?.lowStockAt === ''
+      ? 3
+      : Number(raw.lowStockAt);
+  const lowStockAt =
+    Number.isFinite(parsedLow) && parsedLow >= 0 ? Math.round(parsedLow) : 3;
+
+  const unit = typeof raw?.unit === 'string' && raw.unit.trim() ? raw.unit.trim().slice(0, 24) : null;
+
+  const rawVariants = Array.isArray(raw?.variants) ? raw.variants : [];
+  const variants: BgosProductVariant[] = [];
+  for (let i = 0; i < rawVariants.length; i += 1) {
+    const v = rawVariants[i];
+    if (!v || typeof v !== 'object') continue;
+    const label = typeof v.label === 'string' ? v.label.trim() : '';
+    const vPrice = Number(v.price);
+    if (!label || !Number.isFinite(vPrice) || vPrice < 0) continue;
+    const vStockRaw =
+      v.stockQty === null || v.stockQty === undefined || v.stockQty === ''
+        ? null
+        : Number(v.stockQty);
+    const vStockQty =
+      vStockRaw !== null && Number.isFinite(vStockRaw) && vStockRaw >= 0
+        ? Math.round(vStockRaw)
+        : null;
+    const vInStock = v.inStock !== false && (vStockQty === null || vStockQty > 0);
+    variants.push({
+      id: typeof v.id === 'string' && v.id.trim() ? v.id.trim() : `var_${i + 1}`,
+      label: label.slice(0, 40),
+      price: Math.round(vPrice * 100) / 100,
+      stockQty: vStockQty,
+      inStock: vInStock,
+    });
+  }
+
+  let inStock = raw?.inStock !== false;
+  if (variants.length > 0) {
+    inStock = raw?.inStock !== false && variants.some((v) => v.inStock);
+  } else if (stockQty !== null && stockQty <= 0) {
+    inStock = false;
+  }
 
   const modesRaw = Array.isArray(raw?.fulfillmentModes) ? raw.fulfillmentModes : [];
   const fulfillmentModes = modesRaw.filter(
@@ -67,10 +120,14 @@ export function normalizeBgosProductInput(
     id,
     name,
     description,
-    price,
+    price: price ?? (variants[0]?.price ?? null),
     category,
     imageUrl,
     inStock,
+    stockQty,
+    lowStockAt,
+    unit,
+    ...(variants.length > 0 ? { variants } : {}),
     fulfillmentModes: fulfillmentModes.length > 0 ? fulfillmentModes : ['pickup', 'delivery'],
     updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
   };
@@ -285,4 +342,79 @@ export async function persistStoreCatalogAndSync(params: {
   await ensureAndSyncBusinessChatbot(params.tenantId, {
     triggerSource: 'store_catalog_update',
   }).catch(() => {});
+}
+
+/**
+ * Adjust numeric stock levels on `bgosProducts` when orders are created/cancelled
+ * and immediately mark 0-qty items or variants Out of Stock + sync WhatsApp/store.
+ */
+export async function adjustBgosInventoryStock(params: {
+  tenantId: string;
+  items: Array<{ productId?: string; variantId?: string; variantLabel?: string; name: string; quantity: number }>;
+  direction: 'deduct' | 'restore';
+}): Promise<{ updated: number }> {
+  if (!params.tenantId || !Array.isArray(params.items) || params.items.length === 0) {
+    return { updated: 0 };
+  }
+  const tenant = await db.tenant.findUnique({
+    where: { id: params.tenantId },
+    select: { id: true, settingsJson: true, socialLinksJson: true },
+  });
+  if (!tenant) return { updated: 0 };
+
+  const settings = safeObj(tenant.settingsJson);
+  const products = parseBgosProducts(settings);
+  if (products.length === 0) return { updated: 0 };
+
+  const deltaSign = params.direction === 'deduct' ? -1 : 1;
+  let updatedCount = 0;
+
+  for (const line of params.items) {
+    const qty = Math.max(1, Math.round(Number(line.quantity) || 1));
+    const idx = products.findIndex(
+      (p) =>
+        (line.productId && p.id === line.productId) ||
+        p.name.toLowerCase() === line.name.toLowerCase(),
+    );
+    if (idx < 0) continue;
+
+    const prod = { ...products[idx] };
+    if (Array.isArray(prod.variants) && prod.variants.length > 0) {
+      const variants = prod.variants.map((v) => ({ ...v }));
+      const vIdx = variants.findIndex(
+        (v) =>
+          (line.variantId && v.id === line.variantId) ||
+          (line.variantLabel && v.label.toLowerCase() === line.variantLabel.toLowerCase()),
+      );
+      if (vIdx >= 0 && typeof variants[vIdx].stockQty === 'number') {
+        const nextQty = Math.max(0, variants[vIdx].stockQty! + deltaSign * qty);
+        variants[vIdx].stockQty = nextQty;
+        variants[vIdx].inStock = nextQty > 0;
+        prod.variants = variants;
+        prod.inStock = variants.some((v) => v.inStock);
+        prod.updatedAt = new Date().toISOString();
+        products[idx] = prod;
+        updatedCount += 1;
+      }
+    } else if (typeof prod.stockQty === 'number') {
+      const nextQty = Math.max(0, prod.stockQty + deltaSign * qty);
+      prod.stockQty = nextQty;
+      prod.inStock = nextQty > 0;
+      prod.updatedAt = new Date().toISOString();
+      products[idx] = prod;
+      updatedCount += 1;
+    }
+  }
+
+  if (updatedCount > 0) {
+    await persistStoreCatalogAndSync({
+      tenantId: tenant.id,
+      settings,
+      products,
+      storeSettings: parseBgosStoreSettings(settings),
+      socialProfiles: parseSocialProfiles(tenant.socialLinksJson, settings),
+    });
+  }
+
+  return { updated: updatedCount };
 }

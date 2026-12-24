@@ -6,6 +6,10 @@ import {
   matchesGooglePlaceListing,
 } from '@/lib/gbp/keyword-planner-free';
 import { isFoodBusinessCategory } from '@/lib/gbp/business-type';
+import {
+  buildCategoryKeywordSuggestions,
+  extractLocationParts,
+} from '@/lib/bgos/public-audit-helpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -208,74 +212,6 @@ async function searchPlacesV1(params: {
   if (!res.ok) return [];
   const json = (await res.json().catch(() => ({}))) as { places?: RawPlaceV1[] };
   return Array.isArray(json.places) ? json.places : [];
-}
-
-function extractLocationParts(formattedAddress?: string): {
-  city: string;
-  region: string;
-  country: string;
-  label: string;
-} {
-  const parts = (formattedAddress || '')
-    .split(',')
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length === 0) return { city: '', region: '', country: '', label: '' };
-  if (parts.length === 1) return { city: parts[0], region: '', country: '', label: parts[0] };
-  const country = parts[parts.length - 1] || '';
-  const rawSecondLast = (parts[parts.length - 2] || '').replace(/\s+\d[\w-]*$/, '').trim();
-  const stateSplit = rawSecondLast.match(/^(.+?)\s+([A-Z]{2,3})$/);
-  let cityPart = rawSecondLast;
-  let regionPart = '';
-  if (stateSplit) {
-    cityPart = stateSplit[1].trim();
-    regionPart = stateSplit[2].trim();
-  } else if (parts.length >= 4) {
-    cityPart = (parts[parts.length - 3] || '').replace(/\s+\d[\w-]*$/, '').trim();
-    regionPart = rawSecondLast;
-  } else if (parts.length === 3 && !/^\d/.test(parts[0])) {
-    cityPart = parts[0];
-    regionPart = rawSecondLast;
-  }
-  const label = [cityPart, regionPart && regionPart !== cityPart ? regionPart : '', country]
-    .filter(Boolean)
-    .join(', ');
-  return { city: cityPart, region: regionPart, country, label };
-}
-
-function buildCategoryKeywordSuggestions(params: {
-  category?: string;
-  businessName: string;
-  city?: string;
-  region?: string;
-}): string[] {
-  const ctx = `${params.category || ''} ${params.businessName}`.toLowerCase();
-  const city = (params.city || '').trim();
-  const region = (params.region || '').trim();
-  let stems: string[] = [];
-  if (/caravan|rv|camper|motorhome/.test(ctx)) {
-    stems = ['Caravan dealers', 'RV dealers', 'Used caravans'];
-  } else if (/auto|car|mechanic|garage/.test(ctx)) {
-    stems = ['Car dealers', 'Auto repair', 'Car service'];
-  } else if (/plumb/.test(ctx)) {
-    stems = ['Plumber', 'Emergency plumber', 'Drain cleaning'];
-  } else if (/electric/.test(ctx)) {
-    stems = ['Electrician', 'Emergency electrician', 'Electrical repair'];
-  } else if (/restaur|cafe|food|pizza|bakery|biryani/.test(ctx)) {
-    stems = ['Best restaurant', 'Family restaurant', 'Takeaway food'];
-  } else if (/salon|hair|spa|beauty|barber/.test(ctx)) {
-    stems = ['Hair salon', 'Beauty salon', 'Barbershop'];
-  } else if (/clinic|dental|dentist|doctor|medical/.test(ctx)) {
-    stems = ['Dental clinic', 'Dentist', 'Medical clinic'];
-  } else if (params.category) {
-    stems = [params.category, `Best ${params.category.toLowerCase()}`, `Top ${params.category.toLowerCase()}`];
-  } else {
-    stems = ['Local services', 'Best rated near me', 'Trusted specialist'];
-  }
-  return stems.map((stem, idx) => {
-    const loc = idx === 2 && region && region !== city ? region : city;
-    return loc ? `${stem} in ${loc}` : stem;
-  });
 }
 
 function normalizeLocationCompare(value: string): string {

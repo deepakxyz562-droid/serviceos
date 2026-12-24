@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { PublicAuditResponse } from '@/app/api/bgos/public-audit/route';
+import type { PublicPlaceSuggestion } from '@/app/api/bgos/public-places-suggest/route';
 import { buildBgosPlayStoreTrialUrl } from '@/lib/bgos-landing-locale';
 
 function ToolConversionCallout({ title, subtitle }: { title: string; subtitle: string }) {
@@ -422,6 +423,12 @@ export function FreeLocalRankCheckerTool() {
   const [result, setResult] = useState<PublicAuditResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attribution, setAttribution] = useState<{ utmSource?: string; utmMedium?: string; listingId?: string }>({});
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | undefined>(undefined);
+  const [suggestions, setSuggestions] = useState<PublicPlaceSuggestion[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [pickedChips, setPickedChips] = useState<string[] | null>(null);
+  const skipNextSuggestRef = React.useRef(false);
 
   const runRankCheck = async (
     biz: string,
@@ -473,7 +480,10 @@ export function FreeLocalRankCheckerTool() {
         utmMedium: sp.get('utm_medium') || undefined,
         listingId: sp.get('listingId') || undefined,
       });
-      if (qBiz) setBusinessName(qBiz);
+      if (qBiz) {
+        skipNextSuggestRef.current = true;
+        setBusinessName(qBiz);
+      }
       if (qKw) setKeyword(qKw);
       if (qCity) setCity(qCity);
       if (qCountry) setCountry(qCountry);
@@ -485,14 +495,66 @@ export function FreeLocalRankCheckerTool() {
     }
   }, []);
 
+  useEffect(() => {
+    if (skipNextSuggestRef.current) {
+      skipNextSuggestRef.current = false;
+      return;
+    }
+    const q = businessName.trim();
+    if (q.length < 3) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSuggestLoading(true);
+      try {
+        const res = await fetch(`/api/bgos/public-places-suggest?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as { suggestions?: PublicPlaceSuggestion[] };
+        const items = Array.isArray(json.suggestions) ? json.suggestions : [];
+        setSuggestions(items);
+        setShowSuggestions(items.length > 0);
+      } catch {
+        // ignore abort/network error
+      } finally {
+        setSuggestLoading(false);
+      }
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [businessName]);
+
+  const handleSelectSuggestion = (item: PublicPlaceSuggestion) => {
+    skipNextSuggestRef.current = true;
+    setBusinessName(item.name);
+    if (item.city) setCity(item.city);
+    if (item.country) setCountry(item.country);
+    setSelectedPlaceId(item.placeId);
+    setPickedChips(item.suggestedKeywords.length > 0 ? item.suggestedKeywords : null);
+    if (!keyword.trim() && item.suggestedKeywords[0]) {
+      setKeyword(item.suggestedKeywords[0]);
+    }
+    setShowSuggestions(false);
+  };
+
   const handleCheck = async (e: React.FormEvent) => {
     e.preventDefault();
-    await runRankCheck(businessName, keyword, city, country);
+    setShowSuggestions(false);
+    await runRankCheck(businessName, keyword, city, country, selectedPlaceId);
   };
 
   const suggestedKeywords = (() => {
     if (result?.suggestedKeywords && result.suggestedKeywords.length > 0) {
       return result.suggestedKeywords;
+    }
+    if (pickedChips && pickedChips.length > 0) {
+      return pickedChips;
     }
     const context = `${result?.category || ''} ${businessName} ${keyword}`;
     const found = KEYWORD_SUGGESTION_GROUPS.find((g) => g.match.test(context));
@@ -522,19 +584,59 @@ export function FreeLocalRankCheckerTool() {
       {/* Section 1: Search Experience */}
       <form onSubmit={handleCheck} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="grid gap-3 md:grid-cols-5">
-          <div className="md:col-span-2">
+          <div className="relative md:col-span-2">
             <label htmlFor="rk-biz" className="block text-xs font-bold uppercase tracking-wide text-slate-600">
               Business Name
             </label>
-            <input
-              id="rk-biz"
-              required
-              type="text"
-              value={businessName}
-              onChange={(e) => setBusinessName(e.target.value)}
-              placeholder="e.g. Siftly"
-              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
-            />
+            <div className="relative mt-1.5">
+              <input
+                id="rk-biz"
+                required
+                type="text"
+                autoComplete="off"
+                value={businessName}
+                onFocus={() => {
+                  if (suggestions.length > 0) setShowSuggestions(true);
+                }}
+                onChange={(e) => {
+                  setBusinessName(e.target.value);
+                  setSelectedPlaceId(undefined);
+                  setPickedChips(null);
+                }}
+                placeholder="Start typing your Google Business name..."
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 pr-8 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none"
+              />
+              {suggestLoading ? (
+                <Loader2 className="absolute right-2.5 top-3 h-4 w-4 animate-spin text-slate-400" />
+              ) : null}
+            </div>
+            {showSuggestions && suggestions.length > 0 && (
+              <div className="absolute left-0 right-0 z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Select your Google Business listing
+                </div>
+                {suggestions.map((item) => (
+                  <button
+                    key={item.placeId}
+                    type="button"
+                    onClick={() => handleSelectSuggestion(item)}
+                    className="w-full rounded-lg px-2.5 py-2 text-left hover:bg-emerald-50"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900">{item.name}</span>
+                      {item.category ? (
+                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                          {item.category}
+                        </span>
+                      ) : null}
+                    </div>
+                    {item.address ? (
+                      <div className="mt-0.5 truncate text-[11px] text-slate-500">{item.address}</div>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div>
             <label htmlFor="rk-kw" className="block text-xs font-bold uppercase tracking-wide text-slate-600">

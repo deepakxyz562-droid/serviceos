@@ -13,15 +13,30 @@ import {
   getWhatsappGrowthControls,
   saveQualifiedLeadAnswers,
 } from '@/lib/whatsapp/lead-qualifier';
+import { parseBgosProducts, adjustBgosInventoryStock } from '@/lib/bgos-store-catalog';
+import {
+  evaluateDeskAvailability,
+  parseOrderDeskSettings,
+  resolveBusinessModeFromCategory,
+} from '@/lib/bgos-business-mode';
+import { dispatchOrderAlertToStaff } from '@/lib/whatsapp/order-desk-dispatch';
+import {
+  deriveDefaultActionButtonLabel,
+  deriveDefaultWelcomeMessage,
+  generatePlaybookForCategory,
+} from '@/lib/whatsapp/playbook-generator';
+import type {
+  BgosBusinessMode,
+  BgosOrderDeskSettings,
+  BgosProductVariant,
+} from '../../../shared/bgos-contracts';
 import { randomBytes } from 'crypto';
 
-export type WhatsappPlaybookIndustry =
-  | 'restaurant'
-  | 'salon'
-  | 'shopify'
-  | 'bakery'
-  | 'kirana'
-  | 'service';
+/**
+ * Supports any of the 4,000+ GBP categories or legacy preset slugs (e.g. 'dental_clinic',
+ * 'pet_groomer', 'bakery', 'coaching', 'restaurant', 'shopify').
+ */
+export type WhatsappPlaybookIndustry = string;
 
 export interface WhatsappPlaybookItem {
   id: string;
@@ -32,6 +47,9 @@ export interface WhatsappPlaybookItem {
   unit?: string;
   durationMins?: number;
   stock?: number;
+  stockQty?: number | null;
+  inStock?: boolean;
+  variants?: BgosProductVariant[];
   imageUrl?: string;
   isActive: boolean;
   availableToday?: boolean;
@@ -41,6 +59,9 @@ export interface WhatsappPlaybookItem {
 export interface WhatsappBusinessPlaybook {
   enabled: boolean;
   industry: WhatsappPlaybookIndustry;
+  categoryLabel?: string;
+  mode?: BgosBusinessMode;
+  actionButtonLabel?: string;
   businessName?: string;
   welcomeMessage?: string;
   upiId?: string;
@@ -52,6 +73,8 @@ export interface WhatsappBusinessPlaybook {
 
 export interface PlaybookCartItem {
   itemId: string;
+  variantId?: string;
+  variantLabel?: string;
   name: string;
   price: number;
   qty: number;
@@ -65,9 +88,11 @@ export interface PlaybookFlowState {
     | 'qualifying_requirement'
     | 'qualifying_budget'
     | 'browsing'
+    | 'awaiting_variant'
     | 'awaiting_qty'
     | 'awaiting_slot'
     | 'awaiting_fulfillment'
+    | 'awaiting_zone'
     | 'awaiting_address'
     | 'confirming'
     | 'awaiting_payment';
@@ -77,12 +102,18 @@ export interface PlaybookFlowState {
     budget?: string;
   };
   activeItemId?: string;
+  activeVariantId?: string;
+  activeVariantLabel?: string;
   selectedSlot?: {
     dateStr: string;
     timeStr: string;
     label: string;
   };
   fulfillment?: 'delivery' | 'pickup' | 'dine_in';
+  deliveryZoneId?: string;
+  deliveryZoneName?: string;
+  deliveryFee?: number;
+  scheduledFor?: 'today' | 'tomorrow';
   paymentMethod?: 'cod' | 'upi';
   address?: string;
   customerName?: string;
@@ -124,33 +155,38 @@ function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
 
 export function normalizePlaybookIndustry(raw?: string | null): WhatsappPlaybookIndustry {
   const val = (raw || '').toLowerCase().trim();
+  if (!val) return 'local_business';
   if (val === 'restaurant' || val === 'food' || val === 'cafe' || val === 'cloud_kitchen') return 'restaurant';
-  if (val === 'salon' || val === 'spa' || val === 'clinic' || val === 'beauty') return 'salon';
-  if (val === 'shopify' || val === 'ecommerce' || val === 'fashion' || val === 'store') return 'shopify';
-  if (val === 'bakery') return 'bakery';
+  if (val === 'salon' || val === 'spa' || val === 'beauty' || val === 'parlour') return 'salon';
+  if (val === 'cleaning' || val === 'laundry') return 'cleaning';
+  if (val === 'shopify' || val === 'ecommerce' || val === 'store') return 'shopify';
+  if (val === 'bakery' || val === 'cake') return 'bakery';
   if (val === 'kirana' || val === 'grocery') return 'kirana';
-  return 'service';
+  if (val === 'boutique' || val === 'fashion') return 'boutique';
+  return val.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'local_business';
 }
 
-function defaultWelcomeForIndustry(industry: WhatsappPlaybookIndustry, businessName: string): string {
-  switch (industry) {
-    case 'restaurant':
-      return `Hi! Welcome to *${businessName}* 🍽️\nTap below to explore *Today's Menu & Prices* and place your order in seconds:`;
-    case 'bakery':
-      return `Hi! Welcome to *${businessName}* 🎂\nBrowse today's fresh cakes & bakes with prices and order directly here:`;
-    case 'salon':
-      return `Hi! Welcome to *${businessName}* 💇\nTap below to view our *Services & Price List* and book your preferred time slot:`;
-    case 'shopify':
-      return `Hi! Welcome to *${businessName}* 🛍️\nTap below to browse our live product catalog with prices and place your order:`;
-    case 'kirana':
-      return `Hi! Welcome to *${businessName}* 🛒\nCheck today's available products & prices and order for quick delivery or pickup:`;
-    default:
-      return `Hi! Welcome to *${businessName}* ✨\nTap below to see our services & transparent pricing and book a slot:`;
+function defaultWelcomeForIndustry(
+  industryOrCategory: WhatsappPlaybookIndustry,
+  businessName: string,
+  mode?: BgosBusinessMode,
+): string {
+  return deriveDefaultWelcomeMessage({
+    businessName,
+    category: industryOrCategory,
+    mode,
+  });
+}
+
+export function isBookingIndustry(
+  industryOrCategory: WhatsappPlaybookIndustry,
+  explicitMode?: BgosBusinessMode,
+): boolean {
+  if (explicitMode) {
+    return explicitMode === 'booking_desk' || explicitMode === 'admission_desk';
   }
-}
-
-export function isBookingIndustry(industry: WhatsappPlaybookIndustry): boolean {
-  return industry === 'salon' || industry === 'service';
+  const mode = resolveBusinessModeFromCategory(industryOrCategory);
+  return mode === 'booking_desk' || mode === 'admission_desk';
 }
 
 /**
@@ -188,6 +224,7 @@ export async function resolveTenantCommerceConfigRow(tenantId: string) {
  */
 export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
   playbook: WhatsappBusinessPlaybook;
+  orderDeskSettings: BgosOrderDeskSettings;
   counts: {
     shopifyProducts: number;
     woocommerceProducts: number;
@@ -199,7 +236,7 @@ export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
     db.tenant
       .findUnique({
         where: { id: tenantId },
-        select: { name: true, settingsJson: true },
+        select: { name: true, industry: true, settingsJson: true },
       })
       .catch(() => null),
     resolveTenantCommerceConfigRow(tenantId),
@@ -293,34 +330,109 @@ export async function getTenantWhatsappPlaybook(tenantId: string): Promise<{
     : storeItems.length > 0
       ? 'shopify'
       : gbpMenuItems.length > 0
-        ? 'restaurant'
+        ? normalizePlaybookIndustry(settings.locationCategory || settings.activeGbpCategory || 'restaurant')
         : gbpServiceItems.length > 0
-          ? 'salon'
-          : 'restaurant';
+          ? normalizePlaybookIndustry(settings.locationCategory || settings.activeGbpCategory || 'salon')
+          : normalizePlaybookIndustry(
+              settings.locationCategory || settings.activeGbpCategory || publicProfile?.category || tenant?.industry || 'local_business',
+            );
 
-  const items =
+  const activeCategory =
+    String(
+      stored?.categoryLabel ||
+        settings.locationCategory ||
+        settings.activeGbpCategory ||
+        publicProfile?.category ||
+        tenant?.industry ||
+        '',
+    ).trim() || null;
+
+  const bgosProducts = parseBgosProducts(settings);
+  const bgosMap = new Map(bgosProducts.map((p) => [p.id, p]));
+  const bgosNameMap = new Map(bgosProducts.map((p) => [p.name.toLowerCase(), p]));
+
+  const bgosPlaybookItems: WhatsappPlaybookItem[] = bgosProducts.map((p) => ({
+    id: p.id,
+    name: p.name,
+    price: Number(p.price ?? p.variants?.[0]?.price ?? 0),
+    category: p.category || 'Catalog',
+    description: p.description || undefined,
+    unit: p.unit || undefined,
+    stockQty: p.stockQty ?? null,
+    inStock: p.inStock,
+    variants: p.variants,
+    imageUrl: p.imageUrl || undefined,
+    isActive: p.inStock !== false && (typeof p.stockQty !== 'number' || p.stockQty > 0),
+    availableToday: p.inStock !== false && (typeof p.stockQty !== 'number' || p.stockQty > 0),
+    source: 'manual',
+  }));
+
+  const rawSelectedItems =
     Array.isArray(stored?.items) && stored.items.length > 0
       ? stored.items
-      : commerceItems.length > 0
-        ? commerceItems
-        : storeItems.length > 0
-          ? storeItems
-          : gbpMenuItems.length > 0
-            ? gbpMenuItems
-            : gbpServiceItems;
+      : bgosPlaybookItems.length > 0
+        ? bgosPlaybookItems
+        : commerceItems.length > 0
+          ? commerceItems
+          : storeItems.length > 0
+            ? storeItems
+            : gbpMenuItems.length > 0
+              ? gbpMenuItems
+              : gbpServiceItems;
+
+  // Hydrate single-source stock & variants from BGOS Catalog onto matching stored items
+  const items: WhatsappPlaybookItem[] = rawSelectedItems.map((it) => {
+    const matched = bgosMap.get(it.id) || bgosNameMap.get(it.name.toLowerCase());
+    if (!matched) return it;
+    const isAvail =
+      matched.inStock !== false &&
+      (typeof matched.stockQty !== 'number' || matched.stockQty > 0) &&
+      (!matched.variants?.length ||
+        matched.variants.some((v) => v.inStock !== false && (v.stockQty == null || v.stockQty > 0)));
+    return {
+      ...it,
+      price: matched.price ?? it.price,
+      unit: matched.unit || it.unit,
+      stockQty: matched.stockQty ?? it.stockQty ?? null,
+      inStock: matched.inStock,
+      variants: matched.variants || it.variants,
+      isActive: it.isActive !== false && isAvail,
+      availableToday: it.availableToday !== false && isAvail,
+    };
+  });
+
+  const orderDeskSettings = parseOrderDeskSettings(
+    settings,
+    activeCategory || tenant?.industry || stored?.industry,
+  );
+  const resolvedMode: BgosBusinessMode = stored?.mode || orderDeskSettings.mode;
 
   return {
+    activeCategory,
     playbook: {
       enabled: Boolean(stored?.enabled),
       industry: inferredIndustry,
+      categoryLabel: activeCategory || undefined,
+      mode: resolvedMode,
+      actionButtonLabel:
+        stored?.actionButtonLabel ||
+        deriveDefaultActionButtonLabel({
+          category: activeCategory || inferredIndustry,
+          mode: resolvedMode,
+        }),
       businessName,
-      welcomeMessage: stored?.welcomeMessage || defaultWelcomeForIndustry(inferredIndustry, businessName),
+      welcomeMessage:
+        stored?.welcomeMessage ||
+        defaultWelcomeForIndustry(activeCategory || inferredIndustry, businessName, resolvedMode),
       upiId: stored?.upiId || commerceRes.config?.upiId || undefined,
       currencySymbol: stored?.currencySymbol || commerceRes.config?.currencySymbol || '₹',
-      collectAddress: stored?.collectAddress ?? (inferredIndustry === 'shopify' || inferredIndustry === 'kirana'),
+      collectAddress:
+        stored?.collectAddress ??
+        (resolvedMode === 'order_desk' || resolvedMode === 'quote_desk'),
       items,
       updatedAt: stored?.updatedAt,
     },
+    orderDeskSettings,
     counts: {
       shopifyProducts: storeItems.filter((i) => i.source === 'shopify').length,
       woocommerceProducts: storeItems.filter((i) => i.source === 'woocommerce').length,
@@ -340,17 +452,43 @@ export async function saveTenantWhatsappPlaybook(params: {
   tenantId: string;
   playbook: Partial<WhatsappBusinessPlaybook>;
   applyTemplateKey?: string;
+  categoryName?: string;
 }): Promise<WhatsappBusinessPlaybook> {
-  const { tenantId, playbook, applyTemplateKey } = params;
+  const { tenantId, playbook, applyTemplateKey, categoryName } = params;
   const current = await getTenantWhatsappPlaybook(tenantId);
-  const industry = normalizePlaybookIndustry(applyTemplateKey || playbook.industry || current.playbook.industry);
+  const categoryDisplay =
+    (categoryName || playbook.categoryLabel || current.playbook.categoryLabel || current.activeCategory || '').trim() ||
+    undefined;
+  const industry = normalizePlaybookIndustry(
+    categoryName || applyTemplateKey || playbook.industry || current.playbook.industry,
+  );
   const businessName = playbook.businessName || current.playbook.businessName || 'Our Business';
 
   let nextItems: WhatsappPlaybookItem[] = Array.isArray(playbook.items)
     ? playbook.items
     : current.playbook.items;
+  let generatedMeta: {
+    mode?: BgosBusinessMode;
+    welcomeMessage?: string;
+    actionButtonLabel?: string;
+    collectAddress?: boolean;
+  } = {};
 
-  if (applyTemplateKey && INDUSTRY_TEMPLATES[applyTemplateKey]) {
+  if (categoryName) {
+    const generated = await generatePlaybookForCategory({
+      tenantId,
+      businessName,
+      category: categoryName,
+      currencySymbol: playbook.currencySymbol || current.playbook.currencySymbol || '₹',
+    });
+    nextItems = generated.items;
+    generatedMeta = {
+      mode: generated.mode,
+      welcomeMessage: generated.welcomeMessage,
+      actionButtonLabel: generated.actionButtonLabel,
+      collectAddress: generated.collectAddress,
+    };
+  } else if (applyTemplateKey && INDUSTRY_TEMPLATES[applyTemplateKey]) {
     const tpl: IndustryTemplate = INDUSTRY_TEMPLATES[applyTemplateKey];
     nextItems = tpl.products.map((p) => ({
       id: p.id,
@@ -366,6 +504,20 @@ export async function saveTenantWhatsappPlaybook(params: {
       availableToday: p.isActive,
       source: 'template',
     }));
+  } else if (applyTemplateKey) {
+    const generated = await generatePlaybookForCategory({
+      tenantId,
+      businessName,
+      category: applyTemplateKey.replace(/_/g, ' '),
+      currencySymbol: playbook.currencySymbol || current.playbook.currencySymbol || '₹',
+    });
+    nextItems = generated.items;
+    generatedMeta = {
+      mode: generated.mode,
+      welcomeMessage: generated.welcomeMessage,
+      actionButtonLabel: generated.actionButtonLabel,
+      collectAddress: generated.collectAddress,
+    };
   }
 
   const normalizedItems: WhatsappPlaybookItem[] = nextItems.map((it, idx) => ({
@@ -383,17 +535,33 @@ export async function saveTenantWhatsappPlaybook(params: {
     source: it.source || 'manual',
   }));
 
+  const resolvedMode: BgosBusinessMode =
+    playbook.mode ||
+    generatedMeta.mode ||
+    resolveBusinessModeFromCategory(categoryDisplay || industry);
+
   const finalPlaybook: WhatsappBusinessPlaybook = {
     enabled: playbook.enabled !== undefined ? Boolean(playbook.enabled) : true,
     industry,
+    categoryLabel: categoryDisplay,
+    mode: resolvedMode,
+    actionButtonLabel:
+      playbook.actionButtonLabel?.trim().slice(0, 20) ||
+      generatedMeta.actionButtonLabel ||
+      deriveDefaultActionButtonLabel({ category: categoryDisplay || industry, mode: resolvedMode }),
     businessName,
-    welcomeMessage: playbook.welcomeMessage?.trim() || defaultWelcomeForIndustry(industry, businessName),
+    welcomeMessage:
+      playbook.welcomeMessage?.trim() ||
+      generatedMeta.welcomeMessage ||
+      defaultWelcomeForIndustry(categoryDisplay || industry, businessName, resolvedMode),
     upiId: playbook.upiId !== undefined ? playbook.upiId.trim() || undefined : current.playbook.upiId,
     currencySymbol: playbook.currencySymbol || current.playbook.currencySymbol || '₹',
     collectAddress:
       playbook.collectAddress !== undefined
         ? Boolean(playbook.collectAddress)
-        : industry === 'shopify' || industry === 'kirana',
+        : generatedMeta.collectAddress !== undefined
+          ? generatedMeta.collectAddress
+          : resolvedMode === 'order_desk' || resolvedMode === 'quote_desk',
     items: normalizedItems,
     updatedAt: new Date().toISOString(),
   };
@@ -494,7 +662,7 @@ function buildCatalogInteractiveList(params: {
   headerMessage: string;
 }): PlaybookTurnMessage {
   const { playbook, items, headerMessage } = params;
-  const active = items.filter((i) => i.isActive && i.availableToday !== false).slice(0, 10);
+  const active = items.filter(isPlaybookItemInStock).slice(0, 10);
   const byCategory = new Map<string, WhatsappPlaybookItem[]>();
   for (const item of active) {
     const cat = (item.category || 'Menu').slice(0, 24);
@@ -505,11 +673,11 @@ function buildCatalogInteractiveList(params: {
 
   const currency = playbook.currencySymbol || '₹';
   const buttonText =
-    playbook.industry === 'salon' || playbook.industry === 'service'
-      ? 'View Price List'
-      : playbook.industry === 'shopify'
-        ? 'Browse Products'
-        : "Today's Menu";
+    (playbook.actionButtonLabel || '').trim().slice(0, 20) ||
+    deriveDefaultActionButtonLabel({
+      category: playbook.categoryLabel || playbook.industry,
+      mode: playbook.mode,
+    });
 
   return {
     type: 'interactive_list',
@@ -530,16 +698,38 @@ function buildCatalogInteractiveList(params: {
   };
 }
 
-function formatCartLines(cart: PlaybookCartItem[], currency: string): { lines: string; total: number } {
-  let total = 0;
+function isPlaybookItemInStock(it: WhatsappPlaybookItem): boolean {
+  if (it.isActive === false || it.availableToday === false || it.inStock === false) return false;
+  if (typeof it.stock === 'number' && it.stock <= 0) return false;
+  if (typeof it.stockQty === 'number' && it.stockQty <= 0) return false;
+  if (Array.isArray(it.variants) && it.variants.length > 0) {
+    return it.variants.some((v) => v.inStock !== false && (v.stockQty == null || v.stockQty > 0));
+  }
+  return true;
+}
+
+function formatCartLines(
+  cart: PlaybookCartItem[],
+  currency: string,
+  deliveryFee?: number,
+  deliveryZoneName?: string,
+): { lines: string; subtotal: number; total: number } {
+  let subtotal = 0;
   const lines = cart
     .map((c) => {
       const lineTotal = c.price * c.qty;
-      total += lineTotal;
-      return `• *${c.name}* × ${c.qty} = ${currency}${lineTotal.toFixed(0)}`;
+      subtotal += lineTotal;
+      const vLabel = c.variantLabel ? ` (${c.variantLabel})` : '';
+      return `• *${c.name}${vLabel}* × ${c.qty} = ${currency}${lineTotal.toFixed(0)}`;
     })
     .join('\n');
-  return { lines, total };
+  const fee = typeof deliveryFee === 'number' && deliveryFee > 0 ? deliveryFee : 0;
+  const feeLine = fee > 0 ? `\n• *Delivery (${deliveryZoneName || 'Zone'}):* ${currency}${fee.toFixed(0)}` : '';
+  return {
+    lines: `${lines}${feeLine}`,
+    subtotal,
+    total: subtotal + fee,
+  };
 }
 
 function isGreetingOrBrowseTrigger(text: string, interactiveId?: string): boolean {
@@ -573,6 +763,7 @@ export async function processBusinessPlaybookTurn(params: {
   interactiveTitle?: string;
   currentState?: PlaybookFlowState | null;
   playbookOverride?: WhatsappBusinessPlaybook;
+  orderDeskOverride?: BgosOrderDeskSettings;
   simulateOnly?: boolean;
 }): Promise<PlaybookTurnResult> {
   const {
@@ -584,12 +775,21 @@ export async function processBusinessPlaybookTurn(params: {
     interactiveTitle,
     currentState,
     playbookOverride,
+    orderDeskOverride,
     simulateOnly = false,
   } = params;
 
-  const { playbook } = playbookOverride
-    ? { playbook: playbookOverride }
+  const loaded = playbookOverride
+    ? {
+        playbook: playbookOverride,
+        orderDeskSettings:
+          orderDeskOverride ||
+          parseOrderDeskSettings({}, playbookOverride.industry),
+      }
     : await getTenantWhatsappPlaybook(tenantId);
+
+  const playbook = loaded.playbook;
+  const orderDeskSettings = orderDeskOverride || loaded.orderDeskSettings;
 
   if (!playbook.enabled && !playbookOverride) {
     return {
@@ -599,7 +799,7 @@ export async function processBusinessPlaybookTurn(params: {
     };
   }
 
-  const activeItems = playbook.items.filter((it) => it.isActive && it.availableToday !== false);
+  const activeItems = playbook.items.filter(isPlaybookItemInStock);
   if (activeItems.length === 0) {
     return {
       handled: false,
@@ -614,8 +814,14 @@ export async function processBusinessPlaybookTurn(params: {
     stage: currentState?.stage || 'idle',
     cart: Array.isArray(currentState?.cart) ? [...currentState.cart] : [],
     activeItemId: currentState?.activeItemId,
+    activeVariantId: currentState?.activeVariantId,
+    activeVariantLabel: currentState?.activeVariantLabel,
     selectedSlot: currentState?.selectedSlot,
     fulfillment: currentState?.fulfillment,
+    deliveryZoneId: currentState?.deliveryZoneId,
+    deliveryZoneName: currentState?.deliveryZoneName,
+    deliveryFee: currentState?.deliveryFee,
+    scheduledFor: currentState?.scheduledFor,
     address: currentState?.address,
     customerName: senderName || currentState?.customerName,
     lastOrderRef: currentState?.lastOrderRef,
@@ -624,6 +830,57 @@ export async function processBusinessPlaybookTurn(params: {
 
   const cleanText = (textBody || interactiveTitle || '').trim();
   const cleanLower = cleanText.toLowerCase();
+
+  const deskAvail =
+    orderDeskSettings.modules.pauseAndPreOrder && (!playbookOverride || orderDeskOverride)
+      ? evaluateDeskAvailability(orderDeskSettings)
+      : {
+          canAcceptNow: true,
+          isPaused: false,
+          isClosedNow: false,
+          allowNextDayPreOrder: true,
+          scheduledFor: 'today' as const,
+        };
+
+  // 0. Pause Guard when store cannot accept orders right now and Next-Day Pre-Order is OFF
+  if (
+    !deskAvail.canAcceptNow &&
+    (isGreetingOrBrowseTrigger(cleanText, interactiveId) || interactiveId?.startsWith('flow_'))
+  ) {
+    return {
+      handled: true,
+      state: { stage: 'idle', cart: [] },
+      outbound: [
+        {
+          type: 'interactive',
+          message:
+            `⏸️ *${bizName}* is temporarily paused right now.\n` +
+            `${deskAvail.reason ? `_${deskAvail.reason}_\n\n` : '\n'}` +
+            `Please check back shortly or tap below for our location & hours:`,
+          interactiveButtons: [{ id: 'flow_location', title: 'Hours & Location' }],
+        },
+      ],
+    };
+  }
+
+  if (deskAvail.isClosedNow || deskAvail.isPaused) {
+    state.scheduledFor = deskAvail.scheduledFor;
+  }
+
+  const useBookingFlow = isBookingIndustry(
+    playbook.categoryLabel || playbook.industry,
+    playbookOverride
+      ? playbook.mode
+      : orderDeskOverride?.modules
+        ? orderDeskOverride.modules.slotBooking
+          ? 'booking_desk'
+          : 'order_desk'
+        : playbook.mode || (orderDeskSettings.modules.slotBooking ? 'booking_desk' : 'order_desk'),
+  );
+  const browseCtaLabel = deriveDefaultActionButtonLabel({
+    category: playbook.categoryLabel || playbook.industry,
+    mode: playbook.mode,
+  }).slice(0, 20);
 
   // 1. Explicit Cancel anytime
   if (interactiveId === 'flow_cancel' || /^(cancel|stop|band karo)\b/i.test(cleanLower)) {
@@ -634,7 +891,7 @@ export async function processBusinessPlaybookTurn(params: {
         {
           type: 'interactive',
           message: `No problem! Your request has been cleared. Tap below anytime to view *${bizName}*'s options again.`,
-          interactiveButtons: [{ id: 'flow_browse', title: isBookingIndustry(playbook.industry) ? 'View Services' : 'View Menu' }],
+          interactiveButtons: [{ id: 'flow_browse', title: browseCtaLabel }],
         },
       ],
     };
@@ -655,7 +912,7 @@ export async function processBusinessPlaybookTurn(params: {
           type: 'interactive',
           message: locationMsg,
           interactiveButtons: [
-            { id: 'flow_browse', title: isBookingIndustry(playbook.industry) ? 'View Services' : 'View Menu' },
+            { id: 'flow_browse', title: browseCtaLabel },
             { id: 'flow_qualify', title: 'Get a Quote' },
           ],
         },
@@ -704,7 +961,7 @@ export async function processBusinessPlaybookTurn(params: {
           type: 'interactive',
           message: `Thanks! We noted your requirement (*${cleanText}*). How would you like to proceed?`,
           interactiveButtons: [
-            { id: 'flow_browse', title: isBookingIndustry(playbook.industry) ? 'Book a Slot' : 'View Catalog' },
+            { id: 'flow_browse', title: useBookingFlow ? 'Book a Slot' : 'View Catalog' },
             { id: 'flow_location', title: 'Get Location' },
           ],
         },
@@ -733,7 +990,7 @@ export async function processBusinessPlaybookTurn(params: {
           type: 'interactive',
           message: `Got it! ✅\n• *Requirement:* ${requirement || 'Inquiry'}\n• *Budget:* ${cleanText}\n\nOur team has received your details. Tap below to view options, book a slot, or get directions:`,
           interactiveButtons: [
-            { id: 'flow_browse', title: isBookingIndustry(playbook.industry) ? 'View Services' : 'View Catalog' },
+            { id: 'flow_browse', title: browseCtaLabel },
             { id: 'flow_location', title: 'Get Location' },
           ],
         },
@@ -826,7 +1083,7 @@ export async function processBusinessPlaybookTurn(params: {
             type: 'interactive',
             message: `We couldn't find items priced under *${currency}${budgetAmt}* right now. Tap below to browse our full catalog:`,
             interactiveButtons: [
-              { id: 'flow_browse', title: isBookingIndustry(playbook.industry) ? 'View Services' : 'View Catalog' },
+              { id: 'flow_browse', title: browseCtaLabel },
             ],
           },
         ],
@@ -836,8 +1093,18 @@ export async function processBusinessPlaybookTurn(params: {
 
   // 2. Greeting / Browse Catalog / "Today's Menu"
   if (isGreetingOrBrowseTrigger(cleanText, interactiveId) && state.stage !== 'awaiting_address') {
-    const headerMsg =
-      playbook.welcomeMessage || defaultWelcomeForIndustry(playbook.industry, bizName);
+    const baseWelcome =
+      playbook.welcomeMessage ||
+      defaultWelcomeForIndustry(
+        playbook.categoryLabel || playbook.industry,
+        bizName,
+        playbook.mode,
+      );
+    const preOrderPrefix =
+      state.scheduledFor === 'tomorrow'
+        ? `🌙 *We are closed / busy right now — Pre-Orders are OPEN for Tomorrow!* ☀️\n\n`
+        : '';
+    const headerMsg = `${preOrderPrefix}${baseWelcome}`;
     state.stage = 'browsing';
     return {
       handled: true,
@@ -867,9 +1134,11 @@ export async function processBusinessPlaybookTurn(params: {
 
   if (matchedItem) {
     state.activeItemId = matchedItem.id;
+    state.activeVariantId = undefined;
+    state.activeVariantLabel = undefined;
 
-    // 3A. Booking / Salon / Service vertical -> show full service price details + live slots
-    if (isBookingIndustry(playbook.industry)) {
+    // 3A. Slot-booking / appointment / admission verticals -> show details + live slots
+    if (useBookingFlow) {
       state.cart = [
         {
           itemId: matchedItem.id,
@@ -908,13 +1177,18 @@ export async function processBusinessPlaybookTurn(params: {
             { dateStr: tomorrowStr, timeStr: '16:00', label: 'Tomorrow 4:00 PM' },
           ];
 
+      const slotQuestion =
+        playbook.industry === 'coaching'
+          ? `Which slot would you like for your *Free Demo / Counseling Class*?`
+          : `Which slot would you like to book? (Tap a time or reply with your date & time):`;
+
       const detailLines = [
         `✨ *${matchedItem.name}*`,
-        `💰 *Price:* ${currency}${matchedItem.price}`,
+        `💰 *${playbook.industry === 'coaching' ? 'Course Fee' : 'Price'}:* ${currency}${matchedItem.price}`,
         matchedItem.durationMins ? `⏱️ *Duration:* ${matchedItem.durationMins} mins` : '',
         matchedItem.description ? `📝 ${matchedItem.description}` : '',
         '',
-        `Which slot would you like to book? (Tap a time or reply with your date & time):`,
+        slotQuestion,
       ]
         .filter((l) => l !== '')
         .join('\n');
@@ -931,14 +1205,66 @@ export async function processBusinessPlaybookTurn(params: {
                 id: `flow_slot_${s.dateStr}|${s.timeStr}`,
                 title: s.label.slice(0, 20),
               })),
-              { id: 'flow_browse', title: 'Other Services' },
+              { id: 'flow_browse', title: playbook.industry === 'coaching' ? 'Other Courses' : 'Other Services' },
             ],
           },
         ],
       };
     }
 
-    // 3B. Restaurant / Bakery / Shopify / Kirana -> show product details (+ image if any) & ask quantity
+    // 3B. Item has multiple Size / Pack / Weight Variants -> ask customer to pick variant first!
+    const availableVariants = Array.isArray(matchedItem.variants)
+      ? matchedItem.variants.filter((v) => v.inStock !== false && (v.stockQty == null || v.stockQty > 0))
+      : [];
+
+    if (availableVariants.length > 0) {
+      state.stage = 'awaiting_variant';
+      const outbound: PlaybookTurnMessage[] = [];
+      if (matchedItem.imageUrl) {
+        outbound.push({
+          type: 'image',
+          mediaUrl: matchedItem.imageUrl,
+          message: matchedItem.name,
+        });
+      }
+
+      const variantIntro =
+        `🛍️ *${matchedItem.name}*\n` +
+        (matchedItem.description ? `${matchedItem.description}\n\n` : '\n') +
+        `Please select size / option:`;
+
+      if (availableVariants.length <= 3) {
+        outbound.push({
+          type: 'interactive',
+          message: variantIntro,
+          interactiveButtons: availableVariants.map((v) => ({
+            id: `flow_var_${v.id}`,
+            title: `${v.label} ${currency}${v.price}`.slice(0, 20),
+          })),
+        });
+      } else {
+        outbound.push({
+          type: 'interactive_list',
+          message: variantIntro,
+          interactiveList: {
+            buttonText: 'Choose Size / Pack',
+            sections: [
+              {
+                title: matchedItem.name.slice(0, 24),
+                rows: availableVariants.slice(0, 10).map((v) => ({
+                  id: `flow_var_${v.id}`,
+                  title: `${v.label}`.slice(0, 24),
+                  description: `${currency}${v.price}${typeof v.stockQty === 'number' ? ` · ${v.stockQty} left` : ''}`.slice(0, 72),
+                })),
+              },
+            ],
+          },
+        });
+      }
+      return { handled: true, state, outbound };
+    }
+
+    // 3C. Standard item (no variants) -> show product details (+ image if any) & ask quantity
     state.stage = 'awaiting_qty';
     const outbound: PlaybookTurnMessage[] = [];
     if (matchedItem.imageUrl) {
@@ -949,11 +1275,12 @@ export async function processBusinessPlaybookTurn(params: {
       });
     }
 
+    const stockShown = matchedItem.stockQty ?? matchedItem.stock;
     const detailMsg = [
       `🛍️ *${matchedItem.name}*`,
       `💰 *Price:* ${currency}${matchedItem.price}${matchedItem.unit ? ` / ${matchedItem.unit}` : ''}`,
       matchedItem.description ? `${matchedItem.description}` : '',
-      typeof matchedItem.stock === 'number' ? `📦 In Stock: ${matchedItem.stock}` : '',
+      typeof stockShown === 'number' ? `📦 In Stock: ${stockShown}` : '',
       '',
       `How many would you like? (Tap below or type any quantity):`,
     ]
@@ -971,6 +1298,44 @@ export async function processBusinessPlaybookTurn(params: {
     });
 
     return { handled: true, state, outbound };
+  }
+
+  // 3D. Variant / Size Selected (`flow_var_<id>` or text match in `awaiting_variant`)
+  if (state.stage === 'awaiting_variant') {
+    const parentItem = activeItems.find((i) => i.id === state.activeItemId);
+    const availableVariants = Array.isArray(parentItem?.variants)
+      ? parentItem!.variants.filter((v) => v.inStock !== false && (v.stockQty == null || v.stockQty > 0))
+      : [];
+    let chosenVar = interactiveId?.startsWith('flow_var_')
+      ? availableVariants.find((v) => v.id === interactiveId.replace('flow_var_', ''))
+      : availableVariants.find(
+          (v) =>
+            cleanLower === v.label.toLowerCase() ||
+            (cleanLower.length >= 2 && cleanLower.includes(v.label.toLowerCase())),
+        );
+    if (parentItem && chosenVar) {
+      state.activeVariantId = chosenVar.id;
+      state.activeVariantLabel = chosenVar.label;
+      state.stage = 'awaiting_qty';
+      return {
+        handled: true,
+        state,
+        outbound: [
+          {
+            type: 'interactive',
+            message:
+              `✅ Selected *${parentItem.name} (${chosenVar.label})* — *${currency}${chosenVar.price}*\n` +
+              (typeof chosenVar.stockQty === 'number' ? `📦 Available: ${chosenVar.stockQty}\n` : '') +
+              `\nHow many would you like?`,
+            interactiveButtons: [
+              { id: 'flow_qty_1', title: `Qty: 1 (${currency}${chosenVar.price})` },
+              { id: 'flow_qty_2', title: `Qty: 2 (${currency}${chosenVar.price * 2})` },
+              { id: 'flow_browse', title: 'Back to List' },
+            ],
+          },
+        ],
+      };
+    }
   }
 
   // 4. Booking Slot Selected (by button OR typed time/date)
@@ -1024,19 +1389,29 @@ export async function processBusinessPlaybookTurn(params: {
 
   if (state.stage === 'awaiting_qty' && Number.isFinite(qtyMatch) && qtyMatch >= 1 && qtyMatch <= 50) {
     const item = activeItems.find((i) => i.id === state.activeItemId) || activeItems[0];
-    const existingIdx = state.cart.findIndex((c) => c.itemId === item.id);
+    const matchedVariant = state.activeVariantId
+      ? item.variants?.find((v) => v.id === state.activeVariantId)
+      : undefined;
+    const unitPrice = matchedVariant ? matchedVariant.price : item.price;
+
+    const existingIdx = state.cart.findIndex(
+      (c) => c.itemId === item.id && (c.variantId || '') === (matchedVariant?.id || ''),
+    );
     if (existingIdx >= 0) {
       state.cart[existingIdx] = { ...state.cart[existingIdx], qty: state.cart[existingIdx].qty + qtyMatch };
     } else {
       state.cart.push({
         itemId: item.id,
+        ...(matchedVariant ? { variantId: matchedVariant.id, variantLabel: matchedVariant.label } : {}),
         name: item.name,
-        price: item.price,
+        price: unitPrice,
         qty: qtyMatch,
         imageUrl: item.imageUrl,
       });
     }
     state.activeItemId = undefined;
+    state.activeVariantId = undefined;
+    state.activeVariantLabel = undefined;
 
     const { lines, total } = formatCartLines(state.cart, currency);
     state.stage = 'awaiting_fulfillment';
@@ -1047,7 +1422,7 @@ export async function processBusinessPlaybookTurn(params: {
         {
           type: 'interactive',
           message:
-            `🧺 *Your Order So Far*\n${lines}\n\n*Total: ${currency}${total.toFixed(0)}*\n\n` +
+            `🧺 *Your Order So Far*\n${lines}\n\n*Subtotal: ${currency}${total.toFixed(0)}*\n\n` +
             `How would you like to proceed?`,
           interactiveButtons: [
             {
@@ -1073,6 +1448,77 @@ export async function processBusinessPlaybookTurn(params: {
       interactiveId === 'flow_mode_delivery' || /\b(delivery|deliver)\b/i.test(cleanLower);
     state.fulfillment = isDelivery ? 'delivery' : 'pickup';
 
+    if (!isDelivery) {
+      state.deliveryZoneId = undefined;
+      state.deliveryZoneName = undefined;
+      state.deliveryFee = 0;
+    }
+
+    const activeZones = orderDeskSettings.modules.deliveryZones
+      ? (orderDeskSettings.deliveryZones || []).filter((z) => z.active !== false)
+      : [];
+
+    if (isDelivery && activeZones.length > 0 && !state.deliveryZoneId) {
+      state.stage = 'awaiting_zone';
+      const { subtotal } = formatCartLines(state.cart, currency);
+      const freeLimit = orderDeskSettings.freeDeliveryAbove;
+      const freeMsg =
+        typeof freeLimit === 'number' && freeLimit > 0
+          ? subtotal >= freeLimit
+            ? `\n🎉 *Free Delivery unlocked!* (Orders above ${currency}${freeLimit})`
+            : `\n_(Free delivery above ${currency}${freeLimit})_`
+          : '';
+
+      if (activeZones.length <= 3) {
+        return {
+          handled: true,
+          state,
+          outbound: [
+            {
+              type: 'interactive',
+              message: `📍 Select your *Delivery Area / Zone* to see exact delivery fee:${freeMsg}`,
+              interactiveButtons: activeZones.map((z) => {
+                const effFee =
+                  typeof freeLimit === 'number' && freeLimit > 0 && subtotal >= freeLimit ? 0 : z.fee;
+                return {
+                  id: `flow_zone_${z.id}`,
+                  title: `${z.name} (${effFee > 0 ? `+${currency}${effFee}` : 'Free'})`.slice(0, 20),
+                };
+              }),
+            },
+          ],
+        };
+      }
+
+      return {
+        handled: true,
+        state,
+        outbound: [
+          {
+            type: 'interactive_list',
+            message: `📍 Select your *Delivery Area / Zone* below:${freeMsg}`,
+            interactiveList: {
+              buttonText: 'Choose Area',
+              sections: [
+                {
+                  title: 'Delivery Zones',
+                  rows: activeZones.slice(0, 10).map((z) => {
+                    const effFee =
+                      typeof freeLimit === 'number' && freeLimit > 0 && subtotal >= freeLimit ? 0 : z.fee;
+                    return {
+                      id: `flow_zone_${z.id}`,
+                      title: z.name.slice(0, 24),
+                      description: effFee > 0 ? `Delivery Fee: ${currency}${effFee}` : 'Free Delivery',
+                    };
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      };
+    }
+
     if (isDelivery && !state.address) {
       state.stage = 'awaiting_address';
       return {
@@ -1088,7 +1534,7 @@ export async function processBusinessPlaybookTurn(params: {
     }
 
     state.stage = 'confirming';
-    const { lines, total } = formatCartLines(state.cart, currency);
+    const { lines, total } = formatCartLines(state.cart, currency, state.deliveryFee, state.deliveryZoneName);
     return {
       handled: true,
       state,
@@ -1096,8 +1542,9 @@ export async function processBusinessPlaybookTurn(params: {
         {
           type: 'interactive',
           message:
-            `🧾 *Order Summary — ${bizName}*\n\n` +
-            `${lines}\n` +
+            `🧾 *Order Summary — ${bizName}*\n` +
+            (state.scheduledFor === 'tomorrow' ? `📅 *Scheduled:* Tomorrow Pre-Order\n` : '') +
+            `\n${lines}\n` +
             `• *Mode:* ${state.fulfillment === 'delivery' ? 'Home Delivery' : 'Pickup / Counter'}\n` +
             `\n*Payable Total: ${currency}${total.toFixed(0)}*\n\n` +
             `Choose how you'd like to pay & confirm:`,
@@ -1111,11 +1558,68 @@ export async function processBusinessPlaybookTurn(params: {
     };
   }
 
+  // 6B. Delivery Zone Selected (`flow_zone_<id>` or text match in `awaiting_zone`)
+  if (state.stage === 'awaiting_zone') {
+    const activeZones = (orderDeskSettings.deliveryZones || []).filter((z) => z.active !== false);
+    const chosenZone = interactiveId?.startsWith('flow_zone_')
+      ? activeZones.find((z) => z.id === interactiveId.replace('flow_zone_', ''))
+      : activeZones.find((z) => cleanLower.includes(z.name.toLowerCase()));
+
+    if (chosenZone) {
+      const { subtotal } = formatCartLines(state.cart, currency);
+      const freeLimit = orderDeskSettings.freeDeliveryAbove;
+      const effFee =
+        typeof freeLimit === 'number' && freeLimit > 0 && subtotal >= freeLimit ? 0 : chosenZone.fee;
+      state.deliveryZoneId = chosenZone.id;
+      state.deliveryZoneName = chosenZone.name;
+      state.deliveryFee = effFee;
+
+      if (!state.address) {
+        state.stage = 'awaiting_address';
+        return {
+          handled: true,
+          state,
+          outbound: [
+            {
+              type: 'text',
+              message:
+                `✅ Zone: *${chosenZone.name}* (${effFee > 0 ? `+${currency}${effFee}` : 'Free Delivery'}).\n` +
+                `📍 Now please type your *full delivery address* (house/flat no. & landmark):`,
+            },
+          ],
+        };
+      }
+
+      state.stage = 'confirming';
+      const { lines, total } = formatCartLines(state.cart, currency, state.deliveryFee, state.deliveryZoneName);
+      return {
+        handled: true,
+        state,
+        outbound: [
+          {
+            type: 'interactive',
+            message:
+              `🧾 *Order Summary — ${bizName}*\n\n${lines}\n` +
+              `• *Zone:* ${state.deliveryZoneName}\n` +
+              `• *Delivery To:* ${state.address}\n` +
+              `\n*Payable Total: ${currency}${total.toFixed(0)}*\n\n` +
+              `Choose your payment method:`,
+            interactiveButtons: [
+              { id: 'flow_confirm_cod', title: 'Cash on Delivery' },
+              { id: 'flow_confirm_upi', title: 'Pay Online / UPI' },
+              { id: 'flow_browse', title: 'Add More Items' },
+            ],
+          },
+        ],
+      };
+    }
+  }
+
   // 7. Address Captured
   if (state.stage === 'awaiting_address' && cleanText.length >= 4) {
     state.address = cleanText.slice(0, 260);
     state.stage = 'confirming';
-    const { lines, total } = formatCartLines(state.cart, currency);
+    const { lines, total } = formatCartLines(state.cart, currency, state.deliveryFee, state.deliveryZoneName);
     return {
       handled: true,
       state,
@@ -1123,8 +1627,10 @@ export async function processBusinessPlaybookTurn(params: {
         {
           type: 'interactive',
           message:
-            `🧾 *Order Summary — ${bizName}*\n\n` +
-            `${lines}\n` +
+            `🧾 *Order Summary — ${bizName}*\n` +
+            (state.scheduledFor === 'tomorrow' ? `📅 *Scheduled:* Tomorrow Pre-Order\n` : '') +
+            `\n${lines}\n` +
+            (state.deliveryZoneName ? `• *Area Zone:* ${state.deliveryZoneName}\n` : '') +
             `• *Delivery To:* ${state.address}\n` +
             `\n*Payable Total: ${currency}${total.toFixed(0)}*\n\n` +
             `Choose your payment method to place the order:`,
@@ -1151,8 +1657,8 @@ export async function processBusinessPlaybookTurn(params: {
         ? 'upi'
         : 'cod';
     state.paymentMethod = chosenPaymentMethod;
-    // 8A. Booking Confirmation (Salon / Service)
-    if (isBookingIndustry(playbook.industry)) {
+    // 8A. Booking Confirmation
+    if (useBookingFlow) {
       const service = state.cart[0];
       const total = service ? service.price * service.qty : 0;
       const slot = state.selectedSlot;
@@ -1198,9 +1704,15 @@ export async function processBusinessPlaybookTurn(params: {
       };
     }
 
-    // 8B. Order Confirmation (Restaurant / Bakery / Shopify / Kirana)
-    const { lines, total } = formatCartLines(state.cart, currency);
+    // 8B. Order Confirmation (Order Desk / Restaurant / Bakery / Boutique / Ply & Paint)
+    const { lines, total } = formatCartLines(
+      state.cart,
+      currency,
+      state.deliveryFee,
+      state.deliveryZoneName,
+    );
     let orderId = `sim_ord_${randomBytes(3).toString('hex')}`;
+    let leadOrderId: string | null = null;
     if (!simulateOnly) {
       const cfgRes = await resolveTenantCommerceConfigRow(tenantId);
       if (cfgRes.config) {
@@ -1215,6 +1727,7 @@ export async function processBusinessPlaybookTurn(params: {
               itemsJson: JSON.stringify(
                 state.cart.map((c) => ({
                   productId: c.itemId,
+                  ...(c.variantId ? { variantId: c.variantId, variantLabel: c.variantLabel } : {}),
                   name: c.name,
                   qty: c.qty,
                   price: c.price,
@@ -1231,22 +1744,82 @@ export async function processBusinessPlaybookTurn(params: {
           .catch(() => null);
         if (orderRow?.id) orderId = orderRow.id;
       }
-      // Always sync to Inbox / Orders Lead so the team sees the ready-to-pack order immediately
+
       const paymentLabel = chosenPaymentMethod === 'upi' ? 'Online / UPI' : 'Cash on Delivery (COD)';
+      const schedNote = state.scheduledFor === 'tomorrow' ? ' · Tomorrow Pre-Order' : '';
+      const zoneNote = state.deliveryZoneName
+        ? ` · Zone: ${state.deliveryZoneName} (+${currency}${state.deliveryFee || 0})`
+        : '';
+
       const leadRes = await persistCapturedAgentOrder({
         tenantId,
         businessName: bizName,
         channel: 'whatsapp',
         order: {
-          item: state.cart.map((c) => `${c.name} x${c.qty}`).join(', '),
+          item: state.cart
+            .map((c) => `${c.name}${c.variantLabel ? ` (${c.variantLabel})` : ''} x${c.qty}`)
+            .join(', '),
           quantity: state.cart.reduce((s, c) => s + c.qty, 0),
-          notes: `Total ${currency}${total} · Payment: ${paymentLabel}${state.address ? ` · Address: ${state.address}` : ''}`,
+          notes: `Total ${currency}${total} · Payment: ${paymentLabel}${zoneNote}${schedNote}${state.address ? ` · Address: ${state.address}` : ''}`,
           fulfillment: state.fulfillment === 'delivery' ? 'delivery' : 'pickup',
         },
         fallbackCustomerName: senderName,
         fallbackCustomerPhone: senderPhone,
       }).catch(() => null);
-      if (!cfgRes.config && leadRes?.leadId) orderId = leadRes.leadId;
+
+      if (leadRes?.leadId) {
+        leadOrderId = leadRes.leadId;
+        if (!cfgRes.config) orderId = leadRes.leadId;
+
+        // Stamp structured Order Desk metadata + lineItems onto Lead so Mobile/Web Desk shows exact total, zone, variants & UPI status
+        const structuredLines = state.cart.map((c) => ({
+          productId: c.itemId,
+          ...(c.variantId ? { variantId: c.variantId, variantLabel: c.variantLabel } : {}),
+          name: c.name,
+          quantity: c.qty,
+          unitPrice: c.price,
+          lineTotal: Math.round(c.price * c.qty * 100) / 100,
+        }));
+        const metaNote = {
+          at: new Date().toISOString(),
+          type: 'order_meta',
+          paymentStatus: 'unpaid',
+          paymentMethod: chosenPaymentMethod,
+          deliveryZoneName: state.deliveryZoneName || null,
+          deliveryFee: state.deliveryFee || 0,
+          scheduledFor: state.scheduledFor || 'today',
+        };
+        await db.lead
+          .update({
+            where: { id: leadRes.leadId },
+            data: {
+              value: total,
+              lineItemsJson: JSON.stringify(structuredLines),
+              notesJson: JSON.stringify([metaNote]),
+              ...(state.address ? { address: state.address } : {}),
+            },
+          })
+          .catch(() => null);
+
+        // Deduct numeric inventory stock + notify primary staff on WhatsApp
+        void adjustBgosInventoryStock({
+          tenantId,
+          direction: 'deduct',
+          items: state.cart.map((c) => ({
+            productId: c.itemId,
+            variantId: c.variantId,
+            variantLabel: c.variantLabel,
+            name: c.name,
+            quantity: c.qty,
+          })),
+        }).catch(() => null);
+
+        void dispatchOrderAlertToStaff({
+          tenantId,
+          leadId: leadRes.leadId,
+          stepIndex: 0,
+        }).catch(() => null);
+      }
     }
 
     const orderNum = `ORD-${orderId.slice(-6).toUpperCase()}`;
@@ -1283,7 +1856,9 @@ export async function processBusinessPlaybookTurn(params: {
           message:
             `✅ *Order Confirmed — ${bizName}!*\n\n` +
             `*Order ID:* #${orderNum}\n` +
+            (state.scheduledFor === 'tomorrow' ? `📅 *Scheduled For:* Tomorrow Pre-Order\n` : '') +
             `${lines}\n` +
+            (state.deliveryZoneName ? `🚚 *Zone:* ${state.deliveryZoneName}\n` : '') +
             (state.address ? `📍 *Delivery:* ${state.address}\n` : '') +
             `*Total:* ${currency}${total.toFixed(0)}${paymentSection}\n\n` +
             `Thank you! Our team has received your order.`,

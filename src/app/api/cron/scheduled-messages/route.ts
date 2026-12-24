@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { processDueScheduledMessages } from '@/lib/scheduled-messages';
+import { runOrderDeskEscalationSweep } from '@/lib/whatsapp/order-desk-dispatch';
 import { verifyCronAuth } from '@/lib/cron-auth';
 
 /**
@@ -21,13 +22,17 @@ export async function POST(request: NextRequest) {
     const auth = verifyCronAuth(request);
     if (!auth.ok) return auth.response;
 
-    const result = await processDueScheduledMessages();
+    const [result, escalationRes] = await Promise.all([
+      processDueScheduledMessages(),
+      runOrderDeskEscalationSweep().catch(() => ({ checked: 0, escalated: 0 })),
+    ]);
 
     return NextResponse.json({
       success: true,
       processed: result.processed,
       sent: result.sent,
       failed: result.failed,
+      orderEscalation: escalationRes,
       ranAt: new Date().toISOString(),
     });
   } catch (error) {

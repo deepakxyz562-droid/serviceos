@@ -7,6 +7,7 @@ import { getBgosPublicBusinessProfileUncached } from '@/lib/bgos-public-business
 import { normalizeFoodMenuDocument } from '@/lib/gbp/food-menu';
 import {
   getTenantWhatsappPlaybook,
+  normalizePlaybookIndustry,
   processBusinessPlaybookTurn,
   saveTenantWhatsappPlaybook,
   type PlaybookFlowState,
@@ -16,15 +17,6 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-const PLAYBOOK_PRESET_META = [
-  { key: 'restaurant', label: 'Restaurant & Cafe', hint: "Today's Menu + Tap Dish + Qty + Pickup/Delivery Confirm" },
-  { key: 'salon', label: 'Salon, Spa & Clinic', hint: 'Service Rate Card + Duration + Live Slot Booking Confirm' },
-  { key: 'shopify', label: 'Shopify / D2C Store', hint: 'Synced Products + Image + Qty + Address + UPI/COD' },
-  { key: 'bakery', label: 'Bakery & Cakes', hint: 'Flavors & Weight + Custom Note + Order Confirm' },
-  { key: 'kirana', label: 'Kirana & Grocery', hint: 'Daily Essentials Catalog + Delivery/Pickup Confirm' },
-  { key: 'service', label: 'Local Service Business', hint: 'Service Packages + Transparent Price + Appointment Slot' },
-];
-
 export async function GET() {
   const user = await getAuthUser();
   if (!user?.tenantId) {
@@ -32,10 +24,7 @@ export async function GET() {
   }
 
   const data = await getTenantWhatsappPlaybook(user.tenantId);
-  return NextResponse.json({
-    ...data,
-    presets: PLAYBOOK_PRESET_META,
-  });
+  return NextResponse.json(data);
 }
 
 export async function POST(req: NextRequest) {
@@ -63,8 +52,45 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, simulation: simResult });
   }
 
+  if (action === 'generate_for_category') {
+    const rawCategory = String(body.category || '').trim();
+    const tenant = await db.tenant
+      .findUnique({ where: { id: tenantId }, select: { industry: true, settingsJson: true } })
+      .catch(() => null);
+    let parsedSettings: Record<string, any> = {};
+    try {
+      parsedSettings = JSON.parse(tenant?.settingsJson || '{}') || {};
+    } catch {}
+    const effectiveCategory =
+      rawCategory ||
+      String(parsedSettings.locationCategory || parsedSettings.activeGbpCategory || tenant?.industry || '').trim() ||
+      'Local Business';
+
+    // Persist selected GBP category in settings if user chose one explicitly
+    if (rawCategory && parsedSettings.locationCategory !== rawCategory) {
+      parsedSettings.locationCategory = rawCategory;
+      await db.tenant
+        .update({
+          where: { id: tenantId },
+          data: { settingsJson: JSON.stringify(parsedSettings) },
+        })
+        .catch(() => {});
+    }
+
+    const saved = await saveTenantWhatsappPlaybook({
+      tenantId,
+      categoryName: effectiveCategory,
+      playbook: {
+        enabled: true,
+        categoryLabel: effectiveCategory,
+        industry: normalizePlaybookIndustry(effectiveCategory),
+      },
+    });
+    return NextResponse.json({ ok: true, category: effectiveCategory, playbook: saved });
+  }
+
   if (action === 'apply_template') {
-    const templateKey = String(body.templateKey || 'restaurant');
+    const templateKey = String(body.templateKey || 'Local Business');
     const saved = await saveTenantWhatsappPlaybook({
       tenantId,
       applyTemplateKey: templateKey,

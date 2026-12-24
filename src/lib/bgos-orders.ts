@@ -2,6 +2,7 @@ import { normalizeWhatsAppDigits } from '@/lib/bgos-business-sanitizers';
 import type {
   BgosFulfillmentMode,
   BgosOrderItem,
+  BgosOrderPaymentStatus,
   BgosOrderStatus,
   BgosProduct,
   BgosProductOrder,
@@ -267,6 +268,8 @@ export function extractOrderFromLead(
                 : null;
           return {
             ...(typeof obj.productId === 'string' && obj.productId ? { productId: obj.productId } : {}),
+            ...(typeof obj.variantId === 'string' && obj.variantId ? { variantId: obj.variantId } : {}),
+            ...(typeof obj.variantLabel === 'string' && obj.variantLabel ? { variantLabel: obj.variantLabel } : {}),
             name,
             quantity,
             unitPrice,
@@ -282,6 +285,64 @@ export function extractOrderFromLead(
   const orderNumber = formatOrderNumber(lead.id);
   const computedSum = items.reduce((sum, item) => sum + (item.lineTotal || 0), 0);
   const totalAmount = lead.value > 0 ? lead.value : Math.round(computedSum * 100) / 100;
+
+  // Parse Order Desk lifecycle metadata from notesJson (payment, zone, schedule, staff escalation)
+  const notesArr = safeParseJson<Array<Record<string, unknown>>>(lead.notesJson, []);
+  let paymentStatus: BgosOrderPaymentStatus = 'unpaid';
+  let paymentMethod: string | null = null;
+  let paymentRef: string | null = null;
+  let markedPaidAt: string | null = null;
+  let deliveryZoneName: string | null = null;
+  let deliveryFee: number | null = null;
+  let scheduledFor: 'today' | 'tomorrow' = 'today';
+  let assignedStaffId: string | null = null;
+  let assignedStaffName: string | null = null;
+  let escalationStep = 0;
+  let staffAlertSentAt: string | null = null;
+  let escalatedAt: string | null = null;
+
+  if (Array.isArray(notesArr)) {
+    for (const entry of notesArr) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (entry.type === 'order_meta' || entry.type === 'order_payment' || entry.type === 'order_escalation' || entry.type === 'order_status') {
+        if (entry.paymentStatus === 'paid' || entry.paymentStatus === 'detection_pending' || entry.paymentStatus === 'unpaid') {
+          paymentStatus = entry.paymentStatus;
+        }
+        if (typeof entry.paymentMethod === 'string' && entry.paymentMethod.trim()) {
+          paymentMethod = entry.paymentMethod.trim();
+        }
+        if (typeof entry.paymentRef === 'string' && entry.paymentRef.trim()) {
+          paymentRef = entry.paymentRef.trim();
+        }
+        if (typeof entry.markedPaidAt === 'string') markedPaidAt = entry.markedPaidAt;
+        if (typeof entry.deliveryZoneName === 'string' && entry.deliveryZoneName.trim()) {
+          deliveryZoneName = entry.deliveryZoneName.trim();
+        }
+        if (typeof entry.deliveryFee === 'number' && Number.isFinite(entry.deliveryFee)) {
+          deliveryFee = entry.deliveryFee;
+        }
+        if (entry.scheduledFor === 'tomorrow' || entry.scheduledFor === 'today') {
+          scheduledFor = entry.scheduledFor;
+        }
+        if (typeof entry.assignedStaffId === 'string') assignedStaffId = entry.assignedStaffId;
+        if (typeof entry.assignedStaffName === 'string') assignedStaffName = entry.assignedStaffName;
+        if (typeof entry.escalationStep === 'number') escalationStep = entry.escalationStep;
+        if (typeof entry.staffAlertSentAt === 'string') staffAlertSentAt = entry.staffAlertSentAt;
+        if (typeof entry.escalatedAt === 'string') escalatedAt = entry.escalatedAt;
+      }
+    }
+  }
+
+  // Fallback inference from description when notesJson doesn't carry explicit meta yet
+  const descLower = (lead.description || '').toLowerCase();
+  if (!paymentMethod) {
+    if (descLower.includes('upi') || descLower.includes('online')) paymentMethod = 'upi';
+    else if (descLower.includes('cod') || descLower.includes('cash')) paymentMethod = 'cod';
+  }
+  if (scheduledFor === 'today' && descLower.includes('tomorrow pre-order')) {
+    scheduledFor = 'tomorrow';
+  }
+
   const msg = buildOrderCustomerWhatsappMessage({
     orderNumber,
     customerName: lead.name,
@@ -307,9 +368,111 @@ export function extractOrderFromLead(
     currency,
     status,
     leadStatus: lead.status,
+    paymentStatus,
+    paymentMethod,
+    paymentRef,
+    markedPaidAt,
+    deliveryZoneName,
+    deliveryFee,
+    scheduledFor,
+    assignedStaffId,
+    assignedStaffName,
+    escalationStep,
+    staffAlertSentAt,
+    escalatedAt,
     whatsappUrl: buildWaMeUrl(lead.phone, msg, effectiveCountry),
     createdAt: new Date(lead.createdAt).toISOString(),
     updatedAt: new Date(lead.updatedAt).toISOString(),
+  };
+}
+
+export interface OrderDeskEodSummary {
+  totalOrders: number;
+  totalSales: number;
+  upiPaid: number;
+  cashPaid: number;
+  pendingPayment: number;
+  topItems: Array<{ name: string; qty: number; revenue: number }>;
+  lowStockItems: Array<{ id: string; name: string; stockQty: number; unit?: string | null }>;
+}
+
+export function computeOrderDeskEodSummary(
+  orders: BgosProductOrder[],
+  products: BgosProduct[] = [],
+): OrderDeskEodSummary {
+  let totalOrders = 0;
+  let totalSales = 0;
+  let upiPaid = 0;
+  let cashPaid = 0;
+  let pendingPayment = 0;
+  const itemAgg = new Map<string, { name: string; qty: number; revenue: number }>();
+
+  for (const ord of orders) {
+    if (ord.status === 'cancelled') continue;
+    totalOrders += 1;
+    const amt = Number(ord.totalAmount) || 0;
+    totalSales += amt;
+
+    if (ord.paymentStatus === 'paid') {
+      const m = (ord.paymentMethod || '').toLowerCase();
+      if (m.includes('upi') || m.includes('online')) upiPaid += amt;
+      else cashPaid += amt;
+    } else {
+      pendingPayment += amt;
+    }
+
+    for (const line of ord.items) {
+      const key = line.variantLabel ? `${line.name} (${line.variantLabel})` : line.name;
+      const prev = itemAgg.get(key) || { name: key, qty: 0, revenue: 0 };
+      const lineRev =
+        typeof line.lineTotal === 'number'
+          ? line.lineTotal
+          : typeof line.unitPrice === 'number'
+            ? line.unitPrice * line.quantity
+            : 0;
+      prev.qty += line.quantity;
+      prev.revenue += lineRev;
+      itemAgg.set(key, prev);
+    }
+  }
+
+  const topItems = Array.from(itemAgg.values())
+    .sort((a, b) => b.qty - a.qty || b.revenue - a.revenue)
+    .slice(0, 10)
+    .map((x) => ({ ...x, revenue: Math.round(x.revenue * 100) / 100 }));
+
+  const lowStockItems: OrderDeskEodSummary['lowStockItems'] = [];
+  for (const p of products) {
+    const threshold = typeof p.lowStockAt === 'number' ? p.lowStockAt : 3;
+    if (Array.isArray(p.variants) && p.variants.length > 0) {
+      for (const v of p.variants) {
+        if (typeof v.stockQty === 'number' && v.stockQty <= threshold) {
+          lowStockItems.push({
+            id: `${p.id}:${v.id}`,
+            name: `${p.name} (${v.label})`,
+            stockQty: v.stockQty,
+            unit: p.unit,
+          });
+        }
+      }
+    } else if (typeof p.stockQty === 'number' && p.stockQty <= threshold) {
+      lowStockItems.push({
+        id: p.id,
+        name: p.name,
+        stockQty: p.stockQty,
+        unit: p.unit,
+      });
+    }
+  }
+
+  return {
+    totalOrders,
+    totalSales: Math.round(totalSales * 100) / 100,
+    upiPaid: Math.round(upiPaid * 100) / 100,
+    cashPaid: Math.round(cashPaid * 100) / 100,
+    pendingPayment: Math.round(pendingPayment * 100) / 100,
+    topItems,
+    lowStockItems,
   };
 }
 

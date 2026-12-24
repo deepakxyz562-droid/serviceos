@@ -248,9 +248,9 @@ export const UNIVERSAL_VERTICALS: Record<string, UniversalVerticalConfig> = {
     key: 'education_coaching',
     label: 'Education, Coaching & Classes',
     keywords: [
-      'education', 'coaching', 'tuition', 'academy', 'school', 'training', 'institute',
-      'learning', 'iit', 'neet', 'upsc', 'spoken english', 'computer classes', 'music class',
-      'dance academy', 'preschool', 'daycare'
+      'education', 'coaching', 'tuition', 'academy', 'school', 'college', 'university',
+      'classes', 'training', 'institute', 'learning', 'iit', 'neet', 'upsc',
+      'spoken english', 'computer classes', 'music class', 'dance academy', 'preschool', 'daycare'
     ],
     visualSearchTerms: ['student education classroom library', 'modern learning study coaching', 'graduation study books'],
     defaultOfferCopy: {

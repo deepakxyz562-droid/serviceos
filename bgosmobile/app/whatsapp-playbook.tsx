@@ -15,7 +15,7 @@ import { Screen, Card, ErrorNotice, Loading, colors } from '../src/components/ui
 import { apiRequest } from '../src/lib/api';
 import { withProtectedRoute } from '../src/components/navigation/protected-route';
 
-type PlaybookIndustry = 'restaurant' | 'salon' | 'shopify' | 'bakery' | 'kirana' | 'service';
+type PlaybookIndustry = string;
 
 interface PlaybookItem {
   id: string;
@@ -32,6 +32,9 @@ interface PlaybookItem {
 interface PlaybookData {
   enabled: boolean;
   industry: PlaybookIndustry;
+  categoryLabel?: string;
+  mode?: string;
+  actionButtonLabel?: string;
   businessName?: string;
   welcomeMessage?: string;
   upiId?: string;
@@ -50,28 +53,23 @@ interface SimMessage {
   };
 }
 
-const PRESETS: Array<{ key: PlaybookIndustry; label: string; hint: string }> = [
-  { key: 'restaurant', label: 'Restaurant', hint: 'Menu + Qty + Confirm' },
-  { key: 'salon', label: 'Salon / Spa', hint: 'Services + Slots' },
-  { key: 'shopify', label: 'Online Store', hint: 'Shopify / Woo Cart' },
-  { key: 'bakery', label: 'Bakery', hint: 'Cakes & Notes' },
-  { key: 'kirana', label: 'Kirana', hint: 'Daily Essentials' },
-  { key: 'service', label: 'Services', hint: 'Packages & Visits' },
-];
-
 function WhatsAppPlaybookScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [generatingCategory, setGeneratingCategory] = useState(false);
+  const [searchingCat, setSearchingCat] = useState(false);
   const [syncingStore, setSyncingStore] = useState(false);
   const [syncingGbp, setSyncingGbp] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [playbook, setPlaybook] = useState<PlaybookData>({
     enabled: false,
-    industry: 'restaurant',
+    industry: 'local_business',
     currencySymbol: '₹',
     items: [],
   });
+  const [categoryQuery, setCategoryQuery] = useState('');
+  const [categoryResults, setCategoryResults] = useState<string[]>([]);
   const [counts, setCounts] = useState({
     shopifyProducts: 0,
     woocommerceProducts: 0,
@@ -104,10 +102,16 @@ function WhatsAppPlaybookScreen() {
       setLoading(true);
       setError(null);
       const data = await apiRequest<{
+        activeCategory?: string | null;
         playbook?: PlaybookData;
         counts?: typeof counts;
       }>('/api/whatsapp/playbook');
-      if (data?.playbook) setPlaybook(data.playbook);
+      if (data?.playbook) {
+        setPlaybook(data.playbook);
+        setCategoryQuery(data.playbook.categoryLabel || data.activeCategory || '');
+      } else if (data?.activeCategory) {
+        setCategoryQuery(data.activeCategory);
+      }
       if (data?.counts) setCounts(data.counts);
     } catch (err: any) {
       setError(err?.message || 'Could not load WhatsApp Sales & Booking Bot');
@@ -136,12 +140,38 @@ function WhatsAppPlaybookScreen() {
     }
   };
 
-  const applyTemplate = async (templateKey: PlaybookIndustry) => {
+  const searchCategories = async (q: string) => {
+    setCategoryQuery(q);
+    if (q.trim().length < 2) {
+      setCategoryResults([]);
+      return;
+    }
     try {
-      setSaving(true);
+      setSearchingCat(true);
+      const res = await apiRequest<{ categories?: string[] }>(
+        `/api/gbp/categories?query=${encodeURIComponent(q.trim())}`,
+      );
+      setCategoryResults(Array.isArray(res?.categories) ? res.categories.slice(0, 6) : []);
+    } catch {
+      // Ignore typeahead errors
+    } finally {
+      setSearchingCat(false);
+    }
+  };
+
+  const generateForCategory = async (chosenCategory?: string) => {
+    const targetCategory = (chosenCategory || categoryQuery || playbook.categoryLabel || '').trim();
+    if (!targetCategory) {
+      Alert.alert('Category Required', 'Search or enter your Google Business category first.');
+      return;
+    }
+    try {
+      setGeneratingCategory(true);
+      setCategoryResults([]);
+      setCategoryQuery(targetCategory);
       const res = await apiRequest<{ playbook?: PlaybookData }>('/api/whatsapp/playbook', {
         method: 'POST',
-        body: { action: 'apply_template', templateKey },
+        body: { action: 'generate_for_category', category: targetCategory },
       });
       if (res?.playbook) {
         setPlaybook(res.playbook);
@@ -150,14 +180,14 @@ function WhatsAppPlaybookScreen() {
           {
             id: 'reset',
             sender: 'bot',
-            text: `Loaded ${templateKey} preset (${res.playbook.items.length} items). Tap "Test Hi" to try it!`,
+            text: `AI generated flow for "${targetCategory}" (${res.playbook.items.length} items). Tap "Test Hi" to try it!`,
           },
         ]);
       }
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to apply template');
+      Alert.alert('Error', err?.message || 'Failed to generate flow for category');
     } finally {
-      setSaving(false);
+      setGeneratingCategory(false);
     }
   };
 
@@ -333,22 +363,50 @@ function WhatsAppPlaybookScreen() {
           </Card>
 
           <Card style={styles.card}>
-            <Text style={styles.heading}>1. Choose Business Preset</Text>
-            <View style={styles.presetGrid}>
-              {PRESETS.map((p) => {
-                const active = playbook.industry === p.key;
-                return (
-                  <Pressable
-                    key={p.key}
-                    onPress={() => void applyTemplate(p.key)}
-                    style={[styles.presetBtn, active && styles.presetBtnActive]}
-                  >
-                    <Text style={[styles.presetTitle, active && { color: '#065F46' }]}>{p.label}</Text>
-                    <Text style={styles.presetHint}>{p.hint}</Text>
-                  </Pressable>
-                );
-              })}
+            <View style={styles.rowBetween}>
+              <Text style={styles.heading}>1. Business Category (4,000+ GBP Categories)</Text>
+              {searchingCat ? <ActivityIndicator size="small" color="#059669" /> : null}
             </View>
+            {playbook.categoryLabel ? (
+              <Text style={styles.muted}>Active category: {playbook.categoryLabel}</Text>
+            ) : (
+              <Text style={styles.muted}>
+                Search any Google Business category below to auto-build orders, bookings &amp; starter items.
+              </Text>
+            )}
+            <TextInput
+              style={styles.input}
+              placeholder="Search category (e.g. Bakery, Dental Clinic, Coaching Center)..."
+              value={categoryQuery}
+              onChangeText={(txt) => void searchCategories(txt)}
+            />
+            {categoryResults.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                {categoryResults.map((cat) => (
+                  <Pressable
+                    key={cat}
+                    onPress={() => void generateForCategory(cat)}
+                    style={styles.presetBtn}
+                  >
+                    <Text style={styles.presetTitle}>{cat}</Text>
+                    <Text style={styles.presetHint}>Tap to AI auto-setup</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+            <Pressable
+              onPress={() => void generateForCategory()}
+              disabled={generatingCategory}
+              style={styles.primaryBtn}
+            >
+              {generatingCategory ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.primaryBtnText}>
+                  AI Auto-Setup Flow for {categoryQuery.trim() || 'Category'}
+                </Text>
+              )}
+            </Pressable>
           </Card>
 
           <Card style={styles.card}>

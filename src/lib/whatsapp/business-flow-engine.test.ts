@@ -45,6 +45,12 @@ vi.mock('@/lib/db', () => ({
     inboxMessage: {
       create: vi.fn().mockResolvedValue({ id: 'im_1' }),
     },
+    lead: {
+      update: vi.fn().mockResolvedValue({ id: 'lead_1' }),
+    },
+    user: {
+      findMany: vi.fn().mockResolvedValue([]),
+    },
   },
 }));
 
@@ -188,15 +194,15 @@ describe('WhatsApp Business Playbook Flow Engine', () => {
     });
     expect(t4.handled).toBe(true);
     expect(t4.state.stage).toBe('confirming');
-    expect(t4.outbound[0]?.interactiveButtons?.map((b) => b.id)).toContain('flow_confirm');
+    expect(t4.outbound[0]?.interactiveButtons?.map((b) => b.id)).toContain('flow_confirm_upi');
 
-    // 5. Customer confirms -> creates order + returns UPI link
+    // 5. Customer confirms with UPI -> creates order + returns UPI link
     const t5 = await processBusinessPlaybookTurn({
       tenantId: 'tenant_1',
       senderPhone: '919876543210',
       senderName: 'Rohan',
-      textBody: 'Confirm Order',
-      interactiveId: 'flow_confirm',
+      textBody: 'Pay Online / UPI',
+      interactiveId: 'flow_confirm_upi',
       currentState: t4.state,
       playbookOverride: restaurantPlaybook,
     });
@@ -447,5 +453,210 @@ describe('WhatsApp Business Playbook Flow Engine', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('supports Variant/Size selection, Out-of-Stock hiding, and Zone-wise Delivery Fees', async () => {
+    const cakePlaybook: WhatsappBusinessPlaybook = {
+      enabled: true,
+      industry: 'bakery',
+      businessName: 'Sweet Craft Bakery',
+      currencySymbol: '₹',
+      items: [
+        {
+          id: 'truffle_cake',
+          name: 'Chocolate Truffle Cake',
+          price: 450,
+          category: 'Custom Cakes',
+          isActive: true,
+          variants: [
+            { id: 'v_500g', label: '500g', price: 450, stockQty: 4, inStock: true },
+            { id: 'v_1kg', label: '1 Kg', price: 850, stockQty: 2, inStock: true },
+            { id: 'v_2kg', label: '2 Kg', price: 1600, stockQty: 0, inStock: false },
+          ],
+        },
+        {
+          id: 'sold_out_pastry',
+          name: 'Sold Out Cupcake',
+          price: 90,
+          category: 'Pastries',
+          isActive: true,
+          stockQty: 0,
+        },
+      ],
+    };
+
+    const deskSettings = {
+      mode: 'order_desk' as const,
+      isPaused: false,
+      allowNextDayPreOrder: true,
+      openTime: '00:00',
+      closeTime: '23:59',
+      closedDays: [],
+      freeDeliveryAbove: 2000,
+      deliveryZones: [
+        { id: 'z_boring', name: 'Boring Road', fee: 40, active: true },
+        { id: 'z_kankar', name: 'Kankarbagh', fee: 60, active: true },
+      ],
+      escalationMinutes: 5,
+      staffRoutingUserIds: [],
+      modules: {
+        catalogOrdering: true,
+        slotBooking: false,
+        inventoryStock: true,
+        deliveryZones: true,
+        pauseAndPreOrder: true,
+        staffEscalation: true,
+      },
+    };
+
+    // 1. Sold out item (stockQty: 0) is automatically hidden from catalog
+    const t1 = await processBusinessPlaybookTurn({
+      tenantId: 'tenant_cake',
+      senderPhone: '919876543210',
+      textBody: 'Hi',
+      playbookOverride: cakePlaybook,
+      orderDeskOverride: deskSettings,
+      simulateOnly: true,
+    });
+    const listIds = t1.outbound[0]?.interactiveList?.sections.flatMap((s) => s.rows).map((r) => r.id) || [];
+    expect(listIds).toEqual(['flow_item_truffle_cake']);
+
+    // 2. Selecting cake prompts available Variants ONLY (excludes 2 Kg stockQty: 0)
+    const t2 = await processBusinessPlaybookTurn({
+      tenantId: 'tenant_cake',
+      senderPhone: '919876543210',
+      textBody: 'Chocolate Truffle Cake',
+      interactiveId: 'flow_item_truffle_cake',
+      currentState: t1.state,
+      playbookOverride: cakePlaybook,
+      orderDeskOverride: deskSettings,
+      simulateOnly: true,
+    });
+    expect(t2.state.stage).toBe('awaiting_variant');
+    const varIds = t2.outbound[0]?.interactiveButtons?.map((b) => b.id) || [];
+    expect(varIds).toEqual(['flow_var_v_500g', 'flow_var_v_1kg']);
+
+    // 3. Selecting 1 Kg variant moves to Qty with ₹850
+    const t3 = await processBusinessPlaybookTurn({
+      tenantId: 'tenant_cake',
+      senderPhone: '919876543210',
+      textBody: '1 Kg',
+      interactiveId: 'flow_var_v_1kg',
+      currentState: t2.state,
+      playbookOverride: cakePlaybook,
+      orderDeskOverride: deskSettings,
+      simulateOnly: true,
+    });
+    expect(t3.state.stage).toBe('awaiting_qty');
+    expect(t3.outbound[0]?.message).toContain('₹850');
+
+    // 4. Selecting Qty 1 -> Fulfillment prompt
+    const t4 = await processBusinessPlaybookTurn({
+      tenantId: 'tenant_cake',
+      senderPhone: '919876543210',
+      textBody: 'Qty: 1',
+      interactiveId: 'flow_qty_1',
+      currentState: t3.state,
+      playbookOverride: cakePlaybook,
+      orderDeskOverride: deskSettings,
+      simulateOnly: true,
+    });
+    expect(t4.state.stage).toBe('awaiting_fulfillment');
+
+    // 5. Home Delivery -> prompts Delivery Zones with fees
+    const t5 = await processBusinessPlaybookTurn({
+      tenantId: 'tenant_cake',
+      senderPhone: '919876543210',
+      textBody: 'Home Delivery',
+      interactiveId: 'flow_mode_delivery',
+      currentState: t4.state,
+      playbookOverride: cakePlaybook,
+      orderDeskOverride: deskSettings,
+      simulateOnly: true,
+    });
+    expect(t5.state.stage).toBe('awaiting_zone');
+    expect(t5.outbound[0]?.interactiveButtons?.map((b) => b.id)).toContain('flow_zone_z_kankar');
+
+    // 6. Selecting Kankarbagh (+₹60) asks address
+    const t6 = await processBusinessPlaybookTurn({
+      tenantId: 'tenant_cake',
+      senderPhone: '919876543210',
+      textBody: 'Kankarbagh',
+      interactiveId: 'flow_zone_z_kankar',
+      currentState: t5.state,
+      playbookOverride: cakePlaybook,
+      orderDeskOverride: deskSettings,
+      simulateOnly: true,
+    });
+    expect(t6.state.stage).toBe('awaiting_address');
+    expect(t6.state.deliveryFee).toBe(60);
+
+    // 7. Entering address calculates total ₹850 + ₹60 = ₹910
+    const t7 = await processBusinessPlaybookTurn({
+      tenantId: 'tenant_cake',
+      senderPhone: '919876543210',
+      textBody: 'House 42, Main Road, Patna',
+      currentState: t6.state,
+      playbookOverride: cakePlaybook,
+      orderDeskOverride: deskSettings,
+      simulateOnly: true,
+    });
+    expect(t7.state.stage).toBe('confirming');
+    expect(t7.outbound[0]?.message).toContain('₹910');
+    expect(t7.outbound[0]?.message).toContain('Kankarbagh');
+  });
+
+  it('handles Paused Store blocking vs Next-Day Pre-Order banner', async () => {
+    const shopPlaybook: WhatsappBusinessPlaybook = {
+      enabled: true,
+      industry: 'gift_store',
+      businessName: 'Gift Hub',
+      currencySymbol: '₹',
+      items: [{ id: 'mug_1', name: 'Magic Mug', price: 349, category: 'Gifts', isActive: true }],
+    };
+
+    const pausedHard = {
+      mode: 'order_desk' as const,
+      isPaused: true,
+      pauseReason: 'Kitchen overloaded',
+      allowNextDayPreOrder: false,
+      openTime: '09:00',
+      closeTime: '22:00',
+      closedDays: [],
+      deliveryZones: [],
+      escalationMinutes: 5,
+      staffRoutingUserIds: [],
+      modules: {
+        catalogOrdering: true,
+        slotBooking: false,
+        inventoryStock: true,
+        deliveryZones: true,
+        pauseAndPreOrder: true,
+        staffEscalation: true,
+      },
+    };
+
+    const resHard = await processBusinessPlaybookTurn({
+      tenantId: 'tenant_gift',
+      senderPhone: '919876543210',
+      textBody: 'Hi',
+      playbookOverride: shopPlaybook,
+      orderDeskOverride: pausedHard,
+      simulateOnly: true,
+    });
+    expect(resHard.handled).toBe(true);
+    expect(resHard.outbound[0]?.message).toContain('temporarily paused');
+
+    const resPreOrder = await processBusinessPlaybookTurn({
+      tenantId: 'tenant_gift',
+      senderPhone: '919876543210',
+      textBody: 'Hi',
+      playbookOverride: shopPlaybook,
+      orderDeskOverride: { ...pausedHard, allowNextDayPreOrder: true },
+      simulateOnly: true,
+    });
+    expect(resPreOrder.handled).toBe(true);
+    expect(resPreOrder.state.scheduledFor).toBe('tomorrow');
+    expect(resPreOrder.outbound[0]?.message).toContain('Pre-Orders are OPEN for Tomorrow');
   });
 });

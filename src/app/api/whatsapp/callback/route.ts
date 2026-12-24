@@ -678,6 +678,17 @@ async function handleIncomingMessage(
         }
       }
 
+      if (buttonId.startsWith('staff_')) {
+        const tenantId = await resolveTenantIdByPhoneNumberId(btnMetadata?.phone_number_id || '', true, senderPhone).catch(() => null);
+        const { handleStaffWhatsappAction } = await import('@/lib/whatsapp/order-desk-dispatch');
+        const staffRes = await handleStaffWhatsappAction({
+          buttonId,
+          senderPhone,
+          tenantId,
+        }).catch(() => ({ handled: false }));
+        if (staffRes.handled) return;
+      }
+
       if (buttonId.startsWith('flow_')) {
         const tenantId = await resolveTenantIdByPhoneNumberId(btnMetadata?.phone_number_id || '', true, senderPhone);
         if (tenantId) {

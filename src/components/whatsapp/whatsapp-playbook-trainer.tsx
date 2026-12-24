@@ -12,13 +12,12 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
   Send,
   ShoppingBag,
   Sparkles,
   Store,
   Trash2,
-  UtensilsCrossed,
-  Scissors,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { authFetch } from '@/lib/client-auth';
@@ -32,15 +31,8 @@ import type {
   PlaybookFlowState,
   PlaybookTurnMessage,
   WhatsappBusinessPlaybook,
-  WhatsappPlaybookIndustry,
   WhatsappPlaybookItem,
 } from '@/lib/whatsapp/business-flow-engine';
-
-interface PresetOption {
-  key: WhatsappPlaybookIndustry;
-  label: string;
-  hint: string;
-}
 
 interface SimBubble {
   id: string;
@@ -51,18 +43,11 @@ interface SimBubble {
   list?: PlaybookTurnMessage['interactiveList'];
 }
 
-const DEFAULT_PRESETS: PresetOption[] = [
-  { key: 'restaurant', label: 'Restaurant & Cafe', hint: "Today's Menu -> Dish -> Qty -> Pickup/Delivery Confirm" },
-  { key: 'salon', label: 'Salon, Spa & Clinic', hint: 'Rate Card -> Service -> Live Slot Booking Confirm' },
-  { key: 'shopify', label: 'Shopify / Online Shop', hint: 'Synced Catalog -> Image -> Qty & Address -> UPI/COD' },
-  { key: 'bakery', label: 'Bakery & Cakes', hint: 'Custom Cakes & Prices -> Order Summary -> Confirm' },
-  { key: 'kirana', label: 'Kirana & Grocery', hint: 'Essentials Catalog -> Qty -> Home Delivery / Pickup' },
-  { key: 'service', label: 'Local Service Business', hint: 'Packages & Pricing -> Appointment Slot -> Confirm' },
-];
-
 export function WhatsAppPlaybookTrainer() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [generatingCategory, setGeneratingCategory] = useState(false);
+  const [searchingCategories, setSearchingCategories] = useState(false);
   const [syncingShopify, setSyncingShopify] = useState(false);
   const [syncingWoo, setSyncingWoo] = useState(false);
   const [syncingGbp, setSyncingGbp] = useState(false);
@@ -70,12 +55,13 @@ export function WhatsAppPlaybookTrainer() {
 
   const [playbook, setPlaybook] = useState<WhatsappBusinessPlaybook>({
     enabled: false,
-    industry: 'restaurant',
+    industry: 'local_business',
     currencySymbol: '₹',
     items: [],
   });
+  const [categoryQuery, setCategoryQuery] = useState('');
+  const [categoryResults, setCategoryResults] = useState<string[]>([]);
   const [counts, setCounts] = useState({ shopifyProducts: 0, woocommerceProducts: 0, gbpServices: 0, gbpMenuItems: 0 });
-  const [presets, setPresets] = useState<PresetOption[]>(DEFAULT_PRESETS);
 
   const [shopifyDomain, setShopifyDomain] = useState('');
   const [shopifyToken, setShopifyToken] = useState('');
@@ -109,9 +95,13 @@ export function WhatsAppPlaybookTrainer() {
       const res = await authFetch('/api/whatsapp/playbook');
       if (res.ok) {
         const data = await res.json();
-        if (data.playbook) setPlaybook(data.playbook);
+        if (data.playbook) {
+          setPlaybook(data.playbook);
+          setCategoryQuery(data.playbook.categoryLabel || data.activeCategory || '');
+        } else if (data.activeCategory) {
+          setCategoryQuery(data.activeCategory);
+        }
         if (data.counts) setCounts(data.counts);
-        if (Array.isArray(data.presets)) setPresets(data.presets);
       }
     } catch {
       toast.error('Failed to load WhatsApp bot playbook');
@@ -124,26 +114,53 @@ export function WhatsAppPlaybookTrainer() {
     void loadPlaybook();
   }, [loadPlaybook]);
 
-  const handleApplyTemplate = async (templateKey: WhatsappPlaybookIndustry) => {
+  const handleSearchCategories = async (q: string) => {
+    setCategoryQuery(q);
+    if (q.trim().length < 2) {
+      setCategoryResults([]);
+      return;
+    }
     try {
-      setSaving(true);
+      setSearchingCategories(true);
+      const res = await authFetch(`/api/gbp/categories?query=${encodeURIComponent(q.trim())}`);
+      if (res.ok) {
+        const data = await res.json();
+        setCategoryResults(Array.isArray(data.categories) ? data.categories.slice(0, 8) : []);
+      }
+    } catch {
+      // Ignore transient typeahead errors
+    } finally {
+      setSearchingCategories(false);
+    }
+  };
+
+  const handleGenerateForCategory = async (chosenCategory?: string) => {
+    const targetCategory = (chosenCategory || categoryQuery || playbook.categoryLabel || '').trim();
+    if (!targetCategory) {
+      toast.error('Enter or pick your Google Business category first');
+      return;
+    }
+    try {
+      setGeneratingCategory(true);
+      setCategoryResults([]);
+      setCategoryQuery(targetCategory);
       const res = await authFetch('/api/whatsapp/playbook', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'apply_template', templateKey }),
+        body: JSON.stringify({ action: 'generate_for_category', category: targetCategory }),
       });
       const data = await res.json();
       if (res.ok && data.playbook) {
         setPlaybook(data.playbook);
-        toast.success(`Loaded ${templateKey} interactive flow & activated WhatsApp bot`);
+        toast.success(`Generated WhatsApp flow & starter catalog for "${targetCategory}"`);
         void runSimulation('Hi', undefined, undefined, data.playbook, null, true);
       } else {
-        toast.error(data.error || 'Could not apply template');
+        toast.error(data.error || 'Could not generate flow for category');
       }
     } catch {
-      toast.error('Network error applying template');
+      toast.error('Network error generating playbook');
     } finally {
-      setSaving(false);
+      setGeneratingCategory(false);
     }
   };
 
@@ -461,62 +478,63 @@ export function WhatsAppPlaybookTrainer() {
       </CardHeader>
 
       <CardContent className="space-y-5 pt-5">
-        {/* Step 1: Industry Playbook Selector */}
-        <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            1. Choose Industry Playbook (1-Click Preset)
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {presets.map((p) => {
-              const selected = playbook.industry === p.key;
-              return (
-                <button
-                  key={p.key}
-                  type="button"
-                  onClick={() => setPlaybook((prev) => ({ ...prev, industry: p.key }))}
-                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition-all ${
-                    selected
-                      ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-500'
-                      : 'border-border hover:bg-muted/40'
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-xs font-semibold">
-                      {p.key === 'restaurant' || p.key === 'bakery' ? (
-                        <UtensilsCrossed className="size-3.5 text-amber-600" />
-                      ) : p.key === 'salon' ? (
-                        <Scissors className="size-3.5 text-pink-600" />
-                      ) : p.key === 'shopify' ? (
-                        <ShoppingBag className="size-3.5 text-emerald-600" />
-                      ) : (
-                        <Store className="size-3.5 text-sky-600" />
-                      )}
-                      {p.label}
-                    </span>
-                    {selected && <CheckCircle2 className="size-3.5 text-emerald-600" />}
-                  </div>
-                  <span className="mt-1 text-[11px] text-muted-foreground">{p.hint}</span>
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleApplyTemplate(p.key);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.stopPropagation();
-                        void handleApplyTemplate(p.key);
-                      }
-                    }}
-                    className="mt-2 inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[10px] font-medium text-emerald-700 shadow-xs ring-1 ring-emerald-200 hover:bg-emerald-100"
-                  >
-                    <Sparkles className="size-2.5" /> Load Preset Flow
-                  </span>
-                </button>
-              );
-            })}
+        {/* Step 1: Generic 4,000+ GBP Category Setup */}
+        <div className="space-y-2.5 rounded-xl border bg-muted/20 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              1. Business Category &amp; AI Auto-Setup (All 4,000+ GBP Categories)
+            </p>
+            {playbook.categoryLabel && (
+              <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-[11px] text-emerald-700">
+                Active: {playbook.categoryLabel}
+              </Badge>
+            )}
           </div>
+          <div className="relative flex flex-wrap gap-2">
+            <div className="relative min-w-[240px] flex-1">
+              <Search className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Search any Google Business category (e.g. Bakery, Coaching center, Hardware store, Dentist)..."
+                value={categoryQuery}
+                onChange={(e) => void handleSearchCategories(e.target.value)}
+                className="h-8 pl-8 text-xs"
+              />
+              {searchingCategories && (
+                <Loader2 className="absolute top-2.5 right-2.5 size-3.5 animate-spin text-muted-foreground" />
+              )}
+              {categoryResults.length > 0 && (
+                <div className="absolute top-9 right-0 left-0 z-20 max-h-48 overflow-y-auto rounded-lg border bg-white p-1 shadow-lg">
+                  {categoryResults.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => void handleGenerateForCategory(cat)}
+                      className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-emerald-50"
+                    >
+                      <span>{cat}</span>
+                      <span className="text-[10px] font-medium text-emerald-700">Select &amp; Setup</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <Button
+              size="sm"
+              onClick={() => void handleGenerateForCategory()}
+              disabled={generatingCategory || !categoryQuery.trim()}
+              className="h-8 bg-emerald-600 text-xs hover:bg-emerald-700"
+            >
+              {generatingCategory ? (
+                <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="mr-1.5 size-3.5" />
+              )}
+              AI Auto-Setup Flow
+            </Button>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Automatically detects order vs. slot-booking mode, welcome greeting, and starter items for any business category — or import your real catalog below.
+          </p>
         </div>
 
         {/* Step 2 & 3 Split: Catalog Trainer + Interactive Phone Simulator */}

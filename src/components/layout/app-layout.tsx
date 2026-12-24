@@ -44,6 +44,7 @@ const BgosSocialMarketing = lazy(() => import('@/components/bgos/social-marketin
 const BgosLeadsWorkstation = lazy(() => import('@/components/bgos/leads-workstation').then(m => ({ default: m.BgosLeadsWorkstation })));
 const BgosBusinessPageStudio = lazy(() => import('@/components/bgos/business-page-studio').then(m => ({ default: m.BgosBusinessPageStudio })));
 const BgosWhatsappCampaignsWorkstation = lazy(() => import('@/components/bgos/whatsapp-campaigns-workstation').then(m => ({ default: m.BgosWhatsappCampaignsWorkstation })));
+const BgosOrderDesk = lazy(() => import('@/components/bgos/bgos-order-desk').then(m => ({ default: m.BgosOrderDesk })));
 const DashboardView = lazy(() => import('@/components/views/dashboard-view').then(m => ({ default: m.DashboardView })));
 
 // CRM
@@ -665,6 +666,7 @@ export function AppLayout({ onLogout }: AppLayoutProps) {
       if (viewId === 'dashboard') return <BgosDashboard isDemo={isDemo} initialTasks={isDemo ? undefined : []} initialActivities={isDemo ? undefined : []} />;
       if (viewId === 'leads') return <BgosLeadsWorkstation isDemo={isDemo} />;
       if (viewId === 'campaigns') return <BgosWhatsappCampaignsWorkstation />;
+      if (viewId === 'orderDesk') return <BgosOrderDesk />;
       if (viewId === 'reviews') return <BgosReviewsWorkstation />;
       if (viewId === 'gbpAI') return <BgosGbpAiHub />;
       if (viewId === 'omnichannel') return <BgosOmnichannelInbox isDemo={isDemo} initialConversations={isDemo ? undefined : []} initialVisitors={isDemo ? undefined : []} />;

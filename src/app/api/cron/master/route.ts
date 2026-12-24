@@ -111,6 +111,11 @@ const DAILY_CRONS: Array<{ name: string; path: string; description: string }> = 
     description: 'Escalates past-due tenants (1d reminder, 3d urgent, 7d suspend) + daily digest to platform owner',
   },
   {
+    name: 'order-escalation',
+    path: '/api/cron/order-escalation',
+    description: 'Escalates unaccepted BGOS Order Desk orders to next on-duty staff after 5 mins',
+  },
+  {
     name: 'data-retention',
     path: '/api/cron/data-retention',
     description: 'Enforces data retention policies — archives or deletes old data per tenant config',

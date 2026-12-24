@@ -34,6 +34,7 @@ import type {
   BgosOrderStatus,
   BgosProduct,
   BgosProductOrder,
+  BgosProductVariant,
   BgosSocialProfiles,
   BgosStoreSettings,
   BgosWorkspace,
@@ -126,6 +127,13 @@ export default function ProductsManagementScreen() {
   const [pDesc, setPDesc] = useState('');
   const [pImageUrl, setPImageUrl] = useState<string | null>(null);
   const [pInStock, setPInStock] = useState(true);
+  const [pStockQty, setPStockQty] = useState('');
+  const [pLowStockAt, setPLowStockAt] = useState('3');
+  const [pUnit, setPUnit] = useState('');
+  const [pVariants, setPVariants] = useState<BgosProductVariant[]>([]);
+  const [varLabelDraft, setVarLabelDraft] = useState('');
+  const [varPriceDraft, setVarPriceDraft] = useState('');
+  const [varStockDraft, setVarStockDraft] = useState('');
   const [pModes, setPModes] = useState<BgosFulfillmentMode[]>(['pickup', 'delivery']);
   const [publishToGooglePost, setPublishToGooglePost] = useState(true);
 
@@ -172,6 +180,13 @@ export default function ProductsManagementScreen() {
     setPDesc('');
     setPImageUrl(null);
     setPInStock(true);
+    setPStockQty('');
+    setPLowStockAt('3');
+    setPUnit('');
+    setPVariants([]);
+    setVarLabelDraft('');
+    setVarPriceDraft('');
+    setVarStockDraft('');
     setPModes(['pickup', 'delivery']);
     setPublishToGooglePost(true);
     setModalOpen(true);
@@ -185,6 +200,13 @@ export default function ProductsManagementScreen() {
     setPDesc(prod.description || '');
     setPImageUrl(prod.imageUrl || null);
     setPInStock(prod.inStock !== false);
+    setPStockQty(typeof prod.stockQty === 'number' ? String(prod.stockQty) : '');
+    setPLowStockAt(typeof prod.lowStockAt === 'number' ? String(prod.lowStockAt) : '3');
+    setPUnit(prod.unit || '');
+    setPVariants(Array.isArray(prod.variants) ? prod.variants : []);
+    setVarLabelDraft('');
+    setVarPriceDraft('');
+    setVarStockDraft('');
     setPModes(
       prod.fulfillmentModes && prod.fulfillmentModes.length > 0
         ? prod.fulfillmentModes
@@ -342,6 +364,10 @@ export default function ProductsManagementScreen() {
         description: pDesc.trim(),
         imageUrl: pImageUrl,
         inStock: pInStock,
+        stockQty: pStockQty.trim() ? Math.max(0, Math.round(Number(pStockQty) || 0)) : null,
+        lowStockAt: pLowStockAt.trim() ? Math.max(0, Math.round(Number(pLowStockAt) || 0)) : 3,
+        unit: pUnit.trim() || null,
+        variants: pVariants,
         fulfillmentModes: pModes.length > 0 ? pModes : ['pickup'],
         publishToGooglePost,
       };
@@ -1724,6 +1750,144 @@ export default function ProductsManagementScreen() {
                 </Pressable>
               );
             })}
+          </View>
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="Stock Qty (optional)"
+              value={pStockQty}
+              onChangeText={setPStockQty}
+              keyboardType="numeric"
+              placeholder="e.g. 20"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="Unit (pcs/kg/L)"
+              value={pUnit}
+              onChangeText={setPUnit}
+              placeholder="e.g. kg, pcs, 4L"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="Low Alert At"
+              value={pLowStockAt}
+              onChangeText={setPLowStockAt}
+              keyboardType="numeric"
+              placeholder="3"
+            />
+          </View>
+        </View>
+
+        <View style={{ gap: 6, backgroundColor: '#F8FAFC', padding: 10, borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0' }}>
+          <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A' }}>
+            Sizes / Variants (Optional — e.g. 500g, 1Kg, 4L, M, L)
+          </Text>
+          {pVariants.map((v) => (
+            <View
+              key={v.id}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                backgroundColor: '#FFFFFF',
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 8,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F172A' }}>
+                {v.label} — {currencySymbol}{v.price}
+                {typeof v.stockQty === 'number' ? ` (${v.stockQty} left)` : ''}
+              </Text>
+              <Pressable onPress={() => setPVariants((prev) => prev.filter((x) => x.id !== v.id))}>
+                <MaterialIcons name="close" size={16} color="#DC2626" />
+              </Pressable>
+            </View>
+          ))}
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TextInput
+              value={varLabelDraft}
+              onChangeText={setVarLabelDraft}
+              placeholder="Size/Pack"
+              placeholderTextColor="#94A3B8"
+              style={{
+                flex: 1.3,
+                borderWidth: 1,
+                borderColor: '#CBD5E1',
+                borderRadius: 8,
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                fontSize: 12,
+                backgroundColor: '#FFFFFF',
+              }}
+            />
+            <TextInput
+              value={varPriceDraft}
+              onChangeText={setVarPriceDraft}
+              placeholder={currencySymbol}
+              placeholderTextColor="#94A3B8"
+              keyboardType="numeric"
+              style={{
+                flex: 0.9,
+                borderWidth: 1,
+                borderColor: '#CBD5E1',
+                borderRadius: 8,
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                fontSize: 12,
+                backgroundColor: '#FFFFFF',
+              }}
+            />
+            <TextInput
+              value={varStockDraft}
+              onChangeText={setVarStockDraft}
+              placeholder="Qty"
+              placeholderTextColor="#94A3B8"
+              keyboardType="numeric"
+              style={{
+                flex: 0.8,
+                borderWidth: 1,
+                borderColor: '#CBD5E1',
+                borderRadius: 8,
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                fontSize: 12,
+                backgroundColor: '#FFFFFF',
+              }}
+            />
+            <Pressable
+              onPress={() => {
+                const lbl = varLabelDraft.trim();
+                const pr = Number(varPriceDraft);
+                if (!lbl || !Number.isFinite(pr) || pr < 0) return;
+                const sq = varStockDraft.trim() ? Math.max(0, Math.round(Number(varStockDraft) || 0)) : null;
+                setPVariants((prev) => [
+                  ...prev,
+                  {
+                    id: `var_${Date.now()}_${prev.length + 1}`,
+                    label: lbl,
+                    price: pr,
+                    stockQty: sq,
+                    inStock: sq === null || sq > 0,
+                  },
+                ]);
+                setVarLabelDraft('');
+                setVarPriceDraft('');
+                setVarStockDraft('');
+              }}
+              style={{
+                backgroundColor: colors.brand,
+                borderRadius: 8,
+                paddingHorizontal: 10,
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' }}>+Add</Text>
+            </Pressable>
           </View>
         </View>
 

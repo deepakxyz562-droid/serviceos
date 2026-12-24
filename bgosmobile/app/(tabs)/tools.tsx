@@ -257,14 +257,22 @@ export default function ToolsScreen() {
           onPress={() => router.push('/manage-profile')}
         />
         <MenuRow
-          title="Products & Catalog"
-          detail="Products, pricing, storefront link & customer orders"
+          title="Products &amp; Stock"
+          detail="Items, sizes/variants, stock counts, storefront link &amp; WhatsApp catalog"
           icon="shopping-bag"
           onPress={() => router.push('/products-management')}
         />
         <MenuRow
-          title="Orders & Packing"
-          detail="Incoming Digital Menu & WhatsApp AI orders (COD / UPI)"
+          title={
+            data?.orderDeskSettings?.mode === 'booking_desk'
+              ? 'Bookings Desk'
+              : data?.orderDeskSettings?.mode === 'admission_desk'
+                ? 'Admissions &amp; Demo Desk'
+                : data?.orderDeskSettings?.mode === 'quote_desk'
+                  ? 'Supply &amp; Stock Desk'
+                  : 'Order Desk'
+          }
+          detail="Pause switch, live stock, staff 1-tap alerts, delivery zones &amp; EOD sales"
           icon="inventory-2"
           onPress={() => router.push('/orders')}
         />

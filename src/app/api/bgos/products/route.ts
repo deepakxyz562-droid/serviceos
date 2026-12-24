@@ -29,7 +29,7 @@ function parseJsonObj(raw: string | null | undefined): Record<string, any> {
   }
 }
 
-async function loadTenantStoreContext(tenantId: string, request: NextRequest) {
+async function loadTenantStoreContext(tenantId: string, _request: NextRequest) {
   const tenant = await db.tenant.findUnique({
     where: { id: tenantId },
     select: {
@@ -137,13 +137,16 @@ export async function POST(request: NextRequest) {
           })
         : null;
 
-    return NextResponse.json({
-      ok: true,
-      product: item,
-      products: nextProducts,
-      gbpSync,
-      googlePost,
-    }, { status: 201 });
+    return NextResponse.json(
+      {
+        ok: true,
+        product: item,
+        products: nextProducts,
+        gbpSync,
+        googlePost,
+      },
+      { status: 201 },
+    );
   } catch (err) {
     console.error('[bgos/products] POST failed:', err);
     return NextResponse.json({ error: 'Failed to create product' }, { status: 500 });
@@ -275,6 +278,79 @@ export async function PATCH(request: NextRequest) {
     const ctx = await loadTenantStoreContext(user.tenantId, request);
     if (!ctx) {
       return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
+    }
+
+    // Fast inline stock / price / variant adjuster for Dukaan-style -/+ taps
+    if (body?.quickStockAdjust && typeof body.quickStockAdjust === 'object') {
+      const adj = body.quickStockAdjust as Record<string, any>;
+      const targetId = typeof adj.productId === 'string' ? adj.productId.trim() : '';
+      const pIdx = ctx.products.findIndex((p) => p.id === targetId);
+      if (pIdx < 0) {
+        return NextResponse.json({ error: 'Product not found' }, { status: 404 });
+      }
+      const nextProducts = [...ctx.products];
+      const item = { ...nextProducts[pIdx] };
+
+      if (typeof adj.variantId === 'string' && Array.isArray(item.variants)) {
+        const variants = item.variants.map((v) => ({ ...v }));
+        const vIdx = variants.findIndex((v) => v.id === adj.variantId);
+        if (vIdx < 0) {
+          return NextResponse.json({ error: 'Variant not found' }, { status: 404 });
+        }
+        const curQty = typeof variants[vIdx].stockQty === 'number' ? variants[vIdx].stockQty! : 0;
+        let nextQty = variants[vIdx].stockQty ?? null;
+        if (typeof adj.stockDelta === 'number') {
+          nextQty = Math.max(0, curQty + Math.round(adj.stockDelta));
+        } else if (adj.stockQty !== undefined) {
+          nextQty = adj.stockQty === null ? null : Math.max(0, Math.round(Number(adj.stockQty) || 0));
+        }
+        variants[vIdx].stockQty = nextQty;
+        if (typeof adj.price === 'number' && Number.isFinite(adj.price) && adj.price >= 0) {
+          variants[vIdx].price = Math.round(adj.price * 100) / 100;
+        }
+        variants[vIdx].inStock =
+          typeof adj.inStock === 'boolean'
+            ? adj.inStock
+            : nextQty === null
+              ? variants[vIdx].inStock
+              : nextQty > 0;
+        item.variants = variants;
+        item.inStock = variants.some((v) => v.inStock);
+      } else {
+        const curQty = typeof item.stockQty === 'number' ? item.stockQty : 0;
+        let nextQty = item.stockQty ?? null;
+        if (typeof adj.stockDelta === 'number') {
+          nextQty = Math.max(0, curQty + Math.round(adj.stockDelta));
+        } else if (adj.stockQty !== undefined) {
+          nextQty = adj.stockQty === null ? null : Math.max(0, Math.round(Number(adj.stockQty) || 0));
+        }
+        item.stockQty = nextQty;
+        if (typeof adj.price === 'number' && Number.isFinite(adj.price) && adj.price >= 0) {
+          item.price = Math.round(adj.price * 100) / 100;
+        }
+        item.inStock =
+          typeof adj.inStock === 'boolean'
+            ? adj.inStock
+            : nextQty === null
+              ? item.inStock
+              : nextQty > 0;
+      }
+      item.updatedAt = new Date().toISOString();
+      nextProducts[pIdx] = item;
+
+      await persistStoreCatalogAndSync({
+        tenantId: ctx.tenant.id,
+        settings: ctx.settings,
+        products: nextProducts,
+        storeSettings: ctx.storeSettings,
+        socialProfiles: ctx.socialProfiles,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        product: item,
+        products: nextProducts,
+      });
     }
 
     const incomingStore = body?.storeSettings && typeof body.storeSettings === 'object'

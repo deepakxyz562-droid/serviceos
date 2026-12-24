@@ -15,6 +15,7 @@ import {
   parseBgosStoreSettings,
   parseSocialProfiles,
 } from '@/lib/bgos-store-catalog';
+import { parseOrderDeskSettings } from '@/lib/bgos-business-mode';
 import {
   BGOS_BUTTON_STYLES,
   BGOS_CUSTOM_LINK_ICONS,
@@ -316,6 +317,7 @@ export async function resolveWorkspaceData(
     );
     const products = parseBgosProducts(settings);
     const storeSettings = parseBgosStoreSettings(settings);
+    const orderDeskSettings = parseOrderDeskSettings(settings, tenant.industry);
     const socialProfiles = parseSocialProfiles(tenant.socialLinksJson, settings);
 
     const rawPlanCode = subscription?.billingSource === 'product' ? subscription.plan : tenant.plan;
@@ -411,6 +413,7 @@ export async function resolveWorkspaceData(
       hasSeededDummyServices,
       products,
       storeSettings,
+      orderDeskSettings,
       socialProfiles,
       intakeForm: form && form.slug ? { id: form.id, name: form.name, slug: form.slug } : null,
       links: {
