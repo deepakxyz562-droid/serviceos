@@ -346,13 +346,18 @@ export async function proxy(request: NextRequest) {
       '/freelancers',
       '/affiliate',
       '/marketing-dictionary',
+      '/local-seo',
+      '/templates',
     ]);
     const isBgosMarketingNestedRoute =
       cleanRootPath.startsWith('/tools/') ||
       cleanRootPath.startsWith('/blog/') ||
       cleanRootPath.startsWith('/comparisons/') ||
       cleanRootPath.startsWith('/guides/') ||
-      cleanRootPath.startsWith('/features/');
+      cleanRootPath.startsWith('/features/') ||
+      cleanRootPath.startsWith('/industries/') ||
+      cleanRootPath.startsWith('/local-seo/') ||
+      cleanRootPath.startsWith('/templates/');
     if (bgosMarketingRoutes.has(cleanRootPath) || isBgosMarketingNestedRoute) {
       const url = request.nextUrl.clone();
       url.pathname = `/bgos-site${cleanRootPath}`;

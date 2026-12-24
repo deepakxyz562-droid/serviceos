@@ -141,7 +141,9 @@ export function BgosMarketingShell({
                 <li><a href="/freelancers" className="hover:text-white">For Freelancers</a></li>
                 <li><a href="/affiliate" className="hover:text-white">30% Affiliate Program</a></li>
                 <li><a href="/ai-assistants" className="hover:text-white">BGOS MCP &amp; AI Assistants</a></li>
-                <li><a href="/industries" className="hover:text-white">All Local Industries</a></li>
+                <li><a href="/industries" className="hover:text-white">30+ Local Industries</a></li>
+                <li><a href="/templates" className="hover:text-white">Marketing Templates</a></li>
+                <li><a href="/local-seo" className="hover:text-white">Local SEO (India · AU · USA)</a></li>
                 <li><a href="/marketing-dictionary" className="hover:text-white">Marketing Dictionary</a></li>
                 <li><a href="/blog" className="hover:text-white">Local SEO Blog &amp; Research</a></li>
               </ul>

@@ -2080,13 +2080,24 @@ export default function Landing({
                 <a href="/developers">Developers</a>
                 <a href="/guides/reply-to-1-star-google-review">Reply to a 1-star review</a>
                 <a href="/guides/check-local-rank-google-maps">Check your local rank</a>
-                <a href="/tools">All 7 free tools</a>
-                <a href="/tools/gbp-audit">Google profile audit</a>
+                <a href="/tools">BGOS Growth Hub (17 free tools)</a>
+                <a href="/tools/gbp-audit">Shareable GBP Audit</a>
+                <a href="/tools/google-rating-calculator">Google Rating Calculator</a>
+                <a href="/tools/whatsapp-link-generator">WhatsApp Link &amp; QR Generator</a>
+                <a href="/tools/festival-marketing-calendar">365-Day Festival Calendar</a>
+                <a href="/tools/qr-standee-maker">Printable Review QR Standee</a>
+                <a href="/tools/competitor-gap-analyzer">Competitor Gap Analyzer</a>
+                <a href="/templates">Copy-Paste Marketing Templates</a>
+                <a href="/tools/seo-checker">Website SEO checker</a>
+                <a href="/tools/post-generator">GBP post generator</a>
+                <a href="/tools/review-sentiment-analyzer">Review sentiment analyzer</a>
                 <a href="/tools/review-link-generator">Review link generator</a>
                 <a href="/tools/review-reply-generator">AI review reply generator</a>
                 <a href="/tools/category-finder">GBP category finder</a>
                 <a href="/tools/review-badge-widget">Embeddable rating widget</a>
                 <a href="/tools/local-rank-checker">Local rank checker</a>
+                <a href="/industries">30+ industry guides</a>
+                <a href="/local-seo">India · Australia · USA SEO</a>
                 <a href="/marketing-dictionary">Marketing dictionary</a>
                 <a href="/blog">Blog &amp; research studies</a>
               </div>

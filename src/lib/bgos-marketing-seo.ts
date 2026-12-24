@@ -64,6 +64,7 @@ export function buildBgosPageMetadata(params: {
   title: string;
   description: string;
   path: string;
+  noIndex?: boolean;
 }): Metadata {
   const canonicalUrl = `${BGOS_ORIGIN}${params.path}`;
   return {
@@ -72,7 +73,7 @@ export function buildBgosPageMetadata(params: {
     alternates: { canonical: canonicalUrl },
     icons: BGOS_ICONS_METADATA,
     manifest: '/bgos/manifest.webmanifest?v=20261202',
-    robots: { index: true, follow: true },
+    robots: { index: !params.noIndex, follow: true },
     openGraph: {
       title: params.title,
       description: params.description,

@@ -76,6 +76,39 @@ export function BgosSeoDetailView({
           </div>
         </div>
 
+        {entry.comparisonMatrix && entry.comparisonMatrix.length > 0 && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs space-y-4">
+            <h2 className="text-lg font-bold text-slate-900">
+              Side-by-Side Capability Comparison: BGOS vs {entry.competitorName || 'Alternative'}
+            </h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500">
+                    <th className="py-3 pr-4">Capability</th>
+                    <th className="py-3 px-4 text-emerald-700">BGOS (bgos.site)</th>
+                    <th className="py-3 pl-4">{entry.competitorName || 'Competitor'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {entry.comparisonMatrix.map((row) => (
+                    <tr key={row.capability}>
+                      <td className="py-3 pr-4 font-semibold text-slate-900">{row.capability}</td>
+                      <td className="py-3 px-4 text-emerald-800 font-medium">{row.bgos}</td>
+                      <td className="py-3 pl-4 text-slate-600">{row.competitor}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {entry.honestCaveat && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-600">
+                <strong className="text-slate-900">Honest Buying Guidance:</strong> {entry.honestCaveat}
+              </div>
+            )}
+          </div>
+        )}
+
         {related && related.length > 0 && relatedBasePath && (
           <div className="space-y-4 pt-4">
             <h3 className="text-base font-bold text-slate-900">Explore More</h3>

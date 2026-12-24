@@ -9,8 +9,10 @@ import {
   ExternalLink,
   Loader2,
   MapPin,
+  Printer,
   QrCode,
   Search,
+  Share2,
   Sparkles,
 } from 'lucide-react';
 import type { PublicAuditResponse } from '@/app/api/bgos/public-audit/route';
@@ -272,12 +274,58 @@ export function FreeGbpAuditTool() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<PublicAuditResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [sharedReportUrl, setSharedReportUrl] = useState<string | null>(null);
+  const [copiedShare, setCopiedShare] = useState(false);
+
+  const handleCreateShareReport = async () => {
+    if (!result) return;
+    setShareLoading(true);
+    try {
+      const res = await fetch('/api/bgos/public-report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          biz: result.biz,
+          city: result.city,
+          category: result.category,
+          address: result.address,
+          websiteUri: result.websiteUri,
+          score: result.score,
+          rankText: result.rankText,
+          rating: result.rating,
+          reviewCount: result.reviewCount,
+          photoCount: result.photoCount,
+          hasHours: result.hasHours,
+          isLivePlacesData: result.isLivePlacesData,
+          diagnostics: result.diagnostics,
+          competitors: result.competitors,
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { reportUrl?: string };
+        if (json.reportUrl) {
+          setSharedReportUrl(json.reportUrl);
+          try {
+            await navigator.clipboard.writeText(json.reportUrl);
+            setCopiedShare(true);
+            setTimeout(() => setCopiedShare(false), 2000);
+          } catch {
+            // ignore clipboard
+          }
+        }
+      }
+    } finally {
+      setShareLoading(false);
+    }
+  };
 
   const handleAudit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!businessName.trim()) return;
     setLoading(true);
     setError(null);
+    setSharedReportUrl(null);
     try {
       const res = await fetch('/api/bgos/public-audit', {
         method: 'POST',
@@ -390,6 +438,48 @@ export function FreeGbpAuditTool() {
                 <p className="mt-2 text-xs leading-relaxed text-slate-600">{item.text}</p>
               </div>
             ))}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 print:hidden">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={shareLoading}
+                onClick={() => void handleCreateShareReport()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-60"
+              >
+                {shareLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Share2 className="h-3.5 w-3.5" />}
+                <span>
+                  {copiedShare
+                    ? 'Shareable Report Link Copied!'
+                    : sharedReportUrl
+                      ? 'Copy Shareable Link'
+                      : 'Create Shareable Report URL'}
+                </span>
+              </button>
+              {sharedReportUrl ? (
+                <a
+                  href={sharedReportUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                >
+                  <span>Open Report</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print / Save PDF</span>
+              </button>
+            </div>
+            <span className="text-[11px] font-semibold text-slate-400">
+              Business Growth Report — Powered by BGOS
+            </span>
           </div>
         </div>
       )}

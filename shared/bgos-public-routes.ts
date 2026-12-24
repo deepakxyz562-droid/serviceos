@@ -100,6 +100,8 @@ export const BGOS_RESERVED_SLUGS = new Set([
   'freelancers',
   'affiliate',
   'marketing-dictionary',
+  'local-seo',
+  'templates',
   'ai-assistants',
   'developers',
   'comparisons',

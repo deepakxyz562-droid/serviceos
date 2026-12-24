@@ -1,3 +1,9 @@
+export interface BgosComparisonRow {
+  capability: string;
+  bgos: string;
+  competitor: string;
+}
+
 export interface BgosSeoPageEntry {
   slug: string;
   title: string;
@@ -6,6 +12,9 @@ export interface BgosSeoPageEntry {
   highlights: string[];
   ctaLabel: string;
   ctaHref: string;
+  competitorName?: string;
+  honestCaveat?: string;
+  comparisonMatrix?: BgosComparisonRow[];
 }
 
 export const BGOS_COMPARISON_PAGES: BgosSeoPageEntry[] = [
@@ -45,6 +54,16 @@ export const BGOS_COMPARISON_PAGES: BgosSeoPageEntry[] = [
     subtitle:
       'Get autonomous Google Business optimization plus WhatsApp AI Sales, Link-in-Bio, and multi-platform publishing.',
     badge: 'Comparison',
+    competitorName: 'Paige by Merchynt',
+    honestCaveat:
+      'Paige focuses closely on automated GBP tasking for US/global agencies. Choose BGOS if you also want native WhatsApp Order/Booking bots, GBP-free Link-in-Bio pages, UPI/QR loyalty stamps, and iOS/Android mobile apps.',
+    comparisonMatrix: [
+      { capability: 'AI GBP Posts & Review Replies', bgos: 'Included + 1–3★ Guardrails', competitor: 'Included' },
+      { capability: 'Multi-Channel Publishing', bgos: 'GBP, IG, FB, Threads, LinkedIn + MCP', competitor: 'Primarily GBP + selected social' },
+      { capability: 'WhatsApp AI Agent & Review Invites', bgos: 'Built-in 24/7 WhatsApp Desk', competitor: 'No native WhatsApp bot' },
+      { capability: 'Hosted Bio Card & Counter Loyalty QR', bgos: 'bgos.site/name + 5-visit Stamp Card', competitor: 'Audit links / GBP focus' },
+      { capability: 'Native iOS & Android Mobile App', bgos: 'Included', competitor: 'Web-focused workflow' },
+    ],
     highlights: [
       'Multi-channel publishing: GBP, Facebook, Instagram, Threads & LinkedIn',
       '24/7 WhatsApp Chat AI Agent + automated 5/day review invites',
@@ -60,6 +79,17 @@ export const BGOS_COMPARISON_PAGES: BgosSeoPageEntry[] = [
     subtitle:
       'Beyond rank grids: turn Google Maps visibility into real WhatsApp leads, bookings, and 5-star reviews.',
     badge: 'Comparison',
+    competitorName: 'Localo',
+    honestCaveat:
+      'Localo excels at visual rank tracking, competitor citations, and European/multi-language agency reporting. Choose BGOS when you need Google Maps optimization combined with a WhatsApp AI Order/Booking Desk, Link-in-Bio storefronts, 0% UPI links, and mobile apps.',
+    comparisonMatrix: [
+      { capability: 'Google Rank Audit & Tracking', bgos: 'Free Audit + Geo-Grid Monitoring', competitor: 'Deep Geo-Grid + Citation Tracker' },
+      { capability: 'AI Review Replies', bgos: '12s Reply + Hinglish & Low-Star Hold', competitor: 'AI Review Responder Included' },
+      { capability: 'WhatsApp Lead & Order Desk', bgos: 'Built-in 24/7 Order & Slot Bot', competitor: 'Not built in' },
+      { capability: 'Link-in-Bio Without GBP', bgos: 'Instant bgos.site/name + Short Links', competitor: 'Requires GBP focus' },
+      { capability: 'Counter Loyalty Stamp QR', bgos: '5-Visit Browser Card + 3rd-Visit Review Nudge', competitor: 'Print Review Poster' },
+      { capability: 'Native iOS & Android Apps', bgos: 'Included', competitor: 'Web app primary' },
+    ],
     highlights: [
       'Live local rank checker & GBP audit included free',
       'Automated AI review replies + WhatsApp review request campaigns',
@@ -70,11 +100,45 @@ export const BGOS_COMPARISON_PAGES: BgosSeoPageEntry[] = [
     ctaHref: '/tools/local-rank-checker',
   },
   {
+    slug: 'bgos-vs-whitespark',
+    title: 'BGOS vs Whitespark',
+    subtitle:
+      'Pair Google Maps ranking tools with automated AI review replies, social scheduling, WhatsApp conversion, and Link-in-Bio pages.',
+    badge: 'Comparison',
+    competitorName: 'Whitespark',
+    honestCaveat:
+      'Whitespark is a top-tier specialist for manual US/Canada citation building services and modular rank tracking. Choose BGOS when you want all-in-one AI execution across GBP posts, review automation, WhatsApp lead rescue, and customer loyalty in a single subscription.',
+    comparisonMatrix: [
+      { capability: 'Citation Building Service', bgos: 'On-page Schema + NAP Sync + Directory Readiness', competitor: 'Managed Yext-free Citation Cleanup' },
+      { capability: 'AI GBP Posts & Review Autopilot', bgos: 'Automated across all 4,000+ categories', competitor: 'Separate tools / manual writing' },
+      { capability: 'WhatsApp Sales & Order Bot', bgos: 'Built-in 24/7 WhatsApp & Missed-Call Rescue', competitor: 'Not included' },
+      { capability: 'Hosted Bio Card + Counter QR', bgos: 'bgos.site Storefront + Digital Stamp Card', competitor: 'Reputation Builder SMS/Email' },
+      { capability: 'Pricing Model', bgos: 'All-in-one unified plan starting free', competitor: 'Modular per-product subscriptions' },
+    ],
+    highlights: [
+      '10 free browser SEO tools including Website SEO Audit, Review Reply AI & Category Finder',
+      'Unified GBP posting, 12-second review replies, and WhatsApp lead CRM in one tool',
+      'Includes free bgos.site storefront with 0% commission booking and UPI pay links',
+      'Built for local businesses and agencies across India, Australia, and the USA',
+    ],
+    ctaLabel: 'Compare Free Tools',
+    ctaHref: '/tools',
+  },
+  {
     slug: 'bgos-vs-birdeye',
     title: 'BGOS vs Birdeye',
     subtitle:
-      'Enterprise-grade review automation, WhatsApp messaging, and social publishing at a fraction of the cost.',
+      'Enterprise-grade review automation, WhatsApp messaging, and social publishing without enterprise annual lock-in.',
     badge: 'Comparison',
+    competitorName: 'Birdeye',
+    honestCaveat:
+      'Birdeye is built for large 100+ location enterprise healthcare and auto groups with deep EHR/PMS integrations. Choose BGOS for transparent self-serve pricing, WhatsApp-first commerce, and fast mobile-first execution for 1–50 location brands.',
+    comparisonMatrix: [
+      { capability: 'Contract & Pricing Transparency', bgos: 'Public monthly/annual plans starting free', competitor: 'Custom enterprise quotes / annual contract' },
+      { capability: 'WhatsApp Business Automation', bgos: 'Order Desk, Coexistence & Bulk Review Invites', competitor: 'Enterprise messaging add-ons' },
+      { capability: 'Social Media MCP for AI Agents', bgos: 'Included JSON-RPC MCP (/api/mcp/social)', competitor: 'Internal AI features only' },
+      { capability: 'Link-in-Bio & Counter Stamp QR', bgos: 'bgos.site + UPI Pay + Digital Stamp Card', competitor: 'Microsite / Webchat add-ons' },
+    ],
     highlights: [
       'Transparent monthly pricing with no long-term enterprise lock-in',
       'Direct WhatsApp Cloud API + Growth Concierge in WhatsApp',

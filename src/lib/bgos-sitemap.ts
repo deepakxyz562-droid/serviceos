@@ -6,6 +6,9 @@ import { resolveBgosPageVisibility } from '@/lib/bgos-business-sanitizers';
 import { evaluateBgosEntitlement } from '@/lib/bgos-entitlement';
 import { BGOS_RESERVED_SLUGS } from '../../shared/bgos-public-routes';
 import { BGOS_BLOG_ARTICLES } from './bgos-blog';
+import { BGOS_INDUSTRY_SEO_PAGES, evaluateIndustryQuality } from './bgos-industries-seo';
+import { BGOS_LOCATION_SEO_PAGES, evaluateLocationQuality } from './bgos-locations-seo';
+import { BGOS_TEMPLATE_PACKS } from './bgos-templates-seo';
 import {
   BGOS_COMPARISON_PAGES,
   BGOS_FEATURE_PAGES,
@@ -13,7 +16,7 @@ import {
 } from './bgos-marketing-pages';
 
 const BGOS_ORIGIN = 'https://bgos.site';
-const BGOS_SITE_LASTMOD = '2026-12-24T00:00:00.000Z';
+const BGOS_SITE_LASTMOD = '2026-12-25T00:00:00.000Z';
 
 interface BgosTenantSitemapRow {
   id: string;
@@ -33,8 +36,19 @@ interface BgosTenantSitemapRow {
 
 /**
  * Menu-wise core pages for bgos.site (used by /sitemap-pages.xml on bgos.site).
+ * Enforces the SEO Quality Gate so unapproved/thin industry or location pages never enter the sitemap.
  */
 export function buildBgosPagesSitemapEntries(): MetadataRoute.Sitemap {
+  const qualityApprovedIndustries = BGOS_INDUSTRY_SEO_PAGES.filter(
+    (ind) => evaluateIndustryQuality(ind).indexable,
+  ).map((ind) => `/industries/${ind.slug}`);
+
+  const qualityApprovedLocations = BGOS_LOCATION_SEO_PAGES.filter(
+    (loc) => evaluateLocationQuality(loc).indexable,
+  ).map((loc) =>
+    loc.citySlug ? `/local-seo/${loc.countrySlug}/${loc.citySlug}` : `/local-seo/${loc.countrySlug}`,
+  );
+
   const routes = [
     '',
     '/features',
@@ -46,11 +60,23 @@ export function buildBgosPagesSitemapEntries(): MetadataRoute.Sitemap {
     '/tools/review-reply-generator',
     '/tools/category-finder',
     '/tools/review-badge-widget',
+    '/tools/seo-checker',
+    '/tools/post-generator',
+    '/tools/review-sentiment-analyzer',
+    '/tools/google-rating-calculator',
+    '/tools/whatsapp-link-generator',
+    '/tools/festival-marketing-calendar',
+    '/tools/business-description-generator',
+    '/tools/local-keyword-generator',
+    '/tools/qr-standee-maker',
+    '/tools/competitor-gap-analyzer',
+    '/templates',
     '/blog',
     '/marketing-dictionary',
     '/link-in-bio',
     '/linktree-alternative',
     '/industries',
+    '/local-seo',
     '/agencies',
     '/freelancers',
     '/affiliate',
@@ -65,6 +91,9 @@ export function buildBgosPagesSitemapEntries(): MetadataRoute.Sitemap {
     ...BGOS_COMPARISON_PAGES.map((p) => `/comparisons/${p.slug}`),
     ...BGOS_GUIDE_PAGES.map((p) => `/guides/${p.slug}`),
     ...BGOS_BLOG_ARTICLES.map((article) => `/blog/${article.slug}`),
+    ...BGOS_TEMPLATE_PACKS.map((pack) => `/templates/${pack.slug}`),
+    ...qualityApprovedIndustries,
+    ...qualityApprovedLocations,
   ];
   return routes.map((path) => ({
     url: `${BGOS_ORIGIN}${path}`,
