@@ -657,6 +657,9 @@ async function fireAndForgetCustomerEmail(params: CustomerEmailParams): Promise<
       You received this email because a booking was made with ${providerName} using this email address.
       ${isActivation ? 'Your customer portal account is now active — use the button above to sign in.' : 'Manage your bookings anytime in the customer portal.'}
     </p>
+    <p style="color:#94a3b8;font-size:11px;margin:10px 0 0">
+      Powered by <a href="https://fieseros.com/?utm_source=booking_email" style="color:#059669;text-decoration:none;font-weight:600">Fieseros</a> — Local Services Marketplace &amp; Business OS
+    </p>
   </div>
 </div>`;
 

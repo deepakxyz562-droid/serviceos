@@ -12,6 +12,7 @@ import {
 import { ChevronRight, Star, FileText, CheckCircle2, ArrowRight, ArrowLeft, Sparkles } from 'lucide-react';
 import { UseTemplateCTAButton } from './use-template-cta-button';
 import { TemplateRuntimePreview } from './template-runtime-preview';
+import { CornerstoneFooter } from '@/components/seo/cornerstone-footer';
 
 /**
  * /templates/[category]/[slug] — template detail page.
@@ -340,6 +341,36 @@ export default async function TemplateDetailPage({
           </div>
         </section>
       )}
+
+      {/* Conversion Funnel CTA */}
+      <section className="border-t border-border bg-emerald-50/60 dark:bg-emerald-950/20">
+        <div className="max-w-7xl mx-auto px-4 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+          <div className="space-y-1.5 max-w-xl">
+            <h2 className="text-xl font-extrabold tracking-tight text-foreground">
+              Customize &amp; send this template free with Fieseros
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Launch a free workspace to edit fields with AI, collect submissions, send quotes/invoices, and get discovered in the local marketplace.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <Link
+              href={`/?auth=register&utm_source=template_detail&template=${encodeURIComponent(template.id)}`}
+              className="inline-flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors"
+            >
+              Start Free Workspace
+            </Link>
+            <Link
+              href="/fieseros-vs-jobber"
+              className="inline-flex items-center justify-center rounded-xl border border-border bg-background hover:bg-accent px-5 py-2.5 text-sm font-semibold text-foreground transition-colors"
+            >
+              Fieseros vs Jobber
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <CornerstoneFooter />
     </div>
   );
 }
