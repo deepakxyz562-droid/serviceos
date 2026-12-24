@@ -65,6 +65,13 @@ export interface PublicCompetitorBenchmark {
   category?: string;
   hasWebsite?: boolean;
   googleMapsUri?: string;
+  relevance?: 'relevant' | 'related';
+}
+
+export interface PublicHealthSignal {
+  label: string;
+  status: 'detected' | 'missing' | 'not_assessed';
+  detail: string;
 }
 
 export interface PublicAuditResponse {
@@ -102,11 +109,14 @@ export interface PublicAuditResponse {
     requestedLocation: string;
   };
   suggestedKeywords?: string[];
+  healthSignals?: PublicHealthSignal[];
   candidates?: PublicAuditCandidate[];
   benchmarks?: {
     top3AverageRating: number | null;
     top3AverageReviews: number | null;
     reviewCountDifference: number | null;
+    benchmarkSampleSize: number;
+    excludedIrrelevantCount: number;
     competitorsWithWebsite: number;
     totalCompetitorsSampled: number;
   };
@@ -232,6 +242,61 @@ function buildCategoryKeywordSuggestions(params: {
   });
 }
 
+function classifyCompetitorRelevance(
+  candidate: RawPlaceV1,
+  targetCategory?: string,
+  keyword?: string,
+): 'relevant' | 'related' | 'excluded' {
+  const candCat = (candidate.primaryTypeDisplayName?.text || '').toLowerCase().trim();
+  const candName = (candidate.displayName?.text || '').toLowerCase().trim();
+  const candTypes = Array.isArray(candidate.types) ? candidate.types.join(' ').toLowerCase() : '';
+  const targetCat = (targetCategory || '').toLowerCase().trim();
+  const kw = (keyword || '').toLowerCase().trim();
+
+  const stop = new Set(['in', 'near', 'me', 'the', 'and', 'for', 'best', 'top', 'local', 'of', 'services', 'service']);
+  const stem = (w: string) => w.replace(/(ing|ers|er|s)$/i, '');
+  const kwTokens = kw
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !stop.has(t))
+    .map(stem);
+  const targetTokens = targetCat
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !stop.has(t))
+    .map(stem);
+
+  // Explicit unrelated entertainment/art/school venues when searching trades/services
+  const unrelatedArtOrVenue = /art studio|sculpture|art gallery|museum|craft store|pottery|ceramics/;
+  if (
+    (unrelatedArtOrVenue.test(candCat) || unrelatedArtOrVenue.test(candName)) &&
+    !/art|craft|ceramic|pottery|sculpture|gallery|studio/.test(kw) &&
+    !/art|craft|ceramic|pottery|sculpture|gallery|studio/.test(targetCat)
+  ) {
+    return 'excluded';
+  }
+
+  // If no category returned on candidate (e.g. minimal records), keep as relevant if name overlaps or default relevant
+  if (!candCat && !candTypes) return 'relevant';
+
+  const candCombined = `${candCat} ${candName} ${candTypes}`;
+  const hasDirectMatch =
+    (targetTokens.length > 0 && targetTokens.some((t) => candCombined.includes(t))) ||
+    (kwTokens.length > 0 && kwTokens.some((t) => candCombined.includes(t)));
+
+  if (hasDirectMatch) return 'relevant';
+
+  // Broad trade/contractor overlap stays 'related'
+  if (/contractor|remodel|handyman|home improvement|renovation|dealer|repair/.test(candCombined)) {
+    return 'related';
+  }
+
+  // If candidate has an explicit non-matching primary category, exclude it from direct competitors
+  if (candCat && (targetTokens.length > 0 || kwTokens.length > 0)) {
+    return 'excluded';
+  }
+
+  return 'relevant';
+}
+
 function buildDiagnosticsFromAudit(input: {
   biz: string;
   city: string;
@@ -353,6 +418,8 @@ function buildHonestUnavailableAudit(params: {
       top3AverageRating: top3AvgRating,
       top3AverageReviews: top3AvgReviews,
       reviewCountDifference: null,
+      benchmarkSampleSize: top3.length,
+      excludedIrrelevantCount: 0,
       competitorsWithWebsite: competitors.filter((c) => c.hasWebsite).length,
       totalCompetitorsSampled: competitors.length,
     },
@@ -653,7 +720,9 @@ export async function POST(request: NextRequest) {
     });
 
     let rank: number | null = null;
-    const competitors: PublicCompetitorBenchmark[] = [];
+    const relevantCompetitors: PublicCompetitorBenchmark[] = [];
+    const relatedCompetitors: PublicCompetitorBenchmark[] = [];
+    let excludedIrrelevantCount = 0;
 
     packResults.forEach((p, idx) => {
       const isTarget = matchesGooglePlaceListing(
@@ -662,29 +731,55 @@ export async function POST(request: NextRequest) {
       );
       if (isTarget && rank === null) {
         rank = idx + 1;
+        return;
       }
-      if (!isTarget && competitors.length < (mode === 'rank' ? 5 : 2)) {
-        competitors.push({
-          rank: idx + 1,
-          name: p.displayName?.text?.trim() || `Local Competitor #${idx + 1}`,
-          rating: typeof p.rating === 'number' ? p.rating : null,
-          reviewCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : 0,
-          category: p.primaryTypeDisplayName?.text,
-          hasWebsite: Boolean(p.websiteUri),
-          googleMapsUri: p.googleMapsUri,
-        });
+      if (isTarget) return;
+
+      const rel =
+        mode === 'rank'
+          ? classifyCompetitorRelevance(p, category, keyword || rankQuery)
+          : 'relevant';
+
+      if (rel === 'excluded') {
+        excludedIrrelevantCount += 1;
+        return;
+      }
+
+      const item: PublicCompetitorBenchmark = {
+        rank: idx + 1,
+        name: p.displayName?.text?.trim() || `Local Competitor #${idx + 1}`,
+        rating: typeof p.rating === 'number' ? p.rating : null,
+        reviewCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : 0,
+        category: p.primaryTypeDisplayName?.text,
+        hasWebsite: Boolean(p.websiteUri),
+        googleMapsUri: p.googleMapsUri,
+        relevance: rel,
+      };
+
+      if (rel === 'relevant') {
+        relevantCompetitors.push(item);
+      } else {
+        relatedCompetitors.push(item);
       }
     });
 
-    const top3 = packResults.slice(0, 3);
-    const ratedTop3 = top3.filter((p) => typeof p.rating === 'number') as Array<RawPlaceV1 & { rating: number }>;
+    const maxComps = mode === 'rank' ? 5 : 2;
+    const competitors: PublicCompetitorBenchmark[] = [
+      ...relevantCompetitors,
+      ...relatedCompetitors,
+    ].slice(0, maxComps);
+
+    // Compute Top-3 benchmark strictly from relevant competitors (never include the target business itself!)
+    const benchmarkPool = relevantCompetitors.length > 0 ? relevantCompetitors : competitors;
+    const top3 = benchmarkPool.slice(0, 3);
+    const ratedTop3 = top3.filter((c) => typeof c.rating === 'number') as Array<PublicCompetitorBenchmark & { rating: number }>;
     const top3AverageRating =
       ratedTop3.length > 0
-        ? Number((ratedTop3.reduce((sum, p) => sum + p.rating, 0) / ratedTop3.length).toFixed(1))
+        ? Number((ratedTop3.reduce((sum, c) => sum + c.rating, 0) / ratedTop3.length).toFixed(1))
         : null;
     const top3AverageReviews =
       top3.length > 0
-        ? Math.round(top3.reduce((sum, p) => sum + (p.userRatingCount || 0), 0) / top3.length)
+        ? Math.round(top3.reduce((sum, c) => sum + (c.reviewCount || 0), 0) / top3.length)
         : null;
     const reviewCountDifference =
       top3AverageReviews != null ? Math.max(0, top3AverageReviews - reviewCount) : null;
@@ -706,7 +801,38 @@ export async function POST(request: NextRequest) {
     score = Math.min(98, Math.max(25, score));
 
     const completeCount = [hasWebsite, hasPhone, hasHours, photoCount >= 5].filter(Boolean).length;
-    const completePct = Math.round((completeCount / 4) * 100);
+    const healthSignals: PublicHealthSignal[] = [
+      {
+        label: 'Primary Category',
+        status: category ? 'detected' : 'not_assessed',
+        detail: category || 'Not returned in Places record',
+      },
+      {
+        label: 'Website & Phone',
+        status: hasWebsite && hasPhone ? 'detected' : hasWebsite || hasPhone ? 'detected' : 'missing',
+        detail: [hasWebsite ? 'Website linked' : 'No website', hasPhone ? 'Phone listed' : 'No phone'].join(' · '),
+      },
+      {
+        label: 'Business Hours',
+        status: hasHours ? 'detected' : 'missing',
+        detail: hasHours ? 'Opening hours listed' : 'Hours not returned',
+      },
+      {
+        label: 'Business Photos',
+        status: photoCount >= 5 ? 'detected' : 'missing',
+        detail: `${photoCount} photos observed in Places record`,
+      },
+      {
+        label: 'Services & Description',
+        status: 'not_assessed',
+        detail: 'Requires Google Business Profile connection to verify',
+      },
+      {
+        label: 'Review Response Coverage',
+        status: 'not_assessed',
+        detail: 'Connect GBP in BGOS to audit unanswered reviews',
+      },
+    ];
 
     const payload: PublicAuditResponse = {
       auditStatus: hasMultipleDistinctMatches ? 'multiple_matches' : 'matched',
@@ -744,9 +870,10 @@ export async function POST(request: NextRequest) {
         rating != null
           ? `${rating.toFixed(1)}★ (${reviewCount} reviews)`
           : `${reviewCount} reviews`,
-      completeText: `${completePct}% Core Signals (${photoCount} photos)`,
+      completeText: `${completeCount}/4 basic signals observed (${photoCount} photos)`,
       missedText: hasWebsite ? 'Website Connected' : 'No Website Returned',
       suggestedKeywords,
+      healthSignals,
       candidates: hasMultipleDistinctMatches
         ? nameMatches.slice(0, 5).map((c) => ({
             placeId: (c.id || '').replace(/^places\//, '').trim(),
@@ -762,6 +889,8 @@ export async function POST(request: NextRequest) {
         top3AverageRating,
         top3AverageReviews,
         reviewCountDifference,
+        benchmarkSampleSize: top3.length,
+        excludedIrrelevantCount,
         competitorsWithWebsite: competitors.filter((c) => c.hasWebsite).length,
         totalCompetitorsSampled: competitors.length,
       },

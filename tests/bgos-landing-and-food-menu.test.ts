@@ -280,4 +280,91 @@ describe('BGOS Track A & Track B: Landing Tools, Food Business Detection & GBP F
     expect(json.locationMismatch.matchedCountry).toBe('Australia');
     expect(json.suggestedKeywords[0]).toContain('Epping');
   });
+
+  it('filters irrelevant art-studio competitors and excludes target business from Top 3 benchmark', async () => {
+    process.env.GOOGLE_MAPS_SERVER_API_KEY = 'AIzaTestKeyForVitestOnly123';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          places: [
+            {
+              id: 'places/ChIJKb1',
+              displayName: { text: 'KB Painting & Refinishing' },
+              formattedAddress: '2155 NW Settle Ave, Port St. Lucie, FL 34986, USA',
+              primaryTypeDisplayName: { text: 'Painter' },
+              rating: 5.0,
+              userRatingCount: 370,
+              websiteUri: 'https://kbpainting.example.com',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          places: [
+            {
+              id: 'places/ChIJKb1',
+              displayName: { text: 'KB Painting & Refinishing' },
+              rating: 5.0,
+              userRatingCount: 370,
+              primaryTypeDisplayName: { text: 'Painter' },
+            },
+            {
+              id: 'places/ChIJArt1',
+              displayName: { text: 'Two Sisters House of Ceramics' },
+              primaryTypeDisplayName: { text: 'Art studio' },
+              rating: 4.8,
+              userRatingCount: 106,
+            },
+            {
+              id: 'places/ChIJPaint1',
+              displayName: { text: 'Affordable and Superior Painting' },
+              primaryTypeDisplayName: { text: 'Painter' },
+              rating: 4.9,
+              userRatingCount: 262,
+              websiteUri: 'https://affordable.example.com',
+            },
+            {
+              id: 'places/ChIJPaint2',
+              displayName: { text: 'Magic Touch Pros Painting' },
+              primaryTypeDisplayName: { text: 'Painter' },
+              rating: 5.0,
+              userRatingCount: 134,
+              websiteUri: 'https://magictouch.example.com',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const req = new NextRequest('http://localhost/api/bgos/public-audit', {
+      method: 'POST',
+      body: JSON.stringify({
+        businessName: 'KB Painting & Refinishing',
+        city: 'Port St. Lucie',
+        country: 'USA',
+        keyword: 'painting in Port St. Lucie',
+        mode: 'rank',
+      }),
+    });
+    const res = await postPublicAudit(req);
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.auditStatus).toBe('matched');
+    expect(json.rank).toBe(1);
+    expect(json.competitors.map((c: { name: string }) => c.name)).toEqual([
+      'Affordable and Superior Painting',
+      'Magic Touch Pros Painting',
+    ]);
+    expect(json.benchmarks.excludedIrrelevantCount).toBe(1);
+    expect(json.benchmarks.benchmarkSampleSize).toBe(2);
+    // (262 + 134) / 2 = 198 (excludes KB Painting's 370 and Art Studio's 106)
+    expect(json.benchmarks.top3AverageReviews).toBe(198);
+  });
 });

@@ -773,14 +773,22 @@ export function FreeLocalRankCheckerTool() {
               </div>
             </div>
 
-            {/* 4. Competitor Leaderboard */}
+            {/* 4. Relevant Local Competitors */}
             <div>
-              <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-                Top Local Competitors (Places Snapshot)
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                  Relevant Local Competitors (Places Snapshot)
+                </h3>
+                {result.benchmarks && result.benchmarks.excludedIrrelevantCount > 0 ? (
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Filtered out {result.benchmarks.excludedIrrelevantCount} unrelated Places result
+                    {result.benchmarks.excludedIrrelevantCount === 1 ? '' : 's'}
+                  </span>
+                ) : null}
+              </div>
               {result.competitors.length === 0 ? (
                 <p className="mt-2 text-sm text-slate-500">
-                  No competing listings were returned for this query. Try a broader category keyword or city.
+                  No relevant competing listings were returned for this query. Try a broader category keyword or city.
                 </p>
               ) : (
                 <div className="mt-3 space-y-2.5">
@@ -796,6 +804,17 @@ export function FreeLocalRankCheckerTool() {
                           {comp.category ? (
                             <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 border border-slate-200">
                               {comp.category}
+                            </span>
+                          ) : null}
+                          {comp.relevance ? (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                comp.relevance === 'relevant'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {comp.relevance === 'relevant' ? 'Relevant' : 'Related'}
                             </span>
                           ) : null}
                         </div>
@@ -815,7 +834,7 @@ export function FreeLocalRankCheckerTool() {
             {/* 5. Performance Comparison */}
             <div className="space-y-3 border-t border-slate-200 pt-4">
               <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-                Performance Comparison (This Sample)
+                Competitor Comparison (Relevant Sample: {result.benchmarks?.benchmarkSampleSize ?? 0})
               </h3>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
@@ -828,16 +847,22 @@ export function FreeLocalRankCheckerTool() {
                   </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Top 3 Avg. Rating</div>
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    Top {result.benchmarks?.benchmarkSampleSize || 3} Relevant Avg. Rating
+                  </div>
                   <div className="mt-1 text-lg font-extrabold text-slate-900">
                     {result.benchmarks?.top3AverageRating != null
                       ? `${result.benchmarks.top3AverageRating.toFixed(1)} ★`
                       : '—'}
                   </div>
-                  <div className="text-[11px] text-slate-500">In this sample</div>
+                  <div className="text-[11px] text-slate-500">
+                    Based on {result.benchmarks?.benchmarkSampleSize ?? 0} relevant competitors
+                  </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Top 3 Avg. Reviews</div>
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    Top {result.benchmarks?.benchmarkSampleSize || 3} Relevant Reviews
+                  </div>
                   <div className="mt-1 text-lg font-extrabold text-slate-900">
                     {result.benchmarks?.top3AverageReviews != null
                       ? `${result.benchmarks.top3AverageReviews}`
@@ -845,8 +870,8 @@ export function FreeLocalRankCheckerTool() {
                   </div>
                   <div className="text-[11px] text-slate-500">
                     {result.benchmarks?.reviewCountDifference && result.benchmarks.reviewCountDifference > 0
-                      ? `${result.benchmarks.reviewCountDifference} fewer than top-3 avg in this sample`
-                      : 'Competitor benchmark'}
+                      ? `${result.benchmarks.reviewCountDifference} fewer than relevant avg in sample`
+                      : 'Average in relevant sample'}
                   </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
@@ -856,15 +881,89 @@ export function FreeLocalRankCheckerTool() {
                       ? `${result.benchmarks.competitorsWithWebsite}/${result.benchmarks.totalCompetitorsSampled}`
                       : '—'}
                   </div>
-                  <div className="text-[11px] text-slate-500">Competitors with website listed</div>
+                  <div className="text-[11px] text-slate-500">Relevant competitors with website</div>
                 </div>
               </div>
               {result.benchmarks?.reviewCountDifference && result.benchmarks.reviewCountDifference > 0 ? (
                 <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 border border-slate-200">
-                  Your business has {result.benchmarks.reviewCountDifference} fewer reviews than the top-three competitor average in this sample. Reviews alone do not determine Google Maps ranking, though steady customer feedback helps build trust.
+                  Your business has {result.benchmarks.reviewCountDifference} fewer reviews than the average of the {result.benchmarks.benchmarkSampleSize} relevant competitors in this sample. Reviews alone do not determine Google Maps ranking, though steady customer feedback helps build trust.
+                </p>
+              ) : result.reviewCount != null && result.benchmarks?.top3AverageReviews != null ? (
+                <p className="rounded-xl bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-900 border border-emerald-200">
+                  Your review count ({result.reviewCount}) is stronger than the average ({result.benchmarks.top3AverageReviews}) of the {result.benchmarks.benchmarkSampleSize} relevant competitors in this sample. Your next opportunity is improving service coverage, regular Google updates, and website enquiry conversion.
                 </p>
               ) : null}
             </div>
+
+            {/* GBP Health Check & Multi-Keyword Visibility */}
+            {Array.isArray(result.healthSignals) && result.healthSignals.length > 0 && (
+              <div className="grid gap-4 border-t border-slate-200 pt-4 lg:grid-cols-2">
+                <div>
+                  <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                    Google Business Profile Health Check
+                  </h3>
+                  <div className="mt-3 space-y-2">
+                    {result.healthSignals.map((sig) => (
+                      <div
+                        key={sig.label}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-slate-900">{sig.label}</div>
+                          <div className="text-[11px] text-slate-500">{sig.detail}</div>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            sig.status === 'detected'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : sig.status === 'missing'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {sig.status === 'detected' ? 'Detected' : sig.status === 'missing' ? 'Needs review' : 'Not assessed'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                    Keyword Visibility Analysis
+                  </h3>
+                  <div className="mt-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs">
+                      <span className="font-bold text-slate-900">{result.keyword || keyword}</span>
+                      <span className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
+                        {result.rank != null ? `Observed #${result.rank}` : 'Not in sample'}
+                      </span>
+                    </div>
+                    {suggestedKeywords
+                      .filter((kw) => kw.toLowerCase() !== (result.keyword || keyword).toLowerCase())
+                      .slice(0, 4)
+                      .map((kw) => (
+                        <div
+                          key={kw}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs"
+                        >
+                          <span className="font-medium text-slate-700">{kw}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setKeyword(kw);
+                              void runRankCheck(businessName, kw, city, country, result.placeId);
+                            }}
+                            className="shrink-0 rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-[10px] font-bold text-slate-700 hover:border-emerald-500 hover:text-emerald-700"
+                          >
+                            Not assessed · Scan →
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* 6. Geo-Grid Visibility (Locked 5x5 Preview — no fake rank numbers) */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 sm:flex sm:items-center sm:justify-between sm:gap-6">
