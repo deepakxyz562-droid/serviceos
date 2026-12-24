@@ -1737,6 +1737,75 @@ export function normalizeSeoDescription(description: string | null | undefined):
   return description.replace(TRUSTED_PROFESSIONALS_RE, 'Book local professionals')
 }
 
+const GENERIC_SEO_DESC_BOILERPLATE_RE =
+  /Book\s+(?:trusted\s+)?local\s+professionals\s+for\s+quality\s+workmanship\s+and\s+transparent\s+pricing\.?/i
+
+/**
+ * Builds a unique, factual `<meta description>` for a public business page.
+ * Preserves owner-authored `seoDescription` / `tagline` / `description`, and
+ * replaces generic seed boilerplate with real business signals (rating,
+ * reviewCount, phone, address, city/state, website) so thousands of listings
+ * don't share identical snippets in Google Search.
+ */
+export function buildUniqueBusinessMetaDescription(opts: {
+  name: string
+  industry?: string | null
+  city?: string | null
+  state?: string | null
+  seoDescription?: string | null
+  tagline?: string | null
+  description?: string | null
+  rating?: number | null
+  reviewCount?: number | null
+  phone?: string | null
+  address?: string | null
+  website?: string | null
+}): string {
+  const normalizedSeo = opts.seoDescription
+    ? normalizeSeoDescription(opts.seoDescription)?.trim()
+    : null
+
+  if (normalizedSeo && !GENERIC_SEO_DESC_BOILERPLATE_RE.test(normalizedSeo)) {
+    return normalizedSeo.slice(0, 160)
+  }
+
+  if (opts.tagline?.trim()) {
+    return opts.tagline.trim().slice(0, 160)
+  }
+
+  const rawDesc = opts.description?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  const isSeedTemplate =
+    !rawDesc ||
+    /^Looking for reliable\b/i.test(rawDesc) ||
+    /^Established\s+.+\s+business serving\s+/i.test(rawDesc)
+
+  if (rawDesc && !isSeedTemplate && rawDesc.length >= 40) {
+    return rawDesc.slice(0, 155)
+  }
+
+  const location = [opts.city?.trim(), opts.state?.trim()].filter(Boolean).join(', ')
+  const industryLabel = opts.industry?.trim() || 'Local Service'
+  const parts: string[] = [
+    location ? `${opts.name} — ${industryLabel} in ${location}` : `${opts.name} — ${industryLabel}`,
+  ]
+
+  if (typeof opts.rating === 'number' && opts.rating > 0 && (opts.reviewCount ?? 0) > 0) {
+    parts.push(`Rated ${opts.rating.toFixed(1)}/5 (${opts.reviewCount} reviews)`)
+  }
+  if (opts.address?.trim()) {
+    parts.push(opts.address.trim())
+  }
+  if (opts.phone?.trim()) {
+    parts.push(`Call ${opts.phone.trim()}`)
+  } else if (opts.website?.trim()) {
+    parts.push('View services and contact details on Fieseros')
+  } else {
+    parts.push('View profile and request a quote on Fieseros')
+  }
+
+  return parts.join('. ').slice(0, 160)
+}
+
 // ── Public API ──────────────────────────────────────────────────────────────
 
 /**

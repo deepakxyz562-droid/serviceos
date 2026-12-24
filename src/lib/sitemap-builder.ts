@@ -430,74 +430,66 @@ async function buildIndustriesSitemapUncached(): Promise<MetadataRoute.Sitemap> 
   }));
 
   // ── Dynamic: plural browse pages (/{pluralIndustry}/{city}) ───────────────
-  // Top 50 cities × 4 most popular industries. Demand-gated: only emit
-  // entries for (city, industry) combos that have ≥1 provider.
+  // Demand-gated across all core marketplace industries & active cities:
+  // emit every (city, industry) hub that has ≥1 active public provider,
+  // ordered by provider count so the strongest local hubs appear first.
   let browseEntries: MetadataRoute.Sitemap = [];
   try {
-    const cities = await db.directoryLocation.findMany({
-      where: { isActive: true },
-      orderBy: { population: "desc" },
-      take: 50,
-      select: { citySlug: true },
-    });
-    const topIndustries = ["plumbing", "electrical", "cleaning", "hvac"];
-
-    const demandKeys = new Set<string>();
+    const allowedIndustries = new Set(Object.values(PLURAL_SLUG_TO_INDUSTRY));
+    const pairCounts = new Map<string, number>();
     const PAGE_SIZE = 1000;
     let lastId: string | undefined;
+
     while (true) {
       const page = await db.tenant.findMany({
         where: {
           publicProfileEnabled: true,
-          marketplaceOptIn: true,
           suspendedAt: null,
-          OR: topIndustries.flatMap((industry) => [
-            { industry: { equals: industry } },
-            { businessCategoriesJson: { contains: `"${industry}"` } },
-          ]),
+          city: { not: null },
+          industry: { not: null },
           ...(lastId ? { id: { gt: lastId } } : {}),
         },
         select: {
           id: true,
           industry: true,
           city: true,
-          businessCategoriesJson: true,
         },
         take: PAGE_SIZE,
         orderBy: { id: "asc" },
       });
       if (!page || page.length === 0) break;
+
       for (const t of page) {
-        if (!t.city) continue;
+        if (!t.city || !t.industry) continue;
+        const ind = t.industry.toLowerCase().trim();
+        if (!allowedIndustries.has(ind)) continue;
         const citySlug = t.city
           .toLowerCase()
           .replace(/[^a-z0-9\s-]/g, "")
           .replace(/\s+/g, "-")
           .replace(/-+/g, "-")
+          .replace(/^-+|-+$/g, "")
           .trim();
-        if (!citySlug) continue;
-        for (const industry of topIndustries) {
-          const matches =
-            t.industry === industry ||
-            t.businessCategoriesJson?.includes(`"${industry}"`);
-          if (matches) {
-            demandKeys.add(`${citySlug}|${industry}`);
-          }
-        }
+        if (!citySlug || citySlug === "unknown") continue;
+        const key = `${citySlug}|${ind}`;
+        pairCounts.set(key, (pairCounts.get(key) || 0) + 1);
       }
+
       if (page.length < PAGE_SIZE) break;
       lastId = page[page.length - 1].id;
     }
 
-    for (const city of cities) {
-      for (const industry of topIndustries) {
-        if (!demandKeys.has(`${city.citySlug}|${industry}`)) continue;
-        const plural = mapIndustryToPluralSlug(industry);
-        browseEntries.push({
-          url: `${BASE_URL}/${plural}/${city.citySlug}`,
-          lastModified: SITE_LASTMOD,
-        });
-      }
+    const sortedPairs = Array.from(pairCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5000);
+
+    for (const [key] of sortedPairs) {
+      const [citySlug, industry] = key.split("|");
+      const plural = mapIndustryToPluralSlug(industry);
+      browseEntries.push({
+        url: `${BASE_URL}/${plural}/${citySlug}`,
+        lastModified: SITE_LASTMOD,
+      });
     }
   } catch (err) {
     console.error("[sitemap] failed to list plural browse URLs:", err);

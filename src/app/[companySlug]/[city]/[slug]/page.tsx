@@ -82,7 +82,11 @@ import {
   getIndustrySoftwareLabel,
   getIndustryDisplayName,
 } from '@/lib/seo/industry-software-pages'
-import { getIndustryPlatformFaqs, getResolvedIndustryDisplayName, normalizeSeoDescription } from '@/lib/marketplace/industry-content'
+import {
+  getIndustryPlatformFaqs,
+  getResolvedIndustryDisplayName,
+  buildUniqueBusinessMetaDescription,
+} from '@/lib/marketplace/industry-content'
 import {
   QuickFacts,
   AboutIndustryInCity,
@@ -183,11 +187,20 @@ export async function generateMetadata({
   // Only business.seoDescription is normalized; the tagline/description
   // fallbacks are owner-authored and left as-is.
   // See src/lib/marketplace/industry-content.ts → normalizeSeoDescription.
-  const description =
-    (business.seoDescription ? normalizeSeoDescription(business.seoDescription) : null) ||
-    business.tagline ||
-    business.description?.slice(0, 155) ||
-    `Book ${business.name} online. ${business.industry || 'Service'} business in ${business.city || 'your area'}.`
+  const description = buildUniqueBusinessMetaDescription({
+    name: business.name,
+    industry: business.industry,
+    city: business.city,
+    state: business.state,
+    seoDescription: business.seoDescription,
+    tagline: business.tagline,
+    description: business.description,
+    rating: business.rating,
+    reviewCount: business.reviewCount,
+    phone: business.phone,
+    address: business.address,
+    website: business.website,
+  })
 
   const canonical = business.canonicalUrl
   const ogImage = business.coverImage || business.logo || undefined

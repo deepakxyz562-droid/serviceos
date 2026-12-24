@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { trackFunnelEvent } from '@/lib/analytics/consent';
 import { computeProfileTier, isIndexableByTier } from '@/lib/marketplace/profile-tier';
 import { getSiteNavigationSchema } from '@/lib/seo/schemas';
+import { buildUniqueBusinessMetaDescription } from '@/lib/marketplace/industry-content';
 
 describe('GA4 funnel events & SEO quality tiering', () => {
   beforeEach(() => {
@@ -113,5 +114,25 @@ describe('GA4 funnel events & SEO quality tiering', () => {
     expect(nav.itemListElement.map((i) => i.name)).toEqual(
       expect.arrayContaining(['Features', 'Pricing', 'Marketplace', 'AI Receptionist', 'Templates', 'Log In']),
     );
+  });
+
+  it('replaces generic boilerplate seoDescription with unique business signals', () => {
+    const desc = buildUniqueBusinessMetaDescription({
+      name: 'Urban Roofing',
+      industry: 'Roofing',
+      city: 'Riverside',
+      state: 'CA',
+      seoDescription:
+        'Urban Roofing is a Roofing company in Riverside, CA. Book local professionals for quality workmanship and transparent pricing.',
+      rating: 4.9,
+      reviewCount: 42,
+      phone: '+19515550199',
+    });
+
+    expect(desc).not.toContain('quality workmanship and transparent pricing');
+    expect(desc).toContain('Urban Roofing');
+    expect(desc).toContain('Riverside, CA');
+    expect(desc).toContain('4.9/5 (42 reviews)');
+    expect(desc).toContain('+19515550199');
   });
 });
