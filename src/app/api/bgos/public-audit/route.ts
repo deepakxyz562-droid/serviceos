@@ -74,6 +74,39 @@ export interface PublicHealthSignal {
   detail: string;
 }
 
+export interface PublicWebsiteAudit {
+  assessed: boolean;
+  url?: string;
+  https: boolean;
+  mobileViewport: boolean | null;
+  seoTitle: boolean | null;
+  metaDescription: boolean | null;
+  h1Heading: boolean | null;
+  localBusinessSchema: boolean | null;
+  contactForm: boolean | null;
+  clickToCall: boolean | null;
+  quoteCta: boolean | null;
+  note?: string;
+}
+
+export interface PublicHealthScore {
+  overallScore: number;
+  assessedWeight: number;
+  totalWeight: number;
+  categories: Array<{
+    name: string;
+    weight: number;
+    earned: number | null;
+    status: 'assessed' | 'not_assessed';
+    note: string;
+  }>;
+}
+
+export interface PublicCategorizedKeyword {
+  keyword: string;
+  group: 'Main' | 'Service-specific' | 'High-intent' | 'Location-specific';
+}
+
 export interface PublicAuditResponse {
   auditStatus: PublicAuditStatus;
   isLivePlacesData: boolean;
@@ -109,7 +142,10 @@ export interface PublicAuditResponse {
     requestedLocation: string;
   };
   suggestedKeywords?: string[];
+  categorizedKeywords?: PublicCategorizedKeyword[];
   healthSignals?: PublicHealthSignal[];
+  websiteAudit?: PublicWebsiteAudit;
+  healthScore?: PublicHealthScore;
   candidates?: PublicAuditCandidate[];
   benchmarks?: {
     top3AverageRating: number | null;
@@ -240,6 +276,177 @@ function buildCategoryKeywordSuggestions(params: {
     const loc = idx === 2 && region && region !== city ? region : city;
     return loc ? `${stem} in ${loc}` : stem;
   });
+}
+
+function normalizeLocationCompare(value: string): string {
+  return value.toLowerCase().replace(/[.,]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function buildCategorizedKeywords(params: {
+  category?: string;
+  businessName: string;
+  city?: string;
+  region?: string;
+}): PublicCategorizedKeyword[] {
+  const ctx = `${params.category || ''} ${params.businessName}`.toLowerCase();
+  const city = (params.city || '').trim();
+  const region = (params.region || '').trim();
+  const loc = city || region;
+  const suffix = loc ? ` ${loc}` : '';
+
+  if (/paint|coating|refinish/.test(ctx)) {
+    return [
+      { keyword: `House painters${suffix}`, group: 'Main' },
+      { keyword: `Interior painters${suffix}`, group: 'Service-specific' },
+      { keyword: `Exterior painters${suffix}`, group: 'Service-specific' },
+      { keyword: `Cabinet painting${suffix}`, group: 'Service-specific' },
+      { keyword: `Commercial painters${suffix}`, group: 'High-intent' },
+    ];
+  }
+  if (/caravan|rv|camper|motorhome/.test(ctx)) {
+    return [
+      { keyword: `Caravan dealers${suffix}`, group: 'Main' },
+      { keyword: `RV dealers${suffix}`, group: 'Main' },
+      { keyword: `Used caravans${suffix}`, group: 'High-intent' },
+      { keyword: `Caravan servicing${suffix}`, group: 'Service-specific' },
+      { keyword: region && region !== city ? `Caravan dealers ${region}` : `Caravans near me`, group: 'Location-specific' },
+    ];
+  }
+  if (/plumb/.test(ctx)) {
+    return [
+      { keyword: `Plumber${suffix}`, group: 'Main' },
+      { keyword: `Emergency plumber${suffix}`, group: 'High-intent' },
+      { keyword: `Drain cleaning${suffix}`, group: 'Service-specific' },
+      { keyword: `Water heater repair${suffix}`, group: 'Service-specific' },
+    ];
+  }
+  if (/restaur|cafe|food|pizza|bakery|biryani/.test(ctx)) {
+    return [
+      { keyword: `Best restaurant${suffix}`, group: 'Main' },
+      { keyword: `Family dining${suffix}`, group: 'High-intent' },
+      { keyword: `Takeaway food${suffix}`, group: 'Service-specific' },
+    ];
+  }
+  const cat = params.category || 'Local services';
+  return [
+    { keyword: `${cat}${suffix}`, group: 'Main' },
+    { keyword: `Best ${cat.toLowerCase()}${suffix}`, group: 'High-intent' },
+    { keyword: `Top rated ${cat.toLowerCase()}${suffix}`, group: 'Location-specific' },
+  ];
+}
+
+async function auditWebsiteConversion(websiteUri?: string): Promise<PublicWebsiteAudit> {
+  if (!websiteUri) {
+    return {
+      assessed: false,
+      https: false,
+      mobileViewport: null,
+      seoTitle: null,
+      metaDescription: null,
+      h1Heading: null,
+      localBusinessSchema: null,
+      contactForm: null,
+      clickToCall: null,
+      quoteCta: null,
+      note: 'No website URL returned in Places record.',
+    };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(websiteUri);
+  } catch {
+    return {
+      assessed: false,
+      url: websiteUri,
+      https: false,
+      mobileViewport: null,
+      seoTitle: null,
+      metaDescription: null,
+      h1Heading: null,
+      localBusinessSchema: null,
+      contactForm: null,
+      clickToCall: null,
+      quoteCta: null,
+      note: 'Invalid website URL.',
+    };
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isHttps = parsed.protocol === 'https:';
+  if (
+    !['http:', 'https:'].includes(parsed.protocol) ||
+    host === 'localhost' ||
+    host.endsWith('.example.com') ||
+    /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+  ) {
+    return {
+      assessed: false,
+      url: websiteUri,
+      https: isHttps,
+      mobileViewport: null,
+      seoTitle: null,
+      metaDescription: null,
+      h1Heading: null,
+      localBusinessSchema: null,
+      contactForm: null,
+      clickToCall: null,
+      quoteCta: null,
+      note: 'Website live inspection skipped for non-public host.',
+    };
+  }
+
+  try {
+    const res = await fetch(parsed.toString(), {
+      method: 'GET',
+      redirect: 'follow',
+      headers: { 'User-Agent': 'BGOS-LocalAuditBot/1.0 (+https://bgos.site)' },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) {
+      return {
+        assessed: false,
+        url: websiteUri,
+        https: isHttps,
+        mobileViewport: null,
+        seoTitle: null,
+        metaDescription: null,
+        h1Heading: null,
+        localBusinessSchema: null,
+        contactForm: null,
+        clickToCall: null,
+        quoteCta: null,
+        note: `Website returned HTTP ${res.status}.`,
+      };
+    }
+    const html = (await res.text()).slice(0, 200_000);
+    return {
+      assessed: true,
+      url: websiteUri,
+      https: isHttps,
+      mobileViewport: /<meta[^>]+name=["']viewport["']/i.test(html),
+      seoTitle: /<title[^>]*>[^<]{3,}<\/title>/i.test(html),
+      metaDescription: /<meta[^>]+name=["']description["'][^>]+content=["'][^"']{10,}/i.test(html),
+      h1Heading: /<h1[^>]*>[\s\S]{2,}?<\/h1>/i.test(html),
+      localBusinessSchema: /LocalBusiness|HomeAndConstructionBusiness|Restaurant|MedicalBusiness|AutoRepair/i.test(html),
+      contactForm: /<form[\s>]/i.test(html),
+      clickToCall: /href=["']tel:/i.test(html),
+      quoteCta: /request\s+a?\s*quote|free\s+estimate|get\s+a?\s*quote|book\s+now|contact\s+us/i.test(html),
+    };
+  } catch {
+    return {
+      assessed: false,
+      url: websiteUri,
+      https: isHttps,
+      mobileViewport: null,
+      seoTitle: null,
+      metaDescription: null,
+      h1Heading: null,
+      localBusinessSchema: null,
+      contactForm: null,
+      clickToCall: null,
+      quoteCta: null,
+      note: 'Website timed out or blocked automated inspection.',
+    };
+  }
 }
 
 function classifyCompetitorRelevance(
@@ -693,16 +900,18 @@ export async function POST(request: NextRequest) {
     const buildActiveRankQuery = (): string => {
       const locSuffix = [activeCity, activeCountry].filter(Boolean).join(', ');
       if (mode === 'rank' && keyword) {
-        const kwLower = keyword.toLowerCase();
+        const kwNorm = normalizeLocationCompare(keyword);
+        const cityNorm = activeCity ? normalizeLocationCompare(activeCity) : '';
+        const countryNorm = activeCountry ? normalizeLocationCompare(activeCountry) : '';
         if (/\bnear me\b/i.test(keyword)) {
           return locSuffix ? keyword.replace(/\bnear me\b/gi, `in ${locSuffix}`).trim() : keyword;
         }
-        if (activeCity && kwLower.includes(activeCity.toLowerCase())) {
-          return activeCountry && !kwLower.includes(activeCountry.toLowerCase())
-            ? `${keyword}, ${activeCountry}`
-            : keyword;
+        if (cityNorm && kwNorm.includes(cityNorm)) {
+          if (activeCountry && countryNorm && !kwNorm.includes(countryNorm)) {
+            return keyword;
+          }
+          return keyword;
         }
-        // If user chose matched location while their keyword still referenced the old city, keep user keyword as-is
         return locSuffix ? `${keyword} in ${locSuffix}` : keyword;
       }
       return `${category || biz}${locSuffix ? ` in ${locSuffix}` : ''}`;
@@ -710,14 +919,19 @@ export async function POST(request: NextRequest) {
 
     const rankQuery = buildActiveRankQuery();
 
-    const packResults = await searchPlacesV1({
-      apiKey,
-      textQuery: rankQuery,
-      pageSize: mode === 'rank' ? 20 : 10,
-      centerLat: useMatchedLocation ? lat : undefined,
-      centerLng: useMatchedLocation ? lng : undefined,
-      radiusMeters: mode === 'rank' ? 15000 : 5000,
-    });
+    const [packResults, websiteAudit] = await Promise.all([
+      searchPlacesV1({
+        apiKey,
+        textQuery: rankQuery,
+        pageSize: mode === 'rank' ? 20 : 10,
+        centerLat: useMatchedLocation ? lat : undefined,
+        centerLng: useMatchedLocation ? lng : undefined,
+        radiusMeters: mode === 'rank' ? 15000 : 5000,
+      }),
+      mode === 'rank'
+        ? auditWebsiteConversion(matched.websiteUri)
+        : Promise.resolve(undefined),
+    ]);
 
     let rank: number | null = null;
     const relevantCompetitors: PublicCompetitorBenchmark[] = [];
@@ -834,6 +1048,59 @@ export async function POST(request: NextRequest) {
       },
     ];
 
+    const categorizedKeywords = buildCategorizedKeywords({
+      category,
+      businessName: displayName,
+      city: inferredCity || cleanCity,
+      region: matchedLoc.region,
+    });
+
+    // Transparent Local Business Health Score (excludes unassessed categories from denominator)
+    const gbpHealthEarned =
+      (category ? 6 : 0) + (hasHours ? 6 : 0) + (hasPhone ? 4 : 0) + (hasWebsite ? 4 : 0);
+    const reviewsEarned =
+      rating != null
+        ? Math.round(
+            (rating >= 4.7 ? 12 : rating >= 4.2 ? 9 : 5) +
+              (reviewCount >= 100 ? 8 : reviewCount >= 30 ? 5 : reviewCount >= 10 ? 3 : 1),
+          )
+        : null;
+    const visibilityEarned =
+      rank != null ? (rank <= 3 ? 20 : rank <= 10 ? 14 : 9) : 5;
+    const photosEarned = photoCount >= 8 ? 10 : photoCount >= 4 ? 7 : photoCount >= 1 ? 4 : 0;
+    const webSeoEarned =
+      websiteAudit?.assessed
+        ? (websiteAudit.https ? 4 : 0) +
+          (websiteAudit.mobileViewport ? 3 : 0) +
+          (websiteAudit.seoTitle ? 3 : 0) +
+          (websiteAudit.metaDescription ? 3 : 0) +
+          (websiteAudit.localBusinessSchema ? 2 : 0)
+        : null;
+    const webConvEarned =
+      websiteAudit?.assessed
+        ? (websiteAudit.contactForm ? 5 : 0) +
+          (websiteAudit.clickToCall ? 5 : 0) +
+          (websiteAudit.quoteCta ? 5 : 0)
+        : null;
+
+    const scoreCategories: PublicHealthScore['categories'] = [
+      { name: 'GBP Profile Health', weight: 20, earned: gbpHealthEarned, status: 'assessed', note: 'Category, hours, phone & website link' },
+      { name: 'Reviews & Reputation', weight: 20, earned: reviewsEarned, status: reviewsEarned != null ? 'assessed' : 'not_assessed', note: 'Observed rating & review volume' },
+      { name: 'Local Visibility', weight: 20, earned: visibilityEarned, status: 'assessed', note: 'Single-point Places search snapshot' },
+      { name: 'Content & Photos', weight: 10, earned: photosEarned, status: 'assessed', note: `${photoCount} photos observed` },
+      { name: 'Website SEO', weight: 15, earned: webSeoEarned, status: webSeoEarned != null ? 'assessed' : 'not_assessed', note: websiteAudit?.assessed ? 'HTTPS, mobile viewport, title, meta & schema' : (websiteAudit?.note || 'Not assessed') },
+      { name: 'Lead Conversion', weight: 15, earned: webConvEarned, status: webConvEarned != null ? 'assessed' : 'not_assessed', note: websiteAudit?.assessed ? 'Contact form, click-to-call & quote CTA' : (websiteAudit?.note || 'Not assessed') },
+    ];
+    const assessedCats = scoreCategories.filter((c) => c.status === 'assessed' && c.earned != null);
+    const assessedWeight = assessedCats.reduce((s, c) => s + c.weight, 0);
+    const earnedSum = assessedCats.reduce((s, c) => s + (c.earned || 0), 0);
+    const healthScore: PublicHealthScore = {
+      overallScore: assessedWeight > 0 ? Math.round((earnedSum / assessedWeight) * 100) : 0,
+      assessedWeight,
+      totalWeight: 100,
+      categories: scoreCategories,
+    };
+
     const payload: PublicAuditResponse = {
       auditStatus: hasMultipleDistinctMatches ? 'multiple_matches' : 'matched',
       isLivePlacesData: true,
@@ -873,7 +1140,10 @@ export async function POST(request: NextRequest) {
       completeText: `${completeCount}/4 basic signals observed (${photoCount} photos)`,
       missedText: hasWebsite ? 'Website Connected' : 'No Website Returned',
       suggestedKeywords,
+      categorizedKeywords,
       healthSignals,
+      websiteAudit,
+      healthScore,
       candidates: hasMultipleDistinctMatches
         ? nameMatches.slice(0, 5).map((c) => ({
             placeId: (c.id || '').replace(/^places\//, '').trim(),

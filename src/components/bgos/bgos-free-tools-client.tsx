@@ -895,7 +895,85 @@ export function FreeLocalRankCheckerTool() {
               ) : null}
             </div>
 
-            {/* GBP Health Check & Multi-Keyword Visibility */}
+            {/* 3. Local Business Health Score (Transparent Assessed Coverage) */}
+            {result.healthScore && result.healthScore.assessedWeight > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold uppercase tracking-wide text-slate-700">
+                      Local Business Health Score
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Transparent audit score based on {result.healthScore.assessedWeight}/100 assessed signal weight (unassessed areas excluded).
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-slate-900 px-3.5 py-1.5 text-center text-white">
+                    <span className="text-lg font-black text-emerald-400">{result.healthScore.overallScore}</span>
+                    <span className="text-xs text-slate-300">/100</span>
+                  </div>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {result.healthScore.categories.map((cat) => (
+                    <div key={cat.name} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                      <div className="flex items-center justify-between font-bold text-slate-800">
+                        <span>{cat.name}</span>
+                        <span className={cat.status === 'assessed' ? 'text-emerald-700' : 'text-slate-400'}>
+                          {cat.status === 'assessed' && cat.earned != null ? `${cat.earned}/${cat.weight}` : 'Not assessed'}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-slate-500">{cat.note}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 4. Competitor Intelligence — Review Bar Comparison */}
+            {result.competitors.length > 0 && (
+              <div className="border-t border-slate-200 pt-4 space-y-2.5">
+                <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                  Competitor Intelligence — Review Volume Comparison
+                </h3>
+                {(() => {
+                  const rows = [
+                    ...(result.reviewCount != null
+                      ? [{ name: `${result.biz} (You)`, count: result.reviewCount, isSelf: true }]
+                      : []),
+                    ...result.competitors.map((c) => ({
+                      name: c.name,
+                      count: c.reviewCount || 0,
+                      isSelf: false,
+                    })),
+                  ];
+                  const maxCount = Math.max(1, ...rows.map((r) => r.count));
+                  return (
+                    <div className="space-y-2">
+                      {rows.map((row) => {
+                        const pct = Math.max(4, Math.round((row.count / maxCount) * 100));
+                        return (
+                          <div key={row.name} className="space-y-1 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`truncate ${row.isSelf ? 'font-bold text-emerald-800' : 'font-medium text-slate-700'}`}>
+                                {row.name}
+                              </span>
+                              <span className="shrink-0 font-bold text-slate-900">{row.count}</span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className={`h-full rounded-full ${row.isSelf ? 'bg-emerald-600' : 'bg-slate-400'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            {/* GBP Health Check & Categorized Keyword Visibility */}
             {Array.isArray(result.healthSignals) && result.healthSignals.length > 0 && (
               <div className="grid gap-4 border-t border-slate-200 pt-4 lg:grid-cols-2">
                 <div>
@@ -921,7 +999,7 @@ export function FreeLocalRankCheckerTool() {
                                 : 'bg-slate-200 text-slate-700'
                           }`}
                         >
-                          {sig.status === 'detected' ? 'Detected' : sig.status === 'missing' ? 'Needs review' : 'Not assessed'}
+                          {sig.status === 'detected' ? 'Good' : sig.status === 'missing' ? 'Not detected' : 'Not assessed'}
                         </span>
                       </div>
                     ))}
@@ -930,38 +1008,103 @@ export function FreeLocalRankCheckerTool() {
 
                 <div>
                   <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-                    Keyword Visibility Analysis
+                    Keyword Opportunity Discovery
                   </h3>
                   <div className="mt-3 space-y-2">
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs">
-                      <span className="font-bold text-slate-900">{result.keyword || keyword}</span>
+                      <div>
+                        <span className="font-bold text-slate-900">{result.keyword || keyword}</span>
+                        <span className="ml-2 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-emerald-800 border border-emerald-200">
+                          Scanned
+                        </span>
+                      </div>
                       <span className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white">
                         {result.rank != null ? `Observed #${result.rank}` : 'Not in sample'}
                       </span>
                     </div>
-                    {suggestedKeywords
-                      .filter((kw) => kw.toLowerCase() !== (result.keyword || keyword).toLowerCase())
-                      .slice(0, 4)
-                      .map((kw) => (
+                    {(result.categorizedKeywords && result.categorizedKeywords.length > 0
+                      ? result.categorizedKeywords.map((ck) => ({ kw: ck.keyword, group: ck.group }))
+                      : suggestedKeywords.map((kw) => ({ kw, group: 'Suggested' }))
+                    )
+                      .filter((item) => item.kw.toLowerCase() !== (result.keyword || keyword).toLowerCase())
+                      .slice(0, 5)
+                      .map((item) => (
                         <div
-                          key={kw}
+                          key={item.kw}
                           className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs"
                         >
-                          <span className="font-medium text-slate-700">{kw}</span>
+                          <div className="min-w-0">
+                            <span className="font-medium text-slate-700">{item.kw}</span>
+                            <span className="ml-2 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500 border border-slate-200">
+                              {item.group}
+                            </span>
+                          </div>
                           <button
                             type="button"
                             onClick={() => {
-                              setKeyword(kw);
-                              void runRankCheck(businessName, kw, city, country, result.placeId);
+                              setKeyword(item.kw);
+                              void runRankCheck(businessName, item.kw, city, country, result.placeId);
                             }}
                             className="shrink-0 rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-[10px] font-bold text-slate-700 hover:border-emerald-500 hover:text-emerald-700"
                           >
-                            Not assessed · Scan →
+                            Not scanned · Scan →
                           </button>
                         </div>
                       ))}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {/* Website SEO & Conversion Audit */}
+            {result.websiteAudit && (
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
+                    Website SEO &amp; Conversion Audit
+                  </h3>
+                  {result.websiteAudit.url ? (
+                    <span className="truncate text-[11px] font-medium text-slate-500 max-w-xs">
+                      {result.websiteAudit.url}
+                    </span>
+                  ) : null}
+                </div>
+                {!result.websiteAudit.assessed ? (
+                  <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+                    {result.websiteAudit.note || 'Website live inspection was not assessed.'}
+                  </p>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {[
+                      { label: 'HTTPS Security', val: result.websiteAudit.https },
+                      { label: 'Mobile Viewport', val: result.websiteAudit.mobileViewport },
+                      { label: 'SEO Title Tag', val: result.websiteAudit.seoTitle },
+                      { label: 'Meta Description', val: result.websiteAudit.metaDescription },
+                      { label: 'LocalBusiness Schema', val: result.websiteAudit.localBusinessSchema },
+                      { label: 'Contact Form', val: result.websiteAudit.contactForm },
+                      { label: 'Click-to-Call (tel:)', val: result.websiteAudit.clickToCall },
+                      { label: 'Quote / Booking CTA', val: result.websiteAudit.quoteCta },
+                    ].map((chk) => (
+                      <div
+                        key={chk.label}
+                        className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      >
+                        <span className="font-semibold text-slate-800">{chk.label}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            chk.val === true
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : chk.val === false
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {chk.val === true ? 'Pass' : chk.val === false ? 'Not detected' : 'Not assessed'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
