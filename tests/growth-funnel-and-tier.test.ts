@@ -3,6 +3,7 @@ import { trackFunnelEvent } from '@/lib/analytics/consent';
 import { computeProfileTier, isIndexableByTier } from '@/lib/marketplace/profile-tier';
 import { getSiteNavigationSchema } from '@/lib/seo/schemas';
 import { buildUniqueBusinessMetaDescription } from '@/lib/marketplace/industry-content';
+import { buildBgosPagesSitemapEntries } from '@/lib/bgos-sitemap';
 
 describe('GA4 funnel events & SEO quality tiering', () => {
   beforeEach(() => {
@@ -134,5 +135,22 @@ describe('GA4 funnel events & SEO quality tiering', () => {
     expect(desc).toContain('Riverside, CA');
     expect(desc).toContain('4.9/5 (42 reviews)');
     expect(desc).toContain('+19515550199');
+  });
+
+  it('includes BGOS features, comparisons, guides, ai-assistants, and developers in bgos sitemap-pages', () => {
+    const entries = buildBgosPagesSitemapEntries();
+    const urls = entries.map((e) => e.url);
+    expect(urls.length).toBeGreaterThanOrEqual(55);
+    expect(urls).toEqual(
+      expect.arrayContaining([
+        'https://bgos.site/ai-assistants',
+        'https://bgos.site/developers',
+        'https://bgos.site/comparisons',
+        'https://bgos.site/guides',
+        'https://bgos.site/comparisons/bgos-vs-localo',
+        'https://bgos.site/guides/reply-to-1-star-google-review',
+        'https://bgos.site/features/bgos-ai-assistant',
+      ]),
+    );
   });
 });
