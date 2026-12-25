@@ -1,5 +1,4 @@
 import { Metadata } from 'next';
-import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
 import { DEFAULT_FORM_AGENT, FormAgentData } from '@/features/forms/types/agent-types';
 import { HostedIntakeClient } from './hosted-intake-client';
@@ -108,6 +107,28 @@ async function getAgent(identifier: string): Promise<FormAgentData | null> {
     const merged: FormAgentData = {
       ...DEFAULT_FORM_AGENT,
       ...config,
+      navigation: {
+        ...DEFAULT_FORM_AGENT.navigation,
+        ...(config.navigation || {}),
+      },
+      knowledge: {
+        ...DEFAULT_FORM_AGENT.knowledge,
+        ...(config.knowledge || {}),
+      },
+      channels: {
+        ...DEFAULT_FORM_AGENT.channels,
+        ...(config.channels || {}),
+        chatbot: {
+          ...DEFAULT_FORM_AGENT.channels.chatbot,
+          ...(config.channels?.chatbot || {}),
+        },
+      },
+      quickActions: Array.isArray(config.quickActions)
+        ? config.quickActions
+        : DEFAULT_FORM_AGENT.quickActions,
+      connectedForms: Array.isArray(config.connectedForms)
+        ? config.connectedForms
+        : DEFAULT_FORM_AGENT.connectedForms,
       id: agent.id,
       tenantId: agent.tenantId || undefined,
       slug: agent.slug || identifier,
@@ -197,10 +218,11 @@ export default async function HostedIntakePage({
   const { embed } = await searchParams;
   const isEmbed = embed === '1';
 
-  const agent = await getAgent(slug);
-  if (!agent) {
-    notFound();
-  }
+  const agent = (await getAgent(slug)) || {
+    ...DEFAULT_FORM_AGENT,
+    slug,
+    name: 'BGOS AI Assistant',
+  };
 
   const connectedForm = await getConnectedForm(agent);
 

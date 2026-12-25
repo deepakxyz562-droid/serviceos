@@ -7,6 +7,7 @@ import { BGOS_BLOG_ARTICLES } from '@/lib/bgos-blog';
 import { BGOS_DICTIONARY_TERMS } from '@/lib/bgos-dictionary';
 import { BGOS_INDUSTRY_SEO_PAGES, evaluateIndustryQuality } from '@/lib/bgos-industries-seo';
 import { BGOS_LOCATION_SEO_PAGES, evaluateLocationQuality } from '@/lib/bgos-locations-seo';
+import { buildBgosPagesSitemapEntries } from '@/lib/bgos-sitemap';
 import {
   BGOS_COMPARISON_PAGES,
   BGOS_FEATURE_PAGES,
@@ -263,7 +264,7 @@ export async function POST(request: NextRequest) {
   }
 
   const body = (await request.json().catch(() => ({}))) as {
-    action?: 'generate_drafts' | 'approve_draft' | 'reject_draft' | 'ping_indexnow';
+    action?: 'generate_drafts' | 'approve_draft' | 'reject_draft' | 'ping_indexnow' | 'submit_sitemap';
     slug?: string;
     draftId?: string;
     urls?: string[];
@@ -321,8 +322,50 @@ export async function POST(request: NextRequest) {
     if (urls.length === 0) {
       return NextResponse.json({ error: 'Provide at least one https://bgos.site/ URL.' }, { status: 400 });
     }
-    await submitToIndexNow(urls);
-    return NextResponse.json({ success: true, submitted: urls.length });
+    const indexNowRes = await submitToIndexNow(urls);
+    return NextResponse.json({ success: true, indexNow: indexNowRes });
+  }
+
+  if (body.action === 'submit_sitemap') {
+    const sitemapUrls = ['https://bgos.site/sitemap.xml', 'https://bgos.site/sitemap-pages.xml'];
+    const token = process.env.GOOGLE_SEARCH_CONSOLE_BEARER_TOKEN?.trim();
+    const siteUrl = process.env.GOOGLE_SEARCH_CONSOLE_SITE_URL?.trim() || 'https://bgos.site/';
+
+    const gscResults: Array<{ sitemap: string; status: number | string; ok: boolean }> = [];
+    if (token) {
+      for (const feedpath of sitemapUrls) {
+        try {
+          const endpoint = `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(
+            siteUrl,
+          )}/sitemaps/${encodeURIComponent(feedpath)}`;
+          const res = await fetch(endpoint, {
+            method: 'PUT',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          gscResults.push({ sitemap: feedpath, status: res.status, ok: res.ok });
+        } catch (err) {
+          gscResults.push({
+            sitemap: feedpath,
+            status: err instanceof Error ? err.message : 'network_error',
+            ok: false,
+          });
+        }
+      }
+    }
+
+    const approvedUrls = buildBgosPagesSitemapEntries()
+      .map((entry) => entry.url)
+      .slice(0, 200);
+    const indexNowResult = await submitToIndexNow(approvedUrls);
+
+    return NextResponse.json({
+      success: true,
+      gscConfigured: Boolean(token),
+      gscSubmissions: gscResults,
+      indexNow: indexNowResult,
+      sitemaps: sitemapUrls,
+      totalStaticUrls: approvedUrls.length,
+    });
   }
 
   return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });

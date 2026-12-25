@@ -266,9 +266,13 @@ export function MarketingCanvasStudio({
   const [activeRightTab, setActiveRightTab] = useState<'design' | 'preview'>('design');
 
   // Social & Scheduling Settings — Default to Google Business + Instagram + Facebook
-  const [linkUrl, setLinkUrl] = useState('https://fieseros.com');
-  const [offerStartDate, setOfferStartDate] = useState('6 Nov');
-  const [offerEndDate, setOfferEndDate] = useState('8 Nov');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [offerStartDate, setOfferStartDate] = useState(() =>
+    new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  );
+  const [offerEndDate, setOfferEndDate] = useState(() =>
+    new Date(Date.now() + 7 * 86400000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  );
   const [selectedChannels, setSelectedChannels] = useState<string[]>(['googlebusiness', 'instagram', 'facebook']);
   const toggleChannel = useCallback((channelId: string) => {
     setSelectedChannels((prev) =>
@@ -356,7 +360,14 @@ export function MarketingCanvasStudio({
 
   useEffect(() => {
     void loadBusinessRefPhotos();
-    const onProfileChange = () => void loadBusinessRefPhotos();
+    const onProfileChange = () => {
+      setHasGenerated(false);
+      setPosterUrl('');
+      setCustomDesign(null);
+      setHeadline('');
+      setCaption('');
+      void loadBusinessRefPhotos();
+    };
     if (typeof window !== 'undefined') {
       window.addEventListener('gbp-profile-changed', onProfileChange);
       return () => window.removeEventListener('gbp-profile-changed', onProfileChange);
@@ -400,9 +411,9 @@ export function MarketingCanvasStudio({
     }
   };
 
-  const effectiveBusinessName = brandName || workspaceInfo?.businessName || (businessName !== 'Fieseros' ? businessName : '') || 'Commercial Brand';
+  const effectiveBusinessName = brandName || workspaceInfo?.businessName || (businessName !== 'Fieseros' && businessName !== 'Your Business' ? businessName : '') || 'Your Business';
   const effectivePhone = workspaceInfo?.phone;
-  const effectiveWebsite = brandWebsite || (workspaceInfo?.slug ? `fieseros.com/p/${workspaceInfo.slug}` : 'visit website');
+  const effectiveWebsite = brandWebsite || (workspaceInfo?.slug ? `bgos.site/b/${workspaceInfo.slug}` : 'bgos.site');
   const effectiveTagline = brandTagline || '';
 
   const effectiveHeadline = headline || (effectiveBusinessName !== 'Commercial Brand' ? `Welcome to ${effectiveBusinessName}` : 'Special Offer');
@@ -1383,14 +1394,13 @@ export function MarketingCanvasStudio({
             (a) => a.platform === 'googlebusiness' || a.platform === 'gbp' || a.platform === 'google_business' || a.platform === 'google'
           );
           if (gbpList.length === 0) return null;
-          // Smart match: activeProfileId, location ID 10777612572223040949 (FieserOS), businessName, or first active GBP
+          // Smart match: activeProfileId or active workspace businessName, then first active GBP
           const target =
             gbpList.find(
               (a) =>
                 (activeProfileId && (a.id === activeProfileId || a.accountId === activeProfileId)) ||
-                a.accountId === '10777612572223040949' ||
-                a.name?.toLowerCase().includes('fieser') ||
-                (businessName && a.name?.toLowerCase().includes(businessName.toLowerCase()))
+                (effectiveBusinessName && effectiveBusinessName !== 'Your Business' && a.name?.toLowerCase().includes(effectiveBusinessName.toLowerCase())) ||
+                (businessName && businessName !== 'Fieseros' && a.name?.toLowerCase().includes(businessName.toLowerCase()))
             ) || gbpList[0];
           return { platform: 'googlebusiness', socialAccountId: target.id };
         }

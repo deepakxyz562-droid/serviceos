@@ -32,6 +32,7 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useAppStore } from '@/store/app-store';
+import { authFetch } from '@/lib/client-auth';
 import {
   ALL_CHANNELS,
   ChannelBadge,
@@ -670,6 +671,37 @@ export function OmnichannelView({
   const [metaMissingPerms, setMetaMissingPerms] = useState<string[]>([]);
   const [commentReplyDrafts, setCommentReplyDrafts] = useState<Record<string, string>>({});
   const [sendingCommentId, setSendingCommentId] = useState<string | null>(null);
+  const [inboxTickets, setInboxTickets] = useState<Array<{ id: string; title: string; customer: string; priority: string; status: string }>>([]);
+  const [ticketsLoading, setTicketsLoading] = useState(false);
+
+  useEffect(() => {
+    if (inboxTab !== 'tickets') return;
+    let active = true;
+    setTicketsLoading(true);
+    authFetch('/api/tickets?limit=25')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const rows = Array.isArray(data?.tickets) ? data.tickets : Array.isArray(data) ? data : [];
+        setInboxTickets(
+          rows.map((t: any) => ({
+            id: String(t.id),
+            title: String(t.subject || t.title || `Ticket #${String(t.id).slice(0, 6)}`),
+            customer: String(t.customerName || t.requesterName || t.email || 'Customer'),
+            priority: String(t.priority || 'Normal'),
+            status: String(t.status || 'Open'),
+          }))
+        );
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setTicketsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [inboxTab]);
+
   const [filterPill, setFilterPill] = useState<'all' | 'unread' | 'leads' | 'customers' | 'assigned' | 'ai' | 'starred'>('all');
   const [centerSubTab, setCenterSubTab] = useState<'chat' | 'details' | 'notes' | 'orders' | 'appointments' | 'tickets'>('chat');
   const [assignBusy, setAssignBusy] = useState<string | null>(null);
@@ -1917,9 +1949,9 @@ export function OmnichannelView({
                     { id: 'chat', label: 'Chat' },
                     { id: 'details', label: 'Customer Details' },
                     { id: 'notes', label: `Notes (${selectedConversation.messages.filter(message => message.sender === 'system' || (message as any).isInternal).length})` },
-                    { id: 'orders', label: 'Orders (1)' },
-                    { id: 'appointments', label: 'Appointments (1)' },
-                    { id: 'tickets', label: 'Tickets (1)' },
+                    { id: 'orders', label: 'Orders' },
+                    { id: 'appointments', label: customerContext?.jobs?.length ? `Appointments (${customerContext.jobs.length})` : 'Appointments' },
+                    { id: 'tickets', label: inboxTickets.length ? `Tickets (${inboxTickets.length})` : 'Tickets' },
                   ].map((tab) => {
                     const active = centerSubTab === tab.id;
                     return (
@@ -2868,39 +2900,45 @@ export function OmnichannelView({
                   </p>
                 </div>
                 <Badge variant="secondary" className="bg-teal-50 text-teal-700 font-bold">
-                  5 Open Tickets
+                  {ticketsLoading ? 'Loading…' : `${inboxTickets.filter((t) => !['solved', 'closed', 'resolved'].includes(t.status.toLowerCase())).length} Open Tickets`}
                 </Badge>
               </div>
 
-              <div className="space-y-3">
-                {[
-                  { id: 't_1', title: 'Booking Request #104', customer: 'Sarah Johnson', priority: 'High', status: 'Open' },
-                  { id: 't_2', title: 'Quote Request #103', customer: 'John Miller', priority: 'Normal', status: 'Open' },
-                  { id: 't_3', title: 'Reschedule Request #102', customer: 'David Wilson', priority: 'Normal', status: 'In Progress' },
-                  { id: 't_4', title: 'General Inquiry #101', customer: 'Priya Singh', priority: 'Normal', status: 'Solved' },
-                  { id: 't_5', title: 'Billing Question #100', customer: 'Neha Patel', priority: 'Low', status: 'Solved' },
-                ].map((ticket) => (
-                  <div
-                    key={ticket.id}
-                    className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-2xs"
-                  >
-                    <div>
-                      <div className="font-bold text-xs text-slate-900 dark:text-slate-100">{ticket.title}</div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        Customer: <span className="font-semibold text-slate-700 dark:text-slate-300">{ticket.customer}</span>
+              {ticketsLoading ? (
+                <div className="py-10 text-center text-xs text-muted-foreground">Loading support tickets…</div>
+              ) : inboxTickets.length === 0 ? (
+                <div className="p-8 text-center rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-slate-200 dark:border-slate-800 space-y-2">
+                  <Ticket className="size-6 text-slate-400 mx-auto" />
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">No support tickets yet</p>
+                  <p className="text-[11px] text-slate-500">
+                    When customers open requests from chat or Help Center, they appear here in real time.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {inboxTickets.map((ticket) => (
+                    <div
+                      key={ticket.id}
+                      className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between shadow-2xs"
+                    >
+                      <div>
+                        <div className="font-bold text-xs text-slate-900 dark:text-slate-100">{ticket.title}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          Customer: <span className="font-semibold text-slate-700 dark:text-slate-300">{ticket.customer}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="text-[10px]">
+                          {ticket.priority}
+                        </Badge>
+                        <Badge className="text-[10px] bg-teal-50 text-teal-700">
+                          {ticket.status}
+                        </Badge>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="outline" className="text-[10px]">
-                        {ticket.priority}
-                      </Badge>
-                      <Badge className="text-[10px] bg-teal-50 text-teal-700">
-                        {ticket.status}
-                      </Badge>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           ) : null}
           {inboxTab === 'comments' && (

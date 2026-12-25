@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from 'firebase/auth';
-import { BgosBrand } from '@/components/bgos/brand';
 import { useBgosDocumentBrand } from '@/components/bgos/document-brand';
 import { getAppProduct } from '../../../shared/product-context';
 import '@/components/bgos/workspace.css';
@@ -917,22 +916,27 @@ export function AuthPage({ onAuthSuccess, onBackToLanding, initialTab, selectedP
 
         {/* Top — Logo & Brand */}
         <div className="relative z-10">
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2, duration: 0.5 }}
-            className="flex items-center gap-3 mb-2"
-          >
+          <div className="flex items-center gap-3 mb-2">
             {onBackToLanding && (
               <button
+                type="button"
                 onClick={onBackToLanding}
-                className="flex items-center gap-1 text-sm text-slate-400 hover:text-white transition-colors mr-2"
+                style={{ color: '#d1fae5' }}
+                className="flex items-center gap-1 text-sm font-semibold hover:text-white transition-colors mr-2"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
                 Back
               </button>
             )}
-            {isBgos ? <BgosBrand inverted size={44} /> : <>
+            {isBgos ? (
+              <img
+                src="/bgos/brand-lockup-header-dark.png?v=20261202"
+                alt="BGOS — Grow your local business"
+                width={108}
+                height={48}
+                style={{ height: 48, width: 'auto', objectFit: 'contain', display: 'block' }}
+              />
+            ) : <>
             <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-emerald-500/20 border border-emerald-400/30">
               <Zap className="w-5 h-5 text-emerald-400" />
             </div>
@@ -940,53 +944,44 @@ export function AuthPage({ onAuthSuccess, onBackToLanding, initialTab, selectedP
               Fieseros
             </span>
             </>}
-          </motion.div>
+          </div>
         </div>
 
         {/* Middle — Tagline */}
         <div className="relative z-10 max-w-lg">
-          <motion.h1
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3, duration: 0.6 }}
-            className="text-4xl xl:text-5xl font-bold text-white leading-tight mb-4"
+          <h1
+            style={{ color: '#ffffff' }}
+            className="text-4xl xl:text-5xl font-bold leading-tight mb-4"
           >
             {isBgos ? 'Business Growth OS for ' : 'Operations OS for '}
-            <span className="bg-gradient-to-r from-emerald-300 to-teal-200 bg-clip-text text-transparent">
+            <span style={{ color: '#6ee7b7' }}>
               {isBgos ? 'Your Business' : 'Service Businesses'}
             </span>
-          </motion.h1>
-          <motion.p
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4, duration: 0.6 }}
-            className="text-slate-300 text-base xl:text-lg leading-relaxed"
+          </h1>
+          <p
+            style={{ color: '#e2e8f0' }}
+            className="text-base xl:text-lg leading-relaxed"
           >
             Streamline your operations, manage your team, and delight your
             customers — all from one powerful platform built for service
             businesses.
-          </motion.p>
+          </p>
 
           {/* Feature bullets */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.6, duration: 0.5 }}
-            className="mt-8 space-y-3"
-          >
+          <div className="mt-8 space-y-3">
             {(isBgos ? ['Unified inbox and customer conversations', 'Leads, forms and appointments', 'AI assistant and business phone', 'Marketing and digital presence'] : [
               'Automated scheduling & dispatch',
               'Real-time job tracking & updates',
               'Customer management & invoicing',
             ]).map((feature, i) => (
               <div key={i} className="flex items-center gap-3">
-                <div className="w-5 h-5 rounded-full bg-emerald-500/20 flex items-center justify-center flex-shrink-0">
-                  <ChevronRight className="w-3 h-3 text-emerald-400" />
+                <div className="w-5 h-5 rounded-full bg-emerald-400/25 flex items-center justify-center flex-shrink-0">
+                  <ChevronRight className="w-3 h-3 text-emerald-200" />
                 </div>
-                <span className="text-slate-300 text-sm">{feature}</span>
+                <span style={{ color: '#f1f5f9' }} className="text-sm font-medium">{feature}</span>
               </div>
             ))}
-          </motion.div>
+          </div>
         </div>
 
         {/* Bottom — Industry Icons */}
@@ -1025,23 +1020,27 @@ export function AuthPage({ onAuthSuccess, onBackToLanding, initialTab, selectedP
       {/* Right Panel — Auth Form */}
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-8 sm:px-6 lg:px-10 bg-white min-h-screen lg:min-h-0">
         <div className="w-full max-w-md">
-          {/* Mobile branding + Back button */}
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4 }}
-            className="flex items-center gap-2.5 mb-8"
-          >
+          {/* Mobile branding + Back button (hidden on desktop where left branding panel is visible) */}
+          <div className="flex lg:hidden items-center gap-2.5 mb-8">
             {onBackToLanding && (
               <button
+                type="button"
                 onClick={onBackToLanding}
-                className="flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700 transition-colors mr-3"
+                className="flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900 transition-colors mr-3"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
                 Back
               </button>
             )}
-            {isBgos ? <BgosBrand size={44} /> : <>
+            {isBgos ? (
+              <img
+                src="/bgos/brand-lockup-header.png?v=20261202"
+                alt="BGOS — Grow your local business"
+                width={99}
+                height={44}
+                style={{ height: 44, width: 'auto', objectFit: 'contain', display: 'block' }}
+              />
+            ) : <>
             <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200">
               <Zap className="w-4 h-4 text-emerald-600" />
             </div>
@@ -1049,7 +1048,7 @@ export function AuthPage({ onAuthSuccess, onBackToLanding, initialTab, selectedP
               Fieseros
             </span>
             </>}
-          </motion.div>
+          </div>
 
           {/* Business auth content (sign in / create account) */}
           <motion.div

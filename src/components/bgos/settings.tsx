@@ -210,13 +210,11 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
   const [savedToast, setSavedToast] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Business Profile state
-  const [businessName, setBusinessName] = useState('BGOS');
-  const [businessType, setBusinessType] = useState('Home Cleaning Service');
-  const [tagline, setTagline] = useState('Clean Spaces, Happy Places');
-  const [description, setDescription] = useState(
-    'Professional home cleaning services with trusted, verified cleaners. Book online, get instant quotes, and enjoy sparkling clean spaces.'
-  );
+  // Business Profile state (neutral defaults until /api/brand-profile hydrates)
+  const [businessName, setBusinessName] = useState('Your Business');
+  const [businessType, setBusinessType] = useState('Local Business');
+  const [tagline, setTagline] = useState('');
+  const [description, setDescription] = useState('');
   const [hasLogo, setHasLogo] = useState(true);
 
   // Address State (Structured)
@@ -229,25 +227,23 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
   });
 
   // Contact Information state
-  const [phoneCountry, setPhoneCountry] = useState('🇦🇺');
-  const [phoneNumber, setPhoneNumber] = useState('61732744866');
-  const [emailAddress, setEmailAddress] = useState('hello@bgos.com');
-  const [website, setWebsite] = useState('https://bgos.com');
+  const [phoneCountry, setPhoneCountry] = useState('🇮🇳');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [emailAddress, setEmailAddress] = useState('');
+  const [website, setWebsite] = useState('');
   const [whatsappCountry, setWhatsappCountry] = useState('🇮🇳');
-  const [whatsappNumber, setWhatsappNumber] = useState('+91 98765 43210');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
 
   // Business Hours state
   const [hours, setHours] = useState<DaySchedule[]>(INITIAL_HOURS);
 
-  // Service Areas state
+  // Service Areas state — starts empty and hydrates from /api/brand-profile
   const [serviceAreaMode, setServiceAreaMode] = useState<'all' | 'specific'>('specific');
-  // P4: no fabricated cities — the list starts empty and hydrates from
-  // /api/brand-profile (profile.serviceArea). Add cities with the input below.
-  const [cities, setCities] = useState<string[]>(['Delhi', 'Noida', 'Gurgaon', 'Faridabad']);
+  const [cities, setCities] = useState<string[]>([]);
   const [cityInput, setCityInput] = useState('');
 
   // Tax & Compliance state
-  const [gstNumber, setGstNumber] = useState('07ABCDE1234F1Z5');
+  const [gstNumber, setGstNumber] = useState('');
   const [invoicePrefix, setInvoicePrefix] = useState('INV');
   const [businessAddress, setBusinessAddress] = useState('');
   const [defaultTaxRate, setDefaultTaxRate] = useState('18% (GST)');
@@ -282,8 +278,8 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
   const [autoAssignLeads, setAutoAssignLeads] = useState(true);
   const [autoAssignStrategy, setAutoAssignStrategy] = useState<'round_robin' | 'least_loaded' | 'specific'>('round_robin');
   const [instantReviewDrafts, setInstantReviewDrafts] = useState(true);
-  const [timezone, setTimezone] = useState('Australia/Brisbane (AEST, UTC+10:00)');
-  const [currency, setCurrency] = useState('AUD ($)');
+  const [timezone, setTimezone] = useState('Asia/Kolkata (IST, UTC+05:30)');
+  const [currency, setCurrency] = useState('INR (₹)');
 
   // Real API hydration from brand-profile
   useEffect(() => {
@@ -878,9 +874,11 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
                               'linear-gradient(135deg, rgba(16,185,129,0.18) 0%, rgba(245,158,11,0.22) 100%)',
                           }}
                         />
-                        <div className="absolute right-4 bottom-3 flex items-center gap-1.5 rounded-full bg-white/85 px-2.5 py-1 text-[10px] font-semibold text-slate-700 backdrop-blur-xs">
-                          <span>✨ {tagline || 'Clean Spaces, Happy Places'}</span>
-                        </div>
+                        {tagline ? (
+                          <div className="absolute right-4 bottom-3 flex items-center gap-1.5 rounded-full bg-white/85 px-2.5 py-1 text-[10px] font-semibold text-slate-700 backdrop-blur-xs">
+                            <span>✨ {tagline}</span>
+                          </div>
+                        ) : null}
                       </div>
 
                       {/* Avatar + Details */}
@@ -899,13 +897,12 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
                         </div>
 
                         <div className="mt-1 flex items-center gap-1.5 text-xs">
-                          <span className="font-bold text-slate-800">4.8</span>
                           <div className="flex items-center text-amber-400">
                             {Array.from({ length: 5 }).map((_, i) => (
                               <Star key={i} className="size-3.5 fill-amber-400 text-amber-400" />
                             ))}
                           </div>
-                          <span className="text-slate-500">(246 reviews)</span>
+                          <span className="text-slate-500">Google Business Profile Preview</span>
                         </div>
 
                         <p className="mt-0.5 text-xs text-slate-500">{businessType}</p>
@@ -914,7 +911,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
                           <div className="flex items-center gap-2">
                             <Clock className="size-3.5 text-[#009F50] shrink-0" />
                             <span className="font-semibold text-[#009F50]">Open Now</span>
-                            <span className="text-slate-500">· Closes 8:00 PM</span>
+                            <span className="text-slate-500">· Business hours synced</span>
                           </div>
                           <div className="flex items-center gap-2 text-slate-600">
                             <MapPin className="size-3.5 text-[#009F50] shrink-0" />
@@ -1934,7 +1931,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
             <span className="font-semibold text-slate-700">Quick Growth Tools:</span>
             <button
               type="button"
-              onClick={() => navigate('socialMarketing')}
+              onClick={() => navigate('brandBrain')}
               className="hover:text-[#009F50] transition underline"
             >
               Brand Brain
@@ -1942,7 +1939,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
             <span className="text-slate-300">·</span>
             <button
               type="button"
-              onClick={() => navigate('socialMarketing')}
+              onClick={() => navigate('reviews')}
               className="hover:text-[#009F50] transition underline"
             >
               QR Standee Studio
@@ -1950,7 +1947,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
             <span className="text-slate-300">·</span>
             <button
               type="button"
-              onClick={() => navigate('socialMarketing')}
+              onClick={() => navigate('reviews')}
               className="hover:text-[#009F50] transition underline"
             >
               Manage Google Profile

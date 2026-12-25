@@ -54,9 +54,23 @@ const ASPECT_CSS: Record<PosterAspect, string> = {
 
 function PosterPhoto({layer}:{layer:DesignLayer}) {
   const [failed,setFailed] = useState(false);
-  if(failed)return <div className="flex h-full items-center justify-center bg-muted p-2 text-center text-[10px] text-muted-foreground">Image unavailable — replace photo</div>;
-  const thumbnail = layer.src?.startsWith('https://images.unsplash.com/') ? layer.src.replace(/w=\d+/, 'w=720') : layer.src;
-  return <img src={thumbnail} alt="" draggable={false} loading="lazy" onError={()=>setFailed(true)} style={{width:'100%',height:'100%',objectFit:'cover',objectPosition:`${layer.cropX??50}% ${layer.cropY??50}%`}}/>;
+  const [usedFallback,setUsedFallback] = useState(false);
+  if(failed && usedFallback)return <div className="flex h-full items-center justify-center bg-gradient-to-br from-emerald-50 to-slate-100 dark:from-emerald-950/40 dark:to-slate-900 p-2 text-center text-[10px] text-muted-foreground">Creative Canvas</div>;
+  const rawThumb = layer.src?.startsWith('https://images.unsplash.com/') ? layer.src.replace(/w=\d+/, 'w=720') : layer.src;
+  const thumbnail = failed ? '/images/bgos/templates/cafe.webp' : rawThumb;
+  return (
+    <img
+      src={thumbnail}
+      alt=""
+      draggable={false}
+      loading="lazy"
+      onError={()=>{
+        if(!failed){ setFailed(true); }
+        else { setUsedFallback(true); }
+      }}
+      style={{width:'100%',height:'100%',objectFit:'cover',objectPosition:`${layer.cropX??50}% ${layer.cropY??50}%`}}
+    />
+  );
 }
 
 /** Static, scaled rendering of a design document (no edit chrome). */

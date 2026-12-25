@@ -1,3 +1,4 @@
+import { resolveTemplatePhoto } from './poster-photos';
 import { composeBusinessEdition } from './business-template-design';
 import { composeProfessionalPoster } from './professional-posters';
 import { composeStudioPoster } from './poster-composition';
@@ -211,9 +212,9 @@ export function createCommercialPosterDesign(input: {
   };
 
   const cleanLogoUrl = isEligibleImage(input.logoUrl) ? input.logoUrl!.trim() : undefined;
-  const cleanPhoto = isEligibleImage(input.photo)
-    ? input.photo!.trim()
-    : 'https://serviceos-assets-prod.s3.ap-south-1.amazonaws.com/bgos-business-images/category_library/it_software/it_software-001.webp';
+  const cleanPhoto = resolveTemplatePhoto(
+    isEligibleImage(input.photo) ? input.photo!.trim() : input.headline || input.brand
+  );
 
   const sanitizedInput = {
     ...input,

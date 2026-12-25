@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { authFetch } from '@/lib/client-auth';
 import { Check, ChevronDown, Store, Loader2, Plus } from 'lucide-react';
 import { toast } from 'sonner';
+import { useAppStore } from '@/store/app-store';
 
 export interface GbpDiscoveredProfile {
   id: string;
@@ -78,6 +79,7 @@ function getWorkspaceStatusLabel(ws: WebWorkspaceItem): { text: string; classNam
 }
 
 export function BgosProfileSwitcher() {
+  const auth = useAppStore((s) => s.auth);
   const [data, setData] = useState<DiscoverData | null>(null);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -98,19 +100,30 @@ export function BgosProfileSwitcher() {
 
   useEffect(() => {
     void fetchProfiles();
+    const onChanged = () => void fetchProfiles();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('gbp-profile-changed', onChanged);
+      return () => window.removeEventListener('gbp-profile-changed', onChanged);
+    }
   }, [fetchProfiles]);
 
   const workspaces = Array.isArray(data?.workspaces) ? data.workspaces : [];
   const activeWorkspace = workspaces.find((w) => w.isCurrent) || workspaces[0] || null;
+  const authWorkspaceName = auth?.workspace?.name || auth?.tenant?.name || '';
+  const authWorkspaceSlug = auth?.workspace?.slug || auth?.tenant?.slug || '';
 
   const activeProfile =
     data?.activeProfile ||
     data?.profiles?.find((p) => p.id === data?.activeProfileId) ||
     data?.profiles?.[0] || {
       id: 'primary',
-      name: activeWorkspace?.name || 'Business Profile',
-      shortId: activeWorkspace ? `/${activeWorkspace.slug}` : '#0001',
-      initial: (activeWorkspace?.name || 'B').charAt(0).toUpperCase(),
+      name: activeWorkspace?.name || authWorkspaceName || 'Business Workspace',
+      shortId: activeWorkspace
+        ? `/${activeWorkspace.slug}`
+        : authWorkspaceSlug
+          ? `/${authWorkspaceSlug}`
+          : 'Workspace',
+      initial: (activeWorkspace?.name || authWorkspaceName || 'B').charAt(0).toUpperCase(),
     };
 
   const displayName = activeWorkspace?.name || activeProfile.name;

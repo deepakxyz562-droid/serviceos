@@ -1891,17 +1891,26 @@ export function ReviewsView({
     return true;
   });
 
-  // ─── Dynamic Metrics derived from Real Database Reviews ─────────────────────
-  const totalReviews = reviewsList.length;
-  const totalStars = reviewsList.reduce((acc, r) => acc + (Number(r.rating) || 5), 0);
+  // Whether the component is rendering fixture/mock data in Vitest or Demo mode
+  const isFixtureMode = Boolean(isDemo || initialReviews === INITIAL_REVIEWS);
+
+  // Separate Google reviews from Facebook/Instagram social comments so social
+  // comments never skew Google star rating or breakdown metrics.
+  const ratingReviewsList = isFixtureMode
+    ? reviewsList
+    : reviewsList.filter((r) => !r.source || r.source === 'google');
+
+  // Dynamic Metrics derived from Real Google Reviews
+  const totalReviews = ratingReviewsList.length;
+  const totalStars = ratingReviewsList.reduce((acc, r) => acc + (Number(r.rating) || 5), 0);
   const averageRatingNum = totalReviews > 0 ? totalStars / totalReviews : 0;
   const averageRating = totalReviews > 0 ? averageRatingNum.toFixed(1) : '0.0';
 
-  const count5 = reviewsList.filter((r) => r.rating === 5).length;
-  const count4 = reviewsList.filter((r) => r.rating === 4).length;
-  const count3 = reviewsList.filter((r) => r.rating === 3).length;
-  const count2 = reviewsList.filter((r) => r.rating === 2).length;
-  const count1 = reviewsList.filter((r) => r.rating === 1).length;
+  const count5 = ratingReviewsList.filter((r) => r.rating === 5).length;
+  const count4 = ratingReviewsList.filter((r) => r.rating === 4).length;
+  const count3 = ratingReviewsList.filter((r) => r.rating === 3).length;
+  const count2 = ratingReviewsList.filter((r) => r.rating === 2).length;
+  const count1 = ratingReviewsList.filter((r) => r.rating === 1).length;
 
   const pct5 = totalReviews > 0 ? Math.round((count5 / totalReviews) * 100) : 0;
   const pct4 = totalReviews > 0 ? Math.round((count4 / totalReviews) * 100) : 0;
@@ -1913,10 +1922,7 @@ export function ReviewsView({
   const unrepliedReviews = reviewsList.filter((r) => !r.replied);
   const repliedCount = repliedReviews.length;
   const unrepliedCount = unrepliedReviews.length;
-  const responseRate = totalReviews > 0 ? Math.round((repliedCount / totalReviews) * 100) : 100;
-
-  // Whether the component is rendering fixture/mock data in Vitest or Demo mode
-  const isFixtureMode = Boolean(isDemo || initialReviews === INITIAL_REVIEWS);
+  const responseRate = reviewsList.length > 0 ? Math.round((repliedCount / reviewsList.length) * 100) : 100;
 
   // Real or fixture review sources
   const googleCount =
@@ -2006,8 +2012,10 @@ export function ReviewsView({
         : '0'
       : '0';
 
-  // Dynamic Rating Trend Graph Points ending at actual average rating
-  const trendMonths = ['May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'];
+  // Dynamic Rating Trend Graph Points ending at current month and actual average rating
+  const monthNamesShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const currentMonthIdx = new Date().getMonth();
+  const trendMonths = Array.from({ length: 6 }, (_, i) => monthNamesShort[(currentMonthIdx - 5 + i + 12) % 12]);
   const dynamicRatingTrend = trendMonths.map((month, i) => {
     let ratingVal = 0;
     if (isFixtureMode) {
@@ -4279,7 +4287,13 @@ export function ReviewsView({
                         className="h-8 text-xs bg-[#009F50] hover:bg-[#008A45] text-white font-semibold rounded-xl"
                       >
                         <Send className="size-3.5 mr-1" />
-                        <span>Publish to Google</span>
+                        <span>
+                          {rev.source === 'instagram'
+                            ? 'Reply on Instagram'
+                            : rev.source === 'facebook'
+                              ? 'Reply on Facebook'
+                              : 'Publish to Google'}
+                        </span>
                       </Button>
                     </div>
                   </div>
@@ -4356,7 +4370,7 @@ export function ReviewsView({
               </div>
               <h3 className="text-sm font-bold">QR Code Counter Card</h3>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Place high-resolution QR stickers on reception desks, trucks, invoices, and service leaves.
+                Place high-resolution QR stickers on reception desks, vehicles, invoices, and service counters.
               </p>
               <Button
                 variant="outline"
@@ -4753,7 +4767,7 @@ export function ReviewsView({
                     <tr>
                       <td className="p-3 font-medium">GBP content rewriting</td>
                       <td className="p-3 text-[#009F50] font-semibold">Instant 750-char SEO Content</td>
-                      <td className="p-3 text-slate-500">\$300+ add-on fee</td>
+                      <td className="p-3 text-slate-500">$300+ add-on fee</td>
                     </tr>
                     <tr>
                       <td className="p-3 font-medium">Auto GBP posting</td>
@@ -4778,7 +4792,7 @@ export function ReviewsView({
                     <tr>
                       <td className="p-3 font-medium">Affordable monthly cost</td>
                       <td className="p-3 text-[#009F50] font-bold">Included in BGOS subscription</td>
-                      <td className="p-3 text-slate-500">\$500 – \$1,500 / month</td>
+                      <td className="p-3 text-slate-500">$500 – $1,500 / month</td>
                     </tr>
                   </tbody>
                 </table>

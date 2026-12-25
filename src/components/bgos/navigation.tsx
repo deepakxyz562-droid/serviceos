@@ -158,7 +158,10 @@ export function BgosNavigation({ onLogout: _onLogout }: { onLogout?: () => void 
     <>
       {leftSidebarOpen && <aside className="bgos-sidebar hidden lg:flex">{content}</aside>}
       <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
-        <SheetContent side="left" className="bgos-mobile-sidebar p-0 w-[268px] gap-0">
+        <SheetContent
+          side="left"
+          className="bgos-mobile-sidebar flex flex-col h-full max-h-dvh overflow-hidden p-0 w-[268px] gap-0"
+        >
           <SheetHeader className="sr-only">
             <SheetTitle>BGOS Navigation</SheetTitle>
             <SheetDescription>Navigate your growth workspace</SheetDescription>
@@ -179,8 +182,8 @@ export function BgosMobileNavigation() {
   const items = [
     { view: 'dashboard', label: 'Overview', Icon: LayoutDashboard },
     { view: 'omnichannel', label: 'Inbox', Icon: MessageSquare },
-    { view: 'leads', label: 'Leads & CRM', Icon: Users },
-    { view: 'scheduling', label: 'Appointments', Icon: Calendar },
+    { view: 'leads', label: 'Leads', Icon: Users },
+    { view: 'scheduling', label: 'Bookings', Icon: Calendar },
   ] as const;
 
   return (

@@ -114,71 +114,88 @@ export interface IndexNowResult {
  *     'https://fieseros.com/blog',
  *   ]);
  */
+const SUPPORTED_INDEXNOW_HOSTS = new Set(['fieseros.com', 'bgos.site']);
+
+export function getSupportedIndexNowHost(rawUrl: string): string | null {
+  try {
+    const hostname = new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+    if (SUPPORTED_INDEXNOW_HOSTS.has(hostname)) {
+      return hostname;
+    }
+    const configured = process.env.NEXT_PUBLIC_APP_URL
+      ? new URL(process.env.NEXT_PUBLIC_APP_URL).hostname.toLowerCase().replace(/^www\./, '')
+      : null;
+    if (configured && hostname === configured) {
+      return hostname;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function submitToIndexNow(urls: string[]): Promise<IndexNowResult> {
   if (!isIndexNowEnabled()) {
     return { ok: false, submitted: 0, error: 'IndexNow disabled (non-production or localhost)' };
   }
 
-  // Filter to only fieseros.com URLs (IndexNow requires same-host as key file).
-  const siteUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://fieseros.com';
-  let host = 'fieseros.com';
-  try {
-    host = new URL(siteUrl).hostname;
-  } catch {
-    // fall through with default
-  }
-
-  const validUrls = urls
-    .filter((u): u is string => typeof u === 'string' && u.length > 0)
-    .filter((u) => {
-      try {
-        return new URL(u).hostname === host;
-      } catch {
-        return false;
-      }
-    })
-    .slice(0, MAX_URLS_PER_BATCH);
-
-  if (validUrls.length === 0) {
-    return { ok: false, submitted: 0, error: 'No valid same-host URLs to submit' };
-  }
-
-  const payload = {
-    host,
-    key: INDEXNOW_KEY,
-    keyLocation: INDEXNOW_KEY_LOCATION,
-    urlList: validUrls,
-  };
-
-  try {
-    const res = await fetch(INDEXNOW_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify(payload),
-      // Don't let a slow IndexNow API block the caller — cap at 10s.
-      signal: AbortSignal.timeout(10_000),
-    });
-
-    // 200 = submitted & accepted; 202 = accepted for processing later;
-    // both are success. 422 = invalid key/URLs. 429 = rate limited.
-    const ok = res.status === 200 || res.status === 202;
-    if (!ok) {
-      logger.warn(
-        { component: 'indexnow', status: res.status, urlCount: validUrls.length },
-        'IndexNow submission rejected',
-      );
-    } else {
-      logger.info(
-        { component: 'indexnow', status: res.status, urlCount: validUrls.length },
-        'IndexNow submission accepted',
-      );
+  const byHost = new Map<string, string[]>();
+  for (const url of urls) {
+    if (typeof url !== 'string' || !url) continue;
+    const host = getSupportedIndexNowHost(url);
+    if (!host) continue;
+    const list = byHost.get(host) || [];
+    if (list.length < MAX_URLS_PER_BATCH) {
+      list.push(url);
+      byHost.set(host, list);
     }
-    return { ok, submitted: validUrls.length, status: res.status };
-  } catch (err) {
-    // Network error, timeout, DNS — never throw to the caller.
-    logger.warn({ component: 'indexnow', err }, 'IndexNow submission failed (network)');
-    return { ok: false, submitted: 0, error: err instanceof Error ? err.message : 'Network error' };
   }
+
+  if (byHost.size === 0) {
+    return { ok: false, submitted: 0, error: 'No valid supported-host URLs to submit' };
+  }
+
+  let totalSubmitted = 0;
+  let lastStatus: number | undefined;
+  let anyAccepted = false;
+
+  for (const [host, urlList] of byHost.entries()) {
+    const payload = {
+      host,
+      key: INDEXNOW_KEY,
+      keyLocation: `https://${host}/${INDEXNOW_KEY}.txt`,
+      urlList,
+    };
+
+    try {
+      const res = await fetch(INDEXNOW_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10_000),
+      });
+
+      lastStatus = res.status;
+      totalSubmitted += urlList.length;
+      const ok = res.status === 200 || res.status === 202;
+      if (ok) {
+        anyAccepted = true;
+        logger.info(
+          { component: 'indexnow', host, status: res.status, urlCount: urlList.length },
+          'IndexNow submission accepted',
+        );
+      } else {
+        logger.warn(
+          { component: 'indexnow', host, status: res.status, urlCount: urlList.length },
+          'IndexNow submission rejected',
+        );
+      }
+    } catch (err) {
+      logger.warn({ component: 'indexnow', host, err }, 'IndexNow submission failed (network)');
+    }
+  }
+
+  return { ok: anyAccepted, submitted: totalSubmitted, status: lastStatus };
 }
 
 /**

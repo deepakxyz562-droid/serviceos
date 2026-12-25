@@ -21,6 +21,7 @@ import {
   type KeywordRegistryEntry,
 } from './bgos-seo-engine';
 import { buildBgosPagesSitemapEntries } from './bgos-sitemap';
+import { getSupportedIndexNowHost } from './indexnow';
 import {
   buildFestivalMarketingCalendarEntries,
   buildValidatedWhatsAppLink,
@@ -345,5 +346,12 @@ describe('BGOS SEO Growth Engine (Phases A–D)', () => {
       new NextRequest(`https://bgos.site/api/bgos/public-report?id=${created.id}`),
     );
     expect(fetchRes.status).toBe(200);
+  });
+
+  it('supports bgos.site and fieseros.com for multi-host IndexNow verification and blocks foreign domains', () => {
+    expect(getSupportedIndexNowHost('https://bgos.site/tools/google-rating-calculator')).toBe('bgos.site');
+    expect(getSupportedIndexNowHost('https://www.bgos.site/industries/plumbers')).toBe('bgos.site');
+    expect(getSupportedIndexNowHost('https://fieseros.com/templates')).toBe('fieseros.com');
+    expect(getSupportedIndexNowHost('https://untrusted.example.com/spam')).toBeNull();
   });
 });

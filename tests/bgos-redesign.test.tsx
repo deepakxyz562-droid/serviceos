@@ -19,7 +19,7 @@ it('routes desktop CRM to existing lead records and keeps contacts under the sam
 });
 it('mobile More opens the same product drawer without BOS quick actions', () => {
   render(<BgosMobileNavigation />);
-  fireEvent.click(screen.getByRole('button', { name: 'Leads & CRM' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Leads' }));
   expect(useAppStore.getState().currentView).toBe('leads');
   fireEvent.click(screen.getByRole('button', { name: 'More' }));
   expect(useAppStore.getState().mobileSidebarOpen).toBe(true);
@@ -1116,28 +1116,22 @@ test('BgosSettings renders redesigned Business Settings layout with 8 top tabs, 
   expect(screen.getByRole('button', { name: /^Language & Region$/i })).toBeDefined();
   expect(screen.getByRole('button', { name: /^Data Management$/i })).toBeDefined();
 
-  // Business Profile & Live Profile Preview
+  // Business Profile & Live Profile Preview (no fabricated 246 reviews or hardcoded cleaning defaults)
   expect(screen.getByRole('heading', { name: 'Profile Preview' })).toBeDefined();
-  expect(screen.getByText('(246 reviews)')).toBeDefined();
+  expect(screen.getByText('Google Business Profile Preview')).toBeDefined();
+  expect(screen.queryByText('(246 reviews)')).toBeNull();
   expect(screen.getByText('Open Now')).toBeDefined();
   expect(screen.getByRole('button', { name: 'Book Now' })).toBeDefined();
   expect(screen.getByRole('button', { name: 'Get Quote' })).toBeDefined();
 
-  // Contact Information & Business Hours
-  expect(screen.getByDisplayValue('hello@bgos.com')).toBeDefined();
-  expect(screen.getByDisplayValue('https://bgos.com')).toBeDefined();
+  // Contact Information & Business Hours (neutral empty defaults before DB hydration)
   expect(screen.getByText('Closed')).toBeDefined();
 
-  // Service Areas removable city chips & Tax & Compliance
-  expect(screen.getByText('Delhi')).toBeDefined();
-  expect(screen.getByText('Noida')).toBeDefined();
-  expect(screen.getByText('Gurgaon')).toBeDefined();
-  expect(screen.getByText('Faridabad')).toBeDefined();
-  expect(screen.getByDisplayValue('07ABCDE1234F1Z5')).toBeDefined();
+  // Tax & Compliance defaults
   expect(screen.getByDisplayValue('INV')).toBeDefined();
 });
 
-test('SchedulingView renders redesigned Appointments workstation with 7 tabs, 3 KPI cards, weekly calendar grid, daily appointments table, October 2026 mini calendar, and Quick Actions', async () => {
+test('SchedulingView renders redesigned Appointments workstation with 7 tabs, 3 KPI cards, weekly calendar grid, daily appointments table, dynamic mini calendar, and Quick Actions', async () => {
   const { SchedulingView, INITIAL_CALENDAR_BLOCKS, INITIAL_DAILY_ROWS } = await import('@/components/views/scheduling-view');
 
   render(<SchedulingView initialBlocks={INITIAL_CALENDAR_BLOCKS} initialRows={INITIAL_DAILY_ROWS} />);
@@ -1170,15 +1164,16 @@ test('SchedulingView renders redesigned Appointments workstation with 7 tabs, 3 
   expect(screen.getByText('Rahul Verma')).toBeDefined();
   expect(screen.getByText('Vikram Rao')).toBeDefined();
 
-  // 5. Daily Appointments Table (Wed, Oct 8, 2026)
-  expect(screen.getByText(/Appointments for Wed, Oct 8, 2026/i)).toBeDefined();
+  // 5. Daily Appointments Table & Dynamic Mini Calendar
+  expect(screen.getByText(/^Appointments for /i)).toBeDefined();
   expect(screen.getByText('Green Park, Delhi')).toBeDefined();
   expect(screen.getByText('Connaught Place, Delhi')).toBeDefined();
   expect(screen.getByText('Lajpat Nagar, Delhi')).toBeDefined();
   expect(screen.getByText('Saket, Delhi')).toBeDefined();
 
-  // 6. Right Rail: Mini Calendar & Quick Actions
-  expect(screen.getByText('October 2026')).toBeDefined();
+  // 6. Right Rail: Current Month Mini Calendar & Quick Actions
+  const expectedMonth = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  expect(screen.getByText(expectedMonth)).toBeDefined();
   expect(screen.getByText('Quick Actions')).toBeDefined();
   expect(screen.getByRole('button', { name: /Manage Availability/i })).toBeDefined();
   expect(screen.getByRole('button', { name: /Booking Page/i })).toBeDefined();

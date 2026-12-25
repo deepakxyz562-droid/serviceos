@@ -2200,8 +2200,8 @@ export function BgosPublicBusinessPage({ profile, chatbotMeta }: BgosPublicBusin
                 loyaltyConfig={profile.loyaltyConfig || resolveBgosLoyaltyConfig(null)}
                 instagramUrl={profile.socialLinks?.instagram || null}
                 whatsappUrl={
-                  whatsappDigits
-                    ? `https://wa.me/${whatsappDigits}?text=${encodeURIComponent(
+                  profile.whatsappDigits
+                    ? `https://wa.me/${profile.whatsappDigits}?text=${encodeURIComponent(
                         `Hi ${profile.businessName}, I checked my stamp card on your page!`,
                       )}`
                     : null

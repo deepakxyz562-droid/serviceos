@@ -15,6 +15,7 @@ import { LAYERED_KIT_POSTERS } from './layered-templates-kit';
  * (sale/offer, festival, new arrival, services, booking, grand opening, hiring,
  * quotes, reviews) with Indian-SMB festival windows surfaced automatically.
  */
+import { resolveTemplatePhoto } from './poster-photos';
 import {
   CommercialTheme,
   MarketingDesign,
@@ -123,10 +124,7 @@ export interface PosterTemplate {
 
 const S3_CATEGORY_BASE = 'https://serviceos-assets-prod.s3.ap-south-1.amazonaws.com/bgos-business-images/category_library';
 
-const U = (id: string, hint?: string) => {
-  const folder = hint ? toSpecializationSlug(hint) : 'general_business';
-  return `${S3_CATEGORY_BASE}/${folder}/${folder}-001.webp`;
-};
+const U = (id: string, hint?: string) => resolveTemplatePhoto(hint || id);
 
 const NO_TEXT =
   'ABSOLUTELY NO TEXT, NO WORDS, NO LETTERS, NO NUMBERS, NO TYPOGRAPHY, NO WATERMARKS, pure visual photography only.';
@@ -1109,7 +1107,7 @@ const neutralCopy: Record<PosterCategoryId, [string,string]> = {
  testimonial:['Your experience matters.','Share genuine customer feedback with permission.'],
 };
 const unsupported = /\d+%|guarantee|zero |#1|5.star|verified|certified|24.?7|free |first \d|lifetime|lowest|OEM|hallmark/i;
-export const POSTER_TEMPLATES: PosterTemplate[] = [
+const RAW_POSTER_TEMPLATES: PosterTemplate[] = [
  ...BUSINESS_EDITIONS,
  ...LAYERED_KIT_POSTERS,
  ...PROFESSIONAL_POSTERS,
@@ -1118,8 +1116,7 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   const hint = (t.industries && t.industries.length > 0)
     ? t.industries.join(' ')
     : (t.name || t.headline || '');
-  const folder = toSpecializationSlug(hint);
-  const photo = `${S3_CATEGORY_BASE}/${folder}/${folder}-001.webp`;
+  const photo = resolveTemplatePhoto(hint);
   return {
     ...t, layout:`studio_${index%60}`, collection:index%2?'creative':'standard',
     headline:unsupported.test(t.headline)?neutralCopy[t.category][0]:t.headline,
@@ -1130,6 +1127,11 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
   };
  }),
 ];
+
+export const POSTER_TEMPLATES: PosterTemplate[] = RAW_POSTER_TEMPLATES.map((t) => ({
+  ...t,
+  photo: resolveTemplatePhoto(t.photo || (t.industries || []).join(' ') || t.name),
+}));
 
 // ─── Composition helpers ──────────────────────────────────────────────────────
 

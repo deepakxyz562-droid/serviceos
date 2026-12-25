@@ -22,6 +22,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import { authFetch } from '@/lib/client-auth';
 import { Check, ExternalLink, Save, Loader2, ShieldCheck, Star, RotateCcw } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -56,15 +57,34 @@ export function GoogleBusinessProfileSettings() {
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch('/api/tenants/me?XTransformPort=3000', {
-          headers: { 'Content-Type': 'application/json' },
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setGbpUrl(data.googleBusinessProfileUrl ?? '');
-          setVerified(!!data.googleBusinessVerified);
-          setTenantId(data.id ?? null);
+        const [tenantRes, gbpRes] = await Promise.allSettled([
+          fetch('/api/tenants/me?XTransformPort=3000', {
+            headers: { 'Content-Type': 'application/json' },
+          }),
+          authFetch('/api/gbp/place'),
+        ]);
+        let nextUrl = '';
+        let nextVerified = false;
+        let nextTenantId: string | null = null;
+
+        if (tenantRes.status === 'fulfilled' && tenantRes.value.ok) {
+          const data = await tenantRes.value.json();
+          nextUrl = data.googleBusinessProfileUrl ?? '';
+          nextVerified = Boolean(data.googleBusinessVerified);
+          nextTenantId = data.id ?? null;
         }
+        if (gbpRes.status === 'fulfilled' && gbpRes.value.ok) {
+          const gbp = await gbpRes.value.json().catch(() => null);
+          if (gbp?.isConnected && gbp?.place) {
+            nextVerified = true;
+            if (!nextUrl) {
+              nextUrl = gbp.place.mapsUri || gbp.place.websiteUri || '';
+            }
+          }
+        }
+        setGbpUrl(nextUrl);
+        setVerified(nextVerified);
+        setTenantId(nextTenantId);
       } catch {
         // ignore — non-critical
       } finally {

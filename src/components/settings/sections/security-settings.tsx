@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Shield } from 'lucide-react';
+import { authFetch } from '@/lib/client-auth';
 import { SectionPlaceholder, type PlaceholderInfoRow } from './_section-placeholder';
 
 /**
@@ -22,8 +23,18 @@ export function SecuritySettings() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/auth/me?XTransformPort=3000');
-        if (!res.ok) return;
+        const res = await authFetch('/api/auth/me');
+        if (!res.ok) {
+          if (!cancelled) {
+            setInfoRows([
+              { label: 'Two-Factor Authentication', value: 'Check in Security Center', status: 'muted' },
+              { label: 'Active Sessions', value: '1 (this device)', status: 'ok' },
+              { label: 'Password Policy', value: 'Default (8+ chars)', status: 'muted' },
+              { label: 'Last Password Change', value: '—', status: 'muted' },
+            ]);
+          }
+          return;
+        }
         const data = await res.json();
         const user = data?.user ?? {};
         const twoFactorEnabled = Boolean(user?.twoFactorEnabled);
@@ -34,7 +45,11 @@ export function SecuritySettings() {
             value: twoFactorEnabled ? 'Enabled' : 'Not enabled',
             status: twoFactorEnabled ? 'ok' : 'warn',
           },
-          { label: 'Active Sessions', value: '1 (this device)', status: 'ok' },
+          {
+            label: 'Active Sessions',
+            value: user?.email ? `1 (${user.email})` : '1 (this device)',
+            status: 'ok',
+          },
           { label: 'Password Policy', value: 'Default (8+ chars)', status: 'muted' },
           {
             label: 'Last Password Change',
@@ -45,7 +60,14 @@ export function SecuritySettings() {
           },
         ]);
       } catch {
-        // keep loading placeholders on error
+        if (!cancelled) {
+          setInfoRows([
+            { label: 'Two-Factor Authentication', value: 'Not enabled', status: 'muted' },
+            { label: 'Active Sessions', value: '1 (this device)', status: 'ok' },
+            { label: 'Password Policy', value: 'Default (8+ chars)', status: 'muted' },
+            { label: 'Last Password Change', value: '—', status: 'muted' },
+          ]);
+        }
       }
     })();
     return () => {

@@ -19,8 +19,20 @@
  * this overlay for end users on their next page interaction.
  */
 import { useState, useEffect, useCallback } from 'react';
+import { Building2, Loader2, ArrowRight } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAppStore } from '@/store/app-store';
 import { authFetch } from '@/lib/client-auth';
+
+interface PaywallWorkspaceOption {
+  workspaceId: string;
+  name: string;
+  slug: string;
+  planTier: string;
+  planStatus: string;
+  trialExpired?: boolean;
+  isCurrent?: boolean;
+}
 
 export interface TrialStatus {
   isTrialExpired: boolean;
@@ -136,20 +148,64 @@ export function useTrialStatus(): TrialStatus {
 export function TrialPaywallOverlay({ trialStatus }: { trialStatus: TrialStatus }) {
   const setCurrentView = useAppStore((s) => s.setCurrentView);
   const currentView = useAppStore((s) => s.currentView);
+  const [workspaces, setWorkspaces] = useState<PaywallWorkspaceOption[]>([]);
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
 
-  if (
-    !trialStatus.isTrialExpired ||
-    trialStatus.planStatus === 'active' ||
-    trialStatus.loading ||
-    currentView === 'billing' ||
-    currentView === 'superadmin'
-  ) {
+  const shouldShow =
+    Boolean(trialStatus.isTrialExpired) &&
+    trialStatus.planStatus !== 'active' &&
+    !trialStatus.loading &&
+    currentView !== 'billing' &&
+    currentView !== 'superadmin';
+
+  useEffect(() => {
+    if (!shouldShow) return;
+    let active = true;
+    authFetch('/api/gbp/accounts/discover?refresh=1')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !Array.isArray(json?.workspaces)) return;
+        setWorkspaces(json.workspaces as PaywallWorkspaceOption[]);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [shouldShow]);
+
+  const otherWorkspaces = workspaces.filter((w) => !w.isCurrent);
+  const currentWorkspace = workspaces.find((w) => w.isCurrent);
+
+  const handleSwitchWorkspace = async (ws: PaywallWorkspaceOption) => {
+    if (switchingId) return;
+    setSwitchingId(ws.workspaceId);
+    try {
+      const res = await authFetch('/api/bgos/workspaces/switch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId: ws.workspaceId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error || 'Could not switch workspace');
+      }
+      toast.success(`Switched workspace to ${ws.name}`);
+      if (typeof window !== 'undefined') {
+        window.location.reload();
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not switch workspace');
+      setSwitchingId(null);
+    }
+  };
+
+  if (!shouldShow) {
     return null;
   }
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-md p-4">
-      <div className="max-w-md w-full rounded-2xl border border-border bg-card p-8 shadow-2xl text-center space-y-4">
+      <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-2xl text-center space-y-4 max-h-[90dvh] overflow-y-auto">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -165,7 +221,15 @@ export function TrialPaywallOverlay({ trialStatus }: { trialStatus: TrialStatus 
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
         </div>
-        <h2 className="text-2xl font-bold tracking-tight">Your 7-day trial has ended</h2>
+        <div className="space-y-1">
+          {currentWorkspace && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-semibold text-foreground">
+              <Building2 className="h-3 w-3 text-muted-foreground" />
+              {currentWorkspace.name}
+            </span>
+          )}
+          <h2 className="text-2xl font-bold tracking-tight">Your 7-day trial has ended</h2>
+        </div>
         <p className="text-muted-foreground text-sm">
           You enjoyed full feature access during your 7-day trial. Complete payment to continue
           using AI studio, reviews, marketing, leads, and automations. Your data is safely preserved.
@@ -176,6 +240,46 @@ export function TrialPaywallOverlay({ trialStatus }: { trialStatus: TrialStatus 
         >
           Complete payment to continue
         </button>
+        {otherWorkspaces.length > 0 && (
+          <div className="pt-2 border-t border-border text-left space-y-2">
+            <p className="text-xs font-semibold text-muted-foreground">
+              Or switch to another workspace:
+            </p>
+            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              {otherWorkspaces.map((ws) => {
+                const isActiveOrTrial = ws.planStatus === 'active' || (ws.planStatus === 'trial' && !ws.trialExpired);
+                return (
+                  <button
+                    key={ws.workspaceId}
+                    type="button"
+                    disabled={switchingId !== null}
+                    onClick={() => void handleSwitchWorkspace(ws)}
+                    className="w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 hover:bg-muted px-3 py-2 text-left transition-colors disabled:opacity-60"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-foreground truncate">{ws.name}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        /{ws.slug} ·{' '}
+                        <span className={isActiveOrTrial ? 'text-emerald-600 font-medium' : 'text-amber-600'}>
+                          {ws.planStatus === 'active'
+                            ? 'Active'
+                            : ws.trialExpired
+                              ? 'Trial Ended'
+                              : 'Trial Active'}
+                        </span>
+                      </p>
+                    </div>
+                    {switchingId === ws.workspaceId ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground shrink-0" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <p className="text-xs text-muted-foreground">
           Questions? Reply to your trial emails or contact support.
         </p>

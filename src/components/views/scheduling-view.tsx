@@ -310,53 +310,50 @@ const TIME_SLOTS = [
   '5:00 PM',
 ];
 
-const MINI_CALENDAR_WEEKS: { num: number; muted?: boolean }[][] = [
-  [
-    { num: 3, muted: true },
-    { num: 3, muted: true },
-    { num: 1, muted: true },
-    { num: 2, muted: true },
-    { num: 3, muted: true },
-    { num: 4, muted: true },
-    { num: 5, muted: true },
-  ],
-  [
-    { num: 6 },
-    { num: 7 },
-    { num: 8 },
-    { num: 9, muted: true },
-    { num: 10, muted: true },
-    { num: 11 },
-    { num: 13, muted: true },
-  ],
-  [
-    { num: 13 },
-    { num: 14 },
-    { num: 15 },
-    { num: 16, muted: true },
-    { num: 17, muted: true },
-    { num: 18 },
-    { num: 29 },
-  ],
-  [
-    { num: 20 },
-    { num: 21 },
-    { num: 22 },
-    { num: 23 },
-    { num: 24 },
-    { num: 25 },
-    { num: 25 },
-  ],
-  [
-    { num: 27 },
-    { num: 28 },
-    { num: 29 },
-    { num: 30 },
-    { num: 31 },
-    { num: 1, muted: true },
-    { num: 3, muted: true },
-  ],
-];
+export interface MiniCalendarCell {
+  num: number;
+  muted?: boolean;
+  isToday?: boolean;
+}
+
+/**
+ * Builds Monday-first calendar weeks for any month (0-indexed), ensuring exact
+ * sequential day numbers with no duplicate or skipped dates.
+ */
+export function buildMondayFirstMonthWeeks(
+  year: number,
+  month: number,
+  today: Date = new Date()
+): MiniCalendarCell[][] {
+  const firstDay = new Date(year, month, 1);
+  // Convert Sunday(0)..Saturday(6) to Monday(0)..Sunday(6)
+  const startOffset = (firstDay.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const prevMonthDays = new Date(year, month, 0).getDate();
+
+  const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+  const cells: MiniCalendarCell[] = [];
+  for (let i = 0; i < totalCells; i++) {
+    if (i < startOffset) {
+      cells.push({ num: prevMonthDays - startOffset + i + 1, muted: true });
+    } else if (i >= startOffset + daysInMonth) {
+      cells.push({ num: i - startOffset - daysInMonth + 1, muted: true });
+    } else {
+      const dayNum = i - startOffset + 1;
+      const isToday =
+        today.getFullYear() === year &&
+        today.getMonth() === month &&
+        today.getDate() === dayNum;
+      cells.push({ num: dayNum, isToday });
+    }
+  }
+
+  const weeks: MiniCalendarCell[][] = [];
+  for (let i = 0; i < cells.length; i += 7) {
+    weeks.push(cells.slice(i, i + 7));
+  }
+  return weeks;
+}
 
 export function SchedulingView({
   embedded = false,
@@ -372,7 +369,26 @@ export function SchedulingView({
   const [activeTab, setActiveTab] = useState<AppointmentsTab>('calendar');
   const [calendarScale, setCalendarScale] = useState<CalendarScale>('Day');
   const [teamFilter, setTeamFilter] = useState<string>('All Team Members');
-  const [selectedMiniDate, setSelectedMiniDate] = useState<number>(8);
+  const [miniCalDate, setMiniCalDate] = useState<Date>(() => new Date());
+  const [selectedMiniDate, setSelectedMiniDate] = useState<number>(() => new Date().getDate());
+  const miniCalendarWeeks = buildMondayFirstMonthWeeks(
+    miniCalDate.getFullYear(),
+    miniCalDate.getMonth()
+  );
+  const miniMonthLabel = miniCalDate.toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+  const selectedHeaderDate = new Date(
+    miniCalDate.getFullYear(),
+    miniCalDate.getMonth(),
+    selectedMiniDate
+  ).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 
   const isDemo = typeof window !== 'undefined' && window.location.search.includes('demo=true');
   const [calendarBlocks, setCalendarBlocks] = useState<CalendarBlock[]>(
@@ -383,7 +399,7 @@ export function SchedulingView({
   );
   const [isLoading, setIsLoading] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const [activeWeekDays, setActiveWeekDays] = useState<{ short: string; num: number; isToday: boolean }[]>(WEEK_DAYS);
+  const [activeWeekDays, setActiveWeekDays] = useState<{ short: string; num: number; isToday?: boolean }[]>(WEEK_DAYS);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && !window.location.search.includes('demo=true')) {
@@ -1199,8 +1215,8 @@ export function SchedulingView({
             <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-slate-900">
-                  Appointments for Wed, Oct 8, 2026{' '}
-                  <span className="font-normal text-slate-400">(5)</span>
+                  Appointments for {selectedHeaderDate}{' '}
+                  <span className="font-normal text-slate-400">({filteredDailyRows.length})</span>
                 </h2>
                 <button
                   type="button"
@@ -1312,14 +1328,17 @@ export function SchedulingView({
 
           {/* RIGHT 3-COLUMN SIDEBAR */}
           <div className="space-y-5 lg:col-span-3">
-            {/* CARD 1: MINI CALENDAR (OCTOBER 2026) + NEW APPOINTMENT CTA */}
+            {/* CARD 1: MINI CALENDAR + NEW APPOINTMENT CTA */}
             <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900">October 2026</h3>
+                <h3 className="text-sm font-bold text-slate-900">{miniMonthLabel}</h3>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     aria-label="Previous month"
+                    onClick={() =>
+                      setMiniCalDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))
+                    }
                     className="flex size-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                   >
                     <ChevronLeft className="size-3.5" />
@@ -1327,6 +1346,9 @@ export function SchedulingView({
                   <button
                     type="button"
                     aria-label="Next month"
+                    onClick={() =>
+                      setMiniCalDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))
+                    }
                     className="flex size-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                   >
                     <ChevronRight className="size-3.5" />
@@ -1347,10 +1369,10 @@ export function SchedulingView({
 
               {/* Calendar Dates Grid */}
               <div className="mt-2 space-y-1">
-                {MINI_CALENDAR_WEEKS.map((week, wIdx) => (
+                {miniCalendarWeeks.map((week, wIdx) => (
                   <div key={wIdx} className="grid grid-cols-7 text-center">
                     {week.map((cell, cIdx) => {
-                      const isSelected = !cell.muted && cell.num === selectedMiniDate && wIdx === 1;
+                      const isSelected = !cell.muted && cell.num === selectedMiniDate;
                       return (
                         <button
                           key={`${wIdx}_${cIdx}`}
@@ -1361,6 +1383,8 @@ export function SchedulingView({
                           className={`mx-auto flex size-7 items-center justify-center rounded-full text-xs font-semibold transition ${
                             isSelected
                               ? 'bg-[#009F50] text-white shadow-2xs'
+                              : cell.isToday
+                              ? 'bg-emerald-50 text-[#009F50] hover:bg-emerald-100'
                               : cell.muted
                               ? 'text-slate-300'
                               : 'text-slate-700 hover:bg-slate-100'

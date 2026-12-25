@@ -2097,7 +2097,7 @@ export default function Landing({
         </div>
       )}
 
-      {loadChatEmbed && <NativeAgentChatEmbed agentSlug="bgos-ai" />}
+      {loadChatEmbed && <NativeAgentChatEmbed agentSlug="bgos-ai" disableAutoOpen />}
     </div>
   );
 }

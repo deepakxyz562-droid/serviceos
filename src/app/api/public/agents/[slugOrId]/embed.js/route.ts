@@ -98,7 +98,7 @@ export async function GET(
       if (chatbot.greetingBubble) {
         greetingBubble = chatbot.greetingBubble;
       }
-      if (chatbot.proactiveTrigger) {
+      if (chatbot.proactiveTrigger && request.nextUrl.searchParams.get('noAutoOpen') !== '1') {
         proactiveTrigger = chatbot.proactiveTrigger;
         triggerDelaySeconds = chatbot.triggerDelaySeconds || 5;
         triggerScrollPercent = chatbot.triggerScrollPercent || 50;
@@ -208,9 +208,8 @@ export async function GET(
       \${config.position === 'bottom-left' ? 'left: 24px;' : config.position === 'bottom-center' ? 'left: 50%; transform: translateX(-50%);' : 'right: 24px;'}
       width: 420px;
       max-width: calc(100vw - 32px);
-      height: 680px;
-      max-height: calc(100vh - 120px);
-      max-height: calc(100dvh - 120px);
+      height: min(620px, calc(100dvh - 180px));
+      max-height: calc(100dvh - 180px);
       border-radius: 24px;
       box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.08);
       z-index: 2147483645;
