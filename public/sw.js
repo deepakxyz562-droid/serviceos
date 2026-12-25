@@ -30,7 +30,7 @@
  *   stale dev pages. The push + notificationclick handlers stay active.
  */
 
-const CACHE_NAME = 'fieseros-v5';
+const CACHE_NAME = 'fieseros-v6';
 const OFFLINE_URL = '/offline.html';
 
 // Detect dev mode from the SW's own URL. PwaProvider registers this script
@@ -114,6 +114,9 @@ self.addEventListener('fetch', (event) => {
 
   // Only handle http(s) — skip chrome-extension://, blob:, data:, etc.
   if (!url.protocol.startsWith('http')) return;
+
+  // Never intercept cross-origin requests (analytics, ads, Google/Meta scripts, etc.)
+  if (url.origin !== self.location.origin) return;
 
   // Skip Next.js dev hot-reload and internal dev routes
   if (url.pathname.startsWith('/_next/') && url.pathname.includes('.hot-update')) return;
@@ -222,7 +225,18 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match(OFFLINE_URL))
+          caches.match(request).then(
+            (cached) =>
+              cached ||
+              caches.match(OFFLINE_URL).then(
+                (offline) =>
+                  offline ||
+                  new Response(
+                    '<!doctype html><html><body><h1>Temporarily Unavailable</h1><p>Please refresh in a moment.</p></body></html>',
+                    { status: 503, statusText: 'Offline', headers: { 'Content-Type': 'text/html' } }
+                  )
+              )
+          )
         )
     );
     return;
@@ -258,7 +272,7 @@ async function staleWhileRevalidate(request) {
       if (response.ok) cache.put(request, response.clone());
       return response;
     })
-    .catch(() => cached);
+    .catch(() => cached || new Response('', { status: 503, statusText: 'Offline' }));
   return cached || networkFetch;
 }
 
