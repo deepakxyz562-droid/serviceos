@@ -20,7 +20,7 @@ type ReviewCountsSummary = {
 };
 
 const REVIEW_COUNTS_CACHE = new Map<string, { data: ReviewCountsSummary; expiresAt: number }>();
-const REVIEW_COUNTS_TTL_MS = 20_000;
+const REVIEW_COUNTS_TTL_MS = 60_000;
 
 function getCachedReviewCounts(key: string): ReviewCountsSummary | null {
   const hit = REVIEW_COUNTS_CACHE.get(key);
@@ -218,11 +218,11 @@ export async function GET(request: NextRequest) {
     }
 
     // When fetching page 1 of Google reviews sorted by newest date, widen the DB read
-    // window before slicing so reviews with newer googleCreateTime are not clipped behind
+    // slightly before slicing so reviews with newer googleCreateTime are not clipped behind
     // older reviews that had a later DB createdAt timestamp.
     const shouldPreSortWiden =
-      source === 'google' && sortBy === 'createdAt' && page === 1 && limit < 250;
-    const dbTake = shouldPreSortWiden ? Math.max(limit, 250) : limit;
+      source === 'google' && sortBy === 'createdAt' && page === 1 && limit < 80;
+    const dbTake = shouldPreSortWiden ? Math.min(80, Math.max(limit * 2, limit)) : limit;
 
     const canReuseCountsTotal =
       Boolean(counts) && !status && !employeeId && !customerIdParam && !minRating && !search;

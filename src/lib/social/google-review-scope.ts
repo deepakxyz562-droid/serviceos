@@ -2,8 +2,17 @@ import { db } from '@/lib/db';
 import { prepareGoogleAccount } from './google-account-helper';
 import { extractLocationRef } from './adapters/googlebusiness';
 
+const SCOPE_CACHE = new Map<string, { scope: Record<string, unknown>; expiresAt: number }>();
+const SCOPE_CACHE_TTL_MS = 60_000;
+
 /** Exact resource prefix or verified google review record for the tenant. */
 export async function googleReviewScope(tenantId: string, locationId?: string) {
+  const cacheKey = `${tenantId}:${locationId || 'active'}`;
+  const cached = SCOPE_CACHE.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.scope;
+  }
+
   const account = await prepareGoogleAccount(tenantId, locationId);
   if (!account) return { source: 'google' };
 
@@ -63,9 +72,15 @@ export async function googleReviewScope(tenantId: string, locationId?: string) {
     locationConditions.push({ source: 'google' });
   }
 
-  return {
+  const scope = {
     OR: locationConditions,
   };
+  if (SCOPE_CACHE.size >= 500) {
+    const oldest = SCOPE_CACHE.keys().next().value;
+    if (oldest !== undefined) SCOPE_CACHE.delete(oldest);
+  }
+  SCOPE_CACHE.set(cacheKey, { scope, expiresAt: Date.now() + SCOPE_CACHE_TTL_MS });
+  return scope;
 }
 
 export function reviewLocationId(reviewId: string | null | undefined) {

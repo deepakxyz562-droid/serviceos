@@ -496,11 +496,13 @@ export default function HomeScreen() {
     }
     if (!bootstrap.data || !user) return;
     const timer = setTimeout(() => {
-      prefetchResourceEntry(user, '/api/reviews?source=google&limit=40');
+      prefetchResourceEntry(user, '/api/reviews?source=google&needsReply=true&limit=40&page=1');
       prefetchResourceEntry(user, '/api/gbp/place');
+      prefetchResourceEntry(user, '/api/social/accounts?includeInactive=true');
+      prefetchResourceEntry(user, '/api/social/posts?limit=50&approval=pending');
       prefetchResourceEntry(user, '/api/omnichannel/conversations');
       prefetchResourceEntry(user, '/api/brand-profile');
-    }, 800);
+    }, 600);
     return () => clearTimeout(timer);
   }, [bootstrap.data, user]);
 

@@ -227,7 +227,7 @@ export default function MarketingScreen() {
   const workspace = useResource<BgosWorkspace>('/api/bgos/workspace');
   const gbpPlace = useResource<GbpPlaceResult>('/api/gbp/place', 0, activeMode === 'studio' || activeMode === 'media');
   const discover = useResource<{ activeProfile?: { id: string; name: string } }>('/api/gbp/accounts/discover',0,activeMode !== 'studio' || studioStep === 3);
-  const accounts = useResource<{ data: Account[] }>('/api/social/accounts',0,activeMode !== 'studio' || studioStep === 3);
+  const accounts = useResource<{ data: (Account & { isActive?: boolean })[] }>('/api/social/accounts?includeInactive=true',0,activeMode !== 'studio' || studioStep === 3);
   const brandProfile = useResource<BrandProfileData>('/api/brand-profile', 0, activeMode === 'studio' || activeMode === 'autopilot');
   const aiPostsRes = useResource<{
     success: boolean;
@@ -827,7 +827,10 @@ export default function MarketingScreen() {
   }, [params.generate, params.mode, params.view]);
 
   // Social account resolution & publishing targets
-  const availableAccounts = accounts.data?.data || [];
+  const availableAccounts = useMemo(
+    () => (accounts.data?.data || []).filter((a) => a && a.isActive !== false),
+    [accounts.data],
+  );
   const activeProfileId = discover.data?.activeProfile?.id;
   const savedGooglePublishingAccountId = (discover.data as any)?.savedPublishingAccountId || null;
   const [manualAccountIds, setManualAccountIds] = useState<string[] | null>(null);

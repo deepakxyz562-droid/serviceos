@@ -155,6 +155,10 @@ export async function GET(request: NextRequest) {
       if (dateTo) where.createdAt.lte = new Date(dateTo);
     }
 
+    const includeDesign = posterDrafts || searchParams.get('includeDesign') === 'true';
+    const includeMetrics = searchParams.get('includeMetrics') === 'true';
+    const approvalWindowTake = Math.min(100, Math.max(limit * 2, limit));
+
     const [posts, totalCount] = await Promise.all([
       db.socialPost.findMany({
         where,
@@ -166,14 +170,14 @@ export async function GET(request: NextRequest) {
               ? { publishedAt: 'desc' }
               : { createdAt: 'desc' },
         skip: approval && approval !== 'any' ? 0 : (page - 1) * limit,
-        take: approval && approval !== 'any' ? 250 : limit,
+        take: approval && approval !== 'any' ? approvalWindowTake : limit,
         select: {
           id: true,
           status: true,
           approvalStatus: true,
           content: true,
           mediaUrls: true,
-          designJson: true,
+          ...(includeDesign ? { designJson: true } : {}),
           linkUrl: true,
           publishTargets: true,
           scheduledAt: true,
@@ -185,7 +189,7 @@ export async function GET(request: NextRequest) {
           createdById: true,
           createdAt: true,
           updatedAt: true,
-          _count: { select: { metrics: true } },
+          ...(includeMetrics ? { _count: { select: { metrics: true } } } : {}),
         },
       }),
       db.socialPost.count({ where }),
