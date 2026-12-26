@@ -571,13 +571,9 @@ function SidebarContent({ onLogout, isMobile = false }: AppSidebarProps & { isMo
   // Compute isSuperAdmin early (needed in effects and rendering)
   const isSuperAdmin = !!(auth.user?.isSuperAdmin || auth.user?.role === 'superadmin' || auth.user?.role === 'super_admin' || (auth.user?.role === 'admin' && !auth.user?.tenantId));
   const isEmployee = auth.user?.role === 'employee';
-  // Listing-only tenants (signupMode='listing_only' or listingTier='claimed_free')
-  // get a minimal sidebar with just Marketplace / Services / Settings / Upgrade.
-  const isListingOnly =
-    !isSuperAdmin &&
-    !isEmployee &&
-    ((auth.tenant as any)?.signupMode === 'listing_only' ||
-     (auth.tenant as any)?.listingTier === 'claimed_free');
+  // Unified Freemium CRM + Listing: claimed_free / listing_only tenants
+  // receive the full CRM + My Listing sidebar; paid-only items remain plan-gated.
+  const isListingOnly = false;
 
   const isStandalone = !isEmployee && isGptFormWorkspace(auth);
   const isChatbotly = isChatbotlyWorkspace(auth);

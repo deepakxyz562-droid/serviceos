@@ -131,22 +131,10 @@ export async function requireCrmTenant(
       );
     }
 
-    const isListingOnly =
-      tenant.signupMode === 'listing_only' ||
-      tenant.listingTier === 'claimed_free';
-
-    if (isListingOnly) {
-      return NextResponse.json(
-        {
-          error:
-            'This feature requires a CRM plan. Upgrade from your dashboard to access pipeline, leads, jobs, invoicing, and more.',
-          code: 'LISTING_ONLY_TENANT',
-          upgradeUrl: '/?view=billing',
-        },
-        { status: 403 }
-      );
-    }
-
+    // Unified Freemium CRM + Listing: claimed_free / listing_only tenants
+    // now receive core CRM access (leads, customers, jobs, quotes, invoices)
+    // alongside their public listing, while paid-only features (AI Receptionist,
+    // automations, multi-seat dispatch) remain gated via requirePlanFeature().
     return null;
   } catch (error) {
     // On error, fail OPEN (allow the request) so we don't accidentally

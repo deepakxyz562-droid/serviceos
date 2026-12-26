@@ -377,7 +377,7 @@ describe('requireCrmTenant guard for standalone users', () => {
     expect(data.code).toBe('STANDALONE_FORMS_NO_CRM');
   });
 
-  it('blocks listing-only tenant with 403 and LISTING_ONLY_TENANT code', async () => {
+  it('allows listing-only / claimed_free tenant to access core CRM endpoints', async () => {
     const { requireCrmTenant } = await import('@/lib/require-crm-tenant');
     const LISTING_TENANT_ID = 'tenant-listing-only-777';
     mockGetAuthUser.mockResolvedValue({ id: 'user-2', tenantId: LISTING_TENANT_ID });
@@ -390,10 +390,7 @@ describe('requireCrmTenant guard for standalone users', () => {
 
     const req = new NextRequest('http://localhost/api/leads');
     const res = await requireCrmTenant(req);
-    expect(res).not.toBeNull();
-    expect(res?.status).toBe(403);
-    const data = await res?.json();
-    expect(data.code).toBe('LISTING_ONLY_TENANT');
+    expect(res).toBeNull();
   });
 });
 

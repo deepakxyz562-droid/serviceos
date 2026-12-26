@@ -456,7 +456,8 @@ export default function HomePageClient() {
             } else if (sm === 'crm_trial' || hostProduct === 'crm') {
               setOnboardingView('saas');
             } else {
-              setOnboardingView('mode_selector');
+              // Unified 1-step onboarding (skips confusing 3-way CRM/Listing/GPTForm fork)
+              setOnboardingView('listing');
             }
             setShowOnboarding(false);
           } else {
@@ -615,7 +616,8 @@ export default function HomePageClient() {
                 } else if (sm === 'crm_trial') {
                   setOnboardingView('saas');
                 } else {
-                  setOnboardingView('mode_selector');
+                  // Unified 1-step onboarding (skips confusing 3-way CRM/Listing/GPTForm fork)
+                  setOnboardingView('listing');
                 }
                 setShowOnboarding(false);
               } else {

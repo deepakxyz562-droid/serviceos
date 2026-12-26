@@ -177,23 +177,10 @@ const SocialMediaView = lazy(() => import('@/components/views/tenant/social-medi
 const MarketplaceHubView = lazy(() => import('@/components/views/marketplace-hub-view').then(m => ({ default: m.MarketplaceHubView })));
 
 // ─── Smart marketplace dashboard wrapper ────────────────────────────────────
-// Picks the right dashboard based on the tenant's signupMode:
-//   - listing_only / claimed_free → ListingProviderDashboard (2-tab minimal)
-//   - everything else             → ProviderMarketplaceDashboard (6-tab CRM)
-//
-// Exported so the MarketplaceHubView can use it for the "My Listing" tab.
+// Unified CRM + Listing experience: every business gets the full
+// ProviderMarketplaceDashboard (My Listing + leads, jobs, quotes, payouts),
+// while paid-only features (AI Receptionist, automations) are plan-gated.
 export function MarketplaceDashboardRouter() {
-  const auth = useAppStore((s) => s.auth);
-  const isListingOnly =
-    (auth?.tenant as any)?.signupMode === 'listing_only' ||
-    (auth?.tenant as any)?.listingTier === 'claimed_free';
-  if (isListingOnly) {
-    return (
-      <Suspense fallback={<ViewLoader />}>
-        <ListingProviderDashboard />
-      </Suspense>
-    );
-  }
   return (
     <Suspense fallback={<ViewLoader />}>
       <ProviderMarketplaceDashboard />
@@ -599,19 +586,6 @@ export function AppLayout({ onLogout }: AppLayoutProps) {
     auth?.user?.role === 'super_admin' ||
     (auth?.user?.role === 'admin' && !auth?.user?.tenantId)
   );
-
-  const isListingOnlyTenant =
-    !isSuperAdmin &&
-    ((auth?.tenant as any)?.signupMode === 'listing_only' ||
-     (auth?.tenant as any)?.listingTier === 'claimed_free');
-  const listingAllowedViews = useMemo(() => new Set([
-    'superadmin', 'marketplaceDashboard', 'serviceCatalog', 'billing', 'helpCenter', 'claimBusiness',
-  ]), []);
-  useEffect(() => {
-    if (isListingOnlyTenant && !listingAllowedViews.has(currentView)) {
-      setCurrentView('marketplaceDashboard');
-    }
-  }, [isListingOnlyTenant, currentView, setCurrentView, listingAllowedViews]);
 
   const appProduct = getAppProduct(auth);
   const isBgos = appProduct === 'bgos' || appProduct === 'chatbotly';
