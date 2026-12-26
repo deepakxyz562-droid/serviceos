@@ -14,6 +14,7 @@ import {
   Star,
 } from 'lucide-react';
 import type { PublicAuditResponse } from '@/app/api/bgos/public-audit/route';
+import { InstantQrSvg, useQrPngDataUrl } from './instant-qr-code';
 import {
   generateGbpDescriptionsForBusiness,
   generateLocalKeywordsForTrade,
@@ -263,31 +264,11 @@ export function PrintableQrStandeeMakerTool() {
   const [lookupCity, setLookupCity] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const [theme, setTheme] = useState<'emerald' | 'navy' | 'gold'>('emerald');
-  const [qrDataUrl, setQrDataUrl] = useState('');
-
-  useEffect(() => {
-    const clean = reviewUrl.trim();
-    if (!clean || (!clean.startsWith('https://') && !clean.startsWith('http://'))) {
-      setQrDataUrl('');
-      return;
-    }
-    let active = true;
-    import('qrcode')
-      .then(({ default: QRCode }) =>
-        QRCode.toDataURL(clean, {
-          width: 520,
-          margin: 2,
-          color: { dark: '#0f172a', light: '#ffffff' },
-        }),
-      )
-      .then((url) => {
-        if (active) setQrDataUrl(url);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [reviewUrl]);
+  const cleanReviewUrl =
+    reviewUrl.trim().startsWith('http://') || reviewUrl.trim().startsWith('https://')
+      ? reviewUrl.trim()
+      : '';
+  const qrDataUrl = useQrPngDataUrl(cleanReviewUrl, 520);
 
   async function findPlaceUrl(e: React.FormEvent) {
     e.preventDefault();
@@ -463,8 +444,12 @@ export function PrintableQrStandeeMakerTool() {
               <p className="mt-1.5 text-xs leading-relaxed text-slate-500">{subtext}</p>
 
               <div className="mx-auto mt-5 flex h-48 w-48 items-center justify-center rounded-2xl border-2 border-slate-200 bg-white p-2">
-                {qrDataUrl ? (
-                  <img src={qrDataUrl} alt="Printable Google Review QR Standee" className="h-full w-full" />
+                {cleanReviewUrl ? (
+                  <InstantQrSvg
+                    value={cleanReviewUrl}
+                    alt="Printable Google Review QR Standee"
+                    className="h-full w-full"
+                  />
                 ) : (
                   <QrCode className="h-12 w-12 text-slate-300" />
                 )}

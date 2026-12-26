@@ -437,7 +437,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           businessName,
-          industry: businessType || 'Home Cleaning Service',
+          industry: businessType || 'Local Business',
           website,
           location: readableAddress,
           businessAddress: serializedAddress,
@@ -809,12 +809,51 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
                                 onChange={(e) => setBusinessType(e.target.value)}
                                 className="w-full appearance-none rounded-xl border border-slate-200 bg-white py-2 pr-8 pl-3 text-xs font-medium text-slate-900 focus:border-[#009F50] focus:outline-hidden"
                               >
+                                {businessType &&
+                                ![
+                                  'Local Business',
+                                  'Restaurant & Cafe',
+                                  'Bakery & Sweets Shop',
+                                  'Salon, Beauty & Spa',
+                                  'Dental & Healthcare Clinic',
+                                  'Coaching Institute & Education',
+                                  'Retail, Boutique & Gift Shop',
+                                  'Jewellery & Luxury Store',
+                                  'Real Estate & Interior Design',
+                                  'Software, IT & Digital Agency',
+                                  'Auto Repair & Car Care',
+                                  'Hardware, Plywood & Paint Shop',
+                                  'Fitness, Gym & Yoga Studio',
+                                  'Professional, Legal & Accounting',
+                                  'Photography & Event Management',
+                                  'Home Cleaning Service',
+                                  'HVAC & Plumbing',
+                                  'Electrical & Handyman',
+                                  'Landscaping & Lawn Care',
+                                  'Pest Control Service',
+                                ].includes(businessType) ? (
+                                  <option value={businessType}>{businessType}</option>
+                                ) : null}
+                                <option value="Local Business">Local Business</option>
+                                <option value="Restaurant & Cafe">Restaurant &amp; Cafe</option>
+                                <option value="Bakery & Sweets Shop">Bakery &amp; Sweets Shop</option>
+                                <option value="Salon, Beauty & Spa">Salon, Beauty &amp; Spa</option>
+                                <option value="Dental & Healthcare Clinic">Dental &amp; Healthcare Clinic</option>
+                                <option value="Coaching Institute & Education">Coaching Institute &amp; Education</option>
+                                <option value="Retail, Boutique & Gift Shop">Retail, Boutique &amp; Gift Shop</option>
+                                <option value="Jewellery & Luxury Store">Jewellery &amp; Luxury Store</option>
+                                <option value="Real Estate & Interior Design">Real Estate &amp; Interior Design</option>
+                                <option value="Software, IT & Digital Agency">Software, IT &amp; Digital Agency</option>
+                                <option value="Auto Repair & Car Care">Auto Repair &amp; Car Care</option>
+                                <option value="Hardware, Plywood & Paint Shop">Hardware, Plywood &amp; Paint Shop</option>
+                                <option value="Fitness, Gym & Yoga Studio">Fitness, Gym &amp; Yoga Studio</option>
+                                <option value="Professional, Legal & Accounting">Professional, Legal &amp; Accounting</option>
+                                <option value="Photography & Event Management">Photography &amp; Event Management</option>
                                 <option value="Home Cleaning Service">Home Cleaning Service</option>
                                 <option value="HVAC & Plumbing">HVAC &amp; Plumbing</option>
+                                <option value="Electrical & Handyman">Electrical &amp; Handyman</option>
                                 <option value="Landscaping & Lawn Care">Landscaping &amp; Lawn Care</option>
                                 <option value="Pest Control Service">Pest Control Service</option>
-                                <option value="Electrical & Handyman">Electrical &amp; Handyman</option>
-                                <option value="Fabrication & Engineering">Fabrication &amp; Engineering</option>
                               </select>
                               <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-slate-400" />
                             </div>
@@ -831,6 +870,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
                           <input
                             id="settings-tagline"
                             type="text"
+                            placeholder="Short tagline or value proposition (e.g. Freshly baked daily)"
                             value={tagline}
                             onChange={(e) => setTagline(e.target.value)}
                             className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#009F50] focus:outline-hidden"
@@ -848,6 +888,7 @@ export function BgosSettings({ initialTab }: { initialTab?: string } = {}) {
                             id="settings-description"
                             rows={3}
                             maxLength={300}
+                            placeholder="Describe what your business offers, key locations, and why customers choose you..."
                             value={description}
                             onChange={(e) => setDescription(e.target.value)}
                             className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-700 focus:border-[#009F50] focus:outline-hidden"

@@ -9,6 +9,21 @@ import { resolveTenantBlueprint, getCountryPack } from '@/lib/blueprint';
 // Re-export ViewType as ActiveView for backward compatibility
 export type ActiveView = ViewType;
 
+export function syncAppViewQueryParam(view: ActiveView) {
+  if (typeof window === 'undefined') return;
+  try {
+    const { pathname, search, hash } = window.location;
+    if (!pathname.startsWith('/app')) return;
+    const params = new URLSearchParams(search);
+    if (params.get('view') === view) return;
+    params.set('view', view);
+    const nextUrl = `${pathname}?${params.toString()}${hash || ''}`;
+    window.history.replaceState({}, '', nextUrl);
+  } catch {
+    // non-fatal
+  }
+}
+
 interface AuthState {
   isAuthenticated: boolean;
   user: any;
@@ -254,9 +269,17 @@ export const useAppStore = create<AppState>()(
   // Auto-close the global Create Form/AI Agent wizard on view change so the
   // modal doesn't follow the user into unrelated views (e.g. AI Agents list).
   activeView: 'dashboard',
-  setActiveView: (requested: ActiveView) => { const view = (isChatbotlyWorkspace(get().auth) ? bgosView(requested) : requested) as ActiveView; set({ activeView: view, currentView: view, mobileSidebarOpen: false, createFormWizardOpen: false, createFormWizardInitialType: null }); },
+  setActiveView: (requested: ActiveView) => {
+    const view = (isChatbotlyWorkspace(get().auth) ? bgosView(requested) : requested) as ActiveView;
+    syncAppViewQueryParam(view);
+    set({ activeView: view, currentView: view, mobileSidebarOpen: false, createFormWizardOpen: false, createFormWizardInitialType: null });
+  },
   currentView: 'dashboard',
-  setCurrentView: (requested: ActiveView) => { const view = (isChatbotlyWorkspace(get().auth) ? bgosView(requested) : requested) as ActiveView; set({ currentView: view, activeView: view, mobileSidebarOpen: false, createFormWizardOpen: false, createFormWizardInitialType: null }); },
+  setCurrentView: (requested: ActiveView) => {
+    const view = (isChatbotlyWorkspace(get().auth) ? bgosView(requested) : requested) as ActiveView;
+    syncAppViewQueryParam(view);
+    set({ currentView: view, activeView: view, mobileSidebarOpen: false, createFormWizardOpen: false, createFormWizardInitialType: null });
+  },
 
   // Onboarding
   showOnboarding: false,

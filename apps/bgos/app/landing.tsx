@@ -501,7 +501,7 @@ export default function Landing({
   const isAndroid = platform === 'android';
 
   const trialHref = (plan = 'growth', source = 'landing_cta') =>
-    buildBgosStoreTrialUrl({ platform, plan, source, region });
+    `/app?product=bgos&auth=register&plan=${encodeURIComponent(plan)}&utm_source=${encodeURIComponent(source)}&region=${encodeURIComponent(region)}`;
 
   const gaugeOffset = RING_CIRCUMFERENCE - (RING_CIRCUMFERENCE * auditState.score) / 100;
   const gaugeColor = auditState.score >= 75 ? '#00a854' : auditState.score >= 65 ? '#f59e0b' : '#ef4444';
@@ -1588,12 +1588,16 @@ export default function Landing({
         </section>
 
         {/* ── 9. PRICING SECTION ────────────────────────────────────────────── */}
-        <section id="pricing" className={s.section}>
+        <section id="pricing" className={s.section} style={{ scrollMarginTop: 88 }}>
           <div className={s.container}>
             <div className={s.sectionHeader}>
               <div className={s.badge}>{copy.pricingBadge}</div>
               <h2>Start Free. Upgrade As You Grow.</h2>
-              <p>No credit card required to start. Switch plans or cancel anytime in 1 click.</p>
+              <p>
+                {region === 'india'
+                  ? 'Try Starter free for 7 days, then ₹111/mo for your first 3 months (₹333) — lock in ₹499/mo ongoing. Or start Free Forever.'
+                  : 'No credit card required to start. Switch plans or cancel anytime in 1 click.'}
+              </p>
 
               <div className={s.billingToggleWrap}>
                 <div className={s.billingToggle}>
@@ -1643,8 +1647,6 @@ export default function Landing({
 
                   <a
                     href={trialHref(plan.key, 'pricing_card')}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className={plan.featured ? s.planBtnPrimary : s.planBtnSecondary}
                     style={{ display: 'block', textDecoration: 'none' }}
                   >

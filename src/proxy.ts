@@ -328,6 +328,41 @@ export async function proxy(request: NextRequest) {
 
     // Menu-wise BGOS marketing routes (keep Fieseros /pricing, /features, etc. isolated)
     const cleanRootPath = pathname.replace(/\/+$/, '').toLowerCase() || '/';
+    // Direct auth / contact / legal aliases on bgos.site
+    if (cleanRootPath === '/contact') {
+      const url = request.nextUrl.clone();
+      url.pathname = '/bgos-site/contact-us';
+      const response = NextResponse.rewrite(url);
+      response.headers.set('x-app-product', 'bgos');
+      response.headers.set('X-Request-Id', generateRequestId());
+      return response;
+    }
+    if (cleanRootPath === '/terms' || cleanRootPath === '/terms-of-service') {
+      const url = request.nextUrl.clone();
+      url.pathname = '/bgos-site/terms-of-service';
+      const response = NextResponse.rewrite(url);
+      response.headers.set('x-app-product', 'bgos');
+      response.headers.set('X-Request-Id', generateRequestId());
+      return response;
+    }
+    if (cleanRootPath === '/privacy' || cleanRootPath === '/privacy-policy') {
+      const url = request.nextUrl.clone();
+      url.pathname = '/bgos-site/privacy-policy';
+      const response = NextResponse.rewrite(url);
+      response.headers.set('x-app-product', 'bgos');
+      response.headers.set('X-Request-Id', generateRequestId());
+      return response;
+    }
+    if (cleanRootPath === '/signup' || cleanRootPath === '/login') {
+      const redirectUrl = new URL('/app', getPublicOrigin(request));
+      for (const [k, v] of request.nextUrl.searchParams.entries()) {
+        redirectUrl.searchParams.set(k, v);
+      }
+      redirectUrl.searchParams.set('product', 'bgos');
+      redirectUrl.searchParams.set('auth', cleanRootPath === '/signup' ? 'register' : 'login');
+      return NextResponse.redirect(redirectUrl, 307);
+    }
+
     const bgosMarketingRoutes = new Set([
       '/pricing',
       '/features',
@@ -368,7 +403,20 @@ export async function proxy(request: NextRequest) {
     }
 
     // Keep critical OAuth/WhatsApp/Download bridge routes explicitly listed here alongside BGOS_RESERVED_SLUGS
-    const BGOS_PROXY_RESERVED = new Set(['whatsapp-connect', 'download', 'r', 'c']);
+    const BGOS_PROXY_RESERVED = new Set([
+      'whatsapp-connect',
+      'download',
+      'r',
+      'c',
+      'contact',
+      'contact-us',
+      'terms',
+      'terms-of-service',
+      'privacy',
+      'privacy-policy',
+      'signup',
+      'login',
+    ]);
     const shortMatch = extractBgosShortPathSlug(pathname, BGOS_PROXY_RESERVED);
     if (shortMatch) {
       const { slug: slugCandidate, subPath } = shortMatch;

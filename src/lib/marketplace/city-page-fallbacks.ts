@@ -207,7 +207,6 @@ async function fetchNearbyCitiesWithProvidersUncached(
     const tenants = await db.tenant.findMany({
       where: {
         publicProfileEnabled: true,
-        marketplaceOptIn: true,
         suspendedAt: null,
         OR: [
           { industry: { equals: industryId } },
@@ -361,7 +360,6 @@ async function fetchServiceAreaProvidersUncached(
     const tenants = await db.tenant.findMany({
       where: {
         publicProfileEnabled: true,
-        marketplaceOptIn: true,
         suspendedAt: null,
         latitude: { not: null },
         longitude: { not: null },

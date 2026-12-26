@@ -198,20 +198,30 @@ function isProductOnboardingCompleted(data: any, product: string): boolean {
   return Boolean(t.onboardingCompleted);
 }
 
-function ViewLoader() {
+function ViewLoader({ isBgos = false }: { isBgos?: boolean }) {
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-background">
       <div className="flex items-center gap-3">
         <Loader2 className="h-8 w-8 animate-spin text-emerald-500" />
         <span className="text-xl font-semibold text-foreground">
-          Loading Fieseros...
+          {isBgos ? 'Loading BGOS...' : 'Loading Fieseros...'}
         </span>
       </div>
     </div>
   );
 }
 
-export default function HomePageClient() {
+export interface HomePageClientProps {
+  initialIsBgos?: boolean;
+  initialAuthMode?: 'login' | 'register';
+  initialPlan?: string;
+}
+
+export default function HomePageClient({
+  initialIsBgos = false,
+  initialAuthMode,
+  initialPlan,
+}: HomePageClientProps = {}) {
   const {
     auth,
     setAuth,
@@ -239,9 +249,36 @@ export default function HomePageClient() {
   // that is actively being verified. Unauthenticated visitors & crawlers immediately render
   // the full LandingPage with complete SSR (eliminating the blank loading splash screen).
   const [isVerifyingSession, setIsVerifyingSession] = useState(false);
-  const [unauthView, setUnauthView] = useState<UnauthView>('landing');
-  const [initialAuthTab, setInitialAuthTab] = useState<'login' | 'register'>('login');
-  const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
+  const [unauthView, setUnauthView] = useState<UnauthView>(() => {
+    if (initialAuthMode || initialIsBgos) return 'auth';
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const authParam = params.get('auth');
+      if (
+        authParam === 'register' ||
+        authParam === 'signup' ||
+        authParam === 'login' ||
+        authParam === 'signin' ||
+        shouldAutoOpenAuthForDeepLink(
+          window.location.search,
+          window.location.hostname,
+          window.location.pathname,
+        )
+      ) {
+        return 'auth';
+      }
+    }
+    return 'landing';
+  });
+  const [initialAuthTab, setInitialAuthTab] = useState<'login' | 'register'>(() => {
+    if (initialAuthMode) return initialAuthMode;
+    if (typeof window !== 'undefined') {
+      const a = new URLSearchParams(window.location.search).get('auth');
+      if (a === 'register' || a === 'signup') return 'register';
+    }
+    return 'login';
+  });
+  const [selectedPlan, setSelectedPlan] = useState<string | null>(initialPlan || null);
   const [error, setError] = useState<string | null>(null);
   const [claimToken, setClaimToken] = useState<string | null>(null);
 
@@ -884,11 +921,11 @@ export default function HomePageClient() {
 
     pendingViewRef.current = null;
 
-    // Apply + strip `view` / template params. Use replaceState so we don't
-    // create a new history entry (pressing browser-back leaves the app).
-    if (params.has('view') || params.has('templateId') || params.has('template')) {
+    // Keep `?view=` intact on /app so sections remain deep-linkable and refresh-safe;
+    // strip only one-time template handoff parameters.
+    if (params.has('templateId') || params.has('template') || (params.has('view') && window.location.pathname === '/')) {
       const paramsCopy = new URLSearchParams(params);
-      paramsCopy.delete('view');
+      if (window.location.pathname === '/') paramsCopy.delete('view');
       paramsCopy.delete('templateId');
       paramsCopy.delete('template');
       const remaining = paramsCopy.toString();
@@ -1149,7 +1186,12 @@ export default function HomePageClient() {
   // for a returning authenticated user. Unauthenticated visitors & crawlers immediately render
   // the full LandingPage with complete SSR (eliminating the blank loading splash screen).
   if (isVerifyingSession && !auth.isAuthenticated) {
-    return <ViewLoader />;
+    const isBgosRuntime =
+      initialIsBgos ||
+      (typeof window !== 'undefined' &&
+        (productForHostname(window.location.hostname) === 'bgos' ||
+          new URLSearchParams(window.location.search).get('product') === 'bgos'));
+    return <ViewLoader isBgos={isBgosRuntime} />;
   }
 
   // Show error state

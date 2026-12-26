@@ -734,7 +734,7 @@ export function ClaimBusinessModal({
           {/* ── Submit ────────────────────────────────────────────────────── */}
           <Button
             onClick={submitClaim}
-            disabled={loading || uploading}
+            disabled={loading || uploading || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(claimantEmail.trim())}
             className="w-full"
           >
             {loading ? (

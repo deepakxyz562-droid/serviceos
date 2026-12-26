@@ -454,7 +454,14 @@ export function filterSeededFaqs(
   return normalized.filter((faq) => {
     const qLower = faq.question.toLowerCase();
     const aLower = faq.answer.toLowerCase();
-    if (aLower.includes('dispatch a technician') || aLower.includes('$2m general liability insurance')) {
+    if (
+      aLower.includes('dispatch a technician') ||
+      aLower.includes('$2m general liability insurance') ||
+      /\b(texas|dallas)\b/.test(qLower) ||
+      /\b(texas|dallas)\b/.test(aLower) ||
+      /\bfieseros\b/.test(qLower) ||
+      /\bfieseros\b/.test(aLower)
+    ) {
       return false;
     }
     if (

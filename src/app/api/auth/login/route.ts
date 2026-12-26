@@ -35,9 +35,22 @@ export async function POST(request: NextRequest) {
       include: { tenant: true, workspace: true },
     });
 
-    if (!user || !user.passwordHash) {
+    if (!user) {
       return NextResponse.json(
         { error: 'Invalid email or password' },
+        { status: 401 }
+      );
+    }
+
+    if (!user.passwordHash) {
+      return NextResponse.json(
+        {
+          error:
+            user.authProvider === 'google'
+              ? 'This account was created with Google Sign-In. Please click "Continue with Google" to log in.'
+              : 'No password is set for this account yet. Sign in with Google or reset your password.',
+          code: 'GOOGLE_AUTH_ONLY',
+        },
         { status: 401 }
       );
     }

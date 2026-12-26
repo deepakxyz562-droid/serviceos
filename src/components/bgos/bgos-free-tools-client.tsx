@@ -18,6 +18,7 @@ import {
 import type { PublicAuditResponse } from '@/app/api/bgos/public-audit/route';
 import type { PublicPlaceSuggestion } from '@/app/api/bgos/public-places-suggest/route';
 import { buildBgosPlayStoreTrialUrl } from '@/lib/bgos-landing-locale';
+import { InstantQrSvg, useQrPngDataUrl } from './instant-qr-code';
 
 function ToolConversionCallout({ title, subtitle }: { title: string; subtitle: string }) {
   const [webTrialHref, setWebTrialHref] = useState('https://bgos.site/app?product=bgos&auth=register&utm_source=free_tools');
@@ -73,35 +74,13 @@ export function ReviewLinkGeneratorTool() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PublicAuditResponse | null>(null);
-  const [qrUrl, setQrUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
 
   const reviewLink =
     result?.reviewLink ||
     (result?.placeId ? `https://search.google.com/local/writereview?placeid=${encodeURIComponent(result.placeId)}` : '');
-
-  useEffect(() => {
-    if (!reviewLink) {
-      setQrUrl('');
-      return;
-    }
-    let active = true;
-    import('qrcode')
-      .then(({ default: QRCode }) =>
-        QRCode.toDataURL(reviewLink, {
-          width: 480,
-          margin: 2,
-          color: { dark: '#0f172a', light: '#ffffff' },
-        }),
-      )
-      .then((url) => {
-        if (active) setQrUrl(url);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [reviewLink]);
+  const previewQrTarget = reviewLink || 'https://bgos.site/tools/review-link-generator';
+  const qrUrl = useQrPngDataUrl(previewQrTarget, 480);
 
   const handleFind = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -236,23 +215,47 @@ export function ReviewLinkGeneratorTool() {
           </div>
 
           <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 p-5 text-center">
+            <InstantQrSvg
+              value={previewQrTarget}
+              alt={`Google review QR for ${result.biz}`}
+              className="h-44 w-44 rounded-xl border border-slate-200 bg-white p-2"
+            />
             {qrUrl ? (
-              <>
-                <img src={qrUrl} alt={`Google review QR for ${result.biz}`} className="h-44 w-44 rounded-xl border border-slate-200 bg-white p-2" />
-                <a
-                  href={qrUrl}
-                  download={`${result.biz.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-review-qr.png`}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#009F50] px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Download QR PNG</span>
-                </a>
-              </>
-            ) : (
-              <div className="py-10 text-xs text-slate-500">
-                QR code appears once a verified Place ID is found.
-              </div>
-            )}
+              <a
+                href={qrUrl}
+                download={`${result.biz.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-review-qr.png`}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#009F50] px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download QR PNG</span>
+              </a>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {!result && (
+        <div className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:grid-cols-3">
+          <div className="space-y-2 sm:col-span-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+              Sample Instant QR Preview
+            </div>
+            <h3 className="text-lg font-extrabold text-slate-900">
+              Generate Your Direct 5-Star Google Review QR in Seconds
+            </h3>
+            <p className="text-sm text-slate-600">
+              Enter your Google Business name and city above to replace this sample QR with your live Google Place ID review link (`search.google.com/local/writereview?placeid=...`).
+            </p>
+          </div>
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 p-5 text-center">
+            <InstantQrSvg
+              value={previewQrTarget}
+              alt="Sample Google Review QR Code"
+              className="h-40 w-40 rounded-xl border border-slate-200 bg-white p-2"
+            />
+            <span className="mt-2 text-[11px] font-semibold text-slate-500">
+              Instant Vector QR Ready
+            </span>
           </div>
         </div>
       )}

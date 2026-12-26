@@ -95,10 +95,23 @@ export function BgosSiteHeader({
           <nav aria-label="Main Navigation" className="hidden items-center gap-1 lg:flex">
             {navItems.map((item) => {
               const active = isItemActive(item);
+              const isHashAnchor = item.href.startsWith('#');
               return (
                 <a
                   key={item.label}
                   href={item.href}
+                  onClick={
+                    isHashAnchor
+                      ? (e) => {
+                          const target = document.getElementById(item.href.slice(1));
+                          if (target) {
+                            e.preventDefault();
+                            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            window.history.replaceState(null, '', item.href);
+                          }
+                        }
+                      : undefined
+                  }
                   className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-[13.5px] font-semibold transition-colors ${
                     active
                       ? 'bg-emerald-50 text-[#007339]'
@@ -118,7 +131,7 @@ export function BgosSiteHeader({
 
           <div className="flex shrink-0 items-center gap-2.5">
             <a
-              href="/?auth=login"
+              href="/app?product=bgos&auth=login"
               className="hidden rounded-xl px-3.5 py-2 text-[13.5px] font-bold text-[#1a2b3c] hover:bg-slate-100 sm:inline-flex"
             >
               Log In
@@ -195,7 +208,7 @@ export function BgosSiteHeader({
               </a>
               <div className="grid grid-cols-2 gap-2">
                 <a
-                  href="/?auth=login"
+                  href="/app?product=bgos&auth=login"
                   onClick={() => setDrawerOpen(false)}
                   className="flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-800"
                 >

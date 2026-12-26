@@ -67,7 +67,21 @@ export default async function CustomerPortalPage({
     redirect(`/${cleanTarget}`);
   }
   if (isBgosRequest(params, host) || params.view === 'billing') {
-    return <HomePageClient />;
+    const rawAuth = typeof params.auth === 'string' ? params.auth.toLowerCase() : '';
+    const initialAuthMode =
+      rawAuth === 'register' || rawAuth === 'signup'
+        ? 'register'
+        : rawAuth === 'login' || rawAuth === 'signin'
+          ? 'login'
+          : undefined;
+    const initialPlan = typeof params.plan === 'string' ? params.plan : undefined;
+    return (
+      <HomePageClient
+        initialIsBgos={isBgosRequest(params, host)}
+        initialAuthMode={initialAuthMode}
+        initialPlan={initialPlan}
+      />
+    );
   }
   return <CustomerWebApp />;
 }

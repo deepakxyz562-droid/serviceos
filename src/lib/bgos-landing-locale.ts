@@ -307,6 +307,20 @@ export function buildBgosStoreTrialUrl(params?: {
   return '/download';
 }
 
+export function buildBgosWebSignupTrialUrl(params?: {
+  plan?: string;
+  source?: string;
+  region?: BgosLandingRegion;
+}): string {
+  const qs = new URLSearchParams();
+  qs.set('product', 'bgos');
+  qs.set('auth', 'register');
+  if (params?.plan) qs.set('plan', params.plan);
+  if (params?.source) qs.set('utm_source', params.source);
+  if (params?.region) qs.set('region', params.region);
+  return `/app?${qs.toString()}`;
+}
+
 export function getBgosLandingPlans(
   region: BgosLandingRegion,
   annualBilling: boolean,
@@ -339,7 +353,7 @@ export function getBgosLandingPlans(
         'Google Maps Growth Audit score',
         '1 hosted intake form • QR review collector link',
       ],
-      cta: 'Start Free on Play Store',
+      cta: 'Start Free on BGOS',
       featured: false,
     },
     {
@@ -356,7 +370,7 @@ export function getBgosLandingPlans(
       note: isIndia
         ? annualBilling
           ? 'Billed annually (Save ₹1,200/yr)'
-          : 'Billed monthly'
+          : 'Launch offer: ₹111/mo for 3 mos (₹333), then ₹499/mo · 7-day free trial'
         : annualBilling
           ? `Billed $${starterMonthlyUsd * 10}/yr (Save $${starterMonthlyUsd * 2}/yr)`
           : 'Reg. $19/mo • 7-day free trial • Billed monthly',

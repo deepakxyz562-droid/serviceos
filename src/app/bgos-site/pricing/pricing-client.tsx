@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import {
   buildBgosPlayStoreTrialUrl,
+  buildBgosWebSignupTrialUrl,
   detectClientBgosLandingRegion,
   getBgosLandingPlans,
   type BgosLandingRegion,
@@ -66,8 +67,9 @@ export function BgosPricingClient({
           Start Free. Upgrade As Your Business Grows.
         </h1>
         <p className="mt-3 text-base text-slate-600">
-          Every plan includes an instant hosted business website at bgos.site/yourname and official Google Business Profile sync.{' '}
-          {isIntl ? 'Get 2 months free with annual billing.' : 'Save 20% with annual billing.'}
+          {isIntl
+            ? 'Every plan includes an instant hosted business website at bgos.site/yourname and official Google Business Profile sync. Get 2 months free with annual billing.'
+            : 'Includes 7 Days Free + ₹111/mo Starter intro offer (₹333 for 3 months), then ₹499/mo ongoing. Every plan includes bgos.site/yourname & GBP sync.'}
         </p>
 
         <div className="mt-6 flex items-center justify-center">
@@ -131,9 +133,7 @@ export function BgosPricingClient({
             </div>
 
             <a
-              href={buildBgosPlayStoreTrialUrl({ plan: plan.key, source: 'pricing_page', region })}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={buildBgosWebSignupTrialUrl({ plan: plan.key, source: 'pricing_page', region })}
               className={`mt-8 block w-full rounded-xl px-4 py-2.5 text-center text-sm font-semibold transition-colors ${
                 plan.featured
                   ? 'bg-[#009F50] text-white hover:bg-emerald-700'

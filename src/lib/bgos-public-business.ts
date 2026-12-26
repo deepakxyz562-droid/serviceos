@@ -1059,8 +1059,11 @@ export async function getBgosPublicBusinessProfileUncached(
       '';
     const accentColor = /^#[0-9a-f]{6}$/i.test(brandPrimary) ? brandPrimary : '#009F50';
 
+    const hasStaleFieserosTitle = Boolean(
+      tenant.seoTitle && /fieser/i.test(tenant.seoTitle) && !/fieser/i.test(businessName),
+    );
     const seoTitle =
-      tenant.seoTitle?.trim() && !isSeededDummyText(tenant.seoTitle)
+      tenant.seoTitle?.trim() && !isSeededDummyText(tenant.seoTitle) && !hasStaleFieserosTitle
         ? tenant.seoTitle.trim()
         : `${businessName}${city ? ` — ${category} in ${city}` : ` — ${category}`}`;
 

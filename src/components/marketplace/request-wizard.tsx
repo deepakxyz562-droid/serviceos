@@ -55,7 +55,10 @@ const CATEGORIES = [
   { id: 'hvac', label: 'Heating & AC', icon: Flame, color: 'text-orange-500', bg: 'bg-orange-50' },
   { id: 'plumbing', label: 'Plumbing', icon: Wrench, color: 'text-blue-500', bg: 'bg-blue-50' },
   { id: 'electrical', label: 'Electrical', icon: Zap, color: 'text-amber-500', bg: 'bg-amber-50' },
+  { id: 'painting', label: 'Painting', icon: Wrench, color: 'text-purple-500', bg: 'bg-purple-50' },
   { id: 'roofing', label: 'Roofing & Gutters', icon: Shield, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+  { id: 'cleaning', label: 'Cleaning', icon: Sparkles, color: 'text-teal-500', bg: 'bg-teal-50' },
+  { id: 'landscaping', label: 'Landscaping', icon: Shield, color: 'text-green-600', bg: 'bg-green-50' },
   { id: 'handyman', label: 'Handyman & Repairs', icon: Hammer, color: 'text-indigo-500', bg: 'bg-indigo-50' },
 ];
 

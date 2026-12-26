@@ -2,6 +2,7 @@
 import { useBgosDocumentBrand } from '@/components/bgos/document-brand';
 
 import type { ViewType } from '@/types/workflow';
+import { resolveRequestedView } from '@/lib/view-deep-link';
 import { bgosView } from '../../../shared/bgos-navigation';
 import { isGptFormWorkspace, isChatbotlyWorkspace, isBosWorkspace, getAppProduct } from '../../../shared/product-context';
 
@@ -596,6 +597,17 @@ export function AppLayout({ onLogout }: AppLayoutProps) {
       if (allowed !== currentView) setCurrentView(allowed);
     }
   }, [appProduct, currentView, setCurrentView]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const p = new URLSearchParams(window.location.search);
+      const v = resolveRequestedView(p.get('view') || p.get('tab'), { isPlatformAdmin: isSuperAdmin });
+      if (v) setCurrentView(v);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [isSuperAdmin, setCurrentView]);
   const isStandaloneTenant = !auth.user?.isSuperAdmin && (appProduct === 'bos');
   const standaloneAllowedViews = useMemo(() => new Set([
     'superadmin',

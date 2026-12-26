@@ -338,7 +338,7 @@ export function CompactTrustBadges({ business }: { business: PublicBusinessData 
           <div className="flex items-center gap-2 text-sm">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
             <span className="font-semibold text-foreground">
-              Verification status: {confirmed === 0 ? 'Not yet verified' : `${confirmed} of 4 checks complete`}
+              Verification status: {confirmed === 0 ? (business.claimed ? 'Owner claimed · Checks pending' : 'Not yet verified') : `${confirmed} of 4 checks complete`}
             </span>
             <span className="text-muted-foreground hidden sm:inline">
               · Identity, business, insurance, and licence checks pending

@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { POSTER_TEMPLATES } from '../../shared/poster-templates';
 import { resolveTemplatePhoto } from '../../shared/poster-photos';
 import { buildMondayFirstMonthWeeks } from '../components/views/scheduling-view';
+import { buildBgosWebSignupTrialUrl, getBgosLandingPlans } from './bgos-landing-locale';
+import { filterSeededFaqs } from './bgos-business-sanitizers';
+import { buildQrSvgPaths } from '../components/bgos/instant-qr-code';
 
 describe('BGOS Optimization Regressions', () => {
   it('resolves every poster template image without broken S3 category_library 404 URLs', () => {
@@ -22,9 +25,11 @@ describe('BGOS Optimization Regressions', () => {
       expect(fs.existsSync(diskPath), `Missing public asset: ${rel}`).toBe(true);
     }
 
-    expect(resolveTemplatePhoto('https://serviceos-assets-prod.s3.ap-south-1.amazonaws.com/bgos-business-images/category_library/cafe_cafe_bakery/cafe_cafe_bakery-001.webp')).toBe(
-      '/images/bgos/templates/cafe.webp',
-    );
+    expect(
+      resolveTemplatePhoto(
+        'https://serviceos-assets-prod.s3.ap-south-1.amazonaws.com/bgos-business-images/category_library/cafe_cafe_bakery/cafe_cafe_bakery-001.webp',
+      ),
+    ).toBe('/images/bgos/templates/cafe.webp');
   });
 
   it('builds sequential Monday-first mini calendar weeks with no duplicate or skipped dates across all months', () => {
@@ -42,5 +47,38 @@ describe('BGOS Optimization Regressions', () => {
         expect(activeDays).toEqual(Array.from({ length: daysInMonth }, (_, i) => i + 1));
       }
     }
+  });
+
+  it('generates synchronous QR SVG paths on initial load without requiring edits', () => {
+    const waQr = buildQrSvgPaths('https://wa.me/919876543210?text=Hi');
+    expect(waQr).not.toBeNull();
+    expect(waQr!.size).toBeGreaterThanOrEqual(21);
+    expect(waQr!.path.length).toBeGreaterThan(20);
+
+    const reviewQr = buildQrSvgPaths('https://search.google.com/local/writereview?placeid=ChIJExamplePlaceId');
+    expect(reviewQr).not.toBeNull();
+    expect(reviewQr!.size).toBeGreaterThanOrEqual(21);
+  });
+
+  it('unifies India Starter ₹111/mo intro + ₹499/mo ongoing pricing and routes CTAs to web signup', () => {
+    const plans = getBgosLandingPlans('india', false);
+    const starter = plans.find((p) => p.key === 'starter');
+    expect(starter?.price).toBe('₹499');
+    expect(starter?.note).toContain('₹111/mo');
+    expect(starter?.note).toContain('₹333');
+
+    const signupUrl = buildBgosWebSignupTrialUrl({ plan: 'growth', source: 'pricing_card', region: 'india' });
+    expect(signupUrl).toContain('/app?product=bgos&auth=register');
+    expect(signupUrl).toContain('plan=growth');
+  });
+
+  it('filters Texas, Dallas, and Fieseros template FAQs from business public pages', () => {
+    const cleaned = filterSeededFaqs([
+      { question: 'Do you serve Dallas, TX?', answer: 'Yes we serve all of Texas and DFW.' },
+      { question: 'How does Fieseros work?', answer: 'Fieseros dispatches field teams.' },
+      { question: 'Do you accept UPI?', answer: 'Yes, pay at counter or online via UPI.' },
+    ]);
+    expect(cleaned).toHaveLength(1);
+    expect(cleaned[0].question).toBe('Do you accept UPI?');
   });
 });

@@ -438,7 +438,6 @@ export async function fetchPluralCityProviders(
         const tenants = await db.tenant.findMany({
           where: {
             publicProfileEnabled: true,
-            marketplaceOptIn: true,
             suspendedAt: null,
             // Combine industry + city filter groups with AND so BOTH apply.
             // (A bare top-level `OR` key would be silently overwritten by

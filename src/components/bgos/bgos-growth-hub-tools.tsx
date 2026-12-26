@@ -18,6 +18,7 @@ import {
   type FestivalCalendarEntry,
 } from '@/lib/bgos-growth-tools';
 import { trackBgosConversionEvent } from './bgos-p0-tools-client';
+import { InstantQrSvg, useQrPngDataUrl } from './instant-qr-code';
 
 function GrowthBanner({ title, subtitle }: { title: string; subtitle: string }) {
   return (
@@ -259,36 +260,13 @@ export function WhatsAppLinkGeneratorTool() {
   const [phone, setPhone] = useState('9876543210');
   const [message, setMessage] = useState('Hi! I saw your business on Google and want pricing & availability.');
   const [buttonLabel, setButtonLabel] = useState('Chat on WhatsApp');
-  const [qrDataUrl, setQrDataUrl] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const result = useMemo(
     () => buildValidatedWhatsAppLink({ countryCode, phone, message, buttonLabel }),
     [countryCode, phone, message, buttonLabel],
   );
-
-  useEffect(() => {
-    if (!result.valid || !result.waMeUrl) {
-      setQrDataUrl('');
-      return;
-    }
-    let active = true;
-    import('qrcode')
-      .then(({ default: QRCode }) =>
-        QRCode.toDataURL(result.waMeUrl, {
-          width: 440,
-          margin: 2,
-          color: { dark: '#0f172a', light: '#ffffff' },
-        }),
-      )
-      .then((url) => {
-        if (active) setQrDataUrl(url);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [result.valid, result.waMeUrl]);
+  const qrDataUrl = useQrPngDataUrl(result.valid ? result.waMeUrl : '', 440);
 
   async function copyVal(val: string, key: string) {
     try {
@@ -407,13 +385,11 @@ export function WhatsAppLinkGeneratorTool() {
               </div>
 
               <div className="flex flex-col items-center rounded-xl border border-slate-200 bg-white p-4 text-center">
-                {qrDataUrl ? (
-                  <img
-                    src={qrDataUrl}
+                {result.valid && result.waMeUrl ? (
+                  <InstantQrSvg
+                    value={result.waMeUrl}
                     alt="WhatsApp chat QR code"
-                    width={168}
-                    height={168}
-                    className="h-40 w-40 rounded-lg border border-slate-100"
+                    className="h-40 w-40 rounded-lg border border-slate-100 bg-white p-1"
                   />
                 ) : null}
                 <div className="mt-3 flex flex-wrap justify-center gap-2">

@@ -191,6 +191,7 @@ export function BgosBusinessPageStudio() {
   const [websiteTemplate, setWebsiteTemplate] = useState<string>('original');
   const [previewMode, setPreviewMode] = useState<'computer' | 'phone'>('computer');
   const [previewNonce, setPreviewNonce] = useState(0);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
   const [savingWebsiteTpl, setSavingWebsiteTpl] = useState(false);
   const [designSaveState, setDesignSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const designSaveChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -1712,12 +1713,33 @@ export function BgosBusinessPageStudio() {
                   </div>
                 </div>
                 {iframePreviewUrl ? (
-                  <iframe
-                    key={`${iframePreviewUrl}-${websiteTemplate}-${previewNonce}`}
-                    title="Website Live Preview"
-                    src={iframePreviewUrl}
-                    className="h-[460px] w-full border-0"
-                  />
+                  <div className="relative h-[460px] w-full bg-white">
+                    {!iframeLoaded && (
+                      <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-gradient-to-br from-emerald-50/80 via-white to-slate-50 p-6 text-center">
+                        <div
+                          className="flex h-12 w-12 items-center justify-center rounded-2xl text-lg font-extrabold text-white shadow-sm"
+                          style={{ backgroundColor: accentColor || '#009F50' }}
+                        >
+                          {(businessName || 'B').charAt(0).toUpperCase()}
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-slate-900">{businessName || 'Your Business Page'}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">{tagline || address || liveUrl}</p>
+                        </div>
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-semibold text-emerald-800">
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          Loading live page preview…
+                        </span>
+                      </div>
+                    )}
+                    <iframe
+                      key={`${iframePreviewUrl}-${websiteTemplate}-${previewNonce}`}
+                      title="Website Live Preview"
+                      src={iframePreviewUrl}
+                      onLoad={() => setIframeLoaded(true)}
+                      className="h-[460px] w-full border-0"
+                    />
+                  </div>
                 ) : (
                   <div className="flex h-[460px] flex-col items-center justify-center p-6 text-center text-xs text-slate-500">
                     <Globe className="h-8 w-8 text-slate-300 mb-2" />
@@ -1730,12 +1752,27 @@ export function BgosBusinessPageStudio() {
                 <div className="flex items-center justify-center border-b bg-slate-900 py-1.5">
                   <div className="h-1.5 w-14 rounded-full bg-slate-700" />
                 </div>
-                <iframe
-                  key={`phone-${iframePreviewUrl}-${websiteTemplate}-${previewNonce}`}
-                  title="Mobile Website Live Preview"
-                  src={iframePreviewUrl}
-                  className="h-[520px] w-full border-0"
-                />
+                <div className="relative h-[520px] w-full bg-white">
+                  {!iframeLoaded && (
+                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-gradient-to-br from-emerald-50/80 via-white to-slate-50 p-5 text-center">
+                      <div
+                        className="flex h-11 w-11 items-center justify-center rounded-2xl text-base font-extrabold text-white shadow-sm"
+                        style={{ backgroundColor: accentColor || '#009F50' }}
+                      >
+                        {(businessName || 'B').charAt(0).toUpperCase()}
+                      </div>
+                      <p className="text-sm font-bold text-slate-900">{businessName || 'Your Business'}</p>
+                      <p className="text-[11px] text-slate-500">{tagline || liveUrl}</p>
+                    </div>
+                  )}
+                  <iframe
+                    key={`phone-${iframePreviewUrl}-${websiteTemplate}-${previewNonce}`}
+                    title="Mobile Website Live Preview"
+                    src={iframePreviewUrl}
+                    onLoad={() => setIframeLoaded(true)}
+                    className="h-[520px] w-full border-0"
+                  />
+                </div>
               </div>
             ) : (
             <div
