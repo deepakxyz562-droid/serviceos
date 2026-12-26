@@ -828,6 +828,7 @@ export function NotificationsView() {
       }
       return res.json();
     },
+    placeholderData: (prev) => prev,
     refetchOnWindowFocus: false,
   });
 
@@ -908,7 +909,19 @@ export function NotificationsView() {
   });
 
   // ─── Derived stats ─────────────────────────────────────────────────────────
-  const notifications = data?.notifications ?? [];
+  const notifications = useMemo(() => {
+    const raw = data?.notifications ?? [];
+    const seen = new Set<string>();
+    return raw.filter((n) => {
+      const minuteBucket = String(n.createdAt || '').slice(0, 16);
+      const dedupeKey = `${n.id}|${n.title}|${n.message}|${minuteBucket}`;
+      const contentKey = `${n.title}|${n.message}|${minuteBucket}`;
+      if (seen.has(dedupeKey) || seen.has(contentKey)) return false;
+      seen.add(dedupeKey);
+      seen.add(contentKey);
+      return true;
+    });
+  }, [data?.notifications]);
   const unreadCount = data?.unreadCount ?? 0;
   const totalCount = data?.total ?? 0;
   const archivedCount = useMemo(() => {
@@ -980,16 +993,16 @@ export function NotificationsView() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Total"
-          value={totalCount}
-          subtitle="in current view"
+          value={isLoading && !data ? '—' : totalCount}
+          subtitle={isLoading && !data ? 'loading…' : 'in current view'}
           icon={Inbox}
           color="text-slate-600"
           bg="bg-slate-100"
         />
         <StatCard
           title="Unread"
-          value={unreadCount}
-          subtitle={unreadCount > 0 ? 'needs your attention' : 'all caught up'}
+          value={isLoading && !data ? '—' : unreadCount}
+          subtitle={isLoading && !data ? 'loading…' : unreadCount > 0 ? 'needs your attention' : 'all caught up'}
           icon={BellRing}
           color="text-emerald-600"
           bg="bg-emerald-50"

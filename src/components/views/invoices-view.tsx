@@ -320,7 +320,8 @@ export function InvoicesView() {
     try {
       const res = await authFetch('/api/customers');
       if (!res.ok) {
-        throw new Error('Failed to fetch customers');
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody?.error || 'Failed to fetch customers');
       }
       const data = await res.json();
       const list: Customer[] = data.customers ?? (Array.isArray(data) ? data : []);

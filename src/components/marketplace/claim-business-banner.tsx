@@ -47,6 +47,7 @@ interface ClaimBusinessBannerProps {
   /** Whether the business is already claimed. When true, renders the
    *  "Verified owner" notice instead of the claim CTA. */
   isClaimed?: boolean;
+  isVerified?: boolean;
 }
 
 export function ClaimBusinessBanner({
@@ -59,6 +60,7 @@ export function ClaimBusinessBanner({
   tenantCity,
   tenantState,
   isClaimed = false,
+  isVerified = false,
 }: ClaimBusinessBannerProps) {
   const [claimOpen, setClaimOpen] = React.useState(false);
   const [signInGateOpen, setSignInGateOpen] = React.useState(false);
@@ -142,7 +144,7 @@ export function ClaimBusinessBanner({
           <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-emerald-900 dark:text-emerald-100">
-              Verified owner
+              {isVerified ? 'Verified owner' : 'Owner claimed · Checks pending'}
             </p>
             <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
               This business manages its profile on Fieseros. Contact them directly for services, availability, and enquiries.

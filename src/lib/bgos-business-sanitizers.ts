@@ -137,10 +137,14 @@ const DUMMY_TEXT_MARKERS = [
   'licensed & insured • fast response',
   'your trusted partner for expert home services',
   'family-owned and operated service business serving the local community since 2009',
-  'proudly serves Dallas and surrounding areas',
+  'proudly serves dallas and surrounding areas',
   'what areas do you serve in texas?',
   '24/7 emergency response for urgent issues',
   'every job is backed by our 100% satisfaction guarantee',
+  'licensed and insured team of certified technicians',
+  'backed by a 1-year parts and labor warranty',
+  'upfront flat-rate pricing before work begins',
+  'trusted home maintenance and repair',
 ];
 
 /**
@@ -457,6 +461,10 @@ export function filterSeededFaqs(
     if (
       aLower.includes('dispatch a technician') ||
       aLower.includes('$2m general liability insurance') ||
+      aLower.includes('1-year parts and labor warranty') ||
+      aLower.includes('flat-rate pricing before work begins') ||
+      aLower.includes('certified technicians') ||
+      aLower.includes('home maintenance') ||
       /\b(texas|dallas)\b/.test(qLower) ||
       /\b(texas|dallas)\b/.test(aLower) ||
       /\bfieseros\b/.test(qLower) ||

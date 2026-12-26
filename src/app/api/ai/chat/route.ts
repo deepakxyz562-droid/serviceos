@@ -46,6 +46,27 @@ interface ToolCallRecord {
   arguments: Record<string, unknown>;
   ok: boolean;
   summary: string;
+  result?: unknown;
+}
+
+/**
+ * Strip any leaked raw {"tool_call": ...} or {"toolCall": ...} JSON blocks
+ * from the model's final reply so raw JSON is never displayed to end users.
+ */
+function stripToolCallJson(text: string): string {
+  if (!text) return '';
+  let cleaned = text
+    // Remove fenced JSON blocks containing tool_call / toolCall
+    .replace(/```(?:json)?\s*\{[\s\S]*?"(?:tool_call|toolCall)"[\s\S]*?\}\s*```/gi, '')
+    // Remove standalone JSON objects containing tool_call / toolCall
+    .replace(/\{\s*"(?:tool_call|toolCall)"\s*:[\s\S]*\}\s*$/gi, '')
+    .trim();
+
+  // If the entire remaining string looks like a bare tool-call JSON, clear it
+  if (cleaned.startsWith('{') && /"(?:tool_call|toolCall)"/.test(cleaned)) {
+    cleaned = '';
+  }
+  return cleaned;
 }
 
 function summarizeToolResult(name: string, result: unknown): string {
@@ -211,34 +232,49 @@ export async function POST(request: NextRequest) {
         break;
       }
 
-      const toolCall = round < MAX_TOOL_ROUNDS ? parseToolCall(content) : null;
-      if (!toolCall) {
-        reply = content.trim();
-        break;
+      const toolCall = parseToolCall(content);
+      if (toolCall && round < MAX_TOOL_ROUNDS) {
+        // ── Execute the requested tool server-side (tenant-scoped)
+        const execution = await executeChatTool(tenantId, toolCall.name, toolCall.arguments);
+        const resultPayload = execution.ok
+          ? execution.result
+          : { error: execution.error ?? 'Tool execution failed' };
+
+        toolCalls.push({
+          name: toolCall.name,
+          arguments: toolCall.arguments,
+          ok: execution.ok,
+          summary: summarizeToolResult(toolCall.name, resultPayload),
+          result: execution.ok ? resultPayload : undefined,
+        });
+
+        conversation.push({ role: 'assistant', content: content.trim() });
+        conversation.push({
+          role: 'user',
+          content: `[TOOL_RESULT name=${toolCall.name}]\n${serializeToolResult(resultPayload)}`,
+        });
+        continue;
       }
 
-      // ── Execute the requested tool server-side (tenant-scoped, read-only)
-      const execution = await executeChatTool(tenantId, toolCall.name, toolCall.arguments);
-      const resultPayload = execution.ok
-        ? execution.result
-        : { error: execution.error ?? 'Tool execution failed' };
-
-      toolCalls.push({
-        name: toolCall.name,
-        arguments: toolCall.arguments,
-        ok: execution.ok,
-        summary: summarizeToolResult(toolCall.name, resultPayload),
-      });
-
-      conversation.push({ role: 'assistant', content: content.trim() });
-      conversation.push({
-        role: 'user',
-        content: `[TOOL_RESULT name=${toolCall.name}]\n${serializeToolResult(resultPayload)}`,
-      });
+      // Final response (or max rounds reached): never leak raw tool_call JSON
+      reply = stripToolCallJson(content);
+      break;
     }
 
     if (!reply) {
-      reply = 'I could not complete that lookup. Please rephrase your question or check the relevant dashboard section.';
+      if (toolCalls.length > 0) {
+        const last = toolCalls[toolCalls.length - 1];
+        if (last.name === 'create_quote' && last.ok) {
+          const quote = (last.result as any)?.quote;
+          const cur = quote?.currency || 'USD';
+          const amt = quote?.total ?? last.arguments?.totalAmount ?? 0;
+          reply = `I've drafted a quote **${quote?.title || 'Draft Quote'}** for **${quote?.customerName || 'Customer'}** (${cur} ${amt}). Review the draft card above to approve and send.`;
+        } else {
+          reply = `Completed ${toolCalls.map((t) => `${t.name} (${t.summary})`).join(', ')}.`;
+        }
+      } else {
+        reply = 'I could not complete that lookup. Please rephrase your question or check the relevant dashboard section.';
+      }
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

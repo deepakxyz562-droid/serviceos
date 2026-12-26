@@ -198,13 +198,19 @@ function isProductOnboardingCompleted(data: any, product: string): boolean {
   return Boolean(t.onboardingCompleted);
 }
 
-function ViewLoader({ isBgos = false }: { isBgos?: boolean }) {
+function ViewLoader({ isBgos }: { isBgos?: boolean } = {}) {
+  const isBgosHost =
+    isBgos ??
+    (typeof window !== 'undefined' &&
+      (productForHostname(window.location.hostname) === 'bgos' ||
+        new URLSearchParams(window.location.search).get('product') === 'bgos'));
+
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-background">
       <div className="flex items-center gap-3">
         <Loader2 className="h-8 w-8 animate-spin text-emerald-500" />
         <span className="text-xl font-semibold text-foreground">
-          {isBgos ? 'Loading BGOS...' : 'Loading Fieseros...'}
+          {isBgosHost ? 'Loading BGOS...' : typeof window === 'undefined' ? 'Loading workspace...' : 'Loading Fieseros...'}
         </span>
       </div>
     </div>
@@ -503,6 +509,11 @@ export default function HomePageClient({
 
             if (typeof window !== 'undefined') {
               const params = new URLSearchParams(window.location.search);
+              const ru = params.get('returnUrl');
+              if (ru && ru.startsWith('/') && !ru.startsWith('//') && ru !== '/') {
+                window.location.replace(ru);
+                return;
+              }
               const viewParam = params.get('view') || params.get('tab');
               const requestedView =
                 resolveRequestedView(viewParam, { isPlatformAdmin: isPlatformAdmin(data.user) }) ||

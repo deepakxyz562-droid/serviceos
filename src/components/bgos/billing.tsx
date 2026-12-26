@@ -599,16 +599,22 @@ export function BgosBilling() {
                     <p className="text-3xl font-semibold tracking-tight">
                       {hasIntroOnCard && plan.introOffer ? (
                         <>
-                          ₹{plan.introOffer.priceInr.toLocaleString('en-IN')}
+                          ₹{Math.round(plan.introOffer.priceInr / Math.max(1, plan.introOffer.months)).toLocaleString('en-IN')}
                           <span className="text-xs font-normal text-muted-foreground">
                             {' '}
-                            / {plan.introOffer.months} mo intro
+                            / mo for {plan.introOffer.months} mos (₹{plan.introOffer.priceInr.toLocaleString('en-IN')})
                           </span>
                         </>
                       ) : region === 'india' ? (
                         <>
-                          ₹{inrPrice.toLocaleString('en-IN')}
-                          <span className="text-xs font-normal text-muted-foreground"> / {cycleSuffix}</span>
+                          ₹{billingCycle === 'yearly' && plan.code !== 'free'
+                            ? Math.round(inrPrice / 12).toLocaleString('en-IN')
+                            : inrPrice.toLocaleString('en-IN')}
+                          <span className="text-xs font-normal text-muted-foreground">
+                            {billingCycle === 'yearly' && plan.code !== 'free'
+                              ? ` / mo (₹${inrPrice.toLocaleString('en-IN')}/yr)`
+                              : ` / ${cycleSuffix}`}
+                          </span>
                         </>
                       ) : (
                         <>
@@ -621,7 +627,7 @@ export function BgosBilling() {
 
                   <p className="text-[11px] text-muted-foreground mt-1">
                     {hasIntroOnCard && plan.introOffer
-                      ? `Then ₹${inrPrice.toLocaleString('en-IN')}/mo after intro · Reg. ₹${regularInrPrice.toLocaleString('en-IN')}/mo`
+                      ? `Then ₹${inrPrice.toLocaleString('en-IN')}/mo ongoing · Cancel anytime`
                       : region === 'india'
                         ? 'Auto-renews via UPI AutoPay or Card'
                         : 'Auto-renews via Card, Apple Pay or Google Pay'}
@@ -651,7 +657,7 @@ export function BgosBilling() {
                     ) : isCurrentPaid ? (
                       'Current active plan'
                     ) : plan.code === 'free' ? (
-                      'Included in 7-day trial'
+                      sub?.plan === 'free' && !isTrial ? 'Current Free Plan' : 'Free Forever Tier'
                     ) : !isGatewayReady ? (
                       'Checkout unavailable'
                     ) : hasIntroOnCard && plan.introOffer ? (

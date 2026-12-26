@@ -49,19 +49,19 @@ export function buildCategoryKeywordSuggestions(params: {
   const city = (params.city || '').trim();
   const region = (params.region || '').trim();
   let stems: string[] = [];
-  if (/caravan|rv|camper|motorhome/.test(ctx)) {
+  if (/\b(caravan|rv|camper|motorhome)\b/.test(ctx)) {
     stems = ['Caravan dealers', 'RV dealers', 'Used caravans'];
-  } else if (/auto|car|mechanic|garage/.test(ctx)) {
+  } else if (/\b(auto|car|automotive|mechanic|garage)\b/.test(ctx)) {
     stems = ['Car dealers', 'Auto repair', 'Car service'];
-  } else if (/plumb/.test(ctx)) {
+  } else if (/\b(plumb|plumber|plumbing)\b/.test(ctx)) {
     stems = ['Plumber', 'Emergency plumber', 'Drain cleaning'];
-  } else if (/electric/.test(ctx)) {
+  } else if (/\b(electric|electrical|electrician)\b/.test(ctx)) {
     stems = ['Electrician', 'Emergency electrician', 'Electrical repair'];
-  } else if (/restaur|cafe|food|pizza|bakery|biryani/.test(ctx)) {
+  } else if (/\b(restaurant|restaurants|cafe|bakery|pizza|biryani|bistro|diner)\b/.test(ctx)) {
     stems = ['Best restaurant', 'Family restaurant', 'Takeaway food'];
-  } else if (/salon|hair|spa|beauty|barber/.test(ctx)) {
+  } else if (/\b(salon|hair|spa|beauty|barber|parlour)\b/.test(ctx)) {
     stems = ['Hair salon', 'Beauty salon', 'Barbershop'];
-  } else if (/clinic|dental|dentist|doctor|medical/.test(ctx)) {
+  } else if (/\b(clinic|dental|dentist|doctor|medical|hospital)\b/.test(ctx)) {
     stems = ['Dental clinic', 'Dentist', 'Medical clinic'];
   } else if (params.category) {
     stems = [params.category, `Best ${params.category.toLowerCase()}`, `Top ${params.category.toLowerCase()}`];

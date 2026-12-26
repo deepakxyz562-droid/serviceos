@@ -164,7 +164,7 @@ export default function FieserosVsJobberPage() {
       additionalSchema={[appSchema, faqSchema]}
     >
       <CornerstoneHero
-        eyebrow="2027 Software Comparison"
+        eyebrow="2026 Software Comparison"
         title="Fieseros vs. Jobber: Software to Click vs. An AI Receptionist That Books Jobs"
         subtitle="Jobber gives you software to click. Fieseros gives you a 24/7 AI Receptionist that answers every tradie call, quotes, and books the job for you — with free directory leads and 0% payment platform fees."
       >

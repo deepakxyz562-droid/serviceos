@@ -105,6 +105,26 @@ async function _GET(request: NextRequest) {
         select: CUSTOMER_PUBLIC_SELECT,
         take: pageSize,
         skip,
+      }).catch(async (selectErr) => {
+        console.warn('[customers] Full CUSTOMER_PUBLIC_SELECT failed, falling back to core fields:', selectErr instanceof Error ? selectErr.message : selectErr);
+        return db.customer.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            email: true,
+            address: true,
+            preferredCurrency: true,
+            workspaceId: true,
+            tenantId: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+          take: pageSize,
+          skip,
+        });
       }),
       isSearchActive ? Promise.resolve(null) : db.customer.count({ where }),
     ]);

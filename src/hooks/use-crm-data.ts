@@ -232,7 +232,10 @@ export function useInvoices(params: InvoiceListParams = {}) {
       searchParams.set('archived', archivedVal);
 
       const res = await authFetch(`/api/invoices?${searchParams.toString()}`);
-      if (!res.ok) throw new Error('Failed to fetch invoices');
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody?.error || 'Failed to fetch invoices');
+      }
       const data = await res.json();
       const rawList: Record<string, unknown>[] = Array.isArray(data.invoices) ? data.invoices : [];
       // Apply the same parseApiInvoice transformation that invoices-view used

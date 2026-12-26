@@ -215,6 +215,7 @@ interface MarketplaceSearchState {
    * Reset to false whenever the user picks a city (GPS, dropdown, or typing).
    */
   userExplicitlyClearedCity: boolean;
+  userExplicitlyClearedCountry: boolean;
   setSearchInput: (v: string) => void;
   setCityInput: (v: string) => void;
   /** Set the debounced city filter (called by MarketplaceBrowser's debounce effect). */
@@ -290,6 +291,7 @@ export const useMarketplaceSearch = create<MarketplaceSearchState>()(
       claimedFilter: 'all',
       // Default false — the user hasn't cleared anything on first visit.
       userExplicitlyClearedCity: false,
+      userExplicitlyClearedCountry: false,
       setSearchInput: (v) => set({ searchInput: v }),
       setCityInput: (v) => set((s) => ({ cityInput: v, userExplicitlyClearedCity: v === '' ? true : s.userExplicitlyClearedCity })),
       setCityFilter: (v) => set((s) => ({ cityFilter: v, userExplicitlyClearedCity: v === '' ? true : s.userExplicitlyClearedCity })),
@@ -316,7 +318,11 @@ export const useMarketplaceSearch = create<MarketplaceSearchState>()(
       setMinRating: (v) => set({ minRating: v }),
       setClaimedFilter: (v) => set({ claimedFilter: v }),
       setUserExplicitlyClearedCity: (v) => set({ userExplicitlyClearedCity: v }),
-      setCountryFilter: (code) => set({ countryFilter: code }),
+      setCountryFilter: (code) =>
+        set({
+          countryFilter: code || null,
+          userExplicitlyClearedCountry: !code,
+        }),
       setUserLocation: (loc) => set({ userLocation: loc }),
       setFilteredProviders: (list) => set({ filteredProviders: list }),
       setTotalProvidersCount: (n) => set({ totalProvidersCount: n }),
@@ -353,6 +359,7 @@ export const useMarketplaceSearch = create<MarketplaceSearchState>()(
         claimedFilter: state.claimedFilter,
         // Persist the cleared-city flag so it survives browse → detail → back nav.
         userExplicitlyClearedCity: state.userExplicitlyClearedCity,
+        userExplicitlyClearedCountry: state.userExplicitlyClearedCountry,
         // Only persist GPS/manual locations — IP locations are re-detected.
         userLocation: state.userLocation && !state.userLocation.lowAccuracy
           ? state.userLocation

@@ -146,6 +146,7 @@ export function isMarketplaceWorkspace(auth?: ProductIdentity): boolean {
 }
 
 export function isGptFormWorkspace(auth?: ProductIdentity): boolean {
+  if (auth?.workspace?.productType === 'bos') return false;
   const p = getWorkspaceProduct(auth);
   return p === 'bos' || p === 'chatbotly' || p === 'bgos';
 }

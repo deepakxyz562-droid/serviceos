@@ -5,7 +5,9 @@ import { POSTER_TEMPLATES } from '../../shared/poster-templates';
 import { resolveTemplatePhoto } from '../../shared/poster-photos';
 import { buildMondayFirstMonthWeeks } from '../components/views/scheduling-view';
 import { buildBgosWebSignupTrialUrl, getBgosLandingPlans } from './bgos-landing-locale';
+import { DEFAULT_BGOS_LAUNCH_OFFER } from './bgos-launch-offer';
 import { filterSeededFaqs } from './bgos-business-sanitizers';
+import { buildCategoryKeywordSuggestions } from './bgos/public-audit-helpers';
 import { buildQrSvgPaths } from '../components/bgos/instant-qr-code';
 
 describe('BGOS Optimization Regressions', () => {
@@ -72,13 +74,26 @@ describe('BGOS Optimization Regressions', () => {
     expect(signupUrl).toContain('plan=growth');
   });
 
-  it('filters Texas, Dallas, and Fieseros template FAQs from business public pages', () => {
+  it('filters Texas, Dallas, Fieseros, and home-maintenance template FAQs from business public pages', () => {
     const cleaned = filterSeededFaqs([
       { question: 'Do you serve Dallas, TX?', answer: 'Yes we serve all of Texas and DFW.' },
       { question: 'How does Fieseros work?', answer: 'Fieseros dispatches field teams.' },
+      { question: 'What warranty do you offer?', answer: 'Every service is backed by a 1-year parts and labor warranty.' },
       { question: 'Do you accept UPI?', answer: 'Yes, pay at counter or online via UPI.' },
     ]);
     expect(cleaned).toHaveLength(1);
     expect(cleaned[0].question).toBe('Do you accept UPI?');
+  });
+
+  it('keeps dashboard launch offer aligned with ₹111/mo intro + ₹499/mo starter and avoids false rv substring keyword match', () => {
+    expect(DEFAULT_BGOS_LAUNCH_OFFER.headline).toContain('₹111/mo');
+    expect(DEFAULT_BGOS_LAUNCH_OFFER.regularPriceInr).toBe(499);
+    const kws = buildCategoryKeywordSuggestions({
+      category: 'Inspection Service',
+      businessName: 'Intertek Testing Services',
+      city: 'Delhi',
+    });
+    expect(kws.join(' ').toLowerCase()).not.toContain('caravan');
+    expect(kws.join(' ').toLowerCase()).not.toContain('rv dealers');
   });
 });

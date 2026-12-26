@@ -947,6 +947,7 @@ export default async function PublicBusinessHubPage({
                     tenantCity={business.city}
                     tenantState={business.state}
                     isClaimed={!!business.claimed}
+                    isVerified={Boolean(business.businessVerified || business.identityVerified)}
                   />
                 </Suspense>
 
@@ -986,6 +987,7 @@ export default async function PublicBusinessHubPage({
                       industry={business.industry}
                       city={business.city}
                       emergencyServiceAvailable={business.emergencyServiceAvailable}
+                      isVerified={Boolean(business.businessVerified || business.identityVerified)}
                     />
                   ) : business.marketplaceOptIn && isMinimalListing && !business.claimed && business.email ? (
                     /* Unclaimed provider WITH email → show Request Quote panel.

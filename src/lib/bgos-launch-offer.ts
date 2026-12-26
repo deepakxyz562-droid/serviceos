@@ -45,11 +45,11 @@ export const DEFAULT_BGOS_LAUNCH_OFFER: BgosLaunchOfferConfig = {
   enabled: true,
   targetPlan: 'starter',
   badgeText: 'LIMITED-TIME LAUNCH OFFER',
-  headline: '7 Days Free + ₹333 Intro Offer',
-  subheadline: 'Regular ₹999/mo · Lock in ₹499/mo after intro offer',
+  headline: '7 Days Free + ₹111/mo Intro Offer',
+  subheadline: '₹111/mo for first 3 months (₹333 total) · Then ₹499/mo ongoing (Annual ₹399/mo)',
   usdHeadline: '7 Days Free + $16/mo Launch Price',
   usdSubheadline: 'Regular $19/mo · Lock in $16/mo after 7-day free trial',
-  regularPriceInr: 999,
+  regularPriceInr: 499,
   regularPriceUsd: 19,
   trialDays: 7,
   introOfferEnabled: true,
@@ -61,7 +61,7 @@ export const DEFAULT_BGOS_LAUNCH_OFFER: BgosLaunchOfferConfig = {
   ongoingPriceUsd: 16,
   popupTitle: 'Special Business Growth Offer',
   popupSubtitle:
-    'Start with 7 Days Free, then unlock 3 months of BGOS Starter for ₹333 (Reg. ₹999/mo). Continue at ₹499/mo before this offer ends.',
+    'Start with 7 Days Free, then unlock 3 months of BGOS Starter at ₹111/mo (₹333 total). Renews at ₹499/mo (or ₹399/mo billed annually).',
   usdPopupTitle: 'Special International Launch Price',
   usdPopupSubtitle:
     'Start with 7 Days Free, then lock in BGOS Starter for $16/mo (Regular $19/mo). Cancel anytime.',

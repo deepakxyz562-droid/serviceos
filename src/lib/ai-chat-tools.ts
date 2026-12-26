@@ -1583,6 +1583,85 @@ const queryTenantRecords: ChatTool = {
 
 // ─── Registry ───────────────────────────────────────────────────────────────
 
+const queryCalendar: ChatTool = {
+  name: 'query_calendar',
+  description: 'Query upcoming scheduled jobs and customer bookings on the calendar for a date window (default: today through next 7 days).',
+  argsSpec: '{ fromDays?: number, toDays?: number, date?: string, limit?: number }',
+  async execute({ tenantId, workspaceId }, args) {
+    const fromDays = typeof args.fromDays === 'number' ? args.fromDays : 0;
+    const toDays = typeof args.toDays === 'number' ? args.toDays : 7;
+    const window = dayWindow(fromDays, toDays);
+    const limit = asLimit(args.limit, 20);
+
+    const [jobs, bookings] = await Promise.all([
+      workspaceId
+        ? db.job.findMany({
+            where: { workspaceId, deletedAt: null, scheduledAt: { gte: window.gte, lte: window.lte } },
+            select: { id: true, jobNumber: true, title: true, status: true, scheduledAt: true, scheduledTime: true, customerName: true, assigneeName: true },
+            orderBy: { scheduledAt: 'asc' },
+            take: limit,
+          }).catch(() => [])
+        : Promise.resolve([]),
+      db.booking.findMany({
+        where: { tenantId, scheduledDate: { gte: window.gte, lte: window.lte } },
+        select: { id: true, customerName: true, serviceName: true, status: true, scheduledDate: true, scheduledTime: true },
+        orderBy: { scheduledDate: 'asc' },
+        take: limit,
+      }).catch(() => []),
+    ]);
+
+    return {
+      jobsCount: jobs.length,
+      bookingsCount: bookings.length,
+      jobs,
+      bookings,
+    };
+  },
+};
+
+const listMissedCalls: ChatTool = {
+  name: 'list_missed_calls',
+  description: 'List recent missed calls, unanswered inquiries, and AI receptionist call logs.',
+  argsSpec: '{ fromDays?: number, limit?: number }',
+  async execute({ tenantId, workspaceId }, args) {
+    const fromDays = typeof args.fromDays === 'number' ? args.fromDays : -14;
+    const window = dayWindow(fromDays, 1);
+    const limit = asLimit(args.limit, 15);
+
+    const [calls, callLeads] = await Promise.all([
+      db.aiCallLog.findMany({
+        where: {
+          tenantId,
+          createdAt: { gte: window.gte },
+        },
+        select: { id: true, callerPhone: true, callerName: true, status: true, intent: true, summary: true, durationSec: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      }).catch(() => []),
+      workspaceId
+        ? db.lead.findMany({
+            where: {
+              workspaceId,
+              deletedAt: null,
+              source: { in: ['missed_call', 'phone', 'ai_receptionist', 'ava', 'call'] },
+              createdAt: { gte: window.gte },
+            },
+            select: { id: true, name: true, phone: true, serviceType: true, status: true, source: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take: limit,
+          }).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    return {
+      callsCount: calls.length,
+      leadsCount: callLeads.length,
+      calls,
+      callLeads,
+    };
+  },
+};
+
 const REGISTRY: ChatTool[] = [
   queryTenantRecords,
   getBusinessOverview,
@@ -1591,6 +1670,8 @@ const REGISTRY: ChatTool[] = [
   getCustomerDetails,
   listRecentLeads,
   listJobs,
+  queryCalendar,
+  listMissedCalls,
   getJobDetails,
   listOutstandingInvoices,
   getRevenueSummary,

@@ -67,6 +67,7 @@ export interface ToolCall {
   arguments: Record<string, unknown>;
   ok: boolean;
   summary: string;
+  result?: Record<string, unknown>;
 }
 
 export interface ChatMessage {
@@ -427,9 +428,47 @@ function getActionInfo(toolName: string, args: Record<string, unknown>) {
 
 function ToolCallCard({ toolCall }: { toolCall: ToolCall }) {
   const [expanded, setExpanded] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [approved, setApproved] = useState(false);
   const actionInfo = getActionInfo(toolCall.name, toolCall.arguments);
   const isAction = !!actionInfo;
   const IconComponent = actionInfo?.icon || Database;
+
+  const quoteResult = (toolCall.result as { quote?: { id?: string; title?: string; customerName?: string; total?: number; currency?: string; status?: string } } | undefined)?.quote;
+  const isQuoteDraft = toolCall.name === 'create_quote' && toolCall.ok && Boolean(quoteResult?.id || toolCall.arguments?.totalAmount !== undefined);
+  const quoteCurrency = quoteResult?.currency || 'USD';
+  const quoteAmount = quoteResult?.total ?? (typeof toolCall.arguments?.totalAmount === 'number' ? toolCall.arguments.totalAmount : 0);
+  const formattedQuoteAmount = (() => {
+    try {
+      return new Intl.NumberFormat('en-US', { style: 'currency', currency: quoteCurrency }).format(quoteAmount);
+    } catch {
+      return `${quoteCurrency} ${quoteAmount}`;
+    }
+  })();
+
+  const handleApproveQuote = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!quoteResult?.id || approving || approved) return;
+    setApproving(true);
+    try {
+      const res = await fetch(`/api/quotes/${quoteResult.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'sent' }),
+      });
+      if (!res.ok) throw new Error('Failed to approve quote');
+      setApproved(true);
+      toast.success('Quote approved and marked ready to send');
+    } catch {
+      toast.error('Could not approve quote');
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const displaySub = isQuoteDraft
+    ? `${quoteResult?.customerName || toolCall.arguments?.customerName || 'Customer'} · ${formattedQuoteAmount} (${approved ? 'Approved' : quoteResult?.status || 'Draft'})`
+    : (actionInfo ? actionInfo.sub : toolCall.summary);
 
   return (
     <div className={cn(
@@ -445,10 +484,10 @@ function ToolCallCard({ toolCall }: { toolCall: ToolCall }) {
           <IconComponent className={cn("size-3.5 shrink-0", actionInfo ? actionInfo.color : "text-emerald-600 dark:text-emerald-400")} />
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="font-mono font-medium text-[11px] text-foreground truncate">
-              {actionInfo ? actionInfo.label : toolCall.name}
+              {actionInfo ? String(actionInfo.label) : toolCall.name}
             </span>
             <span className="text-muted-foreground text-[10.5px] truncate">
-              · {actionInfo ? actionInfo.sub : toolCall.summary}
+              · {displaySub}
             </span>
           </div>
         </div>
@@ -460,7 +499,7 @@ function ToolCallCard({ toolCall }: { toolCall: ToolCall }) {
               toolCall.ok && isAction ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30" : ""
             )}
           >
-            {toolCall.ok ? (isAction ? 'Action Executed' : 'Completed') : 'Failed'}
+            {toolCall.ok ? (isQuoteDraft ? (approved ? 'Approved' : 'Draft') : isAction ? 'Action Executed' : 'Completed') : 'Failed'}
           </Badge>
           {expanded ? (
             <ChevronUp className="size-3.5 text-muted-foreground" />
@@ -469,6 +508,26 @@ function ToolCallCard({ toolCall }: { toolCall: ToolCall }) {
           )}
         </div>
       </button>
+
+      {isQuoteDraft && quoteResult?.id && (
+        <div className="px-2.5 py-2 bg-background/70 border-t border-border/40 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-muted-foreground">
+            Draft Total: <strong className="text-foreground">{formattedQuoteAmount}</strong>
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant={approved ? 'outline' : 'default'}
+              disabled={approving || approved}
+              onClick={handleApproveQuote}
+              className="h-6 px-2.5 text-[11px]"
+            >
+              {approved ? 'Approved' : approving ? 'Approving...' : 'Approve Quote'}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {expanded && (
         <div className="p-2.5 bg-muted/10 border-t border-border/50 space-y-1.5 font-mono text-[11px]">
@@ -746,7 +805,11 @@ export function AiChatPanel({ initialPrompt, onNavigateToView, className, showHe
 
         if (data.quota) setQuota(data.quota);
 
-        const replyContent = data.reply ?? '(No response content)';
+        const rawReply = data.reply ?? '(No response content)';
+        const replyContent = rawReply
+          .replace(/```(?:json)?\s*\{[\s\S]*?"(?:tool_call|toolCall)"[\s\S]*?\}\s*```/gi, '')
+          .replace(/\{\s*"(?:tool_call|toolCall)"\s*:[\s\S]*\}\s*$/gi, '')
+          .trim() || 'Action processed. See the card above for details.';
         const followUps = generateDynamicFollowUps(replyContent, question);
 
         setMessages([

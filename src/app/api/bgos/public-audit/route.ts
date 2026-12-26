@@ -230,7 +230,7 @@ function buildCategorizedKeywords(params: {
   const loc = city || region;
   const suffix = loc ? ` ${loc}` : '';
 
-  if (/paint|coating|refinish/.test(ctx)) {
+  if (/\b(paint|coating|refinish|painter)\b/.test(ctx)) {
     return [
       { keyword: `House painters${suffix}`, group: 'Main' },
       { keyword: `Interior painters${suffix}`, group: 'Service-specific' },
@@ -239,7 +239,7 @@ function buildCategorizedKeywords(params: {
       { keyword: `Commercial painters${suffix}`, group: 'High-intent' },
     ];
   }
-  if (/caravan|rv|camper|motorhome/.test(ctx)) {
+  if (/\b(caravan|rv|camper|motorhome)\b/.test(ctx)) {
     return [
       { keyword: `Caravan dealers${suffix}`, group: 'Main' },
       { keyword: `RV dealers${suffix}`, group: 'Main' },
@@ -248,7 +248,7 @@ function buildCategorizedKeywords(params: {
       { keyword: region && region !== city ? `Caravan dealers ${region}` : `Caravans near me`, group: 'Location-specific' },
     ];
   }
-  if (/plumb/.test(ctx)) {
+  if (/\b(plumb|plumber|plumbing)\b/.test(ctx)) {
     return [
       { keyword: `Plumber${suffix}`, group: 'Main' },
       { keyword: `Emergency plumber${suffix}`, group: 'High-intent' },
@@ -256,7 +256,7 @@ function buildCategorizedKeywords(params: {
       { keyword: `Water heater repair${suffix}`, group: 'Service-specific' },
     ];
   }
-  if (/restaur|cafe|food|pizza|bakery|biryani/.test(ctx)) {
+  if (/\b(restaurant|restaurants|cafe|bakery|pizza|biryani|bistro)\b/.test(ctx)) {
     return [
       { keyword: `Best restaurant${suffix}`, group: 'Main' },
       { keyword: `Family dining${suffix}`, group: 'High-intent' },
@@ -737,7 +737,56 @@ export async function POST(request: NextRequest) {
       );
     }
     if (!matched) {
-      matched = nameMatches[0] || candidates[0];
+      matched = nameMatches[0];
+    }
+
+    // Refuse silently grading an unrelated business (e.g. "QA Test Business" -> "Intertek India")
+    if (!matched) {
+      const independentQuery = buildRankQuery(undefined, cleanCity);
+      const packResults =
+        mode === 'rank' && independentQuery
+          ? await searchPlacesV1({
+              apiKey,
+              textQuery: independentQuery,
+              pageSize: 20,
+              radiusMeters: 15000,
+            })
+          : [];
+      const liveCompetitors: PublicCompetitorBenchmark[] = packResults.slice(0, 5).map((p, idx) => ({
+        rank: idx + 1,
+        name: p.displayName?.text?.trim() || `Local Result #${idx + 1}`,
+        rating: typeof p.rating === 'number' ? p.rating : null,
+        reviewCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : 0,
+        category: p.primaryTypeDisplayName?.text,
+        hasWebsite: Boolean(p.websiteUri),
+        googleMapsUri: p.googleMapsUri,
+      }));
+      const suggestedCandidates: PublicAuditCandidate[] = candidates
+        .slice(0, 5)
+        .filter((c) => Boolean(c.id && c.displayName?.text))
+        .map((c) => ({
+          placeId: (c.id || '').replace(/^places\//, '').trim(),
+          name: c.displayName?.text?.trim() || biz,
+          address: c.formattedAddress,
+          category: c.primaryTypeDisplayName?.text,
+          rating: typeof c.rating === 'number' ? c.rating : null,
+          reviewCount: typeof c.userRatingCount === 'number' ? c.userRatingCount : 0,
+          googleMapsUri: c.googleMapsUri,
+        }));
+      return NextResponse.json({
+        ...buildHonestUnavailableAudit({
+          biz,
+          city: cleanCity,
+          country: country || undefined,
+          keyword: keyword || undefined,
+          mode,
+          status: 'not_found',
+          competitors: liveCompetitors,
+          queryUsed: independentQuery,
+          resultDepth: packResults.length,
+        }),
+        candidates: suggestedCandidates,
+      });
     }
 
     const hasMultipleDistinctMatches =

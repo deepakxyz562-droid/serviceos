@@ -18,6 +18,7 @@ interface MarketplaceBookingPanelProps {
   city: string | null;
   /** Whether the provider offers 24/7 emergency service. */
   emergencyServiceAvailable?: boolean;
+  isVerified?: boolean;
 }
 
 /**
@@ -43,6 +44,7 @@ export function MarketplaceBookingPanel({
   industry,
   city,
   emergencyServiceAvailable,
+  isVerified = false,
 }: MarketplaceBookingPanelProps) {
   const [instantOpen, setInstantOpen] = React.useState(false);
   const [quoteOpen, setQuoteOpen] = React.useState(false);
@@ -56,7 +58,7 @@ export function MarketplaceBookingPanel({
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-emerald-50">
           <span className="inline-flex items-center gap-1">
-            <Check className="h-3.5 w-3.5" /> Verified Business
+            <Check className="h-3.5 w-3.5" /> {isVerified ? 'Verified Business' : 'Direct Booking'}
           </span>
           <span className="inline-flex items-center gap-1">
             <Zap className="h-3.5 w-3.5" /> Instant Booking

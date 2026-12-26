@@ -396,7 +396,57 @@ export function FreeGbpAuditTool() {
         </div>
       )}
 
-      {result && (
+      {result && (result.auditStatus === 'not_found' || result.auditStatus === 'api_error') && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 shadow-sm space-y-3">
+          <div className="inline-flex rounded-full bg-amber-200 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-950">
+            {result.auditStatus === 'api_error' ? 'Lookup unavailable' : 'No exact listing match found'}
+          </div>
+          <h2 className="text-lg font-extrabold text-slate-900">
+            {result.auditStatus === 'api_error'
+              ? 'Google Places lookup is temporarily unavailable.'
+              : `No matching Google Business Profile found for "${result.biz}"${result.city ? ` in ${result.city}` : ''}.`}
+          </h2>
+          <p className="text-sm text-amber-950/90">
+            Double-check your exact Google Business listing title or choose one of the closest Places results below if applicable.
+          </p>
+          {result.candidates && result.candidates.length > 0 && (
+            <div className="grid gap-2 pt-2 sm:grid-cols-2">
+              {result.candidates.map((cand) => (
+                <button
+                  key={cand.placeId}
+                  type="button"
+                  onClick={async () => {
+                    setBusinessName(cand.name);
+                    setLoading(true);
+                    try {
+                      const res = await fetch('/api/bgos/public-audit', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          businessName: cand.name,
+                          city: city.trim(),
+                          selectedPlaceId: cand.placeId,
+                          mode: 'audit',
+                        }),
+                      });
+                      const json = (await res.json()) as PublicAuditResponse;
+                      if (res.ok) setResult(json);
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                  className="rounded-xl border border-amber-300 bg-white p-3 text-left hover:border-emerald-500"
+                >
+                  <div className="text-xs font-bold text-slate-900">{cand.name}</div>
+                  {cand.address ? <div className="mt-0.5 text-[11px] text-slate-500">{cand.address}</div> : null}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {result && result.auditStatus !== 'not_found' && result.auditStatus !== 'api_error' && (
         <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
             <div>

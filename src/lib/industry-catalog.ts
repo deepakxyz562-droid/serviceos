@@ -675,28 +675,7 @@ export const INDUSTRY_CATALOG: Industry[] = [
     employeeRoles: ['Therapist', 'Trainer', 'Stylist', 'Practitioner'],
   },
 
-  // =========================================================================
-  // 22. PROFESSIONAL SERVICES
-  // =========================================================================
-  {
-    id: 'professional-services',
-    name: 'Professional Services',
-    icon: 'Briefcase',
-    emoji: '💼',
-    description: 'Accounting, legal, consulting, marketing, photography, event planning',
-    vertical: 'professional',
-    hasSeoPage: false,
-    subServices: [
-      { slug: 'accounting', name: 'Accounting', description: 'Bookkeeping, taxes, and payroll', category: 'Finance', defaultPrice: 150, duration: '1h', icon: 'Calculator' },
-      { slug: 'legal', name: 'Legal', description: 'Legal consultation and document services', category: 'Legal', defaultPrice: 280, duration: '1h', icon: 'Scale' },
-      { slug: 'consulting', name: 'Consulting', description: 'Business and strategy consulting', category: 'Consulting', defaultPrice: 200, duration: '1h', icon: 'Lightbulb' },
-      { slug: 'marketing', name: 'Marketing', description: 'Digital marketing, SEO, and branding', category: 'Marketing', defaultPrice: 250, duration: '1h 30m', icon: 'Megaphone' },
-      { slug: 'photography', name: 'Photography', description: 'Event, portrait, and product photography', category: 'Creative', defaultPrice: 350, duration: '3h', icon: 'Camera' },
-      { slug: 'event-planning', name: 'Event Planning', description: 'Event coordination and management', category: 'Events', defaultPrice: 1200, duration: '8h', icon: 'Calendar' },
-    ],
-    jobTypes: ['Consultation', 'Project', 'Retainer', 'Session', 'Event'],
-    employeeRoles: ['Consultant', 'Specialist', 'Manager', 'Coordinator'],
-  },
+  // Note: Professional Services is already defined above under id: 'professional'.
 
   // =========================================================================
   // 23. PEST CONTROL (covered above as #13)

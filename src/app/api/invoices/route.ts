@@ -230,7 +230,11 @@ async function _GET(request: NextRequest) {
               'using 5-call Promise.all fallback. Apply supabase-rpc-invoices.sql to enable the RPC path.',
           );
         } else {
-          throw err;
+          // Fall back to Prisma query path on any RPC error instead of 500
+          console.warn(
+            '[invoices] get_invoices RPC failed, falling back to Prisma:',
+            err instanceof Error ? err.message : err,
+          );
         }
       }
     }

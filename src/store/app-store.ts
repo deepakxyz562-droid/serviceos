@@ -9,11 +9,11 @@ import { resolveTenantBlueprint, getCountryPack } from '@/lib/blueprint';
 // Re-export ViewType as ActiveView for backward compatibility
 export type ActiveView = ViewType;
 
-export function syncAppViewQueryParam(view: ActiveView) {
+export function syncAppViewQueryParam(view: ActiveView, isAuthenticated = false) {
   if (typeof window === 'undefined') return;
   try {
     const { pathname, search, hash } = window.location;
-    if (!pathname.startsWith('/app')) return;
+    if (!pathname.startsWith('/app') && !(pathname === '/' && isAuthenticated)) return;
     const params = new URLSearchParams(search);
     if (params.get('view') === view) return;
     params.set('view', view);
@@ -277,7 +277,7 @@ export const useAppStore = create<AppState>()(
   currentView: 'dashboard',
   setCurrentView: (requested: ActiveView) => {
     const view = (isChatbotlyWorkspace(get().auth) ? bgosView(requested) : requested) as ActiveView;
-    syncAppViewQueryParam(view);
+    syncAppViewQueryParam(view, Boolean(get().auth?.isAuthenticated));
     set({ currentView: view, activeView: view, mobileSidebarOpen: false, createFormWizardOpen: false, createFormWizardInitialType: null });
   },
 

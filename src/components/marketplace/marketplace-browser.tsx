@@ -232,6 +232,7 @@ export function MarketplaceBrowser({
   // of being stuck on the GeoIP value. Cleared by "Clear location".
   const countryFilter = useMarketplaceSearch((s) => s.countryFilter);
   const setCountryFilter = useMarketplaceSearch((s) => s.setCountryFilter);
+  const userExplicitlyClearedCountry = useMarketplaceSearch((s) => s.userExplicitlyClearedCountry);
 
 
   // ── Server-side cursor pagination via useInfiniteQuery ─────────────────
@@ -264,11 +265,15 @@ export function MarketplaceBrowser({
   // This prevents React Query from seeding filtered queries with the wrong SSR initial data.
   // The SSR page fetches WITHOUT minRating / claimedFilter / radius filters, so if any of
   // those are active we must NOT use the SSR seed (it would be stale).
+  const effectiveCountry =
+    countryFilter ??
+    (userExplicitlyClearedCountry || Boolean(initialFilters.city) ? null : detectedCountry ?? null);
+
   const matchesInitial = React.useMemo(() => {
     const countryMatches =
       !initialFilters.country ||
       !countryFilter ||
-      (countryFilter ?? detectedCountry ?? null) === initialFilters.country;
+      effectiveCountry === initialFilters.country;
     return (
       searchQuery === (initialFilters.search ?? '') &&
       cityFilter === (initialFilters.city ?? '') &&
@@ -315,7 +320,7 @@ export function MarketplaceBrowser({
     refetch: refetchProviders,
   } = useMarketplaceProviders(
     {
-      country: countryFilter ?? detectedCountry ?? null,
+      country: effectiveCountry,
       search: searchQuery,
       city: cityFilter,
       vertical: verticalFilter,
@@ -489,13 +494,16 @@ export function MarketplaceBrowser({
   React.useEffect(() => {
     if (didSeedCountryRef.current) return;
     didSeedCountryRef.current = true;
-    if (!countryFilter && detectedCountry) {
+    if (!countryFilter && !userExplicitlyClearedCountry && !initialFilters.city && detectedCountry) {
       setCountryFilter(detectedCountry);
+    }
+    if (initialFilters.city && initialFilters.search === null && searchInput) {
+      setSearchInput('');
     }
     // Do NOT clear cityInput/cityFilter/userLocation here — those are
     // persisted by the Zustand persist middleware and should survive
     // back-navigation.
-  }, [detectedCountry, countryFilter, setCountryFilter]);
+  }, [detectedCountry, countryFilter, userExplicitlyClearedCountry, initialFilters.city, initialFilters.search, searchInput, setCountryFilter, setSearchInput]);
 
   // ── Auto-detect user location on mount (localStorage -> IP -> GPS) ──
   // Runs EXACTLY ONCE (didDetectRef guards against StrictMode double-invoke).

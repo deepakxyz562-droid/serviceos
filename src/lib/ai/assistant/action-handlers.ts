@@ -271,7 +271,11 @@ export async function executeCreateQuote(
   }
 ) {
   const { tenantId } = ctx;
-  const { customer } = await resolveOrCreateCustomer(tenantId, args.customerName);
+  const [{ customer }, tenant] = await Promise.all([
+    resolveOrCreateCustomer(tenantId, args.customerName),
+    db.tenant.findUnique({ where: { id: tenantId }, select: { currency: true } }).catch(() => null),
+  ]);
+  const currency = tenant?.currency || 'USD';
 
   const total = typeof args.totalAmount === 'number' ? args.totalAmount : 0;
   const title = args.title || `Quote for ${customer.name}`;
@@ -297,7 +301,7 @@ export async function executeCreateQuote(
     entityType: 'quote',
     entityId: quote.id,
     entityName: quote.title,
-    description: `Created Quote "${title}" for ${customer.name} ($${total}) via AI Copilot`,
+    description: `Created Quote "${title}" for ${customer.name} (${currency} ${total}) via AI Copilot`,
   }).catch(() => null);
 
   return {
@@ -308,6 +312,7 @@ export async function executeCreateQuote(
       title: quote.title,
       customerName: customer.name,
       total: quote.total,
+      currency,
       status: quote.status,
     },
     viewUrl: `/quotes/${quote.id}`,

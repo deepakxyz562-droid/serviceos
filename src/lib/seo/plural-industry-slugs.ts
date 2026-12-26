@@ -109,9 +109,16 @@ export function mapIndustryToPluralSlug(industry?: string | null): string {
   if (i.includes('photo')) return 'photographers';
   if (i.includes('tutor') || i.includes('education') || i.includes('teach')) return 'tutors';
   if (i.includes('handyman') || i.includes('handy')) return 'handymen';
-  // Fallback: slugify + naive plural
+  // Fallback: slugify + English pluralization (-y -> -ies, -s/-x/-ch/-sh -> -es)
   const slug = i.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'services';
-  return slug.endsWith('s') ? slug : slug + 's';
+  if (slug.endsWith('s')) return slug;
+  if (slug.endsWith('y') && !/[aeiou]y$/.test(slug)) {
+    return `${slug.slice(0, -1)}ies`;
+  }
+  if (/(?:x|z|ch|sh)$/.test(slug)) {
+    return `${slug}es`;
+  }
+  return `${slug}s`;
 }
 
 /**

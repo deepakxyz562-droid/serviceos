@@ -64,7 +64,7 @@ export function CornerstoneFooter() {
     { href: "/marketplace", label: "Browse Pro Directory" },
     { href: "/marketplace", label: "Find Verified Contractors" },
     { href: "/?auth=register", label: "List Your Business (Free)" },
-    { href: "/?auth=register&returnUrl=%2Fmarketplace", label: "Claim Business Listing" },
+    { href: "/?view=claimBusiness", label: "Claim Business Listing" },
     { href: "/marketplace", label: "Top Service Categories" },
   ];
 

@@ -184,7 +184,7 @@ export function PublicBookingForm({ business, services }: Props) {
           value={form.address}
           onChange={(e) => update('address', e.target.value)}
           className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-transparent"
-          placeholder="123 Main St, Dallas, TX"
+          placeholder="Enter your service address"
         />
       </Field>
 
