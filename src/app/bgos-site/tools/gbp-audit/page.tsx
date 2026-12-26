@@ -1,5 +1,6 @@
 import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
 import { FreeGbpAuditTool } from '@/components/bgos/bgos-free-tools-client';
+import { BgosToolAccountCta } from '@/components/bgos/bgos-tool-account-cta';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 
 export const metadata = buildBgosPageMetadata({
@@ -25,6 +26,7 @@ export default function BgosFreeAuditToolPage() {
         <div className="mt-8">
           <FreeGbpAuditTool />
         </div>
+        <BgosToolAccountCta toolName="GBP Audit" />
       </section>
     </BgosMarketingShell>
   );

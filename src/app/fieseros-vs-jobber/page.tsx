@@ -164,9 +164,9 @@ export default function FieserosVsJobberPage() {
       additionalSchema={[appSchema, faqSchema]}
     >
       <CornerstoneHero
-        eyebrow="2026 Software Comparison"
-        title="Fieseros vs. Jobber: Which Field Service Software Wins in 2026?"
-        subtitle="Looking for an alternative to Jobber? See how Fieseros compares on scheduling, dispatch, payments, and why contractors are switching for built-in 24/7 AI voice phone answering and 0% payment platform fees."
+        eyebrow="2027 Software Comparison"
+        title="Fieseros vs. Jobber: Software to Click vs. An AI Receptionist That Books Jobs"
+        subtitle="Jobber gives you software to click. Fieseros gives you a 24/7 AI Receptionist that answers every tradie call, quotes, and books the job for you — with free directory leads and 0% payment platform fees."
       >
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link

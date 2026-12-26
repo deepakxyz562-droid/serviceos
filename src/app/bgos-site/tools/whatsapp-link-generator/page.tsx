@@ -1,5 +1,6 @@
 import { BgosMarketingShell } from '@/components/bgos/bgos-marketing-shell';
 import { WhatsAppLinkGeneratorTool } from '@/components/bgos/bgos-growth-hub-tools';
+import { BgosToolAccountCta } from '@/components/bgos/bgos-tool-account-cta';
 import { buildBgosPageMetadata } from '@/lib/bgos-marketing-seo';
 
 export const metadata = buildBgosPageMetadata({
@@ -54,6 +55,7 @@ export default function BgosWhatsAppLinkGeneratorPage() {
         <div className="mt-8">
           <WhatsAppLinkGeneratorTool />
         </div>
+        <BgosToolAccountCta toolName="WhatsApp Link Generator" />
         <div className="mt-12 border-t border-slate-200 pt-8">
           <h2 className="text-xl font-bold text-slate-900">Frequently Asked Questions</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-3">

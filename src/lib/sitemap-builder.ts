@@ -264,6 +264,7 @@ const PAGE_MENU_ROUTES: {
 
   // ─── Cornerstone: Feature hub ─────────────────────────────────────────
   { path: "/features", priority: 0.9, changeFreq: "monthly" },
+  { path: "/missed-call-calculator", priority: 0.9, changeFreq: "weekly" },
 
   // ─── Cornerstone: Comparison pages (high conversion intent) ──────────
   { path: "/jobber-alternatives", priority: 0.9, changeFreq: "monthly" },

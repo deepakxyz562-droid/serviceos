@@ -26,6 +26,14 @@ export default function ProLayout() {
       }}
     >
       <Tabs.Screen
+        name="ai-copilot"
+        options={{
+          title: 'AI Copilot',
+          tabBarLabel: 'AI Copilot',
+          tabBarIcon: ({ color }) => <Sparkles size={22} color={color} />,
+        }}
+      />
+      <Tabs.Screen
         name="home"
         options={{
           title: 'Dashboard',

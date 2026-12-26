@@ -32,6 +32,8 @@ import {
   ArrowRight,
   Building2,
   Globe,
+  PhoneCall,
+  Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -95,6 +97,9 @@ export function ListingOnboarding({
   onComplete,
 }: ListingOnboardingProps) {
   const [saving, setSaving] = useState(false);
+  const [showAiDemo, setShowAiDemo] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoRan, setDemoRan] = useState(false);
 
   // Form state — prefilled from tenant data
   const [businessName, setBusinessName] = useState(tenant?.name || '');
@@ -176,11 +181,9 @@ export function ListingOnboarding({
         setSaving(false);
         return;
       }
-      toast.success('Your listing is live! 🎉');
-      // Brief delay so the toast is visible before the app layout mounts.
-      setTimeout(() => {
-        onComplete();
-      }, 800);
+      toast.success('Your listing & CRM workspace are live! 🎉');
+      setSaving(false);
+      setShowAiDemo(true);
     } catch {
       toast.error('Network error. Please try again.');
       setSaving(false);
@@ -188,6 +191,93 @@ export function ListingOnboarding({
   }
 
   const firstName = user?.name?.split(' ')[0] || 'there';
+
+  async function handleRunAiDemo() {
+    setDemoLoading(true);
+    try {
+      await authFetch('/api/ai/copilot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          command: `Quote Alex $320 for ${industry || 'service'} inspection`,
+          role: 'owner',
+          confirm: false,
+        }),
+      });
+    } catch {
+      // Non-fatal in demo preview
+    } finally {
+      setDemoLoading(false);
+      setDemoRan(true);
+    }
+  }
+
+  if (showAiDemo) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-background p-4 overflow-y-auto">
+        <div className="w-full max-w-xl my-auto space-y-6">
+          <div className="text-center">
+            <div className="inline-flex items-center justify-center size-12 rounded-xl bg-emerald-600 text-white mb-3 shadow-lg shadow-emerald-600/20">
+              <PhoneCall className="size-6" />
+            </div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+              Test Your AI Receptionist in 30 Seconds
+            </h1>
+            <p className="mt-1.5 text-sm text-muted-foreground max-w-md mx-auto">
+              See how Ava answers inbound calls for <strong>{businessName || 'your business'}</strong>, qualifies the homeowner, and drafts a quote automatically.
+            </p>
+          </div>
+
+          <Card className="shadow-md border-emerald-200 dark:border-emerald-900/60">
+            <CardContent className="p-6 space-y-4">
+              {!demoRan ? (
+                <div className="text-center space-y-4 py-2">
+                  <p className="text-sm text-muted-foreground">
+                    Click below to simulate a homeowner calling about an urgent {industry || 'service'} job in {city || 'your area'}.
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={handleRunAiDemo}
+                    disabled={demoLoading}
+                    className="bg-emerald-600 hover:bg-emerald-700"
+                  >
+                    {demoLoading ? (
+                      <><Loader2 className="size-4 animate-spin mr-2" />Simulating Call…</>
+                    ) : (
+                      <><Sparkles className="size-4 mr-2" />Simulate Customer Call</>
+                    )}
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 p-4 text-sm">
+                  <div className="flex items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-300">
+                    <Check className="size-4" />
+                    Call Answered in 0.8s · Lead &amp; Draft Quote Created
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    <strong>Caller:</strong> &ldquo;Hi, can someone from {businessName || 'your team'} inspect a {industry || 'service'} issue tomorrow morning?&rdquo;
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    <strong>Ava (AI):</strong> &ldquo;I&apos;d be happy to help! I&apos;ve logged your request in {city || 'your area'} and prepared a $320 diagnostic quote for tomorrow 9:00 AM.&rdquo;
+                  </p>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                <Button
+                  type="button"
+                  onClick={onComplete}
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-700"
+                >
+                  Enter My Workspace <ArrowRight className="size-4 ml-2" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background p-4 overflow-y-auto">

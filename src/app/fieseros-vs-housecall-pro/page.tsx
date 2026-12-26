@@ -161,9 +161,9 @@ export default function FieserosVsHousecallProPage() {
       additionalSchema={[appSchema, faqSchema]}
     >
       <CornerstoneHero
-        eyebrow="2026 Software Comparison"
-        title="Fieseros vs. Housecall Pro: The Modern Contractor Choice"
-        subtitle="Evaluating Housecall Pro vs. Fieseros? Discover why trade businesses are upgrading to Fieseros for built-in 24/7 AI voice receptionists, 0% platform payment fees, and marketplace lead acquisition."
+        eyebrow="2027 Software Comparison"
+        title="Fieseros vs. Housecall Pro: Dashboard Only vs. 24/7 AI Job Booking"
+        subtitle="Housecall Pro charges extra for add-ons and payment fees. Fieseros gives tradies a 24/7 AI Receptionist that answers calls, sends quotes, and books jobs automatically — with 0% platform fees."
       >
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link
