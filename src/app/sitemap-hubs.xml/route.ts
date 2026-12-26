@@ -1,5 +1,5 @@
 import { db } from '@/lib/db';
-import { mapIndustryToPluralSlug } from '@/lib/public-business';
+import { mapIndustryToPluralSlug } from '@/lib/seo/plural-industry-slugs';
 import { serializeUrlSet } from '@/lib/sitemap-builder';
 import { serveXmlResponse } from '@/app/sitemap-helpers';
 

@@ -7,7 +7,7 @@ export default ({ config }: ConfigContext): any => ({
   ...config,
   name: APP_NAME,
   slug: 'fieseros',
-  version: '1.0.0',
+  version: '1.0.7',
   orientation: 'portrait',
   icon: './assets/icon.png',
   scheme: SCHEME,
@@ -33,6 +33,7 @@ export default ({ config }: ConfigContext): any => ({
   },
   android: {
     package: process.env.ANDROID_PACKAGE || 'com.fieseros.app',
+    versionCode: 11,
     googleServicesFile: './google-services.json',
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
@@ -107,7 +108,7 @@ export default ({ config }: ConfigContext): any => ({
   extra: {
     API_BASE_URL: process.env.EXPO_PUBLIC_API_BASE_URL || 'https://fieseros.com',
     eas: {
-      projectId: '49dae8a6-ccf0-4a29-b5ec-6617ccfa298c',
+      projectId: 'eae2c35e-35a0-43a8-a39b-ea9749abced7',
     },
     router: {
       origin: false,

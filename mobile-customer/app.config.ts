@@ -31,6 +31,7 @@ export default ({ config }: ConfigContext): any => ({
   },
   android: {
     package: 'com.fieseros.customer',
+    versionCode: 1,
     googleServicesFile: './google-services.json',
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
@@ -101,7 +102,7 @@ export default ({ config }: ConfigContext): any => ({
   extra: {
     API_BASE_URL: process.env.EXPO_PUBLIC_API_BASE_URL || 'https://fieseros.com',
     eas: {
-      projectId: '49dae8a6-ccf0-4a29-b5ec-6617ccfa298c',
+      projectId: 'b8494771-222c-423f-838f-d4e83aaf0b4f',
     },
     router: {
       origin: false,
