@@ -4,6 +4,7 @@ import { computeProfileTier, isIndexableByTier } from '@/lib/marketplace/profile
 import { getSiteNavigationSchema } from '@/lib/seo/schemas';
 import { buildUniqueBusinessMetaDescription } from '@/lib/marketplace/industry-content';
 import { buildBgosPagesSitemapEntries } from '@/lib/bgos-sitemap';
+import { isTradieIndexableTemplate } from '@/lib/forms/templates/taxonomy/industries';
 
 describe('GA4 funnel events & SEO quality tiering', () => {
   beforeEach(() => {
@@ -150,7 +151,16 @@ describe('GA4 funnel events & SEO quality tiering', () => {
         'https://bgos.site/comparisons/bgos-vs-localo',
         'https://bgos.site/guides/reply-to-1-star-google-review',
         'https://bgos.site/features/bgos-ai-assistant',
+        'https://bgos.site/tools/whatsapp-link-generator',
       ]),
     );
+  });
+
+  it('keeps tradie templates indexable and marks off-topic template industries non-indexable', () => {
+    expect(isTradieIndexableTemplate(['plumbing'])).toBe(true);
+    expect(isTradieIndexableTemplate(['hvac', 'home_services'])).toBe(true);
+    expect(isTradieIndexableTemplate(['government'])).toBe(false);
+    expect(isTradieIndexableTemplate(['human_resources'])).toBe(false);
+    expect(isTradieIndexableTemplate([])).toBe(false);
   });
 });

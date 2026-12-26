@@ -9,6 +9,7 @@ import {
   getIndustryLabel,
   type TemplateCategoryId,
 } from '@/lib/forms/templates';
+import { isTradieIndexableTemplate } from '@/lib/forms/templates/taxonomy/industries';
 import { ChevronRight, Star, FileText, CheckCircle2, ArrowRight, ArrowLeft, Sparkles } from 'lucide-react';
 import { UseTemplateCTAButton } from './use-template-cta-button';
 import { TemplateRuntimePreview } from './template-runtime-preview';
@@ -48,11 +49,16 @@ export async function generateMetadata({
   const template = getTemplateSync(slug);
   if (!template) return { title: 'Template not found' };
 
+  const indexable = isTradieIndexableTemplate(template.industries);
+
   return {
     title: template.seo?.seoTitle || `${template.name} | Fieseros`,
     description: template.seo?.seoDescription || template.shortDescription,
     alternates: { canonical: `/templates/${template.categories[0] || 'general'}/${template.id}` },
     keywords: template.seo?.seoKeywords,
+    robots: indexable
+      ? { index: true, follow: true }
+      : { index: false, follow: true },
     openGraph: {
       title: template.name,
       description: template.shortDescription,

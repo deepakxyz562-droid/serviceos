@@ -94,3 +94,28 @@ export function resolveIndustryFromText(term: string): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * Core tradie and field-service template industries kept indexable in
+ * `/templates/sitemap.xml`. Off-topic synthesized industries (HR, government,
+ * church, real estate, etc.) stay live for users with `noindex, follow` so
+ * Google stays focused on Fieseros' core trade-software & marketplace niche.
+ */
+export const TRADIE_TEMPLATE_INDUSTRY_IDS = new Set<string>([
+  'hvac',
+  'plumbing',
+  'electrical',
+  'construction',
+  'roofing',
+  'landscaping',
+  'cleaning',
+  'pest_control',
+  'solar',
+  'home_services',
+  'automotive',
+]);
+
+export function isTradieIndexableTemplate(industries: readonly string[] | undefined): boolean {
+  if (!industries || industries.length === 0) return false;
+  return industries.some((id) => TRADIE_TEMPLATE_INDUSTRY_IDS.has(id));
+}

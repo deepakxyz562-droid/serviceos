@@ -225,10 +225,39 @@ export async function generateMetadata({
     providerCount = 0;
   }
 
+  const AU_PRIORITY_CITIES = new Set([
+    'sydney',
+    'melbourne',
+    'brisbane',
+    'perth',
+    'adelaide',
+    'gold-coast',
+    'canberra',
+    'newcastle',
+    'hobart',
+    'wollongong',
+    'geelong',
+    'sunshine-coast',
+    'townsville',
+    'cairns',
+    'darwin',
+  ]);
+  const isAuCity = AU_PRIORITY_CITIES.has(city.toLowerCase());
+
   return {
     title,
     description,
-    alternates: { canonical: canonicalPath },
+    alternates: {
+      canonical: canonicalPath,
+      ...(isAuCity
+        ? {
+            languages: {
+              'en-AU': canonicalUrl,
+              'x-default': canonicalUrl,
+            },
+          }
+        : {}),
+    },
     robots: providerCount >= 5
       ? { index: true, follow: true }
       : { index: false, follow: true },

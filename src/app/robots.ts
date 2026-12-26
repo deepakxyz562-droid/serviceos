@@ -32,6 +32,7 @@ export default function robots(): MetadataRoute.Robots {
     ],
     sitemap: [
       "https://fieseros.com/sitemap-pages.xml",
+      "https://fieseros.com/sitemap-hubs.xml",
       "https://fieseros.com/sitemap-industries.xml",
       "https://fieseros.com/sitemap-blog.xml",
       "https://fieseros.com/templates/sitemap.xml",

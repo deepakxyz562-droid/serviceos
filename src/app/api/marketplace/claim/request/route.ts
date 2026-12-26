@@ -214,6 +214,12 @@ function addressSimilarity(a: string, b: string): number {
   return union === 0 ? 0 : intersection / union;
 }
 
+function toIsoTimestamp(val: unknown): string {
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val === 'string' && val.trim().length > 0) return val;
+  return new Date().toISOString();
+}
+
 function isEmailValid(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
@@ -349,7 +355,7 @@ export async function POST(request: NextRequest) {
       verificationData = {
         evidenceId: recentOtpEvidence?.id || null,
         channel: channelType,
-        verifiedAt: recentOtpEvidence?.verifiedAt?.toISOString() || new Date().toISOString(),
+        verifiedAt: toIsoTimestamp(recentOtpEvidence?.verifiedAt),
         verifiedById: user.id,
       };
     } else if (verificationEvidenceId) {
@@ -466,7 +472,11 @@ export async function POST(request: NextRequest) {
         completionToken,
         appUrl,
       };
-      await sendClaimApprovedEmail(emailCtx);
+      try {
+        await sendClaimApprovedEmail(emailCtx);
+      } catch (emailErr) {
+        logger.warn({ component: 'claim', emailErr }, 'Failed to send claim approved email (non-fatal)');
+      }
     } else {
       // ── Pending review path: send "under review" confirmation email ─────
       const emailCtx: ClaimEmailContext = {
@@ -475,7 +485,11 @@ export async function POST(request: NextRequest) {
         requestId: claimRequest.id,
         appUrl,
       };
-      await sendClaimUnderReviewEmail(emailCtx);
+      try {
+        await sendClaimUnderReviewEmail(emailCtx);
+      } catch (emailErr) {
+        logger.warn({ component: 'claim', emailErr }, 'Failed to send claim under-review email (non-fatal)');
+      }
     }
 
     logger.info(

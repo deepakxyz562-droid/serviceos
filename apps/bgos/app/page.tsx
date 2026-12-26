@@ -8,9 +8,9 @@ import { detectMobilePlatform } from '@/lib/bgos/open-handoff';
 import Landing from './landing';
 
 export const metadata: Metadata = {
-  title: 'BGOS — Grow Your Local Business on Autopilot | Free Link in Bio & Maps SEO',
+  title: 'BGOS — Google Business Profile & Local SEO Software for Local Businesses',
   description:
-    'Rank #1 on Google Maps, reply to reviews in 12s, and launch a free Link in Bio & booking page at bgos.site/yourname with Bio Card wallpapers, UPI QR pay, VIP alerts & CTR analytics.',
+    'Manage your Google Business Profile, collect and reply to reviews with AI, track Maps rankings and convert customers on WhatsApp — for salons, clinics, restaurants and local shops.',
   alternates: { canonical: 'https://bgos.site/' },
   icons: {
     icon: [
@@ -26,24 +26,24 @@ export const metadata: Metadata = {
   },
   manifest: '/bgos/manifest.webmanifest?v=20261202',
   openGraph: {
-    title: 'BGOS — Grow Your Local Business on Autopilot | Free Link in Bio & Maps SEO',
+    title: 'BGOS — Google Business Profile & Local SEO Software for Local Businesses',
     description:
-      'Autonomous Google Maps SEO, 24/7 AI Receptionist, and a Free Link in Bio hub at bgos.site/yourname with UPI QR pay, 1-Tap VIP capture, and analytics.',
+      'Manage your Google Business Profile, collect and reply to reviews with AI, track Maps rankings and convert customers on WhatsApp — for salons, clinics, restaurants and local shops.',
     url: 'https://bgos.site/',
     images: [
       {
         url: 'https://bgos.site/bgos/og-image.png?v=20261202',
         width: 1200,
         height: 630,
-        alt: 'BGOS — Grow Your Local Business on Autopilot',
+        alt: 'BGOS — Google Business Profile & Local SEO Software',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'BGOS — Grow Your Local Business on Autopilot | Free Link in Bio & Maps SEO',
+    title: 'BGOS — Google Business Profile & Local SEO Software for Local Businesses',
     description:
-      'Rank #1 on Google Maps, automate review replies, and publish a Free Link in Bio with UPI QR & analytics at bgos.site/yourname.',
+      'Manage your Google Business Profile, collect and reply to reviews with AI, track Maps rankings and convert customers on WhatsApp — for salons, clinics, restaurants and local shops.',
     images: ['https://bgos.site/bgos/og-image.png?v=20261202'],
   },
 };

@@ -4,6 +4,10 @@ import {
   TEMPLATE_CATEGORIES,
   TEMPLATE_INDUSTRIES,
 } from '@/lib/forms/templates';
+import {
+  TRADIE_TEMPLATE_INDUSTRY_IDS,
+  isTradieIndexableTemplate,
+} from '@/lib/forms/templates/taxonomy/industries';
 
 /**
  * Dynamic sitemap for all 20,000+ template-related routes.
@@ -42,9 +46,9 @@ export default function templatesSitemap(): MetadataRoute.Sitemap {
     });
   }
 
-  // All 60 Industry hubs
+  // Tradie & Field-Service Industry hubs
   for (const ind of TEMPLATE_INDUSTRIES) {
-    if (ind.id === 'general') continue;
+    if (!TRADIE_TEMPLATE_INDUSTRY_IDS.has(ind.id)) continue;
     entries.push({
       url: `${SITE_URL}/templates/industries/${ind.id}`,
       lastModified: now,
@@ -53,8 +57,9 @@ export default function templatesSitemap(): MetadataRoute.Sitemap {
     });
   }
 
-  // All 20,391 Template detail pages
+  // Tradie & Field-Service Template detail pages
   for (const t of index) {
+    if (!isTradieIndexableTemplate(t.industries)) continue;
     entries.push({
       url: `${SITE_URL}/templates/${t.categoryId}/${t.id}`,
       lastModified: now,

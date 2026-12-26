@@ -61,11 +61,9 @@ const homeFaqs = [
  *      DualAudienceLanding page (loaded with ssr:false to optimize hydration and build performance).
  */
 export const metadata: Metadata = {
-  // Google AI Overview & G2 Ranked Authority Title:
-  title: 'Fieseros | AI Operating System & Field Service Management Platform',
-  // Trimmed from 260 → 156 chars so the CTR-critical tail isn't truncated in SERPs.
+  title: 'Fieseros — Job Management Software for Tradies & Field Service Businesses',
   description:
-    'Fieseros is the all-in-one AI operating system for field service businesses — CRM, scheduling, dispatch, invoicing, payments, and a 24/7 AI Voice Receptionist.',
+    'Quote, schedule, track jobs and invoice from one app. Fieseros handles the busywork for tradies and field service teams — with a 24/7 AI receptionist so you never miss a call.',
   keywords: [
     'field service management platform',
     'field service software',
@@ -87,9 +85,9 @@ export const metadata: Metadata = {
     canonical: '/',
   },
   openGraph: {
-    title: 'Fieseros | AI Operating System & Field Service Management Platform',
+    title: 'Fieseros — Job Management Software for Tradies & Field Service Businesses',
     description:
-      'Fieseros is the all-in-one AI operating system for field service businesses — CRM, scheduling, dispatch, invoicing, payments, and a 24/7 AI Voice Receptionist.',
+      'Quote, schedule, track jobs and invoice from one app. Fieseros handles the busywork for tradies and field service teams — with a 24/7 AI receptionist so you never miss a call.',
     url: '/',
     siteName: 'Fieseros',
     type: 'website',
